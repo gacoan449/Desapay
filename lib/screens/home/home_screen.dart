@@ -318,6 +318,119 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ============================================================
+  // MODERN PPOB SERVICE UI
+  // ============================================================
+
+  void _bukaEwallet(String brand) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PpobGenericScreen(
+          kategori: 'E-Wallet',
+          brandFilter: brand,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModernServiceSection({
+    required String title,
+    required String subtitle,
+    required List<Widget> children,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+            color: WarnaDesaPay.textMain,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          subtitle,
+          style: const TextStyle(
+            fontSize: 10,
+            color: WarnaDesaPay.textSub,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 13),
+        GridView.count(
+          crossAxisCount: 4,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 8,
+          mainAxisSpacing: 12,
+          childAspectRatio: 0.82,
+          padding: EdgeInsets.zero,
+          children: children,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildModernServiceTile({
+    required String title,
+    required IconData icon,
+    required Color background,
+    required Color foreground,
+    required VoidCallback onTap,
+    String? logoText,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(15),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.start,
+            children: [
+              Container(
+                width: 49,
+                height: 49,
+                decoration: BoxDecoration(
+                  color: background,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                alignment: Alignment.center,
+                child: logoText != null
+                    ? Text(
+                        logoText,
+                        style: TextStyle(
+                          color: foreground,
+                          fontSize: 25,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      )
+                    : Icon(icon, color: foreground, size: 25),
+              ),
+              const SizedBox(height: 7),
+              Text(
+                title,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: WarnaDesaPay.textMain,
+                  fontSize: 10,
+                  height: 1.15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
   // BUILD
   // ============================================================
   @override
@@ -1356,618 +1469,340 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                       child:
-                          GridView.count(
-                        crossAxisCount:
-                            4,
-                        shrinkWrap:
-                            true,
-                        physics:
-                            const NeverScrollableScrollPhysics(),
-                        mainAxisSpacing:
-                            22,
-                        crossAxisSpacing:
-                            8,
-                        padding:
-                            EdgeInsets.zero,
+                          Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // =================================================
-                          // BELANJAKU — KATALOG PRODUK FISIK
-                          // Modul terpisah; tidak mengubah alur transaksi PPOB.
-                          // =================================================
-                          MenuItem(
-                            icon: Icons.shopping_cart_rounded,
-                            title: 'Belanjaku',
-                            badgeColor: const Color(0xFFEAF3FF),
-                            iconColor: const Color(0xFF0866D9),
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const BelanjakuHomeScreen(),
+                          _buildModernServiceSection(
+                            title: 'Top Up E-Wallet',
+                            subtitle: 'Pilih dompet digital yang ingin kamu isi',
+                            children: [
+                              _buildModernServiceTile(
+                                title: 'DANA',
+                                logoText: 'D',
+                                icon: Icons.account_balance_wallet_rounded,
+                                background: const Color(0xFFEAF2FF),
+                                foreground: const Color(0xFF1476E8),
+                                onTap: () => _bukaEwallet('DANA'),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'ShopeePay',
+                                logoText: 'S',
+                                icon: Icons.shopping_bag_rounded,
+                                background: const Color(0xFFFFF0E8),
+                                foreground: const Color(0xFFEE4D2D),
+                                onTap: () => _bukaEwallet('ShopeePay'),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'GoPay',
+                                logoText: 'G',
+                                icon: Icons.wallet_rounded,
+                                background: const Color(0xFFEAF8F0),
+                                foreground: const Color(0xFF00A86B),
+                                onTap: () => _bukaEwallet('GoPay'),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'OVO',
+                                logoText: 'O',
+                                icon: Icons.account_balance_wallet_rounded,
+                                background: const Color(0xFFF2ECFF),
+                                foreground: const Color(0xFF5B2DAA),
+                                onTap: () => _bukaEwallet('OVO'),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'LinkAja',
+                                logoText: 'L',
+                                icon: Icons.wallet_rounded,
+                                background: const Color(0xFFFFEEEE),
+                                foreground: const Color(0xFFE32636),
+                                onTap: () => _bukaEwallet('LinkAja'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 22),
+                          _buildModernServiceSection(
+                            title: 'Pulsa & Paket Data',
+                            subtitle: 'Isi ulang nomor seluler dengan mudah',
+                            children: [
+                              _buildModernServiceTile(
+                                title: 'Pulsa',
+                                icon: Icons.phone_android_rounded,
+                                background: const Color(0xFFEFF6FF),
+                                foreground: WarnaDesaPay.primary,
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => const PulsaScreen(),
+                                    ),
+                                  );
+                                },
+                              ),
+                              _buildModernServiceTile(
+                                title: 'Paket Data',
+                                icon: Icons.wifi_rounded,
+                                background: const Color(0xFFEAF8F0),
+                                foreground: const Color(0xFF16A34A),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'Data',
+                                  displayName: 'Paket Data',
                                 ),
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 1. TELEKOMUNIKASI
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .phone_android_rounded,
-                            title:
-                                'Pulsa',
-                            badgeColor:
-                                const Color(
-                              0xFFEFF6FF,
-                            ),
-                            iconColor:
-                                WarnaDesaPay
-                                    .primary,
-                            onTap: () {
-                              Navigator
-                                  .push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) =>
-                                          const PulsaScreen(),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'Telp & SMS',
+                                icon: Icons.phone_in_talk_rounded,
+                                background: const Color(0xFFFFF0F0),
+                                foreground: const Color(0xFFDC2626),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'Telpon dan SMS',
+                                  displayName: 'Telp & SMS',
                                 ),
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .wifi_tethering_rounded,
-                            title:
-                                'Paket Data',
-                            badgeColor:
-                                const Color(
-                              0xFFF0FDF4,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF16A34A,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Data',
-                                displayName:
-                                    'Paket Data',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .phone_in_talk_rounded,
-                            title:
-                                'Telp & SMS',
-                            badgeColor:
-                                const Color(
-                              0xFFFEF2F2,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFDC2626,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Telpon dan SMS',
-                                displayName:
-                                    'Telp & SMS',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon:
-                                Icons.bolt_rounded,
-                            title:
-                                'Token PLN',
-                            badgeColor:
-                                const Color(
-                              0xFFFFFBEB,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFD97706,
-                            ),
-                            onTap: () {
-                              Navigator
-                                  .push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) =>
-                                          const PpobGenericScreen(kategori: "PLN"),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'Masa Aktif',
+                                icon: Icons.update_rounded,
+                                background: const Color(0xFFE8FAFC),
+                                foreground: const Color(0xFF0891B2),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'Masa Aktif',
+                                  displayName: 'Masa Aktif',
                                 ),
-                              );
-                            },
+                              ),
+                            ],
                           ),
-
-                          // =================================================
-                          // 2. GAME & DIGITAL
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .sports_esports_rounded,
-                            title:
-                                'Top Up Game',
-                            badgeColor:
-                                const Color(
-                              0xFFFFF1F2,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFE11D48,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Games',
-                                displayName:
-                                    'Top Up Game',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .gamepad_rounded,
-                            title:
-                                'Voucher Game',
-                            badgeColor:
-                                const Color(
-                              0xFFFAF5FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF9333EA,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Voucher Game',
-                                displayName:
-                                    'Voucher Game',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .account_balance_wallet_rounded,
-                            title:
-                                'E-Wallet',
-                            badgeColor:
-                                const Color(
-                              0xFFF5F3FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF7C3AED,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'E-Money',
-                                displayName:
-                                    'E-Wallet',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .shopping_bag_rounded,
-                            title:
-                                'Voucher',
-                            badgeColor:
-                                const Color(
-                              0xFFFFF7ED,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFEA580C,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Voucher Digital',
-                                displayName:
-                                    'Voucher Belanja',
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 3. DIGITAL
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .play_circle_filled_rounded,
-                            title:
-                                'Streaming',
-                            badgeColor:
-                                const Color(
-                              0xFFFEF2F2,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFDC2626,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Streaming',
-                                displayName:
-                                    'Streaming',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .update_rounded,
-                            title:
-                                'Masa Aktif',
-                            badgeColor:
-                                const Color(
-                              0xFFECFEFF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF0891B2,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Masa Aktif',
-                                displayName:
-                                    'Masa Aktif',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .qr_code_scanner_rounded,
-                            title:
-                                'Aktivasi',
-                            badgeColor:
-                                const Color(
-                              0xFFF1F5F9,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF475569,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Aktivasi Voucher',
-                                displayName:
-                                    'Aktivasi Voucher',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .sim_card_rounded,
-                            title:
-                                'Kartu Perdana',
-                            badgeColor:
-                                const Color(
-                              0xFFEFF6FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF2563EB,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Paket Perdana',
-                                displayName:
-                                    'Kartu Perdana',
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 4. TAGIHAN
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .electric_meter_rounded,
-                            title:
-                                'PLN Pasca',
-                            badgeColor:
-                                const Color(
-                              0xFFFFFBEB,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFD97706,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Pascabayar',
-                                displayName:
-                                    'PLN Pasca',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .router_rounded,
-                            title:
-                                'IndiHome',
-                            badgeColor:
-                                const Color(
-                              0xFFF3F4F6,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF111827,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'IndiHome',
-                                displayName:
-                                    'IndiHome',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .water_drop_rounded,
-                            title:
-                                'PDAM',
-                            badgeColor:
-                                const Color(
-                              0xFFECFEFF,
-                            ),
-                            iconColor:
-                                WarnaDesaPay
-                                    .secondary,
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'PDAM',
-                                displayName:
-                                    'PDAM',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .health_and_safety_rounded,
-                            title:
-                                'BPJS',
-                            badgeColor:
-                                const Color(
-                              0xFFF0FDF4,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF16A34A,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'BPJS Kesehatan',
-                                displayName:
-                                    'BPJS',
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 5. CICILAN & PAJAK
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .receipt_long_rounded,
-                            title:
-                                'Angsuran',
-                            badgeColor:
-                                const Color(
-                              0xFFF1F5F9,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF475569,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Multifinance',
-                                displayName:
-                                    'Angsuran',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .contact_phone_rounded,
-                            title:
-                                'HP Pasca',
-                            badgeColor:
-                                const Color(
-                              0xFFEFF6FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF2563EB,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'HP Pascabayar',
-                                displayName:
-                                    'HP Pasca',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .tv_rounded,
-                            title:
-                                'TV',
-                            badgeColor:
-                                const Color(
-                              0xFFFAF5FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF9333EA,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'TV Berlangganan',
-                                displayName:
-                                    'TV Kabel',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .account_balance_rounded,
-                            title:
-                                'PBB',
-                            badgeColor:
-                                const Color(
-                              0xFFF0FDF4,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF059669,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'PBB',
-                                displayName:
-                                    'Pajak PBB',
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 6. TRANSPORTASI / LAINNYA
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .local_fire_department_rounded,
-                            title:
-                                'Gas',
-                            badgeColor:
-                                const Color(
-                              0xFFFFF7ED,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFEA580C,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'PGN',
-                                displayName:
-                                    'Gas PGN',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .directions_car_rounded,
-                            title:
-                                'E-Samsat',
-                            badgeColor:
-                                const Color(
-                              0xFFF5F3FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF7C3AED,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'E-Samsat',
-                                displayName:
-                                    'E-Samsat',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .directions_bus_rounded,
-                            title:
-                                'Tiket',
-                            badgeColor:
-                                const Color(
-                              0xFFFEF2F2,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFDC2626,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Tiket Perjalanan',
-                                displayName:
-                                    'Tiket',
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // SEMUA
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .grid_view_rounded,
-                            title:
-                                'Semua',
-                            badgeColor:
-                                WarnaDesaPay
-                                    .lightField,
-                            iconColor:
-                                WarnaDesaPay
-                                    .textSub,
-                            onTap: () {
-                              Navigator
-                                  .push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) =>
-                                          const SemuaLayananScreen(),
+                          const SizedBox(height: 22),
+                          _buildModernServiceSection(
+                            title: 'Game & Hiburan',
+                            subtitle: 'Top up game, voucher, dan layanan digital',
+                            children: [
+                              _buildModernServiceTile(
+                                title: 'Top Up Game',
+                                icon: Icons.sports_esports_rounded,
+                                background: const Color(0xFFFFEEF2),
+                                foreground: const Color(0xFFE11D48),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'Games',
+                                  displayName: 'Top Up Game',
                                 ),
-                              );
-                            },
+                              ),
+                              _buildModernServiceTile(
+                                title: 'Voucher Game',
+                                icon: Icons.gamepad_rounded,
+                                background: const Color(0xFFF5EEFF),
+                                foreground: const Color(0xFF9333EA),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'Voucher Game',
+                                  displayName: 'Voucher Game',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'Streaming',
+                                icon: Icons.play_circle_fill_rounded,
+                                background: const Color(0xFFFFEEEE),
+                                foreground: const Color(0xFFDC2626),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'Streaming',
+                                  displayName: 'Streaming',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'Voucher',
+                                icon: Icons.confirmation_number_rounded,
+                                background: const Color(0xFFFFF5E8),
+                                foreground: const Color(0xFFEA580C),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'Voucher Digital',
+                                  displayName: 'Voucher Belanja',
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 22),
+                          _buildModernServiceSection(
+                            title: 'Bayar Tagihan',
+                            subtitle: 'Pembayaran rutin dalam satu aplikasi',
+                            children: [
+                              _buildModernServiceTile(
+                                title: 'Token PLN',
+                                icon: Icons.bolt_rounded,
+                                background: const Color(0xFFFFF8E5),
+                                foreground: const Color(0xFFD97706),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'PLN',
+                                  displayName: 'Token PLN',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'PLN Pasca',
+                                icon: Icons.electric_meter_rounded,
+                                background: const Color(0xFFFFF8E5),
+                                foreground: const Color(0xFFD97706),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'Pascabayar',
+                                  displayName: 'PLN Pascabayar',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'BPJS',
+                                icon: Icons.health_and_safety_rounded,
+                                background: const Color(0xFFEAF8F0),
+                                foreground: const Color(0xFF16A34A),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'BPJS Kesehatan',
+                                  displayName: 'BPJS Kesehatan',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'PDAM',
+                                icon: Icons.water_drop_rounded,
+                                background: const Color(0xFFE8FAFC),
+                                foreground: WarnaDesaPay.secondary,
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'PDAM',
+                                  displayName: 'PDAM',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'Angsuran',
+                                icon: Icons.receipt_long_rounded,
+                                background: const Color(0xFFF1F5F9),
+                                foreground: const Color(0xFF475569),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'Multifinance',
+                                  displayName: 'Angsuran',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'PBB',
+                                icon: Icons.account_balance_rounded,
+                                background: const Color(0xFFEAF8F0),
+                                foreground: const Color(0xFF059669),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'PBB',
+                                  displayName: 'Pajak PBB',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'TV Kabel',
+                                icon: Icons.tv_rounded,
+                                background: const Color(0xFFF5EEFF),
+                                foreground: const Color(0xFF9333EA),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'TV Berlangganan',
+                                  displayName: 'TV Kabel',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'Gas PGN',
+                                icon: Icons.local_fire_department_rounded,
+                                background: const Color(0xFFFFF5E8),
+                                foreground: const Color(0xFFEA580C),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'PGN',
+                                  displayName: 'Gas PGN',
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 22),
+                          _buildModernServiceSection(
+                            title: 'Internet & Asuransi',
+                            subtitle: 'Layanan rumah dan perlindungan',
+                            children: [
+                              _buildModernServiceTile(
+                                title: 'IndiHome',
+                                icon: Icons.router_rounded,
+                                background: const Color(0xFFF1F5F9),
+                                foreground: const Color(0xFF334155),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'IndiHome',
+                                  displayName: 'Internet Rumah',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'Asuransi',
+                                icon: Icons.shield_rounded,
+                                background: const Color(0xFFEAF8F0),
+                                foreground: const Color(0xFF16834A),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'Asuransi',
+                                  displayName: 'Asuransi',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'HP Pascabayar',
+                                icon: Icons.contact_phone_rounded,
+                                background: const Color(0xFFEFF6FF),
+                                foreground: const Color(0xFF2563EB),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'HP Pascabayar',
+                                  displayName: 'HP Pascabayar',
+                                ),
+                              ),
+                              _buildModernServiceTile(
+                                title: 'E-Samsat',
+                                icon: Icons.directions_car_rounded,
+                                background: const Color(0xFFF5EEFF),
+                                foreground: const Color(0xFF7C3AED),
+                                onTap: () => _bukaLayananGenerik(
+                                  firestoreKey: 'E-Samsat',
+                                  displayName: 'E-Samsat',
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 22),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _buildModernServiceTile(
+                                  title: 'Belanjaku',
+                                  icon: Icons.shopping_cart_rounded,
+                                  background: const Color(0xFFEAF2FF),
+                                  foreground: const Color(0xFF0866D9),
+                                  onTap: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const BelanjakuHomeScreen(),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _buildModernServiceTile(
+                                  title: 'Tiket Perjalanan',
+                                  icon: Icons.directions_bus_rounded,
+                                  background: const Color(0xFFFFEEEE),
+                                  foreground: const Color(0xFFDC2626),
+                                  onTap: () => _bukaLayananGenerik(
+                                    firestoreKey: 'Tiket Perjalanan',
+                                    displayName: 'Tiket Perjalanan',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _buildModernServiceTile(
+                                  title: 'Semua Layanan',
+                                  icon: Icons.grid_view_rounded,
+                                  background: WarnaDesaPay.lightField,
+                                  foreground: WarnaDesaPay.textSub,
+                                  onTap: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const SemuaLayananScreen(),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ],
-                      ),
+                      )
                     ),
 
                     const SizedBox(
