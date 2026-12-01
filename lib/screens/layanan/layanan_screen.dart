@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../config/warna.dart';
-import '../../widgets/menu_item.dart';
 import '../ppob/ppob_generic_screen.dart';
 import '../pascabayar/pascabayar_screen.dart';
 import '../pulsa/pulsa_screen.dart';
