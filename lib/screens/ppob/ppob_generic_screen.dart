@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -1886,6 +1887,26 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
     );
   }
 
+  String? _brandLogoDomain(String brand) {
+    final value = _normalize(brand);
+    if (value.contains('gopay') || value.contains('go pay') || value.contains('gojek')) return 'gopay.co.id';
+    if (value.contains('dana')) return 'dana.id';
+    if (value.contains('shopee')) return 'shopee.co.id';
+    if (value.contains('ovo')) return 'ovo.id';
+    if (value.contains('linkaja') || value.contains('link aja')) return 'linkaja.id';
+    if (value.contains('telkomsel') || value == 'tsel') return 'telkomsel.com';
+    if (value.contains('indosat') || value == 'im3') return 'im3.id';
+    if (value.contains('smartfren') || value == 'smart') return 'smartfren.com';
+    if (value.contains('xl')) return 'xl.co.id';
+    if (value.contains('axis')) return 'axis.co.id';
+    if (value.contains('tri') || value == '3') return 'tri.co.id';
+    if (value.contains('by.u') || value == 'byu') return 'byu.id';
+    if (value.contains('grab')) return 'grab.com';
+    if (value.contains('maxim')) return 'taximaxim.com';
+    if (value.contains('indrive')) return 'indrive.com';
+    return null;
+  }
+
   // ==========================================================
   // PRODUCT CARD
   // ==========================================================
@@ -1959,15 +1980,31 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                           BorderRadius
                               .circular(9),
                     ),
-                    child: Icon(
-                      _categoryIcon(),
-                      size: 17,
-                      color: isSelected
-                          ? WarnaDesaPay
-                              .primary
-                          : WarnaDesaPay
-                              .textSub,
-                    ),
+                    child: _brandLogoDomain(brand) != null
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: CachedNetworkImage(
+                              imageUrl: 'https://www.google.com/s2/favicons?domain=${_brandLogoDomain(brand)}&sz=128',
+                              fit: BoxFit.contain,
+                              placeholder: (_, __) => Icon(
+                                _categoryIcon(),
+                                size: 17,
+                                color: WarnaDesaPay.textSub,
+                              ),
+                              errorWidget: (_, __, ___) => Icon(
+                                _categoryIcon(),
+                                size: 17,
+                                color: WarnaDesaPay.textSub,
+                              ),
+                            ),
+                          )
+                        : Icon(
+                            _categoryIcon(),
+                            size: 17,
+                            color: isSelected
+                                ? WarnaDesaPay.primary
+                                : WarnaDesaPay.textSub,
+                          ),
                   ),
                   const Spacer(),
                   if (isSelected)
