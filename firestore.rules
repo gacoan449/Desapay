@@ -100,6 +100,11 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    match /belanjaku_vouchers/{voucherCode} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
     match /belanjaku_product_interests/{interestId} {
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow create: if signedIn()
