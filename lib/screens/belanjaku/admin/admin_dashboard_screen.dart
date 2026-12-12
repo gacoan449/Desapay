@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'admin_orders_screen.dart';
 import 'admin_products_screen.dart';
 import 'admin_regions_screen.dart';
+import 'admin_storefront_screen.dart';
+import 'admin_vouchers_screen.dart';
 
 class BelanjakuAdminDashboardScreen extends StatelessWidget {
   const BelanjakuAdminDashboardScreen({super.key});
@@ -52,11 +54,17 @@ class BelanjakuAdminDashboardScreen extends StatelessWidget {
                   ? const BelanjakuAdminProductsScreen()
                   : value == 'regions'
                       ? const BelanjakuAdminRegionsScreen()
-                      : const BelanjakuAdminOrdersScreen();
+                      : value == 'vouchers'
+                          ? const BelanjakuAdminVouchersScreen()
+                          : value == 'storefront'
+                              ? const BelanjakuAdminStorefrontScreen()
+                              : const BelanjakuAdminOrdersScreen();
               Navigator.push(context, MaterialPageRoute(builder: (_) => page));
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'products', child: Text('Kelola Produk')),
+              PopupMenuItem(value: 'vouchers', child: Text('Voucher & Diskon')),
+              PopupMenuItem(value: 'storefront', child: Text('Layout & Tema Toko')),
               PopupMenuItem(value: 'regions', child: Text('Wilayah Layanan')),
               PopupMenuItem(value: 'orders', child: Text('Pesanan')),
             ],

@@ -4981,6 +4981,10 @@ exports.belanjakuCreateOrder = onCall({ region: REGION }, async (request) => {
   const areaId = normalizeString(data.areaId);
   const address = normalizeString(data.address);
   const phone = normalizeString(data.phone);
+  const voucherCode = normalizeString(data.voucherCode).toUpperCase();
+  if (voucherCode && !/^[A-Z0-9-]{3,24}$/.test(voucherCode)) {
+    throw new HttpsError("invalid-argument", "Kode voucher tidak valid.");
+  }
   const items = Array.isArray(data.items) ? data.items : [];
   if (!["COD", "BALANCE"].includes(paymentMethod)) {
     throw new HttpsError("invalid-argument", "Metode pembayaran tidak didukung.");
@@ -5006,12 +5010,14 @@ exports.belanjakuCreateOrder = onCall({ region: REGION }, async (request) => {
   if (!/^[A-Fa-f0-9]{32}$/.test(requestId)) {
     throw new HttpsError("invalid-argument", "ID permintaan checkout tidak valid.");
   }
-  const requestFingerprint = crypto.createHash("sha256").update(JSON.stringify({
-    paymentMethod, areaId, address, phone, items: cleanItems,
-  }), "utf8").digest("hex");
+  const fingerprintData = { paymentMethod, areaId, address, phone, items: cleanItems };
+  if (voucherCode) fingerprintData.voucherCode = voucherCode;
+  const requestFingerprint = crypto.createHash("sha256")
+    .update(JSON.stringify(fingerprintData), "utf8").digest("hex");
   const pinAuthorizationId = normalizeString(data.pinAuthorizationId);
   const orderId = crypto.createHash("sha256").update(uid + ":" + requestId, "utf8").digest("hex");
   const orderRef = db.collection("belanjaku_orders").doc(orderId);
+  const voucherRef = voucherCode ? db.collection("belanjaku_vouchers").doc(voucherCode) : null;
   const ledgerRef = db.collection("balance_ledger").doc();
   const mutationRef = db.collection("mutasi_saldo").doc();
   return db.runTransaction(async (tx) => {
@@ -5029,6 +5035,8 @@ exports.belanjakuCreateOrder = onCall({ region: REGION }, async (request) => {
         orderId: orderRef.id,
         subtotal: existingOrder.subtotal,
         shippingFee: existingOrder.shippingFee,
+        discount: existingOrder.discount || 0,
+        voucherCode: existingOrder.voucherCode || "",
         total: existingOrder.total,
         paymentStatus: existingOrder.paymentStatus,
         status: existingOrder.status,
@@ -5083,14 +5091,62 @@ exports.belanjakuCreateOrder = onCall({ region: REGION }, async (request) => {
       }
       total += lineTotal;
       orderItems.push({ productId: snap.id, name: String(p.name || ""), unit: String(p.unit || "pcs"), price, quantity: requested.quantity, lineTotal });
-      tx.update(productRefs[i], { stock: stock - requested.quantity, updatedAt: admin.firestore.FieldValue.serverTimestamp(), ...(stock === requested.quantity ? { status: "out_of_stock" } : {}) });
+    }
+    let voucher = null;
+    let voucherUsedCount = null;
+    if (voucherRef) {
+      const voucherSnap = await tx.get(voucherRef);
+      if (!voucherSnap.exists) throw new HttpsError("failed-precondition", "Kode voucher tidak ditemukan atau sudah tidak berlaku.");
+      voucher = voucherSnap.data() || {};
+      const nowMillis = Date.now();
+      const startsAt = voucher.startsAt && typeof voucher.startsAt.toMillis === "function" ? voucher.startsAt.toMillis() : 0;
+      const endsAt = voucher.endsAt && typeof voucher.endsAt.toMillis === "function" ? voucher.endsAt.toMillis() : 0;
+      const usageLimit = toSafeInteger(voucher.usageLimit);
+      voucherUsedCount = toSafeInteger(voucher.usedCount);
+      const minSubtotal = toSafeInteger(voucher.minSubtotal);
+      const value = toSafeInteger(voucher.value);
+      if (voucher.isActive !== true || (startsAt && nowMillis < startsAt) ||
+          (endsAt && nowMillis > endsAt) || usageLimit === null || voucherUsedCount === null ||
+          voucherUsedCount >= usageLimit || minSubtotal === null || total < minSubtotal ||
+          value === null || value < 1 || !["AMOUNT", "PERCENT"].includes(voucher.discountType)) {
+        throw new HttpsError("failed-precondition", "Voucher tidak berlaku untuk pesanan ini.");
+      }
+    }
+    const shippingFee = Math.max(0, toSafeInteger(settings.shippingFee) ?? 0);
+    let discount = 0;
+    if (voucher) {
+      if (voucher.discountType === "AMOUNT") {
+        discount = Math.min(total, toSafeInteger(voucher.value));
+      } else {
+        const maxDiscount = toSafeInteger(voucher.maxDiscount);
+        if (maxDiscount === null || maxDiscount < 1 || voucher.value > 100) {
+          throw new HttpsError("failed-precondition", "Pengaturan voucher tidak valid.");
+        }
+        const percentageDiscount = Number((BigInt(total) * BigInt(voucher.value)) / 100n);
+        discount = Math.min(total, percentageDiscount, maxDiscount);
+      }
+      tx.update(voucherRef, {
+        usedCount: voucherUsedCount + 1,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    }
+    const grossTotal = total + shippingFee;
+    if (!Number.isSafeInteger(grossTotal)) throw new HttpsError("failed-precondition", "Total pesanan tidak valid.");
+    const grandTotal = grossTotal - discount;
+    if (!Number.isSafeInteger(grandTotal) || grandTotal < 0) throw new HttpsError("failed-precondition", "Total pesanan tidak valid.");
+    for (let i = 0; i < cleanItems.length; i++) {
+        const requested = cleanItems[i];
+        const product = productSnaps[i].data() || {};
+        const stock = toSafeInteger(product.stock);
+        tx.update(productRefs[i], {
+          stock: stock - requested.quantity,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          ...(stock === requested.quantity ? { status: "out_of_stock" } : {}),
+        });
     }
     if (authorizationRefForConsume) {
       tx.update(authorizationRefForConsume, { consumed: true, consumedAt: admin.firestore.FieldValue.serverTimestamp() });
     }
-    const shippingFee = Math.max(0, toSafeInteger(settings.shippingFee) ?? 0);
-    const grandTotal = total + shippingFee;
-    if (!Number.isSafeInteger(grandTotal)) throw new HttpsError("failed-precondition", "Total pesanan tidak valid.");
     const now = admin.firestore.FieldValue.serverTimestamp();
     let balanceBefore = null;
     let balanceAfter = null;
@@ -5107,6 +5163,7 @@ exports.belanjakuCreateOrder = onCall({ region: REGION }, async (request) => {
     tx.create(orderRef, {
       uid, requestId, requestFingerprint, items: orderItems, itemCount: orderItems.reduce((n, item) => n + item.quantity, 0),
       subtotal: total, shippingFee, total: grandTotal, paymentMethod,
+      discount, voucherCode,
       paymentStatus: paymentMethod === "BALANCE" ? "PAID" : "UNPAID",
       status: "NEW", areaId, areaName: String(areaSnap.data().name || ""),
       subdistrict: String(areaSnap.data().subdistrict || ""), address, phone,
@@ -5114,7 +5171,7 @@ exports.belanjakuCreateOrder = onCall({ region: REGION }, async (request) => {
       createdAt: now, updatedAt: now,
       ...(paymentMethod === "BALANCE" ? { balanceBefore, balanceAfter } : {}),
     });
-    return { success: true, orderId: orderRef.id, subtotal: total, shippingFee, total: grandTotal, paymentStatus: paymentMethod === "BALANCE" ? "PAID" : "UNPAID", status: "NEW" };
+    return { success: true, orderId: orderRef.id, subtotal: total, shippingFee, discount, voucherCode, total: grandTotal, paymentStatus: paymentMethod === "BALANCE" ? "PAID" : "UNPAID", status: "NEW" };
   });
 });
 
