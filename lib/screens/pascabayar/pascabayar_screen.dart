@@ -169,7 +169,7 @@ class _PascabayarScreenState extends State<PascabayarScreen> {
         ),
       ),
       body: _sedangMemuatProduk
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
               child: Column(
@@ -192,7 +192,7 @@ class _PascabayarScreenState extends State<PascabayarScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
+                            color: _tokens.field,
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: DropdownButtonHideUnderline(
@@ -233,7 +233,7 @@ class _PascabayarScreenState extends State<PascabayarScreen> {
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
                           decoration: InputDecoration(
                             filled: true,
-                            fillColor: const Color(0xFFF1F5F9),
+                            fillColor: _tokens.field,
                             hintText: "Masukkan ID Pelanggan Kontrak",
                             hintStyle: TextStyle(color: Colors.grey.shade400, letterSpacing: 0),
                             prefixIcon: Icon(iconLayanan, color: _tokens.primary),
