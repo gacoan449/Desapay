@@ -51,9 +51,7 @@ class _HomeBannerCarouselState extends State<HomeBannerCarousel> {
       stream: widget.banners,
       builder: (context, snapshot) {
         if (snapshot.hasData) {
-          _items = snapshot.data!.isEmpty
-              ? HomeBannerDefaults.build()
-              : snapshot.data!;
+          _items = snapshot.data!;
           if (_index >= _items.length) _index = 0;
         }
         if (_items.isEmpty) return const SizedBox.shrink();
