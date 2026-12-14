@@ -58,7 +58,7 @@ match /app_config/theme {
 Fungsi `isAdmin()` mengikuti skema saat ini: dokumen `users/{uid}` harus ada dan field `role` bernilai `"admin"`. Pastikan akun admin sudah memiliki role tersebut sebelum menguji tulis konfigurasi.
 
 ### Cara menerapkan rules
-1. Buka GitHub: repository `gacoan449/Desapay`, branch `refactor/design-system` selama PR #15 belum digabung.
+1. Buka GitHub: repository `gacoan449/Desapay`, branch `main` untuk rules yang sudah dirilis; untuk konfigurasi F2 yang belum digabung, gunakan branch `feature/f2-home-engine` dan periksa PR #16.
 2. Buka file `firestore.rules` di root dan salin seluruh isinya.
 3. Buka Firebase Console → Firestore Database → Rules.
 4. Ganti isi editor dengan seluruh isi file, lalu klik Publish.
