@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../config/warna.dart';
+import '../../config/app_tokens.dart';
 import '../../services/pin_service.dart';
 
 class UbahPinScreen extends StatefulWidget {
@@ -28,6 +28,8 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
   bool _obscureLama = true;
   bool _obscureBaru = true;
   bool _obscureKonfirmasi = true;
+
+  AppTokens get _tokens => Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
 
   @override
   void initState() {
@@ -216,7 +218,7 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
 
         counterText: "",
 
-        prefixIcon: const Icon(
+        prefixIcon: Icon(
           Icons.pin_rounded,
         ),
 
@@ -230,26 +232,26 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
         ),
 
         filled: true,
-        fillColor: Colors.white,
+        fillColor: _tokens.field,
 
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
-            color: WarnaDesaPay.lightField,
+            color: _tokens.field,
           ),
         ),
 
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
-            color: WarnaDesaPay.lightField,
+            color: _tokens.field,
           ),
         ),
 
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(
-            color: WarnaDesaPay.primary,
+          borderSide: BorderSide(
+            color: _tokens.primary,
             width: 1.5,
           ),
         ),
@@ -260,7 +262,7 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
+      backgroundColor: _tokens.background,
 
       appBar: AppBar(
         title: const Text(
@@ -270,7 +272,7 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: _tokens.primary,
         foregroundColor: Colors.white,
       ),
 
@@ -281,7 +283,7 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.cloud_off_rounded, size: 42),
+                    Icon(Icons.cloud_off_rounded, size: 42),
                     const SizedBox(height: 12),
                     const Text(
                       'Tidak dapat memeriksa PIN ke server. Periksa koneksi lalu coba lagi.',
@@ -308,7 +310,7 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
                   padding: const EdgeInsets.all(18),
 
                   decoration: BoxDecoration(
-                    color: WarnaDesaPay.primary.withOpacity(0.08),
+                    color: _tokens.primary.withOpacity(0.08),
                     borderRadius: BorderRadius.circular(16),
                   ),
 
@@ -317,9 +319,9 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
                         CrossAxisAlignment.start,
 
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.security_rounded,
-                        color: WarnaDesaPay.primary,
+                        color: _tokens.primary,
                         size: 26,
                       ),
 
@@ -330,10 +332,10 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
                           _hasPin
                               ? "PIN transaksi digunakan untuk mengamankan transaksi PPOB Anda. Jangan berikan PIN kepada siapa pun."
                               : "Buat PIN transaksi 6 digit untuk mengamankan transaksi PPOB Anda.",
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             height: 1.5,
-                            color: WarnaDesaPay.textSub,
+                            color: _tokens.textSub,
                           ),
                         ),
                       ),
@@ -410,9 +412,9 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
                     style:
                         ElevatedButton.styleFrom(
                       backgroundColor:
-                          WarnaDesaPay.primary,
+                          _tokens.primary,
                       foregroundColor:
-                          Colors.white,
+                          Theme.of(context).colorScheme.onPrimary,
                       elevation: 0,
 
                       shape:
@@ -429,7 +431,7 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
                             child:
                                 CircularProgressIndicator(
                               strokeWidth: 2.5,
-                              color: Colors.white,
+                              color: Theme.of(context).colorScheme.onPrimary,
                             ),
                           )
                         : Text(
@@ -437,7 +439,7 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
                                 ? "UBAH PIN TRANSAKSI"
                                 : "BUAT PIN TRANSAKSI",
                             style:
-                                const TextStyle(
+                                TextStyle(
                               fontWeight:
                                   FontWeight.bold,
                               fontSize: 13,
@@ -457,16 +459,16 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
                       const EdgeInsets.all(14),
 
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onPrimary,
                     borderRadius:
                         BorderRadius.circular(14),
                     border: Border.all(
                       color:
-                          WarnaDesaPay.lightField,
+                          _tokens.field,
                     ),
                   ),
 
-                  child: const Row(
+                  child: Row(
                     crossAxisAlignment:
                         CrossAxisAlignment.start,
 
@@ -486,7 +488,7 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
                             fontSize: 11,
                             height: 1.5,
                             color:
-                                WarnaDesaPay.textSub,
+                                _tokens.textSub,
                           ),
                         ),
                       ),
