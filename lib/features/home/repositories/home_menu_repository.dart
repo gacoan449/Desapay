@@ -15,7 +15,7 @@ class HomeMenuRepository {
       for (final document in snapshot.docs) {
         try {
           final menu = HomeMenu.fromMap(document.data(), documentId: document.id);
-          if (menu.enabled) menus.add(menu);
+          if (menu.enabled && menu.isAvailableAt(DateTime.now())) menus.add(menu);
         } on FormatException catch (error) {
           debugPrint('Konfigurasi home_menus diabaikan: $error');
         }
