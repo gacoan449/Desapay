@@ -55,4 +55,10 @@ class HomeLayoutRepository {
       }
     }
   }
+  Future<void> refresh() async {
+    await _firestore.collection('app_config').doc('home_layout').get(
+      const GetOptions(source: Source.server),
+    );
+  }
+
 }
