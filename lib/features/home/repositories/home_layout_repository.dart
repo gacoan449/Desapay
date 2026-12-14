@@ -17,6 +17,12 @@ class HomeLayoutRepository {
   final SharedPreferences? _preferences;
   static const _cacheKey = 'desapay.home_layout.v1';
 
+  HomeLayout _usableLayout(Map<String, dynamic> data) {
+    final parsed = HomeLayout.fromMap(data);
+    // Dokumen kosong/rusak tidak boleh mengosongkan beranda pengguna.
+    return parsed.blocks.isEmpty ? HomeLayout.defaultLayout() : parsed;
+  }
+
   Stream<HomeLayout> watchLayout() async* {
     var preferences = _preferences;
     var hasUsableLayout = false;
@@ -26,7 +32,7 @@ class HomeLayoutRepository {
       if (cached != null && cached.isNotEmpty) {
         final decoded = jsonDecode(cached);
         if (decoded is Map<String, dynamic>) {
-          final cachedLayout = HomeLayout.fromMap(decoded);
+          final cachedLayout = _usableLayout(decoded);
           yield cachedLayout;
           hasUsableLayout = true;
         }
@@ -41,7 +47,7 @@ class HomeLayoutRepository {
           .doc('home_layout')
           .snapshots()) {
         final layout = document.exists
-            ? HomeLayout.fromMap(document.data() ?? const <String, dynamic>{})
+            ? _usableLayout(document.data() ?? const <String, dynamic>{})
             : HomeLayout.defaultLayout();
         yield layout;
         hasUsableLayout = true;
