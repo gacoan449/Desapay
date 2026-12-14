@@ -69,7 +69,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _homeMenus = _homeMenuRepository.watchMenus();
     _homeBanners = _homeBannerRepository.watchBanners();
-    _homeLayout = _homeLayoutRepository.watchLayout();
+    _homeLayout = _homeLayoutRepository.watchLayout().asBroadcastStream();
   }
 
   @override
