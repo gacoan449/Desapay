@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -10,6 +8,8 @@ import '../../config/app_tokens.dart';
 import '../../services/saldo_service.dart';
 import '../../features/home/repositories/home_menu_repository.dart';
 import '../../features/home/widgets/home_menu_grid.dart';
+import '../../features/home/repositories/home_banner_repository.dart';
+import '../../features/home/widgets/home_banner_carousel.dart';
 
 // ============================================================
 // SCREEN MODULER
@@ -39,17 +39,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   final ISaldoService _saldoService = SaldoService();
   final HomeMenuRepository _homeMenuRepository = HomeMenuRepository();
+  final HomeBannerRepository _homeBannerRepository = HomeBannerRepository();
 
   final FirebaseFirestore _db =
       FirebaseFirestore.instance;
 
   bool _isSaldoHidden = false;
-
-  late PageController _pageController;
-
-  int _currentBannerIndex = 0;
-
-  Timer? _bannerTimer;
 
   // ============================================================
   // USER LOGIN TERKINI
@@ -62,79 +57,16 @@ class _HomeScreenState extends State<HomeScreen> {
       FirebaseAuth.instance.currentUser;
 
   // ============================================================
-  // BANNER UTAMA
-  // ============================================================
-  final List<_BannerData> _promoBanners = const [
-    _BannerData(
-      image:
-          'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=1200&q=85',
-      badge: 'DESAPAY',
-      title: 'Semua kebutuhan digital',
-      subtitle:
-          'Praktis, cepat, dan langsung dari aplikasi.',
-    ),
-    _BannerData(
-      image:
-          'https://images.unsplash.com/photo-1556740749-887f6717d7e4?w=1200&q=85',
-      badge: 'TRANSAKSI CEPAT',
-      title: 'Pulsa & paket data',
-      subtitle:
-          'Pilih layanan favoritmu tanpa ribet.',
-    ),
-    _BannerData(
-      image:
-          'https://images.unsplash.com/photo-1556740738-b6a63e27c4df?w=1200&q=85',
-      badge: 'HEMAT',
-      title: 'Bayar tagihan lebih mudah',
-      subtitle:
-          'PLN, internet, BPJS, PDAM dan lainnya.',
-    ),
-  ];
-
-  // ============================================================
   // INIT
   // ============================================================
   @override
   void initState() {
     super.initState();
 
-    _pageController = PageController(
-      initialPage: 0,
-      viewportFraction: 0.94,
-    );
-
-    _startBannerAnimation();
-  }
-
-  void _startBannerAnimation() {
-    _bannerTimer = Timer.periodic(
-      const Duration(seconds: 4),
-      (timer) {
-        if (!mounted) return;
-        if (!_pageController.hasClients) return;
-        if (_promoBanners.isEmpty) return;
-
-        if (_currentBannerIndex <
-            _promoBanners.length - 1) {
-          _currentBannerIndex++;
-        } else {
-          _currentBannerIndex = 0;
-        }
-
-        _pageController.animateToPage(
-          _currentBannerIndex,
-          duration:
-              const Duration(milliseconds: 650),
-          curve: Curves.easeOutCubic,
-        );
-      },
-    );
   }
 
   @override
   void dispose() {
-    _bannerTimer?.cancel();
-    _pageController.dispose();
     super.dispose();
   }
 
@@ -789,314 +721,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
 
                     // ==================================================
-                    // BANNER PROMO
+                    // BANNER PROMO — LIVE CONFIG WITH VISUAL FALLBACK
                     // ==================================================
-                    SizedBox(
-                      height: 168,
-                      child:
-                          PageView.builder(
-                        controller:
-                            _pageController,
-                        itemCount:
-                            _promoBanners
-                                .length,
-                        onPageChanged:
-                            (index) {
-                          if (!mounted) {
-                            return;
-                          }
-
-                          setState(() {
-                            _currentBannerIndex =
-                                index;
-                          });
-                        },
-                        itemBuilder:
-                            (
-                          context,
-                          index,
-                        ) {
-                          final banner =
-                              _promoBanners[
-                                  index];
-
-                          return CustomBounce(
-                            onTap:
-                                () {},
-                            child:
-                                Container(
-                              margin:
-                                  const EdgeInsets
-                                      .symmetric(
-                                horizontal:
-                                    5,
-                              ),
-                              decoration:
-                                  BoxDecoration(
-                                borderRadius:
-                                    BorderRadius
-                                        .circular(
-                                  22,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color:
-                                        _tokens.shadow
-                                            .withOpacity(
-                                      0.15,
-                                    ),
-                                    blurRadius:
-                                        18,
-                                    offset:
-                                        const Offset(
-                                      0,
-                                      9,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              child:
-                                  ClipRRect(
-                                borderRadius:
-                                    BorderRadius
-                                        .circular(
-                                  22,
-                                ),
-                                child:
-                                    Stack(
-                                  fit: StackFit
-                                      .expand,
-                                  children: [
-                                    Image.network(
-                                      banner.image,
-                                      fit: BoxFit
-                                          .cover,
-                                      errorBuilder:
-                                          (
-                                        _,
-                                        __,
-                                        ___,
-                                      ) {
-                                        return Container(
-                                          decoration:
-                                              BoxDecoration(
-                                            gradient:
-                                                LinearGradient(
-                                              colors: [
-                                                Color(
-                                                  0xFF1D4ED8,
-                                                ),
-                                                Color(
-                                                  0xFF0F766E,
-                                                ),
-                                              ],
-                                              begin:
-                                                  Alignment
-                                                      .topLeft,
-                                              end:
-                                                  Alignment
-                                                      .bottomRight,
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-
-                                    Container(
-                                      decoration:
-                                          BoxDecoration(
-                                        gradient:
-                                            LinearGradient(
-                                          colors: [
-                                            Colors
-                                                .black54,
-                                            Colors
-                                                .transparent,
-                                            Colors
-                                                .black26,
-                                          ],
-                                          begin:
-                                              Alignment
-                                                  .centerLeft,
-                                          end:
-                                              Alignment
-                                                  .centerRight,
-                                        ),
-                                      ),
-                                    ),
-
-                                    Positioned(
-                                      left: 18,
-                                      top: 18,
-                                      child:
-                                          Container(
-                                        padding:
-                                            const EdgeInsets
-                                                .symmetric(
-                                          horizontal:
-                                              10,
-                                          vertical:
-                                              5,
-                                        ),
-                                        decoration:
-                                            BoxDecoration(
-                                          color: Colors
-                                              .white
-                                              .withOpacity(
-                                            0.18,
-                                          ),
-                                          borderRadius:
-                                              BorderRadius
-                                                  .circular(
-                                            30,
-                                          ),
-                                          border:
-                                              Border.all(
-                                            color: Colors
-                                                .white
-                                                .withOpacity(
-                                              0.20,
-                                            ),
-                                          ),
-                                        ),
-                                        child:
-                                            Text(
-                                          banner.badge,
-                                          style:
-                                              TextStyle(
-                                            color: Colors
-                                                .white,
-                                            fontSize:
-                                                9,
-                                            fontWeight:
-                                                FontWeight
-                                                    .w900,
-                                            letterSpacing:
-                                                0.8,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-
-                                    Positioned(
-                                      left: 18,
-                                      right: 20,
-                                      bottom: 17,
-                                      child:
-                                          Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment
-                                                .start,
-                                        children: [
-                                          Text(
-                                            banner.title,
-                                            maxLines:
-                                                1,
-                                            overflow:
-                                                TextOverflow
-                                                    .ellipsis,
-                                            style:
-                                                TextStyle(
-                                              color:
-                                                  Colors.white,
-                                              fontSize:
-                                                  19,
-                                              fontWeight:
-                                                  FontWeight
-                                                      .w900,
-                                            ),
-                                          ),
-                                          const SizedBox(
-                                            height:
-                                                4,
-                                          ),
-                                          Text(
-                                            banner.subtitle,
-                                            maxLines:
-                                                2,
-                                            overflow:
-                                                TextOverflow
-                                                    .ellipsis,
-                                            style:
-                                                TextStyle(
-                                              color:
-                                                  Colors.white70,
-                                              fontSize:
-                                                  11,
-                                              fontWeight:
-                                                  FontWeight
-                                                      .w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+                    HomeBannerCarousel(
+                      banners: _homeBannerRepository.watchBanners(),
                     ),
 
-                    const SizedBox(
-                      height: 10,
-                    ),
-
-                    // ==================================================
-                    // INDICATOR
-                    // ==================================================
-                    Row(
-                      mainAxisAlignment:
-                          MainAxisAlignment
-                              .center,
-                      children:
-                          List.generate(
-                        _promoBanners
-                            .length,
-                        (index) {
-                          final bool active =
-                              index ==
-                                  _currentBannerIndex;
-
-                          return AnimatedContainer(
-                            duration:
-                                const Duration(
-                              milliseconds:
-                                  250,
-                            ),
-                            width:
-                                active ? 20 : 6,
-                            height: 5,
-                            margin:
-                                const EdgeInsets
-                                    .symmetric(
-                              horizontal:
-                                  2,
-                            ),
-                            decoration:
-                                BoxDecoration(
-                              color: active
-                                  ? _tokens.primary
-                                  : _tokens.primary
-                                      .withOpacity(
-                                    0.22,
-                                  ),
-                              borderRadius:
-                                  BorderRadius
-                                      .circular(
-                                10,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-
-                    const SizedBox(
-                      height: 22,
-                    ),
+                    const SizedBox(height: 22),
 
                     // ==================================================
                     // HEADER MENU
