@@ -262,7 +262,6 @@ class _DesaPayHomeState extends State<DesaPayHome> {
       final String role =
           (data['role'] ?? '').toString().trim().toLowerCase();
 
-      debugPrint('DesaPay role check: uid=$uid role=$role');
 
       if (role == 'admin') {
         return const _AccountDestination.admin();
