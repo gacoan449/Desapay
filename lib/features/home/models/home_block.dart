@@ -56,6 +56,17 @@ class HomeBlock {
     );
   }
 
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'type': type,
+        'enabled': enabled,
+        'order': order,
+        'config': config,
+        if (audience != null) 'audience': audience,
+        if (startAt != null) 'startAt': startAt!.toIso8601String(),
+        if (endAt != null) 'endAt': endAt!.toIso8601String(),
+      };
+
   /// Memastikan blok aktif dan berada dalam rentang jadwal tayang.
   bool isAvailableAt(DateTime now) {
     if (!enabled) return false;
@@ -155,6 +166,11 @@ class HomeLayout {
           HomeBlock(id: 'promo-strip', type: 'promo_strip', enabled: true, order: 100, config: {}),
         ],
       );
+
+  Map<String, dynamic> toMap() => {
+        'version': version,
+        'live': {'blocks': blocks.map((block) => block.toMap()).toList()},
+      };
 
   factory HomeLayout.fromMap(Map<String, dynamic> data) {
     final rawLive = data['live'];
