@@ -15,7 +15,7 @@ class HomeBannerRepository {
       for (final document in snapshot.docs) {
         try {
           final banner = HomeBanner.fromMap(document.data(), documentId: document.id);
-          if (banner.enabled) items.add(banner);
+          if (banner.isAvailableAt(DateTime.now())) items.add(banner);
         } on FormatException catch (error) {
           debugPrint('Banner tidak valid diabaikan: $error');
         }
