@@ -92,8 +92,8 @@ class MetodePembayaranScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Text(
               "Pilih Channel Pembayaran",
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: tokens.textMain),
@@ -192,8 +192,8 @@ class MetodePembayaranScreen extends StatelessWidget {
                             channel.name,
                             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: tokens.textMain),
                           ),
-                          subtitle: const Padding(
-                            padding: EdgeInsets.only(top: 4),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
                             child: Text(
                               "Verifikasi otomatis instan",
                               style: TextStyle(color: tokens.textSub, fontSize: 11, fontWeight: FontWeight.w500),
