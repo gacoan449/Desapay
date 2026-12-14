@@ -19,7 +19,7 @@ class BannerPromo extends StatelessWidget {
         boxShadow: tokens.shadowCard,
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
         child: Stack(
           children: [
             // =========================================================================
