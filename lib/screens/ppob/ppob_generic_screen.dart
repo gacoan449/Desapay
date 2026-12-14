@@ -1974,12 +1974,10 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     decoration:
                         BoxDecoration(
                       color: isSelected
-                          ? WarnaDesaPay
-                              .primary
+                          ? _tokens.primary
                               .withOpacity(
                                   0.12)
-                          : WarnaDesaPay
-                              .lightField,
+                          : _tokens.field,
                       borderRadius:
                           BorderRadius
                               .circular(9),
@@ -2032,10 +2030,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   fontWeight:
                       FontWeight.w900,
                   color: isSelected
-                      ? WarnaDesaPay
-                          .primary
-                      : WarnaDesaPay
-                          .textMain,
+                      ? _tokens.primary
+                      : _tokens.textMain,
                 ),
               ),
               const Spacer(),
@@ -2061,10 +2057,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   fontWeight:
                       FontWeight.w900,
                   color: isSelected
-                      ? WarnaDesaPay
-                          .primary
-                      : WarnaDesaPay
-                          .textMain,
+                      ? _tokens.primary
+                      : _tokens.textMain,
                 ),
               ),
             ],
@@ -2132,8 +2126,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                       style: TextStyle(
                         fontSize: 10,
                         color:
-                            WarnaDesaPay
-                                .textSub,
+                            _tokens.textSub,
                         fontWeight:
                             FontWeight.w600,
                       ),
@@ -2145,8 +2138,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                           TextStyle(
                         fontSize: 17,
                         color:
-                            WarnaDesaPay
-                                .primary,
+                            _tokens.primary,
                         fontWeight:
                             FontWeight.w900,
                       ),
