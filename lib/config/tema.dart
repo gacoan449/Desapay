@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'app_tokens.dart';
-import 'warna.dart';
 
 /// Tema global DesaPay. Warna brand hanya bersumber dari WarnaDesaPay.
 class TemaDesaPay {
