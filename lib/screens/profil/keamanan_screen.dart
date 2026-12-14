@@ -181,7 +181,7 @@ class _KeamananScreenState extends State<KeamananScreen> {
                     ),
                   ),
 
-                  subtitle: const Text(
+                  subtitle: Text(
                     "6 digit angka rahasia",
                     style: TextStyle(
                       fontSize: 12,
@@ -223,7 +223,7 @@ class _KeamananScreenState extends State<KeamananScreen> {
                     ),
                   ),
 
-                  subtitle: const Text(
+                  subtitle: Text(
                     "Untuk login ke aplikasi",
                     style: TextStyle(
                       fontSize: 12,
@@ -282,7 +282,7 @@ class _KeamananScreenState extends State<KeamananScreen> {
                     ),
                   ),
 
-                  subtitle: const Text(
+                  subtitle: Text(
                     "Gunakan Sidik Jari / Face ID",
                     style: TextStyle(
                       fontSize: 12,
