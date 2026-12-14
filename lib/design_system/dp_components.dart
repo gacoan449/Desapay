@@ -72,7 +72,7 @@ class DpCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = _tokens(context);
     return Card(color: t.surface, margin: margin ?? EdgeInsets.zero,
-      elevation: 0, shape: RoundedRectangleBorder(
+      elevation: elevated ? 2 : 0, shadowColor: t.shadow, shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(t.radiusCard),
         side: BorderSide(color: t.border.withValues(alpha: .65))),
       child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(t.radiusCard),
@@ -151,7 +151,7 @@ class DpBottomSheet {
 /// Tampilan kosong dengan ikon, deskripsi, dan aksi opsional.
 class DpEmptyState extends StatelessWidget {
   const DpEmptyState({super.key, required this.title, this.description,
-    this.icon = Icons.inbox_outlined, this.action});
+    this.icon = Icons.inbox_outlinedd, this.action});
   final String title;
   final String? description;
   final IconData icon;
