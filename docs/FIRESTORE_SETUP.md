@@ -22,13 +22,11 @@ Buat dokumen `theme` di collection `app_config`, lalu tambahkan field berikut:
       "primary": "#0A55D6",
       "secondary": "#00C4FF"
     }
-  },
-  "updatedAt": "<Firestore Timestamp>",
-  "updatedBy": "<UID admin>"
+  }
 }
 ```
 
-Di Firebase Console, pilih tipe data `boolean` untuk enabled, `number` untuk version, `map` untuk live dan tokens, serta `string` untuk nilai warna. `updatedAt` sebaiknya memakai tipe Timestamp (pilih tanggal/waktu aktual di Console); `updatedBy` adalah UID admin yang melakukan perubahan. Dua field audit tersebut bersifat dokumentasi dan tidak dibaca oleh aplikasi.
+Di Firebase Console, pilih tipe data `boolean` untuk enabled, `number` untuk version, `map` untuk live dan tokens, serta `string` untuk nilai warna. Jika menambahkan metadata audit, gunakan tipe Timestamp untuk `updatedAt` dan string UID untuk `updatedBy`; keduanya opsional dan tidak dibaca oleh aplikasi.
 
 ### Nilai yang didukung aplikasi
 - `live.tokens.primary`: warna utama, string HEX `#RRGGBB` atau `#AARRGGBB`.
