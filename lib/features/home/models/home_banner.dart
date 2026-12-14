@@ -1,14 +1,22 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 class HomeBanner {
   const HomeBanner({
     required this.id, required this.imageUrl, required this.badge,
     required this.title, required this.subtitle, required this.order,
-    this.target, this.enabled = true,
+    this.target, this.enabled = true, this.startAt, this.endAt,
   });
 
   final String id, imageUrl, badge, title, subtitle;
   final int order;
   final String? target;
   final bool enabled;
+  final DateTime? startAt;
+  final DateTime? endAt;
+
+  bool isAvailableAt(DateTime now) =>
+      enabled && (startAt == null || !now.isBefore(startAt!)) &&
+      (endAt == null || !now.isAfter(endAt!));
 
   factory HomeBanner.fromMap(Map<String, dynamic> data, {String? documentId}) {
     final id = (data['id'] is String ? data['id'] as String : documentId)?.trim();
@@ -27,7 +35,15 @@ class HomeBanner {
       order: data['order'] is num ? (data['order'] as num).toInt() : 0,
       target: data['target'] is String ? data['target'] as String : null,
       enabled: data['enabled'] is bool ? data['enabled'] as bool : true,
+      startAt: _parseSchedule(data['startAt']),
+      endAt: _parseSchedule(data['endAt']),
     );
+  }
+  static DateTime? _parseSchedule(Object? value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value);
+    return null;
   }
 }
 
