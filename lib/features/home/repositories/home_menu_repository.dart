@@ -24,7 +24,7 @@ class HomeMenuRepository {
         final order = a.order.compareTo(b.order);
         return order != 0 ? order : a.id.compareTo(b.id);
       });
-      return menus.isEmpty ? HomeMenuDefaults.build() : menus;
+      return snapshot.docs.isEmpty ? HomeMenuDefaults.build() : menus;
     }).handleError((Object error) {
       debugPrint('Gagal memuat home_menus; gunakan daftar default: $error');
     });
