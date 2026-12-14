@@ -151,7 +151,7 @@ class DpBottomSheet {
 /// Tampilan kosong dengan ikon, deskripsi, dan aksi opsional.
 class DpEmptyState extends StatelessWidget {
   const DpEmptyState({super.key, required this.title, this.description,
-    this.icon = Icons.inbox_outlinedd, this.action});
+    this.icon = Icons.inbox_outlined, this.action});
   final String title;
   final String? description;
   final IconData icon;
