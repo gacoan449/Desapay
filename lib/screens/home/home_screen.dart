@@ -711,313 +711,283 @@ class _HomeScreenState extends State<HomeScreen> {
                     // ==================================================
                     // KONTEN BERANDA — DIATUR OLEH MESIN LEGO F2
                     // ==================================================
+                    // Satu renderer agar urutan seluruh blok konten mengikuti konfigurasi Firestore.
                     HomeLayoutView(
                       layout: _homeLayout,
                       registry: HomeBlockRegistry.withDefaults(
                         builders: {
                           'banner_carousel': (_, __) => Column(
-                                children: [
-                                  HomeBannerCarousel(banners: _homeBanners),
-                                  const SizedBox(height: 22),
-                                ],
-                              ),
+                                                          children: [
+                                                            HomeBannerCarousel(banners: _homeBanners),
+                                                            const SizedBox(height: 22),
+                                                          ],
+                                                        ),
                           'menu_grid': (context, block) => Column(
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                'Layanan DesaPay',
-                                                style: TextStyle(
-                                                  fontSize: 17,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: _tokens.textMain,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 3),
-                                              Text(
-                                                'Semua kebutuhan dalam satu aplikasi',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  color: _tokens.textSub,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        CustomBounce(
-                                          onTap: () {
-                                            Navigator.push(
-                                              context,
-                                              MaterialPageRoute(
-                                                builder: (_) => const SemuaLayananScreen(),
-                                              ),
-                                            );
-                                          },
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 7,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: _tokens.primary.withOpacity(0.08),
-                                              borderRadius: BorderRadius.circular(10),
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Text(
-                                                  'Lihat semua',
-                                                  style: TextStyle(
-                                                    color: _tokens.primary,
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w800,
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Icon(
-                                                  Icons.arrow_forward_ios_rounded,
-                                                  size: 10,
-                                                  color: _tokens.primary,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Container(
-                                    margin: const EdgeInsets.symmetric(horizontal: 20),
-                                    padding: const EdgeInsets.all(14),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(22),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withOpacity(0.035),
-                                          blurRadius: 20,
-                                          offset: const Offset(0, 8),
-                                        ),
-                                      ],
-                                    ),
-                                    child: HomeMenuGrid(menus: _homeMenus),
-                                  ),
-                                  const SizedBox(height: 18),
-                                ],
-                              ),
-                        },
-                      ),
-                      isNewUser: false,
-                      isKycPending: false,
-                      memberLevel: 'regular',
-                    ),
-
-                    // ==================================================
-                    // PENGUMUMAN REALTIME
-                    // ==================================================
-                    HomeLayoutView(
-                      layout: _homeLayout,
-                      registry: HomeBlockRegistry.withDefaults(
-                        builders: {
+                                                          children: [
+                                                            Padding(
+                                                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                                                              child: Row(
+                                                                children: [
+                                                                  Expanded(
+                                                                    child: Column(
+                                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                                      children: [
+                                                                        Text(
+                                                                          'Layanan DesaPay',
+                                                                          style: TextStyle(
+                                                                            fontSize: 17,
+                                                                            fontWeight: FontWeight.w900,
+                                                                            color: _tokens.textMain,
+                                                                          ),
+                                                                        ),
+                                                                        const SizedBox(height: 3),
+                                                                        Text(
+                                                                          'Semua kebutuhan dalam satu aplikasi',
+                                                                          style: TextStyle(
+                                                                            fontSize: 10,
+                                                                            color: _tokens.textSub,
+                                                                            fontWeight: FontWeight.w500,
+                                                                          ),
+                                                                        ),
+                                                                      ],
+                                                                    ),
+                                                                  ),
+                                                                  CustomBounce(
+                                                                    onTap: () {
+                                                                      Navigator.push(
+                                                                        context,
+                                                                        MaterialPageRoute(
+                                                                          builder: (_) => const SemuaLayananScreen(),
+                                                                        ),
+                                                                      );
+                                                                    },
+                                                                    child: Container(
+                                                                      padding: const EdgeInsets.symmetric(
+                                                                        horizontal: 10,
+                                                                        vertical: 7,
+                                                                      ),
+                                                                      decoration: BoxDecoration(
+                                                                        color: _tokens.primary.withOpacity(0.08),
+                                                                        borderRadius: BorderRadius.circular(10),
+                                                                      ),
+                                                                      child: Row(
+                                                                        children: [
+                                                                          Text(
+                                                                            'Lihat semua',
+                                                                            style: TextStyle(
+                                                                              color: _tokens.primary,
+                                                                              fontSize: 10,
+                                                                              fontWeight: FontWeight.w800,
+                                                                            ),
+                                                                          ),
+                                                                          const SizedBox(width: 4),
+                                                                          Icon(
+                                                                            Icons.arrow_forward_ios_rounded,
+                                                                            size: 10,
+                                                                            color: _tokens.primary,
+                                                                          ),
+                                                                        ],
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                            const SizedBox(height: 16),
+                                                            Container(
+                                                              margin: const EdgeInsets.symmetric(horizontal: 20),
+                                                              padding: const EdgeInsets.all(14),
+                                                              decoration: BoxDecoration(
+                                                                color: Colors.white,
+                                                                borderRadius: BorderRadius.circular(22),
+                                                                boxShadow: [
+                                                                  BoxShadow(
+                                                                    color: Colors.black.withOpacity(0.035),
+                                                                    blurRadius: 20,
+                                                                    offset: const Offset(0, 8),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                              child: HomeMenuGrid(menus: _homeMenus),
+                                                            ),
+                                                            const SizedBox(height: 18),
+                                                          ],
+                                                        ),
                           'announcement': (_, __) => Container(
-                                margin: const EdgeInsets.symmetric(horizontal: 20),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 13,
-                                  vertical: 11,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(15),
-                                  border: Border.all(color: _tokens.field),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 34,
-                                      height: 34,
-                                      decoration: BoxDecoration(
-                                        color: _tokens.primary.withOpacity(0.08),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Icon(
-                                        Icons.campaign_rounded,
-                                        color: _tokens.primary,
-                                        size: 19,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: StreamBuilder<QuerySnapshot>(
-                                        stream: _db
-                                            .collection('announcements')
-                                            .orderBy('timestamp', descending: true)
-                                            .limit(1)
-                                            .snapshots(),
-                                        builder: (context, snapshot) {
-                                          var textBerjalan =
-                                              'Selamat datang di DesaPay • Transaksi cepat dan aman.';
-                                          if (snapshot.hasData &&
-                                              snapshot.data!.docs.isNotEmpty) {
-                                            final raw = snapshot.data!.docs.first.data();
-                                            if (raw is Map<String, dynamic>) {
-                                              final pesan = raw['pesan'];
-                                              if (pesan is String &&
-                                                  pesan.trim().isNotEmpty) {
-                                                textBerjalan = pesan.trim();
-                                              }
-                                            }
-                                          }
-                                          return Text(
-                                            textBerjalan,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600,
-                                              color: _tokens.textMain,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                        },
-                      ),
-                      isNewUser: false,
-                      isKycPending: false,
-                      memberLevel: 'regular',
-                    ),
-
-                    const SizedBox(
-                      height: 25,
-                    ),
-
-                    // ==================================================
-                    // PROMO & KEUNGGULAN — BLOK LEGO DINAMIS
-                    // ==================================================
-                    HomeLayoutView(
-                      layout: _homeLayout,
-                      registry: HomeBlockRegistry.withDefaults(
-                        builders: {
+                                                          margin: const EdgeInsets.symmetric(horizontal: 20),
+                                                          padding: const EdgeInsets.symmetric(
+                                                            horizontal: 13,
+                                                            vertical: 11,
+                                                          ),
+                                                          decoration: BoxDecoration(
+                                                            color: Colors.white,
+                                                            borderRadius: BorderRadius.circular(15),
+                                                            border: Border.all(color: _tokens.field),
+                                                          ),
+                                                          child: Row(
+                                                            children: [
+                                                              Container(
+                                                                width: 34,
+                                                                height: 34,
+                                                                decoration: BoxDecoration(
+                                                                  color: _tokens.primary.withOpacity(0.08),
+                                                                  borderRadius: BorderRadius.circular(10),
+                                                                ),
+                                                                child: Icon(
+                                                                  Icons.campaign_rounded,
+                                                                  color: _tokens.primary,
+                                                                  size: 19,
+                                                                ),
+                                                              ),
+                                                              const SizedBox(width: 10),
+                                                              Expanded(
+                                                                child: StreamBuilder<QuerySnapshot>(
+                                                                  stream: _db
+                                                                      .collection('announcements')
+                                                                      .orderBy('timestamp', descending: true)
+                                                                      .limit(1)
+                                                                      .snapshots(),
+                                                                  builder: (context, snapshot) {
+                                                                    var textBerjalan =
+                                                                        'Selamat datang di DesaPay • Transaksi cepat dan aman.';
+                                                                    if (snapshot.hasData &&
+                                                                        snapshot.data!.docs.isNotEmpty) {
+                                                                      final raw = snapshot.data!.docs.first.data();
+                                                                      if (raw is Map<String, dynamic>) {
+                                                                        final pesan = raw['pesan'];
+                                                                        if (pesan is String &&
+                                                                            pesan.trim().isNotEmpty) {
+                                                                          textBerjalan = pesan.trim();
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                    return Text(
+                                                                      textBerjalan,
+                                                                      maxLines: 1,
+                                                                      overflow: TextOverflow.ellipsis,
+                                                                      style: TextStyle(
+                                                                        fontSize: 11,
+                                                                        fontWeight: FontWeight.w600,
+                                                                        color: _tokens.textMain,
+                                                                      ),
+                                                                    );
+                                                                  },
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
                           'promo_cards': (_, __) => Column(
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                'Promo & Keuntungan',
-                                                style: TextStyle(
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: _tokens.textMain,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 3),
-                                              Text(
-                                                'Penawaran pilihan untuk transaksi harianmu',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.w500,
-                                                  color: _tokens.textSub,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 13),
-                                  SizedBox(
-                                    height: 142,
-                                    child: ListView(
-                                      scrollDirection: Axis.horizontal,
-                                      padding: const EdgeInsets.only(left: 20, right: 8),
-                                      physics: const BouncingScrollPhysics(),
-                                      children: [
-                                        _modernPromoCard(
-                                          width: 250,
-                                          title: 'Pulsa & Data',
-                                          subtitle: 'Transaksi kapan saja tanpa ribet',
-                                          smallText: 'DESAPAY • CEPAT',
-                                          icon: Icons.phone_android_rounded,
-                                          startColor: const Color(0xFF2563EB),
-                                          endColor: const Color(0xFF4F46E5),
-                                        ),
-                                        _modernPromoCard(
-                                          width: 250,
-                                          title: 'Bayar Tagihan',
-                                          subtitle: 'PLN, internet, air, BPJS & lainnya',
-                                          smallText: 'SEMUA DALAM SATU APP',
-                                          icon: Icons.receipt_long_rounded,
-                                          startColor: const Color(0xFF0F766E),
-                                          endColor: const Color(0xFF0891B2),
-                                        ),
-                                        _modernPromoCard(
-                                          width: 250,
-                                          title: 'Top Up Digital',
-                                          subtitle: 'Game, e-wallet dan voucher digital',
-                                          smallText: 'PRAKTIS & AMAN',
-                                          icon: Icons.account_balance_wallet_rounded,
-                                          startColor: const Color(0xFF7C3AED),
-                                          endColor: const Color(0xFFDB2777),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 28),
-                                ],
-                              ),
+                                                          children: [
+                                                            Padding(
+                                                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                                                              child: Row(
+                                                                children: [
+                                                                  Expanded(
+                                                                    child: Column(
+                                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                                      children: [
+                                                                        Text(
+                                                                          'Promo & Keuntungan',
+                                                                          style: TextStyle(
+                                                                            fontSize: 16,
+                                                                            fontWeight: FontWeight.w900,
+                                                                            color: _tokens.textMain,
+                                                                          ),
+                                                                        ),
+                                                                        const SizedBox(height: 3),
+                                                                        Text(
+                                                                          'Penawaran pilihan untuk transaksi harianmu',
+                                                                          style: TextStyle(
+                                                                            fontSize: 10,
+                                                                            fontWeight: FontWeight.w500,
+                                                                            color: _tokens.textSub,
+                                                                          ),
+                                                                        ),
+                                                                      ],
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                            const SizedBox(height: 13),
+                                                            SizedBox(
+                                                              height: 142,
+                                                              child: ListView(
+                                                                scrollDirection: Axis.horizontal,
+                                                                padding: const EdgeInsets.only(left: 20, right: 8),
+                                                                physics: const BouncingScrollPhysics(),
+                                                                children: [
+                                                                  _modernPromoCard(
+                                                                    width: 250,
+                                                                    title: 'Pulsa & Data',
+                                                                    subtitle: 'Transaksi kapan saja tanpa ribet',
+                                                                    smallText: 'DESAPAY • CEPAT',
+                                                                    icon: Icons.phone_android_rounded,
+                                                                    startColor: const Color(0xFF2563EB),
+                                                                    endColor: const Color(0xFF4F46E5),
+                                                                  ),
+                                                                  _modernPromoCard(
+                                                                    width: 250,
+                                                                    title: 'Bayar Tagihan',
+                                                                    subtitle: 'PLN, internet, air, BPJS & lainnya',
+                                                                    smallText: 'SEMUA DALAM SATU APP',
+                                                                    icon: Icons.receipt_long_rounded,
+                                                                    startColor: const Color(0xFF0F766E),
+                                                                    endColor: const Color(0xFF0891B2),
+                                                                  ),
+                                                                  _modernPromoCard(
+                                                                    width: 250,
+                                                                    title: 'Top Up Digital',
+                                                                    subtitle: 'Game, e-wallet dan voucher digital',
+                                                                    smallText: 'PRAKTIS & AMAN',
+                                                                    icon: Icons.account_balance_wallet_rounded,
+                                                                    startColor: const Color(0xFF7C3AED),
+                                                                    endColor: const Color(0xFFDB2777),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                            const SizedBox(height: 28),
+                                                          ],
+                                                        ),
                           'service_highlights': (_, __) => Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 20),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: _miniInfoCard(
-                                        icon: Icons.flash_on_rounded,
-                                        title: 'Cepat',
-                                        subtitle: 'Proses praktis',
-                                      ),
-                                    ),
-                                    const SizedBox(width: 9),
-                                    Expanded(
-                                      child: _miniInfoCard(
-                                        icon: Icons.lock_rounded,
-                                        title: 'Aman',
-                                        subtitle: 'Data terlindungi',
-                                      ),
-                                    ),
-                                    const SizedBox(width: 9),
-                                    Expanded(
-                                      child: _miniInfoCard(
-                                        icon: Icons.support_agent_rounded,
-                                        title: 'CS',
-                                        subtitle: 'Siap membantu',
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                                                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                                                          child: Row(
+                                                            children: [
+                                                              Expanded(
+                                                                child: _miniInfoCard(
+                                                                  icon: Icons.flash_on_rounded,
+                                                                  title: 'Cepat',
+                                                                  subtitle: 'Proses praktis',
+                                                                ),
+                                                              ),
+                                                              const SizedBox(width: 9),
+                                                              Expanded(
+                                                                child: _miniInfoCard(
+                                                                  icon: Icons.lock_rounded,
+                                                                  title: 'Aman',
+                                                                  subtitle: 'Data terlindungi',
+                                                                ),
+                                                              ),
+                                                              const SizedBox(width: 9),
+                                                              Expanded(
+                                                                child: _miniInfoCard(
+                                                                  icon: Icons.support_agent_rounded,
+                                                                  title: 'CS',
+                                                                  subtitle: 'Siap membantu',
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        )
                         },
                       ),
                       isNewUser: false,
                       isKycPending: false,
                       memberLevel: 'regular',
                     ),
+
                     const SizedBox(height: 35),
 
                   ],
