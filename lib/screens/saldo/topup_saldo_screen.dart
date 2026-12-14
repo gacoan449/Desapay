@@ -1,11 +1,12 @@
 // lib/screens/saldo/topup_saldo_screen.dart
 
 import 'package:flutter/material.dart';
+
+import '../../config/app_tokens.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 
-import '../../config/warna.dart';
 import '../../services/tripay_service.dart';
 import '../../widgets/menu_item.dart';
 import '../pembayaran/metode_pembayaran_screen.dart';
@@ -19,6 +20,9 @@ class TopupSaldoScreen extends StatefulWidget {
 }
 
 class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   final TextEditingController _nominalController =
       TextEditingController();
 
@@ -200,7 +204,7 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
             Expanded(
               child: Text(
                 pesan,
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 13,
                   color: Colors.white,
@@ -214,7 +218,7 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
           borderRadius: BorderRadius.circular(14),
         ),
         backgroundColor:
-            isError ? WarnaDesaPay.danger : WarnaDesaPay.success,
+            isError ? _tokens.danger : _tokens.success,
       ),
     );
   }
@@ -224,13 +228,13 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
     final bool nominalValid = _currentNominal >= 10000;
 
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
+      backgroundColor: _tokens.background,
       appBar: AppBar(
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: _tokens.primary,
         foregroundColor: Colors.white,
         centerTitle: true,
         elevation: 0,
-        title: const Text(
+        title: Text(
           'Isi Saldo',
           style: TextStyle(
             fontWeight: FontWeight.bold,
@@ -238,7 +242,7 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
           ),
         ),
         leading: IconButton(
-          icon: const Icon(
+          icon: Icon(
             Icons.arrow_back_ios_new_rounded,
             size: 20,
           ),
@@ -270,7 +274,7 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
                         BorderRadius.circular(24),
                     boxShadow: [
                       BoxShadow(
-                        color: WarnaDesaPay.shadow
+                        color: _tokens.shadow
                             .withOpacity(0.04),
                         blurRadius: 14,
                         offset: const Offset(0, 6),
@@ -281,12 +285,12 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
                     crossAxisAlignment:
                         CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Mau isi saldo berapa?',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: WarnaDesaPay.textSub,
+                          color: _tokens.textSub,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -294,12 +298,12 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
                         crossAxisAlignment:
                             CrossAxisAlignment.center,
                         children: [
-                          const Text(
+                          Text(
                             'Rp',
                             style: TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.w900,
-                              color: WarnaDesaPay.textMain,
+                              color: _tokens.textMain,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -316,11 +320,11 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
                                     .digitsOnly,
                                 _CurrencyInputFormatter(),
                               ],
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 36,
                                 fontWeight: FontWeight.w900,
                                 color:
-                                    WarnaDesaPay.textMain,
+                                    _tokens.textMain,
                                 letterSpacing: 1,
                               ),
                               decoration:
@@ -338,11 +342,11 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
                           ),
                         ],
                       ),
-                      const Divider(
+                      Divider(
                         height: 32,
                         thickness: 1.5,
                         color:
-                            WarnaDesaPay.lightField,
+                            _tokens.field,
                       ),
                       const Row(
                         children: [
@@ -367,12 +371,12 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
                   ),
                 ),
                 const SizedBox(height: 32),
-                const Text(
+                Text(
                   'Pilihan Cepat',
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 16,
-                    color: WarnaDesaPay.textMain,
+                    color: _tokens.textMain,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -407,15 +411,15 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: selected
-                              ? WarnaDesaPay.primary
+                              ? _tokens.primary
                                   .withOpacity(0.1)
                               : Colors.white,
                           borderRadius:
                               BorderRadius.circular(16),
                           border: Border.all(
                             color: selected
-                                ? WarnaDesaPay.primary
-                                : WarnaDesaPay.lightField,
+                                ? _tokens.primary
+                                : _tokens.field,
                             width:
                                 selected ? 2 : 1.5,
                           ),
@@ -426,8 +430,8 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
                             fontWeight: FontWeight.w800,
                             fontSize: 15,
                             color: selected
-                                ? WarnaDesaPay.primary
-                                : WarnaDesaPay.textMain,
+                                ? _tokens.primary
+                                : _tokens.textMain,
                           ),
                         ),
                       ),
@@ -455,7 +459,7 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: WarnaDesaPay.shadow
+                    color: _tokens.shadow
                         .withOpacity(0.08),
                     blurRadius: 20,
                     offset: const Offset(0, -5),
@@ -471,7 +475,7 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
                   height: 56,
                   decoration: BoxDecoration(
                     color: nominalValid
-                        ? WarnaDesaPay.primary
+                        ? _tokens.primary
                         : Colors.grey.shade300,
                     borderRadius:
                         BorderRadius.circular(16),
