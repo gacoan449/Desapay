@@ -3,6 +3,7 @@
 // =====================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -10,6 +11,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'config/warna.dart';
 import 'config/tema.dart';
+import 'design_system/dp_component_catalog_screen.dart';
 import 'firebase_options.dart';
 import 'services/hybrid_backend_service.dart';
 
@@ -95,6 +97,9 @@ class DesaPayApp extends StatelessWidget {
       theme: TemaDesaPay.lightTheme,
       darkTheme: TemaDesaPay.darkTheme,
       themeMode: ThemeMode.system,
+      routes: kDebugMode
+          ? {'/debug/design-system': (_) => const DpComponentCatalogScreen()}
+          : const {},
       home: !firebaseReady
           ? FirebaseErrorScreen(
               error: firebaseError ?? 'Unknown Firebase error',
