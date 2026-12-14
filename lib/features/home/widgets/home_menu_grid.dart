@@ -37,6 +37,7 @@ class HomeMenuGrid extends StatelessWidget {
               title: item.title,
               badgeColor: item.badgeColor,
               iconColor: item.iconColor,
+              imageUrl: item.imageUrl,
               onTap: () => HomeDeepLink.open(context, item.target),
             );
           }).toList(growable: false),
