@@ -91,7 +91,7 @@ class SemuaLayananScreen extends StatelessWidget {
         children: [
           Text(
             judul,
-            style: const TextStyle(
+            style: TextStyle(
               fontWeight: FontWeight.w800,
               fontSize: 16,
               color: tokens.textMain,
@@ -141,7 +141,7 @@ class SemuaLayananScreen extends StatelessWidget {
                         textAlign: TextAlign.center,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: tokens.textMain),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: tokens.textMain),
                       ),
                     ],
                   ),
