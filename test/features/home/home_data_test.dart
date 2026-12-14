@@ -24,6 +24,22 @@ void main() {
       expect(menu.order, 3);
     });
 
+    test('mendukung jadwal dan menolak imageUrl non-HTTPS', () {
+      final start = DateTime.utc(2026, 12, 1);
+      final end = DateTime.utc(2026, 12, 31);
+      final menu = HomeMenu.fromMap({
+        'title': 'Promo', 'target': 'screen:pulsa',
+        'imageUrl': 'https://example.com/menu.png',
+        'startAt': start.toIso8601String(),
+        'endAt': end.toIso8601String(),
+      }, documentId: 'promo');
+      expect(menu.isAvailableAt(DateTime.utc(2026, 12, 15)), isTrue);
+      expect(menu.isAvailableAt(DateTime.utc(2027, 1, 1)), isFalse);
+      expect(() => HomeMenu.fromMap({
+        'title': 'Bad', 'target': 'screen:pulsa', 'imageUrl': 'http://example.com/a.png',
+      }), throwsFormatException);
+    });
+
     test('menolak menu tanpa target dan menyediakan fallback 25 menu', () {
       expect(() => HomeMenu.fromMap({'title':'A'}), throwsFormatException);
       expect(HomeMenuDefaults.build(), hasLength(25));
@@ -41,6 +57,17 @@ void main() {
       expect(banner.id, 'promo');
       expect(banner.badge, 'DESAPAY');
       expect(banner.enabled, isTrue);
+    });
+
+    test('mendukung jadwal tayang banner', () {
+      final banner = HomeBanner.fromMap({
+        'imageUrl': 'https://example.com/banner.png',
+        'title': 'Promo',
+        'startAt': '2026-12-01T00:00:00Z',
+        'endAt': '2026-12-31T23:59:59Z',
+      }, documentId: 'promo');
+      expect(banner.isAvailableAt(DateTime.utc(2026, 12, 15)), isTrue);
+      expect(banner.isAvailableAt(DateTime.utc(2027, 1, 1)), isFalse);
     });
 
     test('menolak URL gambar atau judul kosong', () {
