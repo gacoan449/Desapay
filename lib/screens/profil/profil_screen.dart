@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+
+import '../../config/app_tokens.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import '../../config/warna.dart';
 import '../../services/hybrid_backend_service.dart';
 import 'edit_profil_screen.dart';
 import 'keamanan_screen.dart';
@@ -18,6 +19,9 @@ class ProfilScreen extends StatefulWidget {
 }
 
 class _ProfilScreenState extends State<ProfilScreen> {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
@@ -115,13 +119,13 @@ class _ProfilScreenState extends State<ProfilScreen> {
   Color _kycColor() {
     switch (_kycStatus) {
       case "APPROVED":
-        return WarnaDesaPay.success;
+        return _tokens.success;
       case "PENDING":
-        return WarnaDesaPay.warning;
+        return _tokens.warning;
       case "REJECTED":
-        return WarnaDesaPay.danger;
+        return _tokens.danger;
       default:
-        return WarnaDesaPay.textSub;
+        return _tokens.textSub;
     }
   }
 
@@ -152,7 +156,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
             children: [
               Icon(
                 Icons.logout_rounded,
-                color: WarnaDesaPay.danger,
+                color: _tokens.danger,
                 size: 26,
               ),
               SizedBox(width: 10),
@@ -161,32 +165,32 @@ class _ProfilScreenState extends State<ProfilScreen> {
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
                   fontSize: 18,
-                  color: WarnaDesaPay.textMain,
+                  color: _tokens.textMain,
                 ),
               ),
             ],
           ),
-          content: const Text(
+          content: Text(
             "Apakah Anda yakin ingin keluar dari sesi aktif DesaPay?",
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text(
+              child: Text(
                 "Batal",
                 style: TextStyle(
-                  color: WarnaDesaPay.textSub,
+                  color: _tokens.textSub,
                   fontWeight: FontWeight.bold,
                 ),
               ),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: WarnaDesaPay.danger,
+                backgroundColor: _tokens.danger,
                 elevation: 0,
               ),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text(
+              child: Text(
                 "Keluar",
                 style: TextStyle(
                   color: Colors.white,
@@ -219,7 +223,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
+      backgroundColor: _tokens.background,
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(),
         slivers: [
@@ -227,15 +231,15 @@ class _ProfilScreenState extends State<ProfilScreen> {
             expandedHeight: 220,
             pinned: true,
             elevation: 0,
-            backgroundColor: WarnaDesaPay.primary,
+            backgroundColor: _tokens.primary,
             flexibleSpace: FlexibleSpaceBar(
               background: Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      WarnaDesaPay.primary,
+                      _tokens.primary,
                       Color(0xFF1E40AF),
-                      WarnaDesaPay.secondary,
+                      _tokens.secondary,
                     ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
@@ -245,7 +249,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Text(
+                      Text(
                         "Profil Pengguna",
                         style: TextStyle(
                           color: Colors.white,
@@ -276,10 +280,10 @@ class _ProfilScreenState extends State<ProfilScreen> {
                                   : null,
                               child: _fotoProfil == null ||
                                       _fotoProfil!.isEmpty
-                                  ? const Icon(
+                                  ? Icon(
                                       Icons.person_rounded,
                                       size: 50,
-                                      color: WarnaDesaPay.primary,
+                                      color: _tokens.primary,
                                     )
                                   : null,
                             ),
@@ -327,7 +331,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
                       borderRadius: BorderRadius.circular(24),
                       boxShadow: [
                         BoxShadow(
-                          color: WarnaDesaPay.shadow.withOpacity(0.06),
+                          color: _tokens.shadow.withOpacity(0.06),
                           blurRadius: 16,
                           offset: const Offset(0, 6),
                         ),
@@ -348,10 +352,10 @@ class _ProfilScreenState extends State<ProfilScreen> {
                             _nama,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w900,
-                              color: WarnaDesaPay.textMain,
+                              color: _tokens.textMain,
                             ),
                           ),
 
@@ -361,8 +365,8 @@ class _ProfilScreenState extends State<ProfilScreen> {
                             _kontak,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: WarnaDesaPay.textSub,
+                            style: TextStyle(
+                              color: _tokens.textSub,
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
@@ -391,8 +395,8 @@ class _ProfilScreenState extends State<ProfilScreen> {
 
                           const SizedBox(height: 16),
 
-                          const Divider(
-                            color: WarnaDesaPay.lightField,
+                          Divider(
+                            color: _tokens.field,
                             height: 1,
                           ),
 
@@ -406,11 +410,11 @@ class _ProfilScreenState extends State<ProfilScreen> {
                                 padding:
                                     const EdgeInsets.symmetric(vertical: 12),
                                 decoration: BoxDecoration(
-                                  color: WarnaDesaPay.primary
+                                  color: _tokens.primary
                                       .withOpacity(0.08),
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                    color: WarnaDesaPay.primary
+                                    color: _tokens.primary
                                         .withOpacity(0.20),
                                   ),
                                 ),
@@ -421,7 +425,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
                                   children: [
                                     Icon(
                                       Icons.edit_rounded,
-                                      color: WarnaDesaPay.primary,
+                                      color: _tokens.primary,
                                       size: 16,
                                     ),
                                     SizedBox(width: 8),
@@ -430,7 +434,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w800,
-                                        color: WarnaDesaPay.primary,
+                                        color: _tokens.primary,
                                       ),
                                     ),
                                   ],
@@ -452,7 +456,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
-                        color: WarnaDesaPay.textSub,
+                        color: _tokens.textSub,
                       ),
                     ),
                   ),
@@ -466,7 +470,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
                       boxShadow: [
                         BoxShadow(
                           color:
-                              WarnaDesaPay.shadow.withOpacity(0.04),
+                              _tokens.shadow.withOpacity(0.04),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),
@@ -488,10 +492,10 @@ class _ProfilScreenState extends State<ProfilScreen> {
                           },
                         ),
 
-                        const Divider(
+                        Divider(
                           height: 1,
                           indent: 56,
-                          color: WarnaDesaPay.lightField,
+                          color: _tokens.field,
                         ),
 
                         _menu(
@@ -509,10 +513,10 @@ class _ProfilScreenState extends State<ProfilScreen> {
                           },
                         ),
 
-                        const Divider(
+                        Divider(
                           height: 1,
                           indent: 56,
-                          color: WarnaDesaPay.lightField,
+                          color: _tokens.field,
                         ),
 
                         _menu(
@@ -530,10 +534,10 @@ class _ProfilScreenState extends State<ProfilScreen> {
                           },
                         ),
 
-                        const Divider(
+                        Divider(
                           height: 1,
                           indent: 56,
-                          color: WarnaDesaPay.lightField,
+                          color: _tokens.field,
                         ),
 
                         _menu(
@@ -564,11 +568,11 @@ class _ProfilScreenState extends State<ProfilScreen> {
                         vertical: 16,
                       ),
                       decoration: BoxDecoration(
-                        color: WarnaDesaPay.danger.withOpacity(0.08),
+                        color: _tokens.danger.withOpacity(0.08),
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
                           color:
-                              WarnaDesaPay.danger.withOpacity(0.15),
+                              _tokens.danger.withOpacity(0.15),
                         ),
                       ),
                       child: const Row(
@@ -577,14 +581,14 @@ class _ProfilScreenState extends State<ProfilScreen> {
                         children: [
                           Icon(
                             Icons.logout_rounded,
-                            color: WarnaDesaPay.danger,
+                            color: _tokens.danger,
                             size: 18,
                           ),
                           SizedBox(width: 8),
                           Text(
                             "Keluar Aplikasi",
                             style: TextStyle(
-                              color: WarnaDesaPay.danger,
+                              color: _tokens.danger,
                               fontWeight: FontWeight.w800,
                               fontSize: 14,
                             ),
@@ -615,35 +619,35 @@ class _ProfilScreenState extends State<ProfilScreen> {
       leading: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: WarnaDesaPay.primary.withOpacity(0.08),
+          color: _tokens.primary.withOpacity(0.08),
           shape: BoxShape.circle,
         ),
         child: Icon(
           icon,
-          color: WarnaDesaPay.primary,
+          color: _tokens.primary,
           size: 20,
         ),
       ),
       title: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 14,
-          color: WarnaDesaPay.textMain,
+          color: _tokens.textMain,
         ),
       ),
       subtitle: Text(
         subtitle,
-        style: const TextStyle(
-          color: WarnaDesaPay.textSub,
+        style: TextStyle(
+          color: _tokens.textSub,
           fontSize: 11,
           fontWeight: FontWeight.w500,
         ),
       ),
-      trailing: const Icon(
+      trailing: Icon(
         Icons.arrow_forward_ios_rounded,
         size: 14,
-        color: WarnaDesaPay.textSub,
+        color: _tokens.textSub,
       ),
       contentPadding:
           const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
