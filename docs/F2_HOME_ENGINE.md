@@ -1,10 +1,10 @@
 # F2 — Mesin Lego Beranda DesaPay
 
-Status: **Implementasi modular F2 tersedia pada branch `feature/f2-home-engine`; menunggu validasi CI dan pemeriksaan integrasi akhir.**
+Status: **Integrasi mesin Lego ke lima section utama sudah dikerjakan pada branch `feature/f2-home-engine`; menunggu validasi CI, audit runtime, dan uji Firebase manual. Belum siap produksi atau F3 sampai seluruh checklist penutup lolos.**
 
 ## Prinsip pelaksanaan
 - Header, saldo, struktur scroll, jarak, dan gaya visual beranda existing dipertahankan.
-- Banner dan menu dipisah ke widget modular; daftar menu default mempertahankan seluruh layanan yang saat ini tersedia.
+- Satu `HomeLayoutView` mengatur urutan global lima section konten: banner, menu, pengumuman realtime, promo cards, dan service highlights. Urutan default mengikuti desain sebelumnya; header dan saldo pada `SliverAppBar` tetap dipertahankan.
 - Konfigurasi hanya mengatur tampilan dan navigasi. Aksi saldo/transaksi tetap memakai screen/service resmi aplikasi.
 - Blok, menu, dan banner dengan data rusak dilewati atau memakai fallback; target navigasi yang tidak dikenal tidak dijalankan.
 - URL eksternal hanya HTTP/HTTPS; URL gambar banner wajib HTTPS.
@@ -15,15 +15,28 @@ Status: **Implementasi modular F2 tersedia pada branch `feature/f2-home-engine`;
 |---|---|---|
 | F2-1 | Model HomeBlock dan parser layout | Selesai |
 | F2-2 | Registry sepuluh tipe blok | Selesai |
-| F2-3 | Repository live app_config/home_layout + lazy renderer | Selesai sebagai engine reusable; layout belum mengganti urutan seluruh section lama |
-| F2-4 | Modularisasi home_screen | Selesai sebagian: banner dan menu diekstrak; header/saldo/pengumuman/promo lainnya tetap di HomeScreen agar tampilan aman |
+| F2-3 | Repository live app_config/home_layout + lazy renderer | Terhubung ke satu renderer global untuk lima section konten; tipe tanpa builder aman menjadi kosong |
+| F2-4 | Modularisasi home_screen | Lima section konten dirender melalui registry; header dan saldo sengaja tetap di SliverAppBar untuk menjaga desain dan alur saldo |
 | F2-5 | Koleksi home_menus menggantikan daftar menu hardcode | Selesai; 25 menu default dan stream Firestore |
 | F2-6 | iconKey dan ikon gambar URL | Selesai; ikon gambar HTTPS, fallback ke IconData |
 | F2-7 | Banner dinamis dari banners | Selesai; widget live, auto-slide, fallback desain lama |
 | F2-8 | Deep link ppob/screen/voucher/url | Selesai parsial: ppob, screen, dan url didukung; voucher detail ditolak sampai screen detail resmi tersedia |
 | F2-9 | Cache layout offline dan layout default | Selesai; SharedPreferences + fallback layout |
 | F2-10 | Skeleton dan pull-to-refresh | Selesai untuk renderer layout; pull-to-refresh HomeScreen melakukan server refresh menu/banner |
-| F2-11 | Targeting audience | Selesai pada model dan HomeBlockRenderer; segmen yang tidak dikenal disembunyikan |
+| F2-11 | Targeting audience | Parser/renderer mendukung segmen, tetapi HomeScreen saat ini memakai konteks `regular`/false; pemetaan status akun aktual masih perlu audit skema profil sebelum dinyatakan aktif |
+
+## Integrasi layout pada HomeScreen
+
+Renderer global mengatur urutan dan visibilitas:
+- `banner_carousel`
+- `menu_grid`
+- `announcement`
+- `promo_cards`
+- `service_highlights`
+
+Header dan kartu saldo tetap berada pada `SliverAppBar`, di luar renderer, agar identitas visual dan alur saldo tidak berubah. Tipe lain sudah terdaftar di registry tetapi belum memiliki builder visual aktif pada HomeScreen; jangan menganggap seluruh sepuluh tipe sudah dapat dipindah/ditampilkan hanya dengan mengubah dokumen Firestore.
+
+Renderer memakai satu broadcast stream layout agar satu snapshot dapat dikonsumsi aman, dan memakai layout default bila stream gagal sebelum data tersedia. Uji widget memverifikasi urutan dan blok nonaktif.
 
 ## Model blok dan tipe resmi
 Dokumen Firestore: `app_config/home_layout`. Parser menerima `live.blocks` atau `blocks`.
