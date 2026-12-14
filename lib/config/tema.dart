@@ -39,6 +39,11 @@ class TemaDesaPay {
       scaffoldBackgroundColor: tokens.background,
       splashFactory: InkRipple.splashFactory,
       extensions: <ThemeExtension<dynamic>>[tokens],
+      textTheme: tokens.typography.apply(
+        bodyColor: tokens.textMain,
+        displayColor: tokens.textMain,
+      ),
+      dividerColor: tokens.border,
       appBarTheme: AppBarTheme(
         backgroundColor: isDark ? tokens.surface : tokens.primary,
         foregroundColor: Colors.white,
