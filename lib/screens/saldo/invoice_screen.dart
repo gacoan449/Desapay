@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
-import '../../config/warna.dart';
+import '../../config/app_tokens.dart';
 import '../../services/tripay_service.dart';
 
 class InvoiceScreen extends StatelessWidget {
@@ -25,6 +25,7 @@ class InvoiceScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     final reference = tripayData.reference ?? '-';
     final paymentName =
         tripayData.paymentMethod ?? 'Payment Gateway';
@@ -34,19 +35,19 @@ class InvoiceScreen extends StatelessWidget {
     final qrString = tripayData.qrString ?? '';
 
     return Scaffold(
-      backgroundColor: const Color(0xffF4F7FA),
+      backgroundColor: tokens.background,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           'Detail Pembayaran',
           style: TextStyle(
             fontWeight: FontWeight.bold,
             color: Colors.white,
           ),
         ),
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: tokens.primary,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(
+          icon: Icon(
             Icons.arrow_back_ios_new_rounded,
             color: Colors.white,
           ),
@@ -58,6 +59,7 @@ class InvoiceScreen extends StatelessWidget {
         child: Column(
           children: [
             _buildInvoiceCard(
+              tokens: tokens,
               paymentName: paymentName,
               amount: amount,
               reference: reference,
@@ -65,12 +67,13 @@ class InvoiceScreen extends StatelessWidget {
             const SizedBox(height: 20),
             _buildPaymentCode(
               context,
+              tokens: tokens,
               payCode: payCode,
               qrUrl: qrUrl,
               qrString: qrString,
             ),
             const SizedBox(height: 24),
-            _buildInstructions(),
+            _buildInstructions(tokens),
             const SizedBox(height: 40),
           ],
         ),
@@ -79,6 +82,7 @@ class InvoiceScreen extends StatelessWidget {
   }
 
   Widget _buildInvoiceCard({
+    required AppTokens tokens,
     required String paymentName,
     required int amount,
     required String reference,
@@ -87,7 +91,7 @@ class InvoiceScreen extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
@@ -106,7 +110,7 @@ class InvoiceScreen extends StatelessWidget {
               Expanded(
                 child: Text(
                   paymentName,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
                   ),
@@ -119,15 +123,15 @@ class InvoiceScreen extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: WarnaDesaPay.warning
+                  color: tokens.warning
                       .withOpacity(0.1),
                   borderRadius:
                       BorderRadius.circular(100),
                 ),
-                child: const Text(
+                child: Text(
                   'UNPAID',
                   style: TextStyle(
-                    color: WarnaDesaPay.warning,
+                    color: tokens.warning,
                     fontWeight: FontWeight.bold,
                     fontSize: 11,
                   ),
@@ -135,8 +139,8 @@ class InvoiceScreen extends StatelessWidget {
               ),
             ],
           ),
-          const Divider(height: 32),
-          const Text(
+          Divider(height: 32),
+          Text(
             'Total Tagihan',
             style: TextStyle(
               color: Colors.grey,
@@ -146,8 +150,8 @@ class InvoiceScreen extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             _rupiah(amount),
-            style: const TextStyle(
-              color: WarnaDesaPay.primary,
+            style: TextStyle(
+              color: tokens.primary,
               fontSize: 26,
               fontWeight: FontWeight.w900,
             ),
@@ -155,7 +159,7 @@ class InvoiceScreen extends StatelessWidget {
           const SizedBox(height: 6),
           SelectableText(
             'Ref: $reference',
-            style: const TextStyle(
+            style: TextStyle(
               color: Colors.grey,
               fontSize: 11,
             ),
@@ -167,6 +171,7 @@ class InvoiceScreen extends StatelessWidget {
 
   Widget _buildPaymentCode(
     BuildContext context, {
+    required AppTokens tokens,
     required String payCode,
     required String qrUrl,
     required String qrString,
@@ -176,12 +181,12 @@ class InvoiceScreen extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(22),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: tokens.surface,
           borderRadius: BorderRadius.circular(24),
         ),
         child: Column(
           children: [
-            const Text(
+            Text(
               'Pindai Kode QRIS',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
@@ -222,7 +227,7 @@ class InvoiceScreen extends StatelessWidget {
               SelectableText(
                 qrString,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   color: Colors.grey,
                 ),
@@ -241,7 +246,7 @@ class InvoiceScreen extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Text(
+          Text(
             'Kode Bayar / Nomor Virtual Account',
             style: TextStyle(
               color: Colors.grey,
@@ -252,7 +257,7 @@ class InvoiceScreen extends StatelessWidget {
           SelectableText(
             payCode.isEmpty ? '-' : payCode,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
               letterSpacing: 1,
@@ -264,9 +269,9 @@ class InvoiceScreen extends StatelessWidget {
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor:
-                    WarnaDesaPay.lightField,
+                    tokens.field,
                 foregroundColor:
-                    WarnaDesaPay.primary,
+                    tokens.primary,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius:
@@ -281,11 +286,11 @@ class InvoiceScreen extends StatelessWidget {
                 ScaffoldMessenger.of(context)
                     .showSnackBar(
                   SnackBar(
-                    content: const Text(
+                    content: Text(
                       'Kode berhasil disalin!',
                     ),
                     backgroundColor:
-                        WarnaDesaPay.primary,
+                        tokens.primary,
                     behavior:
                         SnackBarBehavior.floating,
                     shape:
@@ -296,11 +301,11 @@ class InvoiceScreen extends StatelessWidget {
                   ),
                 );
               },
-              icon: const Icon(
+              icon: Icon(
                 Icons.copy_rounded,
                 size: 16,
               ),
-              label: const Text(
+              label: Text(
                 'Salin Kode',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
@@ -314,7 +319,7 @@ class InvoiceScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildInstructions() {
+  Widget _buildInstructions(AppTokens tokens) {
     const instructions = [
       'Salin nomor Virtual Account atau kode pembayaran.',
       'Buka aplikasi Mobile Banking atau E-Wallet Anda.',
@@ -329,7 +334,7 @@ class InvoiceScreen extends StatelessWidget {
       crossAxisAlignment:
           CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Tata Cara Pembayaran',
           style: TextStyle(
             fontSize: 15,
@@ -369,25 +374,25 @@ class InvoiceScreen extends StatelessWidget {
                       padding:
                           const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: WarnaDesaPay.primary
+                        color: tokens.primary
                             .withOpacity(0.1),
                         shape: BoxShape.circle,
                       ),
                       child: Text(
                         '${index + 1}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
                           fontWeight:
                               FontWeight.w900,
                           color:
-                              WarnaDesaPay.primary,
+                              tokens.primary,
                         ),
                       ),
                     ),
                     Expanded(
                       child: Text(
                         instructions[index],
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           height: 1.5,
                           color: Colors.black87,
