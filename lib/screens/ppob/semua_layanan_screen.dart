@@ -41,6 +41,7 @@ class SemuaLayananScreen extends StatelessWidget {
         children: [
           _buildKategoriSection(
             context,
+            tokens: tokens,
             judul: "Telekomunikasi",
             layanan: [
               _ItemData("Pulsa Murah", Icons.phone_android_rounded, const Color(0xFFEFF6FF), tokens.primary),
@@ -51,6 +52,7 @@ class SemuaLayananScreen extends StatelessWidget {
           Container(height: 8, color: tokens.background), 
           _buildKategoriSection(
             context,
+            tokens: tokens,
             judul: "Tagihan & Gaya Hidup",
             layanan: [
               _ItemData("Listrik PLN", Icons.bolt_rounded, const Color(0xFFFFFBEB), const Color(0xFFD97706)),
@@ -62,6 +64,7 @@ class SemuaLayananScreen extends StatelessWidget {
           Container(height: 8, color: tokens.background),
           _buildKategoriSection(
             context,
+            tokens: tokens,
             judul: "Hiburan & Top Up",
             layanan: [
               _ItemData("Top Up Games", Icons.sports_esports_rounded, const Color(0xFFFFF1F2), const Color(0xFFE11D48)),
@@ -81,6 +84,7 @@ class SemuaLayananScreen extends StatelessWidget {
 
   Widget _buildKategoriSection(
     BuildContext context, {
+    required AppTokens tokens,
     required String judul,
     required List<_ItemData> layanan,
   }) {
