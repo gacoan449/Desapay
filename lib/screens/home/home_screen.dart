@@ -20,7 +20,6 @@ import '../../features/home/widgets/home_banner_carousel.dart';
 // ============================================================
 import '../saldo/topup_saldo_screen.dart' hide CustomBounce;
 import '../notifikasi/notifikasi_screen.dart' hide CustomBounce;
-import '../ppob/ppob_generic_screen.dart' hide CustomBounce;
 import '../ppob/semua_layanan_screen.dart' hide CustomBounce;
 
 
@@ -148,30 +147,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) {
       setState(() {});
     }
-  }
-
-  // ============================================================
-  // ROUTING PPOB
-  // ============================================================
-  //
-  // Home hanya mengirim KEY kategori ke screen layanan.
-  // Label UI tidak digunakan sebagai security boundary.
-  //
-  // ============================================================
-
-  void _bukaLayananGenerik({
-    required String firestoreKey,
-    required String displayName,
-  }) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) =>
-            PpobGenericScreen(
-          kategori: firestoreKey,
-        ),
-      ),
-    );
   }
 
   // ============================================================
@@ -1551,23 +1526,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-}
-
-// ================================================================
-// BANNER MODEL
-// ================================================================
-class _BannerData {
-  final String image;
-  final String badge;
-  final String title;
-  final String subtitle;
-
-  const _BannerData({
-    required this.image,
-    required this.badge,
-    required this.title,
-    required this.subtitle,
-  });
 }
 
 // ================================================================
