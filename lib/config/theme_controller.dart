@@ -82,15 +82,20 @@ class ThemeController extends ChangeNotifier {
     final live = data['live'] is Map<String, dynamic>
         ? data['live'] as Map<String, dynamic>
         : data;
-    if (data['enabled'] == false || live['enabled'] == false) {
+    final tokens = live['tokens'] is Map<String, dynamic>
+        ? live['tokens'] as Map<String, dynamic>
+        : live;
+    if (data['enabled'] == false ||
+        live['enabled'] == false ||
+        tokens['enabled'] == false) {
       _primary = WarnaDesaPay.primary;
       _secondary = WarnaDesaPay.secondary;
       _notify();
       unawaited(_clearCache());
       return;
     }
-    final primary = _parseColor(live['primary']);
-    final secondary = _parseColor(live['secondary']);
+    final primary = _parseColor(tokens['primary']);
+    final secondary = _parseColor(tokens['secondary']);
     if (primary == null && secondary == null) return;
     if (primary != null) _primary = primary;
     if (secondary != null) _secondary = secondary;
