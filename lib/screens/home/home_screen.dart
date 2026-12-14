@@ -712,9 +712,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     // KONTEN BERANDA — DIATUR OLEH MESIN LEGO F2
                     // ==================================================
                     // Satu renderer agar urutan seluruh blok konten mengikuti konfigurasi Firestore.
-                    HomeLayoutView(
-                      layout: _homeLayout,
-                      registry: HomeBlockRegistry.withDefaults(
+                    StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                      stream: _currentUser == null
+                          ? const Stream<DocumentSnapshot<Map<String, dynamic>>>.empty()
+                          : _db.collection('users').doc(_currentUser!.uid).snapshots(),
+                      builder: (context, profileSnapshot) {
+                        final profile = profileSnapshot.data?.data() ?? const <String, dynamic>{};
+                        final rawCreatedAt = profile['createdAt'];
+                        final createdAt = rawCreatedAt is Timestamp
+                            ? rawCreatedAt.toDate()
+                            : rawCreatedAt is DateTime
+                                ? rawCreatedAt
+                                : null;
+                        final now = DateTime.now();
+                        final isNewUser = createdAt != null &&
+                            !createdAt.isAfter(now) &&
+                            now.difference(createdAt) < const Duration(days: 7);
+                        final kycStatus =
+                            (profile['kycStatus'] ?? '').toString().trim().toUpperCase();
+                        final isKycPending =
+                            kycStatus == 'PENDING' || kycStatus == 'MENUNGGU';
+                        final memberLevel =
+                            (profile['member'] ?? 'regular').toString().trim().toLowerCase();
+
+                        return HomeLayoutView(
+                          layout: _homeLayout,
+                          registry: HomeBlockRegistry.withDefaults(
                         builders: {
                           'banner_carousel': (_, __) => Column(
                                                           children: [
@@ -985,7 +1008,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       isNewUser: false,
                       isKycPending: false,
-                      memberLevel: 'regular',
+
+                          isNewUser: isNewUser,
+                          isKycPending: isKycPending,
+                          memberLevel: memberLevel.isEmpty ? 'regular' : memberLevel,
+                        );
+                      },
                     ),
 
                     const SizedBox(height: 35),
