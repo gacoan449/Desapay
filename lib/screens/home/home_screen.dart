@@ -9,22 +9,18 @@ import '../../services/saldo_service.dart';
 import '../../features/home/repositories/home_menu_repository.dart';
 import '../../features/home/widgets/home_menu_grid.dart';
 import '../../features/home/repositories/home_banner_repository.dart';
+import '../../features/home/models/home_menu.dart';
+import '../../features/home/models/home_banner.dart';
 import '../../features/home/widgets/home_banner_carousel.dart';
 
 // ============================================================
 // SCREEN MODULER
 // ============================================================
-import '../pulsa/pulsa_screen.dart' hide CustomBounce;
 import '../saldo/topup_saldo_screen.dart' hide CustomBounce;
 import '../notifikasi/notifikasi_screen.dart' hide CustomBounce;
 import '../ppob/ppob_generic_screen.dart' hide CustomBounce;
 import '../ppob/semua_layanan_screen.dart' hide CustomBounce;
-import '../belanjaku/belanjaku_home_screen.dart';
 
-// ============================================================
-// WIDGET
-// ============================================================
-import '../../widgets/menu_item.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -40,6 +36,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final ISaldoService _saldoService = SaldoService();
   final HomeMenuRepository _homeMenuRepository = HomeMenuRepository();
   final HomeBannerRepository _homeBannerRepository = HomeBannerRepository();
+  late final Stream<List<HomeMenu>> _homeMenus;
+  late final Stream<List<HomeBanner>> _homeBanners;
 
   final FirebaseFirestore _db =
       FirebaseFirestore.instance;
@@ -62,7 +60,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-
+    _homeMenus = _homeMenuRepository.watchMenus();
+    _homeBanners = _homeBannerRepository.watchBanners();
   }
 
   @override
@@ -724,7 +723,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     // BANNER PROMO — LIVE CONFIG WITH VISUAL FALLBACK
                     // ==================================================
                     HomeBannerCarousel(
-                      banners: _homeBannerRepository.watchBanners(),
+                      banners: _homeBanners,
                     ),
 
                     const SizedBox(height: 22),
@@ -895,7 +894,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                       child:
-                          HomeMenuGrid(menus: _homeMenuRepository.watchMenus())
+                          HomeMenuGrid(menus: _homeMenus)
                     ),
 
                     const SizedBox(
