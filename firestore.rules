@@ -142,6 +142,20 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // Konfigurasi beranda modular: user login hanya membaca; admin mengelola.
+    match /app_config/home_layout {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /home_menus/{menuId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /banners/{bannerId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }
