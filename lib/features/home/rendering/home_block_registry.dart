@@ -23,7 +23,7 @@ class HomeBlockRegistry {
       'member_badge', 'cs_button',
     ]) {
       final builder = builders[type];
-      if (builder != null) registry.register(type, builder);
+      registry.register(type, builder ?? (_, __) => const SizedBox.shrink());
     }
     return registry;
   }
