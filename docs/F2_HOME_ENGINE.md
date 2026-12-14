@@ -146,3 +146,11 @@ Sumber kanonis adalah seluruh file root `firestore.rules` pada branch F2. Salin 
 4. Uji offline dan restart aplikasi untuk memeriksa cache layout.
 5. Uji target yang valid dan target tak dikenal.
 6. Pastikan saldo dan transaksi tetap memakai screen/service lama.
+7. Uji menu/banner dengan `startAt` dan `endAt`; perubahan jadwal dievaluasi saat snapshot Firestore diperbarui, aplikasi di-refresh, atau koneksi tersambung kembali (bukan timer presisi lokal).
+
+
+## Audit keamanan F0 yang ikut diperbaiki pada branch audit
+- Data UID, email, dan role tidak dicetak oleh log login/routing dan UID/role tidak ditampilkan pada pesan error akun.
+- Kontak WhatsApp/email CS berasal dari `lib/config/support_contacts.dart`.
+- Update dokumen `users/{uid}` oleh admin dibatasi pada field profil/status yang diizinkan; `balance`, `role`, dan `poin` tidak dapat diubah langsung dari client. Penyesuaian saldo tetap menggunakan jalur server resmi.
+- Layar metode pembayaran duplikat yang tidak memiliki pemakai dihapus; layar top-up menggunakan implementasi di `screens/pembayaran/`.
