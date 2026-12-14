@@ -7,7 +7,7 @@ Status: **Integrasi mesin Lego ke lima section utama sudah dikerjakan pada branc
 - Satu `HomeLayoutView` mengatur urutan global lima section konten: banner, menu, pengumuman realtime, promo cards, dan service highlights. Urutan default mengikuti desain sebelumnya; header dan saldo pada `SliverAppBar` tetap dipertahankan.
 - Konfigurasi hanya mengatur tampilan dan navigasi. Aksi saldo/transaksi tetap memakai screen/service resmi aplikasi.
 - Blok, menu, dan banner dengan data rusak dilewati atau memakai fallback; target navigasi yang tidak dikenal tidak dijalankan.
-- URL eksternal hanya HTTP/HTTPS; URL gambar banner wajib HTTPS.
+- URL eksternal dan URL gambar menu/banner hanya HTTPS.
 - Tidak mengubah file transaksi, saldo, PIN, Cloud Functions, atau Storage Rules.
 
 ## Checklist F2
@@ -20,7 +20,7 @@ Status: **Integrasi mesin Lego ke lima section utama sudah dikerjakan pada branc
 | F2-5 | Koleksi home_menus menggantikan daftar menu hardcode | Selesai; 25 menu default dan stream Firestore |
 | F2-6 | iconKey dan ikon gambar URL | Selesai; ikon gambar HTTPS, fallback ke IconData |
 | F2-7 | Banner dinamis dari banners | Selesai; widget live, auto-slide, fallback desain lama |
-| F2-8 | Deep link ppob/screen/voucher/url | Selesai parsial: ppob, screen, dan url didukung; voucher detail ditolak sampai screen detail resmi tersedia |
+| F2-8 | Deep link ppob/screen/voucher/url | Selesai parsial: ppob, screen, dan url HTTPS didukung; voucher detail ditolak sampai screen detail resmi tersedia |
 | F2-9 | Cache layout offline dan layout default | Selesai; SharedPreferences + fallback layout |
 | F2-10 | Skeleton dan pull-to-refresh | Selesai untuk renderer layout; pull-to-refresh HomeScreen melakukan server refresh menu/banner |
 | F2-11 | Targeting audience | Terhubung ke profil live `users/{uid}`: `createdAt` 7 hari untuk new_user, `kycStatus` PENDING/MENUNGGU, dan `member` untuk member_level |
@@ -78,10 +78,12 @@ Satu dokumen per menu. Contoh:
   "target": "ppob:E-Money",
   "enabled": true,
   "order": 7,
-  "imageUrl": "https://example.com/ewallet.png"
+  "imageUrl": "https://example.com/ewallet.png",
+  "startAt": null,
+  "endAt": null
 }
 ```
-Jika koleksi belum berisi dokumen, aplikasi memakai 25 menu default yang mempertahankan layanan lama. Jika ada dokumen, daftar Firestore menjadi sumber menu aktif. `enabled:false` menyembunyikan item.
+Jika koleksi belum berisi dokumen, aplikasi memakai 25 menu default yang mempertahankan layanan lama. Jika ada dokumen, daftar Firestore menjadi sumber menu aktif. `enabled:false` menyembunyikan item. `startAt` dan `endAt` opsional menerima Firestore Timestamp atau ISO-8601; menu di luar rentang waktu tidak ditampilkan. `imageUrl` opsional wajib HTTPS.
 
 ## Koleksi banners
 Satu dokumen per banner:
@@ -93,15 +95,17 @@ Satu dokumen per banner:
   "subtitle": "Penawaran untuk pengguna DesaPay",
   "target": "url:https://example.com/promo",
   "enabled": true,
-  "order": 1
+  "order": 1,
+  "startAt": null,
+  "endAt": null
 }
 ```
-Jika koleksi kosong, tiga banner default lama tetap tampil. Banner menggunakan auto-slide dan indikator halaman.
+Jika koleksi kosong, tiga banner default lama tetap tampil. Banner menggunakan auto-slide dan indikator halaman. `startAt` dan `endAt` opsional menerima Firestore Timestamp atau ISO-8601; banner di luar rentang waktu tidak ditampilkan. Gambar wajib HTTPS.
 
 ## Deep link
 - `ppob:{kategori}`: membuka PpobGenericScreen dengan kategori yang diberikan.
 - `screen:pulsa`, `screen:belanjaku`, `screen:semua_layanan`, `screen:topup_saldo`, `screen:notifikasi`.
-- `url:{alamat}`: hanya HTTP/HTTPS dengan host valid.
+- `url:{alamat}`: hanya HTTPS dengan host valid.
 - `voucher:{id}`: saat ini tidak dijalankan karena aplikasi belum memiliki halaman detail voucher generik; tidak diarahkan ke halaman palsu.
 
 ## Firestore Rules
