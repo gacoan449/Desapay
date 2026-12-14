@@ -134,9 +134,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _onRefresh() async {
     HapticFeedback.mediumImpact();
 
-    await Future.delayed(
-      const Duration(milliseconds: 900),
-    );
+    try {
+      await Future.wait([
+        _homeMenuRepository.refresh(),
+        _homeBannerRepository.refresh(),
+      ]);
+    } catch (error) {
+      debugPrint('Refresh konfigurasi beranda gagal: $error');
+    }
 
     if (mounted) {
       setState(() {});
