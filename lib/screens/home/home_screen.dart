@@ -822,142 +822,79 @@ class _HomeScreenState extends State<HomeScreen> {
                     // ==================================================
                     // PENGUMUMAN REALTIME
                     // ==================================================
-                    Container(
-                      margin:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 20,
-                      ),
-                      padding:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 13,
-                        vertical: 11,
-                      ),
-                      decoration:
-                          BoxDecoration(
-                        color:
-                            Colors.white,
-                        borderRadius:
-                            BorderRadius
-                                .circular(
-                          15,
-                        ),
-                        border:
-                            Border.all(
-                          color:
-                              _tokens.field,
-                        ),
-                      ),
-                      child:
-                          Row(
-                        children: [
-                          Container(
-                            width: 34,
-                            height: 34,
-                            decoration:
-                                BoxDecoration(
-                              color: _tokens.primary
-                                  .withOpacity(
-                                0.08,
+                    HomeLayoutView(
+                      layout: _homeLayout,
+                      registry: HomeBlockRegistry.withDefaults(
+                        builders: {
+                          'announcement': (_, __) => Container(
+                                margin: const EdgeInsets.symmetric(horizontal: 20),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 13,
+                                  vertical: 11,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(15),
+                                  border: Border.all(color: _tokens.field),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        color: _tokens.primary.withOpacity(0.08),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Icon(
+                                        Icons.campaign_rounded,
+                                        color: _tokens.primary,
+                                        size: 19,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: StreamBuilder<QuerySnapshot>(
+                                        stream: _db
+                                            .collection('announcements')
+                                            .orderBy('timestamp', descending: true)
+                                            .limit(1)
+                                            .snapshots(),
+                                        builder: (context, snapshot) {
+                                          var textBerjalan =
+                                              'Selamat datang di DesaPay • Transaksi cepat dan aman.';
+                                          if (snapshot.hasData &&
+                                              snapshot.data!.docs.isNotEmpty) {
+                                            final raw = snapshot.data!.docs.first.data();
+                                            if (raw is Map<String, dynamic>) {
+                                              final pesan = raw['pesan'];
+                                              if (pesan is String &&
+                                                  pesan.trim().isNotEmpty) {
+                                                textBerjalan = pesan.trim();
+                                              }
+                                            }
+                                          }
+                                          return Text(
+                                            textBerjalan,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: _tokens.textMain,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                              borderRadius:
-                                  BorderRadius
-                                      .circular(
-                                10,
-                              ),
-                            ),
-                            child:
-                                Icon(
-                              Icons
-                                  .campaign_rounded,
-                              color:
-                                  _tokens.primary,
-                              size:
-                                  19,
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 10,
-                          ),
-                          Expanded(
-                            child:
-                                StreamBuilder<
-                                    QuerySnapshot>(
-                              stream: _db
-                                  .collection(
-                                    'announcements',
-                                  )
-                                  .orderBy(
-                                    'timestamp',
-                                    descending:
-                                        true,
-                                  )
-                                  .limit(1)
-                                  .snapshots(),
-                              builder:
-                                  (
-                                context,
-                                snapshot,
-                              ) {
-                                String textBerjalan =
-                                    'Selamat datang di DesaPay • Transaksi cepat dan aman.';
-
-                                if (snapshot
-                                        .hasData &&
-                                    snapshot
-                                        .data!
-                                        .docs
-                                        .isNotEmpty) {
-                                  final dynamic raw =
-                                      snapshot
-                                          .data!
-                                          .docs
-                                          .first
-                                          .data();
-
-                                  if (raw
-                                      is Map<String,
-                                          dynamic>) {
-                                    final dynamic pesan =
-                                        raw[
-                                            'pesan'];
-
-                                    if (pesan
-                                            is String &&
-                                        pesan
-                                            .trim()
-                                            .isNotEmpty) {
-                                      textBerjalan =
-                                          pesan
-                                              .trim();
-                                    }
-                                  }
-                                }
-
-                                return Text(
-                                  textBerjalan,
-                                  maxLines:
-                                      1,
-                                  overflow:
-                                      TextOverflow
-                                          .ellipsis,
-                                  style:
-                                      TextStyle(
-                                    fontSize:
-                                        11,
-                                    fontWeight:
-                                        FontWeight
-                                            .w600,
-                                    color:
-                                        _tokens.textMain,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
+                        },
                       ),
+                      isNewUser: false,
+                      isKycPending: false,
+                      memberLevel: 'regular',
                     ),
 
                     const SizedBox(
