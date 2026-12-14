@@ -14,7 +14,8 @@ class HomeBanner {
     final id = (data['id'] is String ? data['id'] as String : documentId)?.trim();
     final image = data['imageUrl'];
     final title = data['title'];
-    if (id == null || id.isEmpty || image is! String || image.trim().isEmpty ||
+    final imageUri = image is String ? Uri.tryParse(image.trim()) : null;
+    if (id == null || id.isEmpty || imageUri == null || imageUri.scheme != 'https' || imageUri.host.isEmpty ||
         title is! String || title.trim().isEmpty) {
       throw const FormatException('Banner memerlukan id, imageUrl, dan title.');
     }
