@@ -9,6 +9,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'config/warna.dart';
+import 'config/tema.dart';
 import 'firebase_options.dart';
 import 'services/hybrid_backend_service.dart';
 
@@ -91,22 +92,9 @@ class DesaPayApp extends StatelessWidget {
     return MaterialApp(
       title: 'DesaPay',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: WarnaDesaPay.primary,
-          primary: WarnaDesaPay.primary,
-          onPrimary: Colors.white,
-          secondary: WarnaDesaPay.secondary,
-          surface: Colors.white,
-        ),
-        scaffoldBackgroundColor: WarnaDesaPay.lightBg,
-        fontFamily: 'Inter',
-        appBarTheme: const AppBarTheme(
-          centerTitle: true,
-          elevation: 0,
-        ),
-      ),
+      theme: TemaDesaPay.lightTheme,
+      darkTheme: TemaDesaPay.darkTheme,
+      themeMode: ThemeMode.system,
       home: !firebaseReady
           ? FirebaseErrorScreen(
               error: firebaseError ?? 'Unknown Firebase error',
