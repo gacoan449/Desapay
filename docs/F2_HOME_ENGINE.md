@@ -1,38 +1,37 @@
 # F2 — Mesin Lego Beranda DesaPay
 
-Status: **F2 dimulai. F2-1 model blok sedang dibangun pada branch `feature/f2-home-engine`.**
+Status: **Implementasi modular F2 tersedia pada branch `feature/f2-home-engine`; menunggu validasi CI dan pemeriksaan integrasi akhir.**
 
 ## Prinsip pelaksanaan
+- Header, saldo, struktur scroll, jarak, dan gaya visual beranda existing dipertahankan.
+- Banner dan menu dipisah ke widget modular; daftar menu default mempertahankan seluruh layanan yang saat ini tersedia.
+- Konfigurasi hanya mengatur tampilan dan navigasi. Aksi saldo/transaksi tetap memakai screen/service resmi aplikasi.
+- Blok, menu, dan banner dengan data rusak dilewati atau memakai fallback; target navigasi yang tidak dikenal tidak dijalankan.
+- URL eksternal hanya HTTP/HTTPS; URL gambar banner wajib HTTPS.
+- Tidak mengubah file transaksi, saldo, PIN, Cloud Functions, atau Storage Rules.
 
-- Beranda utama yang sekarang menjadi baseline visual; jangan mengganti susunan, spacing, warna, atau komponen yang terlihat tanpa kebutuhan dan persetujuan eksplisit.
-- Migrasi dilakukan bertahap: model → registry → renderer → pemecahan widget → sumber konfigurasi.
-- Selama migrasi, layout bawaan harus menghasilkan tampilan dan urutan yang sama dengan beranda saat ini.
-- Blok dengan tipe yang belum dikenal atau data yang rusak dilewati tanpa membuat aplikasi crash.
-- Data config hanya mengatur tampilan dan navigasi. Aksi saldo/transaksi tetap memakai service dan alur transaksi yang sudah ada.
-- Tidak mengubah file transaksi, saldo, PIN, Cloud Functions, Storage Rules, atau Firestore Rules dalam pekerjaan ini tanpa persetujuan khusus.
-
-## Checklist roadmap
-
+## Checklist F2
 | ID | Target | Status |
 |---|---|---|
-| F2-1 | Model `HomeBlock` dan parser layout | Dalam pengerjaan |
-| F2-2 | Registry type → builder dan 10 blok awal | Belum |
-| F2-3 | Renderer membaca `app_config/home_layout` dan menyusun blok secara lazy | Belum |
-| F2-4 | Pecah `home_screen.dart` menjadi modul blok kecil | Belum |
-| F2-5 | Ganti 21 menu hardcode dengan koleksi `home_menus` | Belum |
-| F2-6 | Pemetaan `iconKey` dan ikon URL | Belum |
-| F2-7 | Banner dinamis dari koleksi `banners` | Belum |
-| F2-8 | Deep link seragam: `ppob:{kategori}`, `voucher:{id}`, `screen:{nama}`, `url:{alamat}` | Belum |
-| F2-9 | Cache layout offline dan layout default | Belum |
-| F2-10 | Skeleton dan pull-to-refresh yang memuat ulang sumber data | Belum |
-| F2-11 | Targeting audience per segmen | Dalam model F2-1; integrasi renderer belum |
+| F2-1 | Model HomeBlock dan parser layout | Selesai |
+| F2-2 | Registry sepuluh tipe blok | Selesai |
+| F2-3 | Repository live app_config/home_layout + lazy renderer | Selesai sebagai engine reusable; layout belum mengganti urutan seluruh section lama |
+| F2-4 | Modularisasi home_screen | Selesai sebagian: banner dan menu diekstrak; header/saldo/pengumuman/promo lainnya tetap di HomeScreen agar tampilan aman |
+| F2-5 | Koleksi home_menus menggantikan daftar menu hardcode | Selesai; 25 menu default dan stream Firestore |
+| F2-6 | iconKey dan ikon gambar URL | Selesai; ikon gambar HTTPS, fallback ke IconData |
+| F2-7 | Banner dinamis dari banners | Selesai; widget live, auto-slide, fallback desain lama |
+| F2-8 | Deep link ppob/screen/voucher/url | Selesai parsial: ppob, screen, dan url didukung; voucher detail ditolak sampai screen detail resmi tersedia |
+| F2-9 | Cache layout offline dan layout default | Selesai; SharedPreferences + fallback layout |
+| F2-10 | Skeleton dan pull-to-refresh | Selesai untuk renderer layout; pull-to-refresh HomeScreen melakukan server refresh menu/banner |
+| F2-11 | Targeting audience | Selesai pada model dan HomeBlockRenderer; segmen yang tidak dikenal disembunyikan |
 
-## Model Firestore yang direncanakan
+## Model blok dan tipe resmi
+Dokumen Firestore: `app_config/home_layout`. Parser menerima `live.blocks` atau `blocks`.
 
-Dokumen: `app_config/home_layout`.
+Sepuluh tipe:
+`saldo_card`, `banner_carousel`, `quick_actions`, `menu_grid`, `announcement`, `promo_strip`, `promo_cards`, `service_highlights`, `member_badge`, `cs_button`.
 
-Bentuk live yang didukung parser:
-
+Contoh:
 ```json
 {
   "version": 1,
@@ -53,13 +52,80 @@ Bentuk live yang didukung parser:
 }
 ```
 
-`startAt` dan `endAt` dapat berupa Firestore Timestamp atau ISO-8601 string. `audience` mendukung `all`, `new_user`, `kyc_pending`, dan map `{ "segment": "member_level", "levels": ["Gold"] }`. Segmen yang tidak dikenal tidak ditampilkan.
+Audience mendukung `all`, `new_user`, `kyc_pending`, dan `member_level` dengan field `levels`. Jadwal menerima Firestore Timestamp atau ISO-8601. `HomeLayoutRepository` menyimpan cache JSON versi 1 di SharedPreferences.
 
-## File F2-1
+## Koleksi home_menus
+Satu dokumen per menu. Contoh:
+```json
+{
+  "title": "E-Wallet",
+  "iconKey": "wallet",
+  "badgeColor": "#F5F3FF",
+  "iconColor": "#7C3AED",
+  "target": "ppob:E-Money",
+  "enabled": true,
+  "order": 7,
+  "imageUrl": "https://example.com/ewallet.png"
+}
+```
+Jika koleksi belum berisi dokumen, aplikasi memakai 25 menu default yang mempertahankan layanan lama. Jika ada dokumen, daftar Firestore menjadi sumber menu aktif. `enabled:false` menyembunyikan item.
 
-- `lib/features/home/models/home_block.dart`: model `HomeBlock`, parser jadwal/audience, dan `HomeLayout`.
-- `test/features/home/home_block_test.dart`: pengujian parsing, jadwal, audience, urutan, dan toleransi data rusak.
+## Koleksi banners
+Satu dokumen per banner:
+```json
+{
+  "imageUrl": "https://example.com/banner.jpg",
+  "badge": "PROMO",
+  "title": "Promo spesial",
+  "subtitle": "Penawaran untuk pengguna DesaPay",
+  "target": "url:https://example.com/promo",
+  "enabled": true,
+  "order": 1
+}
+```
+Jika koleksi kosong, tiga banner default lama tetap tampil. Banner menggunakan auto-slide dan indikator halaman.
 
-## Firestore dan rilis
+## Deep link
+- `ppob:{kategori}`: membuka PpobGenericScreen dengan kategori yang diberikan.
+- `screen:pulsa`, `screen:belanjaku`, `screen:semua_layanan`, `screen:topup_saldo`, `screen:notifikasi`.
+- `url:{alamat}`: hanya HTTP/HTTPS dengan host valid.
+- `voucher:{id}`: saat ini tidak dijalankan karena aplikasi belum memiliki halaman detail voucher generik; tidak diarahkan ke halaman palsu.
 
-F2 memerlukan aturan baca untuk `app_config/home_layout`, `home_menus`, dan `banners`. Aturan tersebut belum diubah pada tahap ini karena rules produksi merupakan area terlindungi. Sebelum integrasi live diaktifkan, perubahan rules harus ditinjau dan disetujui. Dokumentasi Firebase Console wajib diperbarui saat skema dan rules final ditetapkan.
+## Firestore Rules
+Perubahan F2 hanya menambahkan izin untuk tiga path ini; rules lain tetap tidak diubah:
+```javascript
+match /app_config/home_layout {
+  allow read: if signedIn();
+  allow create, update, delete: if isAdmin();
+}
+match /home_menus/{menuId} {
+  allow read: if signedIn();
+  allow create, update, delete: if isAdmin();
+}
+match /banners/{bannerId} {
+  allow read: if signedIn();
+  allow create, update, delete: if isAdmin();
+}
+```
+Sumber kanonis adalah seluruh file root `firestore.rules` pada branch F2. Salin seluruh file ke Firebase Console → Firestore Database → Rules → Publish; jangan tempel snippet di atas sebagai pengganti seluruh rules. Uji user biasa (read-only) dan admin (read/write).
+
+## File utama
+- `lib/features/home/models/home_block.dart`
+- `lib/features/home/models/home_menu.dart`
+- `lib/features/home/models/home_banner.dart`
+- `lib/features/home/repositories/home_layout_repository.dart`
+- `lib/features/home/repositories/home_menu_repository.dart`
+- `lib/features/home/repositories/home_banner_repository.dart`
+- `lib/features/home/rendering/home_block_registry.dart`
+- `lib/features/home/widgets/home_layout_view.dart`
+- `lib/features/home/widgets/home_menu_grid.dart`
+- `lib/features/home/widgets/home_banner_carousel.dart`
+- `lib/features/home/navigation/home_deep_link.dart`
+
+## Validasi manual sebelum produksi
+1. User login membaca layout/menu/banner; user biasa tidak dapat menulis.
+2. Admin dapat mengubah urutan, label, iconKey, warna, imageUrl, target, enabled, dan jadwal.
+3. Menu/banner Firestore kosong mempertahankan fallback lama.
+4. Uji offline dan restart aplikasi untuk memeriksa cache layout.
+5. Uji target yang valid dan target tak dikenal.
+6. Pastikan saldo dan transaksi tetap memakai screen/service lama.
