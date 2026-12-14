@@ -40,7 +40,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const Center(
+      builder: (context) => Center(
         child: CircularProgressIndicator(color: _tokens.primary),
       ),
     );
@@ -174,7 +174,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     style: TextStyle(fontSize: 12, color: _tokens.textSub, fontWeight: FontWeight.w500),
                   ),
                   
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
                     child: Divider(height: 1, color: _tokens.field),
                   ),
@@ -210,7 +210,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 ),
                 child: Column(
                   children: [
-                    const Row(
+                    Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(Icons.qr_code_scanner_rounded, size: 20, color: _tokens.textMain),
@@ -287,7 +287,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   ],
                 ),
                 alignment: Alignment.center,
-                child: const Row(
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(Icons.sync_rounded, color: Colors.white, size: 20),
