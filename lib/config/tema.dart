@@ -10,7 +10,7 @@ class TemaDesaPay {
     tokens: AppTokens.light,
   );
 
-  static ThemeData get darkTheme => _buildTheme(
+  static ThemeData get darkTheme => buildTheme(
     brightness: Brightness.dark,
     tokens: AppTokens.dark,
   );
