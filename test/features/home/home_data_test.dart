@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:desapay/features/home/models/home_menu.dart';
+import 'package:desapay/features/home/models/home_block.dart';
 import 'package:desapay/features/home/models/home_banner.dart';
 import 'package:desapay/features/home/rendering/home_block_registry.dart';
 
@@ -44,6 +45,44 @@ void main() {
     test('menolak URL gambar atau judul kosong', () {
       expect(() => HomeBanner.fromMap({'title':'Promo'}), throwsFormatException);
     });
+  });
+
+
+  testWidgets('renderer menampilkan builder yang terdaftar dan menyaring audience', (tester) async {
+    final registry = HomeBlockRegistry.withDefaults(builders: {
+      'banner_carousel': (_, __) => const Text('BANNER_RENDERED'),
+    });
+    final visible = HomeBlock.fromMap({
+      'id': 'banner-visible',
+      'type': 'banner_carousel',
+      'audience': 'new_user',
+    });
+    final hidden = HomeBlock.fromMap({
+      'id': 'banner-hidden',
+      'type': 'banner_carousel',
+      'audience': 'kyc_pending',
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      home: Column(children: [
+        HomeBlockRenderer(
+          block: visible,
+          registry: registry,
+          isNewUser: true,
+          isKycPending: false,
+          memberLevel: 'Regular',
+        ),
+        HomeBlockRenderer(
+          block: hidden,
+          registry: registry,
+          isNewUser: true,
+          isKycPending: false,
+          memberLevel: 'Regular',
+        ),
+      ]),
+    ));
+
+    expect(find.text('BANNER_RENDERED'), findsOneWidget);
   });
 
   test('registry hanya menerima sepuluh tipe blok resmi', () {
