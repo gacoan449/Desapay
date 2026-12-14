@@ -48,6 +48,22 @@ jobs:
       - name: Generate Android Platform
         run: |
           if [ ! -d "android" ]; then flutter create . --platforms=android; fi
+          # Flutter's generated settings must resolve Android/Kotlin plugins from Maven Central too.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          settings = Path("android/settings.gradle.kts")
+          source = settings.read_text()
+          match = re.search(r"pluginManagement\\s*\\{.*?repositories\\s*\\{(.*?)\\}", source, re.S)
+          if not match:
+              raise SystemExit("pluginManagement.repositories tidak ditemukan")
+          repositories = match.group(1)
+          if "mavenCentral()" not in repositories:
+              updated = repositories.rstrip() + "\\n        mavenCentral()\\n"
+              source = source[:match.start(1)] + updated + source[match.end(1):]
+              settings.write_text(source)
+          PY
           # flutter create generates a default widget_test.dart when creating the platform.
           # DesaPay does not use that template test, and its MyApp reference does not match the app root.
           rm -f test/widget_test.dart
