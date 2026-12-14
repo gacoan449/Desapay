@@ -15,7 +15,7 @@ import 'services/hybrid_backend_service.dart';
 import 'screens/splash/splash_screen.dart';
 import 'screens/login/login_screen.dart';
 import 'widgets/bottom_nav.dart';
-import 'screens/admin/admin_dashboard_screen.dart';
+import 'screens/admin/admin_main_dashboard_screen.dart';
 import 'screens/belanjaku/courier_home_screen.dart';
 
 

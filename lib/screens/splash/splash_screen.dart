@@ -7,8 +7,8 @@ import '../../config/warna.dart';
 // ✅ PERBAIKAN 1: Import BottomNav & Layar Admin
 import '../../widgets/bottom_nav.dart'; 
 // PERBAIKAN PATH: Pastikan file 'admin_dashboard_screen.dart' berada di folder ini.
-// Jika posisi foldernya sejajar dengan splash, ganti menjadi: import '../admin/admin_dashboard_screen.dart';
-import '../admin/admin_dashboard_screen.dart'; 
+// Jika posisi foldernya sejajar dengan splash, ganti menjadi: import '../admin/admin_main_dashboard_screen.dart';
+import '../admin/admin_main_dashboard_screen.dart'; 
 import '../welcome_screen.dart'; 
 
 class SplashScreen extends StatefulWidget {
