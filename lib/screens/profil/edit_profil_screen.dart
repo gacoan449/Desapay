@@ -377,14 +377,14 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
                       ],
                     ),
                   ] else if (_kycStatus == "Pending") ...[
-                    const Center(
+                    Center(
                       child: Padding(
                         padding: EdgeInsets.symmetric(vertical: 10),
                         child: Text("Data dokumen Anda sedang diperiksa oleh Admin. Mohon tunggu.", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: _tokens.textSub)),
                       ),
                     )
                   ] else if (_kycStatus == "Terverifikasi") ...[
-                    const Center(
+                    Center(
                       child: Padding(
                         padding: EdgeInsets.symmetric(vertical: 10),
                         child: Text("Akun Anda telah Terverifikasi. Identitas Anda aman terlindungi.", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _tokens.success)),
