@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../config/warna.dart';
+import '../config/app_tokens.dart';
 import 'package:intl/intl.dart';
 import 'menu_item.dart'; // Menggunakan standarisasi CustomBounce dari arsitektur menu sebelumnya
 
@@ -9,10 +9,11 @@ class TopupSaldoScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     return Scaffold(
       appBar: AppBar(
         title: const Text("Top Up Saldo"),
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: tokens.primary,
         foregroundColor: Colors.white,
       ),
       body: const Center(
@@ -32,24 +33,6 @@ class SaldoCard extends StatelessWidget {
   });
 
   // Deklarasi properti desain di tingkat kelas sebagai konstanta untuk menjaga efisiensi RAM (Zero Memory Leak)
-  static const LinearGradient _premiumCardGradient = LinearGradient(
-    colors: [
-      WarnaDesaPay.primary,
-      Color(0xFF1E40AF), // Royal Blue gelap untuk kedalaman dimensi visual
-    ],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static final List<BoxShadow> _cardShadow = [
-    BoxShadow(
-      color: WarnaDesaPay.primary.withOpacity(0.12),
-      blurRadius: 16,
-      spreadRadius: 0,
-      offset: const Offset(0, 8),
-    ),
-  ];
-
   /// Helper pemformatan mata uang Rupiah berbasis int (Type-Safe & No Crash)
   String _formatKeRupiah(int nominal) {
     return NumberFormat.currency(
@@ -61,12 +44,14 @@ class SaldoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+    final gradient = LinearGradient(colors: [tokens.primary, tokens.primary.withValues(alpha: .86)], begin: Alignment.topLeft, end: Alignment.bottomRight);
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: _premiumCardGradient,
-        boxShadow: _cardShadow,
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        gradient: gradient,
+        boxShadow: tokens.shadowCard,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
@@ -95,7 +80,7 @@ class SaldoCard extends StatelessWidget {
                 height: 120,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: WarnaDesaPay.secondary.withOpacity(0.08),
+                  color: tokens.secondary.withOpacity(0.08),
                 ),
               ),
             ),
