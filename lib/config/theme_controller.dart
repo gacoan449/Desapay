@@ -1,0 +1,126 @@
+import 'dart:convert';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'app_tokens.dart';
+import 'tema.dart';
+import 'warna.dart';
+
+/// Memuat tema global dari app_config/theme, dengan cache lokal dan fallback aman.
+/// Dokumen hanya dibaca; perubahan konfigurasi tetap dilakukan melalui jalur admin.
+class ThemeController extends ChangeNotifier {
+  ThemeController({
+    FirebaseFirestore? firestore,
+    FirebaseAuth? auth,
+    SharedPreferences? preferences,
+  })  : _firestore = firestore ?? FirebaseFirestore.instance,
+        _auth = auth ?? FirebaseAuth.instance,
+        _preferences = preferences;
+
+  static const _cacheKey = 'desapay.theme.v1';
+  final FirebaseFirestore _firestore;
+  final FirebaseAuth _auth;
+  SharedPreferences? _preferences;
+
+  Color _primary = WarnaDesaPay.primary;
+  Color _secondary = WarnaDesaPay.secondary;
+  bool _started = false;
+  bool _disposed = false;
+  StreamSubscription<User?>? _authSubscription;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _themeSubscription;
+
+  ThemeData get lightTheme => TemaDesaPay.buildTheme(
+    brightness: Brightness.light,
+    tokens: AppTokens.light.copyWith(primary: _primary, secondary: _secondary),
+  );
+
+  ThemeData get darkTheme => TemaDesaPay.buildTheme(
+    brightness: Brightness.dark,
+    tokens: AppTokens.dark.copyWith(primary: _primary, secondary: _secondary),
+  );
+
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    try {
+      _preferences ??= await SharedPreferences.getInstance();
+      final cached = _preferences!.getString(_cacheKey);
+      if (cached != null) _applyJson(cached, notify: false);
+    } catch (error) {
+      debugPrint('Theme cache tidak tersedia; memakai tema bawaan: $error');
+    }
+    if (_disposed) return;
+    _authSubscription = _auth.authStateChanges().listen((user) {
+      _themeSubscription?.cancel();
+      _themeSubscription = null;
+      if (user == null) return;
+      _themeSubscription = _firestore
+          .collection('app_config')
+          .doc('theme')
+          .snapshots()
+          .listen(_onThemeSnapshot, onError: (Object error) {
+        // Pertahankan cache/default jika dokumen belum tersedia atau akses ditolak.
+        debugPrint('Tema live tidak dapat dibaca; memakai cache/default: $error');
+      });
+    });
+  }
+
+  void _onThemeSnapshot(DocumentSnapshot<Map<String, dynamic>> snapshot) {
+    if (!snapshot.exists) return;
+    final data = snapshot.data();
+    if (data == null || data['enabled'] == false) return;
+    final primary = _parseColor(data['primary']);
+    final secondary = _parseColor(data['secondary']);
+    if (primary == null && secondary == null) return;
+    if (primary != null) _primary = primary;
+    if (secondary != null) _secondary = secondary;
+    _notify();
+    _saveCache();
+  }
+
+  Color? _parseColor(Object? value) {
+    if (value is! String) return null;
+    var hex = value.trim().replaceFirst('#', '').replaceFirst('0x', '');
+    if (hex.length == 6) hex = 'FF$hex';
+    if (hex.length != 8) return null;
+    final parsed = int.tryParse(hex, radix: 16);
+    return parsed == null ? null : Color(parsed);
+  }
+
+  void _applyJson(String raw, {required bool notify}) {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) return;
+    final primary = _parseColor(decoded['primary']);
+    final secondary = _parseColor(decoded['secondary']);
+    if (primary != null) _primary = primary;
+    if (secondary != null) _secondary = secondary;
+    if (notify) _notify();
+  }
+
+  Future<void> _saveCache() async {
+    try {
+      _preferences ??= await SharedPreferences.getInstance();
+      await _preferences!.setString(_cacheKey, jsonEncode({
+        'primary': '#${_primary.value.toRadixString(16).padLeft(8, '0')}',
+        'secondary': '#${_secondary.value.toRadixString(16).padLeft(8, '0')}',
+      }));
+    } catch (error) {
+      debugPrint('Gagal menyimpan cache tema: $error');
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _authSubscription?.cancel();
+    _themeSubscription?.cancel();
+    super.dispose();
+  }
+}
