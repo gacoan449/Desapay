@@ -21,7 +21,7 @@ class TemaDesaPay {
   }) {
     final isDark = brightness == Brightness.dark;
     final scheme = ColorScheme.fromSeed(
-      seedColor: WarnaDesaPay.primary,
+      seedColor: tokens.primary,
       brightness: brightness,
       primary: tokens.primary,
       onPrimary: Colors.white,
