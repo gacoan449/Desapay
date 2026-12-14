@@ -140,6 +140,22 @@ class HomeLayout {
   final int version;
   final List<HomeBlock> blocks;
 
+  factory HomeLayout.defaultLayout() => HomeLayout(
+        version: 1,
+        blocks: const [
+          HomeBlock(id: 'saldo', type: 'saldo_card', enabled: true, order: 10, config: {}),
+          HomeBlock(id: 'banner', type: 'banner_carousel', enabled: true, order: 20, config: {}),
+          HomeBlock(id: 'quick-actions', type: 'quick_actions', enabled: true, order: 30, config: {}),
+          HomeBlock(id: 'menu', type: 'menu_grid', enabled: true, order: 40, config: {}),
+          HomeBlock(id: 'announcement', type: 'announcement', enabled: true, order: 50, config: {}),
+          HomeBlock(id: 'promo', type: 'promo_cards', enabled: true, order: 60, config: {}),
+          HomeBlock(id: 'highlights', type: 'service_highlights', enabled: true, order: 70, config: {}),
+          HomeBlock(id: 'member', type: 'member_badge', enabled: true, order: 80, config: {}),
+          HomeBlock(id: 'cs', type: 'cs_button', enabled: true, order: 90, config: {}),
+          HomeBlock(id: 'promo-strip', type: 'promo_strip', enabled: true, order: 100, config: {}),
+        ],
+      );
+
   factory HomeLayout.fromMap(Map<String, dynamic> data) {
     final rawLive = data['live'];
     final Map<String, dynamic>? liveMap =
