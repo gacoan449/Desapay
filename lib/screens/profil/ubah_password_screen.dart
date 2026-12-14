@@ -290,7 +290,7 @@ class _UbahPasswordScreenState extends State<UbahPasswordScreen> {
                 ),
               ),
               child: _loading
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(
