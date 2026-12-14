@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../config/warna.dart';
+import '../config/app_tokens.dart';
 
 import '../screens/home/home_screen.dart';
 import '../screens/riwayat/riwayat_screen.dart';
@@ -49,8 +49,9 @@ class _BottomNavState extends State<BottomNav> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
+      backgroundColor: tokens.background,
 
       // =======================================================
       // INDEXED STACK
@@ -77,7 +78,7 @@ class _BottomNavState extends State<BottomNav> {
           ),
           boxShadow: [
             BoxShadow(
-              color: WarnaDesaPay.shadow.withOpacity(0.08),
+              color: tokens.shadow.withOpacity(0.08),
               blurRadius: 20,
               offset: const Offset(0, -6),
             ),
@@ -110,10 +111,10 @@ class _BottomNavState extends State<BottomNav> {
                 elevation: 0,
 
                 selectedItemColor:
-                    WarnaDesaPay.primary,
+                    tokens.primary,
 
                 unselectedItemColor:
-                    WarnaDesaPay.textSub,
+                    tokens.textSub,
 
                 selectedFontSize: 11,
                 unselectedFontSize: 10,
