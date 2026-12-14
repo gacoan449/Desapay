@@ -2,6 +2,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import 'warna.dart';
+
 /// Design tokens DesaPay. Semua nilai visual global berada di satu tempat.
 @immutable
 class AppTokens extends ThemeExtension<AppTokens> {
@@ -54,33 +56,33 @@ class AppTokens extends ThemeExtension<AppTokens> {
   });
 
   static const light = AppTokens(
-    primary: Color(0xFF0A55D6),
-    secondary: Color(0xFF00C4FF),
-    background: Color(0xFFF8FAFC),
-    surface: Colors.white,
-    field: Color(0xFFF1F5F9),
-    textMain: Color(0xFF0F172A),
-    textSub: Color(0xFF64748B),
-    success: Color(0xFF10B981),
-    danger: Color(0xFFEF4444),
-    warning: Color(0xFFF59E0B),
-    border: Color(0xFFE2E8F0),
-    shadow: Color(0xFF64748B),
+    primary: WarnaDesaPay.primary,
+    secondary: WarnaDesaPay.secondary,
+    background: WarnaDesaPay.lightBg,
+    surface: WarnaDesaPay.lightCard,
+    field: WarnaDesaPay.lightField,
+    textMain: WarnaDesaPay.textMain,
+    textSub: WarnaDesaPay.textSub,
+    success: WarnaDesaPay.success,
+    danger: WarnaDesaPay.danger,
+    warning: WarnaDesaPay.warning,
+    border: WarnaDesaPay.lightBorder,
+    shadow: WarnaDesaPay.shadow,
   );
 
   static const dark = AppTokens(
-    primary: Color(0xFF3B82F6),
-    secondary: Color(0xFF22D3EE),
-    background: Color(0xFF0F172A),
-    surface: Color(0xFF1E293B),
-    field: Color(0xFF1E293B),
-    textMain: Colors.white,
-    textSub: Color(0xFF94A3B8),
-    success: Color(0xFF34D399),
-    danger: Color(0xFFF87171),
-    warning: Color(0xFFFBBF24),
-    border: Color(0xFF334155),
-    shadow: Colors.black,
+    primary: WarnaDesaPay.primary,
+    secondary: WarnaDesaPay.secondary,
+    background: WarnaDesaPay.darkBg,
+    surface: WarnaDesaPay.darkCard,
+    field: WarnaDesaPay.darkField,
+    textMain: WarnaDesaPay.textDarkMain,
+    textSub: WarnaDesaPay.textDarkSub,
+    success: WarnaDesaPay.success,
+    danger: WarnaDesaPay.danger,
+    warning: WarnaDesaPay.warning,
+    border: WarnaDesaPay.darkBorder,
+    shadow: WarnaDesaPay.shadow,
   );
 
   @override
