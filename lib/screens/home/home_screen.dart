@@ -285,13 +285,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     gradient:
                         LinearGradient(
                       colors: [
-                        WarnaDesaPay
-                            .primary,
+                        _tokens.primary,
                         const Color(
                           0xFF1D4ED8,
                         ),
-                        WarnaDesaPay
-                            .secondary,
+                        _tokens.secondary,
                       ],
                       begin:
                           Alignment.topLeft,
@@ -345,8 +343,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         const CircleAvatar(
                                       radius: 19,
                                       backgroundColor:
-                                          WarnaDesaPay
-                                              .primary,
+                                          _tokens.primary,
                                       child:
                                           Icon(
                                         Icons
@@ -841,8 +838,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 boxShadow: [
                                   BoxShadow(
                                     color:
-                                        WarnaDesaPay
-                                            .shadow
+                                        _tokens.shadow
                                             .withOpacity(
                                       0.15,
                                     ),
@@ -1079,10 +1075,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             decoration:
                                 BoxDecoration(
                               color: active
-                                  ? WarnaDesaPay
-                                      .primary
-                                  : WarnaDesaPay
-                                      .primary
+                                  ? _tokens.primary
+                                  : _tokens.primary
                                       .withOpacity(
                                     0.22,
                                   ),
@@ -1130,8 +1124,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         FontWeight
                                             .w900,
                                     color:
-                                        WarnaDesaPay
-                                            .textMain,
+                                        _tokens.textMain,
                                   ),
                                 ),
                                 SizedBox(
@@ -1145,8 +1138,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     fontSize:
                                         10,
                                     color:
-                                        WarnaDesaPay
-                                            .textSub,
+                                        _tokens.textSub,
                                     fontWeight:
                                         FontWeight
                                             .w500,
@@ -1178,8 +1170,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               decoration:
                                   BoxDecoration(
                                 color:
-                                    WarnaDesaPay
-                                        .primary
+                                    _tokens.primary
                                         .withOpacity(
                                   0.08,
                                 ),
@@ -1197,8 +1188,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     style:
                                         TextStyle(
                                       color:
-                                          WarnaDesaPay
-                                              .primary,
+                                          _tokens.primary,
                                       fontSize:
                                           10,
                                       fontWeight:
@@ -1216,8 +1206,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     size:
                                         10,
                                     color:
-                                        WarnaDesaPay
-                                            .primary,
+                                        _tokens.primary,
                                   ),
                                 ],
                               ),
@@ -1318,8 +1307,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               0xFFEFF6FF,
                             ),
                             iconColor:
-                                WarnaDesaPay
-                                    .primary,
+                                _tokens.primary,
                             onTap: () {
                               Navigator
                                   .push(
@@ -1654,8 +1642,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               0xFFECFEFF,
                             ),
                             iconColor:
-                                WarnaDesaPay
-                                    .secondary,
+                                _tokens.secondary,
                             onTap: () {
                               _bukaLayananGenerik(
                                 firestoreKey:
@@ -1865,11 +1852,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             title:
                                 'Semua',
                             badgeColor:
-                                WarnaDesaPay
-                                    .lightField,
+                                _tokens.field,
                             iconColor:
-                                WarnaDesaPay
-                                    .textSub,
+                                _tokens.textSub,
                             onTap: () {
                               Navigator
                                   .push(
@@ -1917,8 +1902,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         border:
                             Border.all(
                           color:
-                              WarnaDesaPay
-                                  .lightField,
+                              _tokens.field,
                         ),
                       ),
                       child:
@@ -1929,8 +1913,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             height: 34,
                             decoration:
                                 BoxDecoration(
-                              color: WarnaDesaPay
-                                  .primary
+                              color: _tokens.primary
                                   .withOpacity(
                                 0.08,
                               ),
@@ -1945,8 +1928,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               Icons
                                   .campaign_rounded,
                               color:
-                                  WarnaDesaPay
-                                      .primary,
+                                  _tokens.primary,
                               size:
                                   19,
                             ),
@@ -2024,8 +2006,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         FontWeight
                                             .w600,
                                     color:
-                                        WarnaDesaPay
-                                            .textMain,
+                                        _tokens.textMain,
                                   ),
                                 );
                               },
@@ -2068,8 +2049,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         FontWeight
                                             .w900,
                                     color:
-                                        WarnaDesaPay
-                                            .textMain,
+                                        _tokens.textMain,
                                   ),
                                 ),
                                 SizedBox(
@@ -2086,8 +2066,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         FontWeight
                                             .w500,
                                     color:
-                                        WarnaDesaPay
-                                            .textSub,
+                                        _tokens.textSub,
                                   ),
                                 ),
                               ],
@@ -2489,8 +2468,7 @@ class _HomeScreenState extends State<HomeScreen> {
         border:
             Border.all(
           color:
-              WarnaDesaPay
-                  .lightField,
+              _tokens.field,
         ),
       ),
       child:
@@ -2500,8 +2478,7 @@ class _HomeScreenState extends State<HomeScreen> {
             icon,
             size: 20,
             color:
-                WarnaDesaPay
-                    .primary,
+                _tokens.primary,
           ),
           const SizedBox(
             height: 6,
@@ -2515,8 +2492,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   FontWeight
                       .w800,
               color:
-                  WarnaDesaPay
-                      .textMain,
+                  _tokens.textMain,
             ),
           ),
           const SizedBox(
@@ -2535,8 +2511,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   FontWeight
                       .w500,
               color:
-                  WarnaDesaPay
-                      .textSub,
+                  _tokens.textSub,
             ),
           ),
         ],
