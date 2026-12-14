@@ -7,3 +7,4 @@ class BelanjakuCategoryTile extends StatelessWidget {
     final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     return InkWell(borderRadius: BorderRadius.circular(18), onTap: onTap, child: SizedBox(width: 78, child: Column(children: [Container(width: 54, height: 54, decoration: BoxDecoration(color: tokens.primary.withValues(alpha: .08), borderRadius: BorderRadius.circular(18)), child: Icon(icon, color: tokens.primary, size: 27)), const SizedBox(height: 7), Text(label, maxLines: 2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))])));
 }
+}
