@@ -22,8 +22,8 @@ class ThemeController extends ChangeNotifier {
         _preferences = preferences;
 
   static const _cacheKey = 'desapay.theme.v1';
-  final FirebaseFirestore _firestore;
-  final FirebaseAuth _auth;
+  final FirebaseFirestore? _firestore;
+  final FirebaseAuth? _auth;
   SharedPreferences? _preferences;
 
   Color _primary = WarnaDesaPay.primary;
@@ -54,11 +54,11 @@ class ThemeController extends ChangeNotifier {
       debugPrint('Theme cache tidak tersedia; memakai tema bawaan: $error');
     }
     if (_disposed) return;
-    _authSubscription = _auth.authStateChanges().listen((user) {
+    _authSubscription = (_auth ?? FirebaseAuth.instance).authStateChanges().listen((user) {
       if (_themeSubscription != null) unawaited(_themeSubscription!.cancel());
       _themeSubscription = null;
       if (user == null) return;
-      _themeSubscription = _firestore
+      _themeSubscription = (_firestore ?? FirebaseFirestore.instance)
           .collection('app_config')
           .doc('theme')
           .snapshots()
