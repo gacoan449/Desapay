@@ -146,6 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await Future.wait([
         _homeMenuRepository.refresh(),
         _homeBannerRepository.refresh(),
+        _homeLayoutRepository.refresh(),
       ]);
     } catch (error) {
       debugPrint('Refresh konfigurasi beranda gagal: $error');
