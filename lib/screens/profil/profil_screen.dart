@@ -152,7 +152,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
           ),
-          title: const Row(
+          title: Row(
             children: [
               Icon(
                 Icons.logout_rounded,
@@ -234,7 +234,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
             backgroundColor: _tokens.primary,
             flexibleSpace: FlexibleSpaceBar(
               background: Container(
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
                       _tokens.primary,
@@ -419,7 +419,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
                                   ),
                                 ),
                                 alignment: Alignment.center,
-                                child: const Row(
+                                child: Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.center,
                                   children: [
@@ -449,7 +449,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
 
                   const SizedBox(height: 24),
 
-                  const Align(
+                  Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
                       "Pengaturan & Keamanan",
@@ -575,7 +575,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
                               _tokens.danger.withOpacity(0.15),
                         ),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisAlignment:
                             MainAxisAlignment.center,
                         children: [
