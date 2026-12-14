@@ -136,6 +136,12 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Tema live: semua pengguna login boleh membaca; hanya admin dapat mengelola.
+    match /app_config/theme {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }
