@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_tokens.dart';
 import 'tema.dart';
 import 'warna.dart';
+import 'theme_palette.dart';
 
 /// Memuat tema global dari app_config/theme, dengan cache lokal dan fallback aman.
 /// Dokumen hanya dibaca; perubahan konfigurasi tetap dilakukan melalui jalur admin.
@@ -32,6 +33,7 @@ class ThemeController extends ChangeNotifier {
   bool _disposed = false;
   StreamSubscription<User?>? _authSubscription;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _themeSubscription;
+  int _authGeneration = 0;
 
   ThemeData get lightTheme => TemaDesaPay.buildTheme(
     brightness: Brightness.light,
@@ -55,16 +57,27 @@ class ThemeController extends ChangeNotifier {
     }
     if (_disposed) return;
     _authSubscription = (_auth ?? FirebaseAuth.instance).authStateChanges().listen((user) {
-      if (_themeSubscription != null) unawaited(_themeSubscription!.cancel());
+      final generation = ++_authGeneration;
+      final previousSubscription = _themeSubscription;
       _themeSubscription = null;
-      if (user == null) return;
+      if (previousSubscription != null) {
+        unawaited(previousSubscription.cancel());
+      }
+      if (user == null || _disposed) return;
       _themeSubscription = (_firestore ?? FirebaseFirestore.instance)
           .collection('app_config')
           .doc('theme')
           .snapshots()
-          .listen(_onThemeSnapshot, onError: (Object error) {
+          .listen((snapshot) {
+        // Abaikan event tertunda dari akun sebelumnya setelah auth berganti.
+        if (!_disposed && generation == _authGeneration) {
+          _onThemeSnapshot(snapshot);
+        }
+      }, onError: (Object error) {
         // Pertahankan cache/default jika dokumen belum tersedia atau akses ditolak.
-        debugPrint('Tema live tidak dapat dibaca; memakai cache/default: $error');
+        if (!_disposed && generation == _authGeneration) {
+          debugPrint('Tema live tidak dapat dibaca; memakai cache/default: $error');
+        }
       });
     });
   }
@@ -94,8 +107,8 @@ class ThemeController extends ChangeNotifier {
       unawaited(_clearCache());
       return;
     }
-    final primary = _parseColor(tokens['primary']);
-    final secondary = _parseColor(tokens['secondary']);
+    final primary = ThemePalette.parseColor(tokens['primary']);
+    final secondary = ThemePalette.parseColor(tokens['secondary']);
     if (primary == null && secondary == null) return;
     if (primary != null) _primary = primary;
     if (secondary != null) _secondary = secondary;
@@ -103,27 +116,22 @@ class ThemeController extends ChangeNotifier {
     unawaited(_saveCache());
   }
 
-  Color? _parseColor(Object? value) {
-    if (value is! String) return null;
-    var hex = value.trim().replaceFirst('#', '').replaceFirst('0x', '');
-    if (hex.length == 6) hex = 'FF$hex';
-    if (hex.length != 8) return null;
-    final parsed = int.tryParse(hex, radix: 16);
-    return parsed == null ? null : Color(parsed);
-  }
-
   void _applyJson(String raw, {required bool notify}) {
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, dynamic>) return;
-    final primary = _parseColor(decoded['primary']);
-    final secondary = _parseColor(decoded['secondary']);
+    final primary = ThemePalette.parseColor(decoded['primary']);
+    final secondary = ThemePalette.parseColor(decoded['secondary']);
     if (primary != null) _primary = primary;
     if (secondary != null) _secondary = secondary;
     if (notify) _notify();
   }
 
   Future<void> _clearCache() async {
-    await _preferences?.remove(_cacheKey);
+    try {
+      await _preferences?.remove(_cacheKey);
+    } catch (error) {
+      debugPrint('Gagal menghapus cache tema: $error');
+    }
   }
 
   Future<void> _saveCache() async {
@@ -145,6 +153,7 @@ class ThemeController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _authGeneration++;
     if (_authSubscription != null) unawaited(_authSubscription!.cancel());
     if (_themeSubscription != null) unawaited(_themeSubscription!.cancel());
     super.dispose();
