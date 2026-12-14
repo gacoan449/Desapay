@@ -28,11 +28,13 @@ class HomeLayoutView extends StatelessWidget {
     return StreamBuilder<HomeLayout>(
       stream: layout,
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
+        if (!snapshot.hasData && !snapshot.hasError) {
           return const _HomeLayoutSkeleton();
         }
-        if (!snapshot.hasData) return const _HomeLayoutSkeleton();
-        final blocks = snapshot.data!.blocks
+        // Jika stream gagal sebelum data live tersedia, jangan biarkan konten
+        // beranda kosong; gunakan urutan default yang sama dengan desain lama.
+        final layout = snapshot.data ?? HomeLayout.defaultLayout();
+        final blocks = layout.blocks
             .where((block) => block.enabled)
             .toList(growable: false);
         return ListView.builder(
