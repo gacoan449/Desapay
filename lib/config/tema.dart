@@ -5,7 +5,7 @@ import 'warna.dart';
 
 /// Tema global DesaPay. Warna brand hanya bersumber dari WarnaDesaPay.
 class TemaDesaPay {
-  static ThemeData get lightTheme => _buildTheme(
+  static ThemeData get lightTheme => buildTheme(
     brightness: Brightness.light,
     tokens: AppTokens.light,
   );
@@ -15,7 +15,7 @@ class TemaDesaPay {
     tokens: AppTokens.dark,
   );
 
-  static ThemeData _buildTheme({
+  static ThemeData buildTheme({
     required Brightness brightness,
     required AppTokens tokens,
   }) {
