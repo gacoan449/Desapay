@@ -1,39 +1,22 @@
 import 'package:flutter/material.dart';
-import '../config/warna.dart';
+import '../config/app_tokens.dart';
 
 /// Widget Komponen Visual Banner Promo Premium DesaPay (Presentation Layer)
 class BannerPromo extends StatelessWidget {
   const BannerPromo({super.key});
 
   // Deklarasi properti desain di tingkat kelas sebagai konstanta demi optimalisasi memori perangkat (Zero Memory Leak)
-  static const LinearGradient _premiumPromoGradient = LinearGradient(
-    colors: [
-      WarnaDesaPay.primary,
-      Color(0xFF1E40AF), // Royal Blue gelap untuk dimensi kedalaman visual
-      Color(0xFF00C4FF), // Electric Teal di ujung kanan untuk efek pendaran cahaya modern
-    ],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static final List<BoxShadow> _bannerShadow = [
-    BoxShadow(
-      color: WarnaDesaPay.primary.withOpacity(0.12),
-      blurRadius: 16,
-      spreadRadius: 0,
-      offset: const Offset(0, 8), // Efek bayangan melayang yang realistis
-    ),
-  ];
-
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+    final gradient = LinearGradient(colors: [tokens.primary, tokens.primary.withValues(alpha: .86), tokens.secondary], begin: Alignment.topLeft, end: Alignment.bottomRight);
     return Container(
       height: 175,
       width: double.infinity,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: _premiumPromoGradient,
-        boxShadow: _bannerShadow,
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        gradient: gradient,
+        boxShadow: tokens.shadowCard,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
@@ -62,7 +45,7 @@ class BannerPromo extends StatelessWidget {
                 height: 140,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: WarnaDesaPay.secondary.withOpacity(0.12),
+                  color: tokens.secondary.withOpacity(0.12),
                 ),
               ),
             ),
