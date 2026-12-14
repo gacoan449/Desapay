@@ -35,8 +35,8 @@ class BelanjakuProductCard extends StatelessWidget {
             child: AspectRatio(
               aspectRatio: 1.15,
               child: product.imageUrl.isEmpty
-                  ? Container(color: tokens.field, child: const Icon(Icons.image_outlined, color: Color(0xFF8BA0B8), size: 34))
-                  : Image.network(product.imageUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: const Color(0xFFF0F5FA), child: const Icon(Icons.image_not_supported_outlined))),
+                  ? Container(color: tokens.field, child: Icon(Icons.image_outlined, color: tokens.textSub, size: 34))
+                  : Image.network(product.imageUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: tokens.field, child: Icon(Icons.image_not_supported_outlined, color: tokens.textSub))),
             ),
           ),
           const SizedBox(height: 9),
