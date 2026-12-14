@@ -2,6 +2,8 @@
 // FILE: lib/main.dart
 // =====================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +12,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'config/warna.dart';
-import 'config/tema.dart';
 import 'config/theme_controller.dart';
 import 'design_system/dp_component_catalog_screen.dart';
 import 'firebase_options.dart';
@@ -101,7 +102,7 @@ class _DesaPayAppState extends State<DesaPayApp> {
   void initState() {
     super.initState();
     _themeController = ThemeController();
-    if (widget.firebaseReady) _themeController.start();
+    if (widget.firebaseReady) unawaited(_themeController.start());
   }
 
   @override
