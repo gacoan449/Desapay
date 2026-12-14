@@ -174,14 +174,6 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      debugPrint(
-        '✅ Firebase login berhasil: ${user.email}',
-      );
-
-      debugPrint(
-        '✅ Firebase UID: ${user.uid}',
-      );
-
       // -------------------------------------------------------------
       // VERIFIKASI RINGAN DATA USER
       // -------------------------------------------------------------
