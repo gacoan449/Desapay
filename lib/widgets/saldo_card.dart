@@ -3,12 +3,6 @@ import '../config/warna.dart';
 import 'package:intl/intl.dart';
 import 'menu_item.dart'; // Menggunakan standarisasi CustomBounce dari arsitektur menu sebelumnya
 
-/// Palet Warna Resmi DesaPay Premium untuk Komponen Kebutuhan Visual UI Fintech
-class WarnaDesaPay {
-  static const Color primary = Color(0xFF1E3A8A);   // Royal Blue Utama DesaPay
-  static const Color secondary = Color(0xFF06B6D4); // Cyan/Teal Aksen Modern
-}
-
 /// Dummy Screen Fallback jika TopupSaldoScreen belum diinisialisasi secara penuh di modul lain
 class TopupSaldoScreen extends StatelessWidget {
   const TopupSaldoScreen({super.key});
