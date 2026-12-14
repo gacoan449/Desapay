@@ -66,9 +66,9 @@ class MetodePembayaranScreen extends StatelessWidget {
         children: [
           Container(
             width: double.infinity,
-            color: tokens.surface,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
             decoration: BoxDecoration(
+              color: tokens.surface,
               boxShadow: [
                 BoxShadow(
                   color: tokens.shadow.withOpacity(0.04),
