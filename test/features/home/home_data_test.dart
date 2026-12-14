@@ -4,6 +4,7 @@ import 'package:desapay/features/home/models/home_menu.dart';
 import 'package:desapay/features/home/models/home_block.dart';
 import 'package:desapay/features/home/models/home_banner.dart';
 import 'package:desapay/features/home/rendering/home_block_registry.dart';
+import 'package:desapay/features/home/widgets/home_layout_view.dart';
 
 void main() {
   group('HomeMenu', () {
@@ -83,6 +84,63 @@ void main() {
     ));
 
     expect(find.text('BANNER_RENDERED'), findsOneWidget);
+  });
+
+
+  testWidgets('HomeLayoutView mengikuti urutan Firestore dan menyembunyikan blok nonaktif',
+      (tester) async {
+    final layout = HomeLayout(
+      version: 1,
+      blocks: [
+        const HomeBlock(
+          id: 'menu',
+          type: 'menu_grid',
+          enabled: true,
+          order: 20,
+          config: {},
+        ),
+        const HomeBlock(
+          id: 'banner',
+          type: 'banner_carousel',
+          enabled: true,
+          order: 10,
+          config: {},
+        ),
+        const HomeBlock(
+          id: 'hidden',
+          type: 'announcement',
+          enabled: false,
+          order: 30,
+          config: {},
+        ),
+      ],
+    );
+    final registry = HomeBlockRegistry.withDefaults(builders: {
+      'banner_carousel': (_, __) => const Text('BANNER_ORDER'),
+      'menu_grid': (_, __) => const Text('MENU_ORDER'),
+      'announcement': (_, __) => const Text('HIDDEN_ANNOUNCEMENT'),
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: HomeLayoutView(
+          layout: Stream<HomeLayout>.value(layout),
+          registry: registry,
+          isNewUser: false,
+          isKycPending: false,
+          memberLevel: 'regular',
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('BANNER_ORDER'), findsOneWidget);
+    expect(find.text('MENU_ORDER'), findsOneWidget);
+    expect(find.text('HIDDEN_ANNOUNCEMENT'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('BANNER_ORDER')).dy,
+      lessThan(tester.getTopLeft(find.text('MENU_ORDER')).dy),
+    );
   });
 
   test('registry hanya menerima sepuluh tipe blok resmi', () {
