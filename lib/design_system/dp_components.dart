@@ -82,12 +82,12 @@ class DpCard extends StatelessWidget {
 
 /// Input standar; validasi form tetap dapat dilakukan dengan Form/validator di layar pemanggil.
 class DpInput extends StatelessWidget {
-  const DpInput({super.key, this.controller, this.initialValue, this.label,
+  const DpInput({super.key, this.controller, this.label,
     this.hint, this.prefixIcon, this.suffixIcon, this.keyboardType,
     this.obscureText = false, this.enabled = true, this.onChanged,
     this.maxLines = 1, this.textInputAction});
   final TextEditingController? controller;
-  final String? initialValue, label, hint;
+  final String? label, hint;
   final Widget? prefixIcon, suffixIcon;
   final TextInputType? keyboardType;
   final bool obscureText, enabled;
@@ -152,7 +152,7 @@ class DpBottomSheet {
 class DpEmptyState extends StatelessWidget {
   const DpEmptyState({super.key, required this.title, this.description,
     this.icon = Icons.inbox_outlined, this.action});
-  final String title, iconDescription = '';
+  final String title;
   final String? description;
   final IconData icon;
   final Widget? action;
