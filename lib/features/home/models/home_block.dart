@@ -145,7 +145,7 @@ class HomeLayout {
     required this.version,
     required List<HomeBlock> blocks,
   }) : blocks = List<HomeBlock>.unmodifiable(
-          [...blocks]..sort(_compareBlocks),
+          <HomeBlock>[...blocks]..sort(_compareBlocks),
         );
 
   final int version;
