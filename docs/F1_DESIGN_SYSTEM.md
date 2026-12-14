@@ -1,6 +1,6 @@
 # F1 — Design System dan Tema Terpusat
 
-Status: **F1-4 migrasi AppTokens sudah diterapkan pada cakupan target; validasi analyzer, test, dan Release APK pada head terbaru masih wajib. Jangan merge sebelum seluruh CI hijau.**
+Status: **Implementasi F1 selesai; menunggu CI pada head terbaru setelah penambahan unit test dan perbaikan listener auth. Jangan merge jika salah satu pemeriksaan CI gagal.**
 
 ## Checklist
 
@@ -9,10 +9,10 @@ Status: **F1-4 migrasi AppTokens sudah diterapkan pada cakupan target; validasi 
 | F1-1 | Satukan WarnaDesaPay | Selesai | `lib/config/warna.dart` menjadi sumber palet brand tunggal. |
 | F1-2 | AppTokens | Implementasi | ThemeExtension memuat warna, radius, spacing, tipografi, dan shadow. |
 | F1-3 | Tema light/dark di main.dart | Implementasi | Tema memakai TemaDesaPay/AppTokens dan ThemeMode.system. |
-| F1-4 | Migrasi warna di widgets → home → PPOB → saldo → profil | **Implementasi selesai; validasi CI menunggu** | Semua layar pada cakupan target sudah memakai AppTokens untuk warna tema. Warna logo/provider/bank/QRIS, status transaksi, teks putih di atas gradient, dan aksen gradient yang menjaga identitas visual tetap spesifik secara semantik. Home hanya mengganti sumber warna ke token dengan nilai default yang sama; struktur/layout tidak diubah. |
+| F1-4 | Migrasi warna di widgets → home → PPOB → saldo → profil | **Selesai; analyzer dan Release APK sebelumnya lulus** | Semua layar pada cakupan target sudah memakai AppTokens untuk warna tema. Warna logo/provider/bank/QRIS, status transaksi, teks putih di atas gradient, dan aksen gradient yang menjaga identitas visual tetap spesifik secara semantik. Home hanya mengganti sumber warna ke token dengan nilai default yang sama; struktur/layout tidak diubah. |
 | F1-5 | Komponen Dp* | Implementasi | DpButton, DpCard, DpInput, DpChip, DpBadge, DpBottomSheet, DpEmptyState, DpSkeleton, DpStatusPill, DpAppBar. |
 | F1-6 | Katalog komponen debug | Implementasi | Route katalog hanya didaftarkan saat `kDebugMode`. |
-| F1-7 | ThemeController live + cache + fallback | Implementasi; perlu uji runtime | Membaca `app_config/theme`, mendukung `live.tokens.primary/secondary`, cache lokal, fallback default. |
+| F1-7 | ThemeController live + cache + fallback | **Implementasi selesai; unit test parser ditambahkan; smoke test Firebase nyata tetap wajib sebelum rilis produksi** | Membaca `app_config/theme`, mendukung `live.tokens.primary/secondary`, cache lokal, fallback default. Listener snapshot diberi generation guard agar event tertunda dari sesi akun sebelumnya diabaikan. |
 
 ## File yang telah dimigrasikan pada rangkaian F1 terbaru
 
@@ -33,6 +33,23 @@ Widget lain yang sudah memakai AppTokens sebelum rangkaian ini tercatat di sourc
 - Jangan mengubah layout/tampilan beranda utama.
 - Jangan mengubah `functions/transactionFlow.js`, `functions/transactionProcessor.js`, `functions/pinFunctions.js`, `functions/index.js`, logika saldo, atau aturan Storage untuk pekerjaan F1.
 - Jangan merge PR #15 sebelum migrasi F1-4, analyzer, test, Release APK, dan pemeriksaan APK semuanya berhasil pada commit head yang sama.
+
+## Validasi otomatis
+
+- `test/config/theme_system_test.dart` menguji parser warna RGB/ARGB, input invalid, pemasangan AppTokens pada tema light/dark, `copyWith`, dan penerapan warna primary dinamis.
+- Workflow `.github/workflows/flutter.yml` menjalankan `flutter test` sebelum `flutter analyze` dan build Release.
+- Perubahan auth listener mengabaikan snapshot tema yang terlambat dari generasi sesi sebelumnya; penghapusan cache juga menangani error tanpa melempar asynchronous error tak tertangani.
+
+## Smoke test Firebase sebelum rilis produksi
+
+1. Login sebagai pengguna biasa; pastikan dokumen `app_config/theme` terbaca.
+2. Ubah `live.tokens.primary` dan `live.tokens.secondary` melalui akun admin; pastikan warna tema berubah tanpa restart.
+3. Tutup dan buka ulang aplikasi; pastikan warna terakhir dipulihkan dari cache.
+4. Set `enabled: false`; pastikan palet kembali ke default dan cache tema dihapus.
+5. Logout lalu login kembali; pastikan listener lama tidak memengaruhi sesi baru.
+6. Hapus dokumen tema atau cabut akses baca sementara; pastikan aplikasi tetap memakai fallback/cache dan tidak crash.
+
+Langkah ini membutuhkan Firebase project dan akun uji yang sah; CI tidak mengklaim telah menguji koneksi Firebase produksi/emulator.
 
 ## Firestore
 
