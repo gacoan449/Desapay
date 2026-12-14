@@ -965,206 +965,124 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
 
                     // ==================================================
-                    // PROMO
+                    // PROMO & KEUNGGULAN — BLOK LEGO DINAMIS
                     // ==================================================
-                    Padding(
-                      padding:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 20,
-                      ),
-                      child:
-                          Row(
-                        children: [
-                          Expanded(
-                            child:
-                                Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment
-                                      .start,
-                              children: [
-                                Text(
-                                  'Promo & Keuntungan',
-                                  style:
-                                      TextStyle(
-                                    fontSize:
-                                        16,
-                                    fontWeight:
-                                        FontWeight
-                                            .w900,
-                                    color:
-                                        _tokens.textMain,
+                    HomeLayoutView(
+                      layout: _homeLayout,
+                      registry: HomeBlockRegistry.withDefaults(
+                        builders: {
+                          'promo_cards': (_, __) => Column(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Promo & Keuntungan',
+                                                style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: _tokens.textMain,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                'Penawaran pilihan untuk transaksi harianmu',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: _tokens.textSub,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                SizedBox(
-                                  height:
-                                      3,
-                                ),
-                                Text(
-                                  'Penawaran pilihan untuk transaksi harianmu',
-                                  style:
-                                      TextStyle(
-                                    fontSize:
-                                        10,
-                                    fontWeight:
-                                        FontWeight
-                                            .w500,
-                                    color:
-                                        _tokens.textSub,
+                                  const SizedBox(height: 13),
+                                  SizedBox(
+                                    height: 142,
+                                    child: ListView(
+                                      scrollDirection: Axis.horizontal,
+                                      padding: const EdgeInsets.only(left: 20, right: 8),
+                                      physics: const BouncingScrollPhysics(),
+                                      children: [
+                                        _modernPromoCard(
+                                          width: 250,
+                                          title: 'Pulsa & Data',
+                                          subtitle: 'Transaksi kapan saja tanpa ribet',
+                                          smallText: 'DESAPAY • CEPAT',
+                                          icon: Icons.phone_android_rounded,
+                                          startColor: const Color(0xFF2563EB),
+                                          endColor: const Color(0xFF4F46E5),
+                                        ),
+                                        _modernPromoCard(
+                                          width: 250,
+                                          title: 'Bayar Tagihan',
+                                          subtitle: 'PLN, internet, air, BPJS & lainnya',
+                                          smallText: 'SEMUA DALAM SATU APP',
+                                          icon: Icons.receipt_long_rounded,
+                                          startColor: const Color(0xFF0F766E),
+                                          endColor: const Color(0xFF0891B2),
+                                        ),
+                                        _modernPromoCard(
+                                          width: 250,
+                                          title: 'Top Up Digital',
+                                          subtitle: 'Game, e-wallet dan voucher digital',
+                                          smallText: 'PRAKTIS & AMAN',
+                                          icon: Icons.account_balance_wallet_rounded,
+                                          startColor: const Color(0xFF7C3AED),
+                                          endColor: const Color(0xFFDB2777),
+                                        ),
+                                      ],
+                                    ),
                                   ),
+                                  const SizedBox(height: 28),
+                                ],
+                              ),
+                          'service_highlights': (_, __) => Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 20),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: _miniInfoCard(
+                                        icon: Icons.flash_on_rounded,
+                                        title: 'Cepat',
+                                        subtitle: 'Proses praktis',
+                                      ),
+                                    ),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: _miniInfoCard(
+                                        icon: Icons.lock_rounded,
+                                        title: 'Aman',
+                                        subtitle: 'Data terlindungi',
+                                      ),
+                                    ),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: _miniInfoCard(
+                                        icon: Icons.support_agent_rounded,
+                                        title: 'CS',
+                                        subtitle: 'Siap membantu',
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                          ),
-                        ],
+                              ),
+                        },
                       ),
+                      isNewUser: false,
+                      isKycPending: false,
+                      memberLevel: 'regular',
                     ),
+                    const SizedBox(height: 35),
 
-                    const SizedBox(
-                      height: 13,
-                    ),
-
-                    // ==================================================
-                    // PROMO CARDS
-                    // ==================================================
-                    SizedBox(
-                      height: 142,
-                      child:
-                          ListView(
-                        scrollDirection:
-                            Axis.horizontal,
-                        padding:
-                            const EdgeInsets
-                                .only(
-                          left: 20,
-                          right: 8,
-                        ),
-                        physics:
-                            const BouncingScrollPhysics(),
-                        children: [
-                          _modernPromoCard(
-                            width: 250,
-                            title:
-                                'Pulsa & Data',
-                            subtitle:
-                                'Transaksi kapan saja tanpa ribet',
-                            smallText:
-                                'DESAPAY • CEPAT',
-                            icon: Icons
-                                .phone_android_rounded,
-                            startColor:
-                                const Color(
-                              0xFF2563EB,
-                            ),
-                            endColor:
-                                const Color(
-                              0xFF4F46E5,
-                            ),
-                          ),
-                          _modernPromoCard(
-                            width: 250,
-                            title:
-                                'Bayar Tagihan',
-                            subtitle:
-                                'PLN, internet, air, BPJS & lainnya',
-                            smallText:
-                                'SEMUA DALAM SATU APP',
-                            icon: Icons
-                                .receipt_long_rounded,
-                            startColor:
-                                const Color(
-                              0xFF0F766E,
-                            ),
-                            endColor:
-                                const Color(
-                              0xFF0891B2,
-                            ),
-                          ),
-                          _modernPromoCard(
-                            width: 250,
-                            title:
-                                'Top Up Digital',
-                            subtitle:
-                                'Game, e-wallet dan voucher digital',
-                            smallText:
-                                'PRAKTIS & AMAN',
-                            icon: Icons
-                                .account_balance_wallet_rounded,
-                            startColor:
-                                const Color(
-                              0xFF7C3AED,
-                            ),
-                            endColor:
-                                const Color(
-                              0xFFDB2777,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(
-                      height: 28,
-                    ),
-
-                    // ==================================================
-                    // KEUNGGULAN KECIL
-                    // ==================================================
-                    Padding(
-                      padding:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 20,
-                      ),
-                      child:
-                          Row(
-                        children: [
-                          Expanded(
-                            child:
-                                _miniInfoCard(
-                              icon:
-                                  Icons.flash_on_rounded,
-                              title:
-                                  'Cepat',
-                              subtitle:
-                                  'Proses praktis',
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 9,
-                          ),
-                          Expanded(
-                            child:
-                                _miniInfoCard(
-                              icon:
-                                  Icons.lock_rounded,
-                              title:
-                                  'Aman',
-                              subtitle:
-                                  'Data terlindungi',
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 9,
-                          ),
-                          Expanded(
-                            child:
-                                _miniInfoCard(
-                              icon:
-                                  Icons.support_agent_rounded,
-                              title:
-                                  'CS',
-                              subtitle:
-                                  'Siap membantu',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(
-                      height: 35,
-                    ),
                   ],
                 ),
               ),
