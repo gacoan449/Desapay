@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_tokens.dart';
+import '../../config/support_contacts.dart';
 import '../../services/saldo_service.dart';
 import '../../features/home/repositories/home_menu_repository.dart';
 import '../../features/home/widgets/home_menu_grid.dart';
@@ -103,14 +104,11 @@ class _HomeScreenState extends State<HomeScreen> {
   // WHATSAPP CS
   // ============================================================
   Future<void> _launchWA() async {
-    const String phone =
-        '6285642131263';
-
     const String message =
         'Halo CS DesaPay, saya butuh bantuan terkait transaksi akun saya.';
 
     final Uri waUrl = Uri.parse(
-      'https://wa.me/$phone?text=${Uri.encodeComponent(message)}',
+      'https://wa.me/${SupportContacts.whatsappNumber}?text=${Uri.encodeComponent(message)}',
     );
 
     try {
