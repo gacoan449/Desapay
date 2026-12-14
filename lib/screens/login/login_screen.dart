@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../config/warna.dart';
+import '../../config/support_contacts.dart';
 import '../../services/auth_service.dart';
 
 // Import tetap dipertahankan agar struktur proyek tidak berubah.
@@ -571,7 +572,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
 
               const Text(
-                "WhatsApp: 085642131263",
+                "WhatsApp: ${SupportContacts.whatsappDisplay}",
                 style: TextStyle(
                   color: Colors.black87,
                   fontWeight: FontWeight.w500,
@@ -579,7 +580,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
 
               const Text(
-                "Email: gacoan449@gmail.com",
+                "Email: ${SupportContacts.email}",
                 style: TextStyle(
                   color: Colors.black87,
                   fontWeight: FontWeight.w500,
