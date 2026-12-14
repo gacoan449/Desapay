@@ -29,4 +29,10 @@ class HomeMenuRepository {
       debugPrint('Gagal memuat home_menus; gunakan daftar default: $error');
     });
   }
+  Future<void> refresh() async {
+    await _firestore.collection('home_menus').get(
+      const GetOptions(source: Source.server),
+    );
+  }
+
 }
