@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../config/app_tokens.dart';
 import 'package:firebase_auth/firebase_auth.dart'; // Tambahkan ini untuk UID Transaksi
-import '../../config/warna.dart';
 import '../../services/firestore_service.dart'; // Ganti ke Firestore Service
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium untuk Komponen List & Tombol
@@ -62,6 +63,9 @@ class EwalletScreen extends StatefulWidget {
 }
 
 class _EwalletScreenState extends State<EwalletScreen> {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   bool _isMenuDetailAktif = false;
   String _ewalletTerpilih = "";
   final TextEditingController _nomorController = TextEditingController();
@@ -155,8 +159,8 @@ class _EwalletScreenState extends State<EwalletScreen> {
   void _tampilkanSnackBarError(String pesan) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(pesan, style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: WarnaDesaPay.danger ?? Colors.red,
+        content: Text(pesan, style: TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: _tokens.danger,
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -165,17 +169,17 @@ class _EwalletScreenState extends State<EwalletScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xffF8FAFC),
+      backgroundColor: _tokens.background,
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: _tokens.primary,
         foregroundColor: Colors.white,
         title: Text(
           _isMenuDetailAktif ? "Top Up $_ewalletTerpilih" : "Top Up E-Wallet",
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () {
             if (_isMenuDetailAktif && widget.jenisEwallet == null) {
               setState(() {
@@ -203,7 +207,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             "Pilih Vendor E-Wallet",
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87),
           ),
@@ -346,19 +350,19 @@ class _EwalletScreenState extends State<EwalletScreen> {
             children: [
               Text(
                 "Nomor Handphone / ID Akun $_ewalletTerpilih",
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87),
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _nomorController,
                 keyboardType: TextInputType.phone,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
                 decoration: InputDecoration(
                   filled: true,
-                  fillColor: const Color(0xFFF1F5F9),
+                  fillColor: _tokens.field,
                   hintText: "Contoh: 081234567890",
                   hintStyle: TextStyle(color: Colors.grey.shade400, letterSpacing: 0),
-                  prefixIcon: Icon(Icons.phone_android_rounded, color: WarnaDesaPay.primary),
+                  prefixIcon: Icon(Icons.phone_android_rounded, color: _tokens.primary),
                   contentPadding: const EdgeInsets.symmetric(vertical: 16),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -379,7 +383,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
         ),
         Expanded(
           child: _sedangMemuat
-              ? const Center(child: CircularProgressIndicator())
+              ? Center(child: CircularProgressIndicator())
               : _daftarProdukEwallet.isEmpty
                   ? Center(
                       child: Column(
@@ -387,7 +391,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
                         children: [
                           Icon(Icons.inventory_2_outlined, size: 64, color: Colors.grey.shade300),
                           const SizedBox(height: 16),
-                          const Text(
+                          Text(
                             "Produk sedang tidak tersedia di server.\nSilakan coba beberapa saat lagi.",
                             textAlign: TextAlign.center,
                             style: TextStyle(color: Colors.grey, fontSize: 13),
@@ -430,14 +434,14 @@ class _EwalletScreenState extends State<EwalletScreen> {
                               leading: Container(
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFF1F5F9),
+                                  color: _tokens.field,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: Icon(Icons.account_balance_wallet, color: WarnaDesaPay.primary),
+                                child: Icon(Icons.account_balance_wallet, color: _tokens.primary),
                               ),
                               title: Text(
                                 produk['name'] ?? '-',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87),
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87),
                               ),
                               subtitle: Padding(
                                 padding: const EdgeInsets.only(top: 4),
@@ -448,7 +452,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
                               ),
                               trailing: Text(
                                 "Rp ${_formatCurrency(jual)}",
-                                style: TextStyle(color: WarnaDesaPay.primary, fontWeight: FontWeight.bold, fontSize: 16),
+                                style: TextStyle(color: _tokens.primary, fontWeight: FontWeight.bold, fontSize: 16),
                               ),
                             ),
                           ),
@@ -477,22 +481,22 @@ class _EwalletScreenState extends State<EwalletScreen> {
             children: [
               Center(child: Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10)))),
               const SizedBox(height: 20),
-              const Text("Konfirmasi Pembayaran", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Text("Konfirmasi Pembayaran", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
-              const Divider(),
+              Divider(),
               const SizedBox(height: 8),
               _buildInvoiceRow("Layanan Produk", produk['name'] ?? '-'),
               _buildInvoiceRow("Nomor Tujuan", _nomorController.text),
               _buildInvoiceRow("Provider Vendor", _ewalletTerpilih),
               _buildInvoiceRow("Metode Saldo", "Saldo Utama DesaPay"),
               const SizedBox(height: 8),
-              const Divider(),
+              Divider(),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text("Total Pembayaran", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                  Text("Rp ${_formatCurrency(jual)}", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: WarnaDesaPay.primary))
+                  Text("Total Pembayaran", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                  Text("Rp ${_formatCurrency(jual)}", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _tokens.primary))
                 ],
               ),
               const SizedBox(height: 24),
@@ -500,7 +504,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
                 width: double.infinity,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: WarnaDesaPay.primary,
+                    backgroundColor: _tokens.primary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -510,7 +514,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
                     Navigator.pop(context); // Tutup dialog
                     _eksekusiKirimPusat(produk, jual);
                   },
-                  child: const Text("Konfirmasi & Bayar", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  child: Text("Konfirmasi & Bayar", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ),
               ),
             ],
@@ -527,7 +531,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
-          Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Colors.black87), textAlign: TextAlign.right, overflow: TextOverflow.ellipsis)),
+          Expanded(child: Text(value, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Colors.black87), textAlign: TextAlign.right, overflow: TextOverflow.ellipsis)),
         ],
       ),
     );
@@ -539,7 +543,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
   void _eksekusiKirimPusat(Map<String, dynamic> produk, int jual) async {
     showDialog(
       context: context, barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
+      builder: (context) => Center(child: CircularProgressIndicator()),
     );
 
     try {
@@ -604,11 +608,11 @@ class _EwalletScreenState extends State<EwalletScreen> {
             children: [
               Icon(isGagal ? Icons.cancel_rounded : Icons.access_time_rounded, size: 72, color: isGagal ? Colors.red.shade600 : Colors.orange.shade500),
               const SizedBox(height: 16),
-              Text(isGagal ? "Transaksi Gagal" : "Transaksi Diproses", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              Text(isGagal ? "Transaksi Gagal" : "Transaksi Diproses", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(16)),
+                decoration: BoxDecoration(color: _tokens.field, borderRadius: BorderRadius.circular(16)),
                 child: Column(
                   children: [
                     _buildInvoiceRow("Produk", produkName),
@@ -623,7 +627,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
                 width: double.infinity,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isGagal ? Colors.red : WarnaDesaPay.primary,
+                    backgroundColor: isGagal ? Colors.red : _tokens.primary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -637,7 +641,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
                       });
                     }
                   },
-                  child: const Text("Tutup", style: TextStyle(fontWeight: FontWeight.bold)),
+                  child: Text("Tutup", style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ),
             ],

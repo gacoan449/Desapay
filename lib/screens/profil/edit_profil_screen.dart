@@ -1,10 +1,11 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+
+import '../../config/app_tokens.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../config/warna.dart';
 import '../../widgets/menu_item.dart';
 import '../../services/hybrid_backend_service.dart';
 
@@ -16,6 +17,9 @@ class EditProfilScreen extends StatefulWidget {
 }
 
 class _EditProfilScreenState extends State<EditProfilScreen> {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   final TextEditingController _namaController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
@@ -228,12 +232,12 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
           children: [
             Icon(isError ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded, color: Colors.white, size: 20),
             const SizedBox(width: 10),
-            Expanded(child: Text(pesan, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white))),
+            Expanded(child: Text(pesan, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white))),
           ],
         ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        backgroundColor: isError ? WarnaDesaPay.danger : WarnaDesaPay.success,
+        backgroundColor: isError ? _tokens.danger : _tokens.success,
       ),
     );
   }
@@ -241,14 +245,14 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg, 
+      backgroundColor: _tokens.background, 
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: _tokens.primary,
         foregroundColor: Colors.white,
         centerTitle: true,
-        title: const Text("Ubah Data Profil", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        leading: IconButton(icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20), onPressed: () => Navigator.pop(context)),
+        title: Text("Ubah Data Profil", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        leading: IconButton(icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20), onPressed: () => Navigator.pop(context)),
       ),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -263,17 +267,17 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
                       color: Colors.white, shape: BoxShape.circle,
-                      boxShadow: [BoxShadow(color: WarnaDesaPay.shadow.withOpacity(0.06), blurRadius: 14, offset: const Offset(0, 6))],
+                      boxShadow: [BoxShadow(color: _tokens.shadow.withOpacity(0.06), blurRadius: 14, offset: const Offset(0, 6))],
                     ),
                     child: CircleAvatar(
                       radius: 46,
-                      backgroundColor: WarnaDesaPay.primary.withOpacity(0.08),
+                      backgroundColor: _tokens.primary.withOpacity(0.08),
                       // Tampilkan gambar baru, atau gambar dari internet, atau ikon default
                       backgroundImage: _imageProfilBaru != null 
                           ? FileImage(_imageProfilBaru!) 
                           : (_fotoProfilUrl != null ? NetworkImage(_fotoProfilUrl!) : null) as ImageProvider?,
                       child: (_imageProfilBaru == null && _fotoProfilUrl == null) 
-                          ? const Icon(Icons.person_rounded, size: 54, color: WarnaDesaPay.primary) 
+                          ? Icon(Icons.person_rounded, size: 54, color: _tokens.primary) 
                           : null,
                     ),
                   ),
@@ -283,8 +287,8 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
                       onTap: () => _pilihGambar('profil'),
                       child: Container(
                         padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(color: WarnaDesaPay.warning, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
-                        child: const Icon(Icons.camera_alt_rounded, size: 16, color: Colors.white),
+                        decoration: BoxDecoration(color: _tokens.warning, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                        child: Icon(Icons.camera_alt_rounded, size: 16, color: Colors.white),
                       ),
                     ),
                   )
@@ -299,7 +303,7 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
                 color: Colors.white, borderRadius: BorderRadius.circular(24),
-                boxShadow: [BoxShadow(color: WarnaDesaPay.shadow.withOpacity(0.04), blurRadius: 16, offset: const Offset(0, 6))],
+                boxShadow: [BoxShadow(color: _tokens.shadow.withOpacity(0.04), blurRadius: 16, offset: const Offset(0, 6))],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -322,8 +326,8 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: _kycStatus == "Terverifikasi" ? WarnaDesaPay.success : 
-                         _kycStatus == "Pending" ? WarnaDesaPay.warning : WarnaDesaPay.danger.withOpacity(0.5), 
+                  color: _kycStatus == "Terverifikasi" ? _tokens.success : 
+                         _kycStatus == "Pending" ? _tokens.warning : _tokens.danger.withOpacity(0.5), 
                   width: 1.5
                 ),
               ),
@@ -335,12 +339,12 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: _kycStatus == "Terverifikasi" ? WarnaDesaPay.success.withOpacity(0.1) : WarnaDesaPay.warning.withOpacity(0.1),
+                          color: _kycStatus == "Terverifikasi" ? _tokens.success.withOpacity(0.1) : _tokens.warning.withOpacity(0.1),
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
                           _kycStatus == "Terverifikasi" ? Icons.verified_user_rounded : Icons.pending_actions_rounded, 
-                          color: _kycStatus == "Terverifikasi" ? WarnaDesaPay.success : WarnaDesaPay.warning, 
+                          color: _kycStatus == "Terverifikasi" ? _tokens.success : _tokens.warning, 
                           size: 20
                         ),
                       ),
@@ -349,8 +353,8 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text("Verifikasi Identitas (KYC)", style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: WarnaDesaPay.textMain)),
-                            Text("Status: $_kycStatus", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _kycStatus == "Terverifikasi" ? WarnaDesaPay.success : WarnaDesaPay.warning)),
+                            Text("Verifikasi Identitas (KYC)", style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: _tokens.textMain)),
+                            Text("Status: $_kycStatus", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _kycStatus == "Terverifikasi" ? _tokens.success : _tokens.warning)),
                           ],
                         ),
                       ),
@@ -359,7 +363,7 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
                   const SizedBox(height: 16),
                   
                   if (_kycStatus == "Belum" || _kycStatus == "Ditolak") ...[
-                    const Text("Upload foto KTP dan Selfie memegang KTP agar Anda bisa menikmati limit saldo yang lebih besar.", style: TextStyle(fontSize: 12, color: WarnaDesaPay.textSub)),
+                    Text("Upload foto KTP dan Selfie memegang KTP agar Anda bisa menikmati limit saldo yang lebih besar.", style: TextStyle(fontSize: 12, color: _tokens.textSub)),
                     const SizedBox(height: 16),
                     Row(
                       children: [
@@ -373,17 +377,17 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
                       ],
                     ),
                   ] else if (_kycStatus == "Pending") ...[
-                    const Center(
+                    Center(
                       child: Padding(
                         padding: EdgeInsets.symmetric(vertical: 10),
-                        child: Text("Data dokumen Anda sedang diperiksa oleh Admin. Mohon tunggu.", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: WarnaDesaPay.textSub)),
+                        child: Text("Data dokumen Anda sedang diperiksa oleh Admin. Mohon tunggu.", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: _tokens.textSub)),
                       ),
                     )
                   ] else if (_kycStatus == "Terverifikasi") ...[
-                    const Center(
+                    Center(
                       child: Padding(
                         padding: EdgeInsets.symmetric(vertical: 10),
-                        child: Text("Akun Anda telah Terverifikasi. Identitas Anda aman terlindungi.", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: WarnaDesaPay.success)),
+                        child: Text("Akun Anda telah Terverifikasi. Identitas Anda aman terlindungi.", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _tokens.success)),
                       ),
                     )
                   ]
@@ -401,14 +405,14 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
                 width: double.infinity,
                 height: 54,
                 decoration: BoxDecoration(
-                  color: _isLoading ? Colors.grey.shade400 : WarnaDesaPay.primary,
+                  color: _isLoading ? Colors.grey.shade400 : _tokens.primary,
                   borderRadius: BorderRadius.circular(16),
-                  boxShadow: _isLoading ? [] : [BoxShadow(color: WarnaDesaPay.primary.withOpacity(0.24), blurRadius: 14, offset: const Offset(0, 6))],
+                  boxShadow: _isLoading ? [] : [BoxShadow(color: _tokens.primary.withOpacity(0.24), blurRadius: 14, offset: const Offset(0, 6))],
                 ),
                 alignment: Alignment.center,
                 child: _isLoading
                     ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
-                    : const Text("SIMPAN PERUBAHAN & UPLOAD", style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 0.5)),
+                    : Text("SIMPAN PERUBAHAN & UPLOAD", style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 0.5)),
               ),
             ),
             const SizedBox(height: 40),
@@ -424,9 +428,9 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
       child: Container(
         height: 100,
         decoration: BoxDecoration(
-          color: WarnaDesaPay.lightBg,
+          color: _tokens.background,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: WarnaDesaPay.lightField, width: 2),
+          border: Border.all(color: _tokens.field, width: 2),
           image: newImage != null 
               ? DecorationImage(image: FileImage(newImage), fit: BoxFit.cover)
               : (oldUrl != null ? DecorationImage(image: NetworkImage(oldUrl), fit: BoxFit.cover) : null),
@@ -436,16 +440,16 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
             ? Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.camera_alt_rounded, color: WarnaDesaPay.textSub, size: 24),
+                  Icon(Icons.camera_alt_rounded, color: _tokens.textSub, size: 24),
                   const SizedBox(height: 4),
-                  Text(title, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: WarnaDesaPay.textSub)),
+                  Text(title, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _tokens.textSub)),
                 ],
               )
             : Container( // Overlay gelap tipis agar tombol ganti terlihat
                 width: double.infinity, height: double.infinity,
                 decoration: BoxDecoration(color: Colors.black.withOpacity(0.4), borderRadius: BorderRadius.circular(10)),
                 alignment: Alignment.center,
-                child: const Text("Ganti", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                child: Text("Ganti", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
               ),
       ),
     );
@@ -455,18 +459,18 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: WarnaDesaPay.textSub, letterSpacing: 0.2)),
+        Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _tokens.textSub, letterSpacing: 0.2)),
         const SizedBox(height: 8),
         TextField(
           controller: controller,
           keyboardType: type,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: WarnaDesaPay.textMain),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _tokens.textMain),
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: const TextStyle(color: Colors.grey, fontWeight: FontWeight.normal),
-            prefixIcon: Icon(icon, color: WarnaDesaPay.primary, size: 20),
+            hintStyle: TextStyle(color: Colors.grey, fontWeight: FontWeight.normal),
+            prefixIcon: Icon(icon, color: _tokens.primary, size: 20),
             filled: true,
-            fillColor: WarnaDesaPay.lightBg,
+            fillColor: _tokens.background,
             contentPadding: const EdgeInsets.symmetric(vertical: 16),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
           ),

@@ -68,6 +68,8 @@ jobs:
           node --check transactionFlow.js
           node --check pinFunctions.js
           node --check notificationBridge.js
+      - name: Test Flutter
+        run: flutter test
       - name: Analyze Flutter
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Build APK Release

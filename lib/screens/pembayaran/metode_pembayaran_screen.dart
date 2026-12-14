@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../config/warna.dart';
+import '../../config/app_tokens.dart';
 import '../../widgets/menu_item.dart';
 
 class MetodePembayaranScreen extends StatelessWidget {
@@ -9,6 +9,7 @@ class MetodePembayaranScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     // Daftar channel pembayaran statis yang didukung oleh konfigurasi TriPay DesaPay
     final List<Map<String, String>> channels = [
       {'nama': 'QRIS (Otomatis/Instan)', 'kode': 'QRIS', 'tipe': 'E-Wallet & QR'},
@@ -20,13 +21,13 @@ class MetodePembayaranScreen extends StatelessWidget {
     ];
 
     return Scaffold(
-      backgroundColor: const Color(0xffF4F7FA),
+      backgroundColor: tokens.background,
       appBar: AppBar(
-        title: const Text("Pilih Metode Bayar", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-        backgroundColor: WarnaDesaPay.primary,
+        title: Text("Pilih Metode Bayar", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+        backgroundColor: tokens.primary,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -56,23 +57,23 @@ class MetodePembayaranScreen extends StatelessWidget {
                 leading: Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: WarnaDesaPay.primary.withOpacity(0.06),
+                    color: tokens.primary.withOpacity(0.06),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
                     ch['kode'] == 'QRIS' ? Icons.qr_code_2_rounded : Icons.account_balance_wallet_rounded,
-                    color: WarnaDesaPay.primary,
+                    color: tokens.primary,
                   ),
                 ),
                 title: Text(
                   ch['nama']!,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: WarnaDesaPay.textMain),
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: tokens.textMain),
                 ),
                 subtitle: Text(
                   ch['tipe']!,
-                  style: const TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w500),
+                  style: TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w500),
                 ),
-                trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Colors.grey),
+                trailing: Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Colors.grey),
                 onTap: () {
                   // Mengembalikan kode channel pembayaran ke layar pemanggil (TopupSaldoScreen)
                   Navigator.pop(context, ch['kode']);

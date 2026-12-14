@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import '../../config/warna.dart';
+import '../../config/app_tokens.dart';
 
 class BantuanCsScreen extends StatefulWidget {
   const BantuanCsScreen({super.key});
@@ -13,6 +13,8 @@ class BantuanCsScreen extends StatefulWidget {
 class _BantuanCsScreenState extends State<BantuanCsScreen> {
   final TextEditingController _pesanController = TextEditingController();
   bool _isLoading = false;
+
+  AppTokens get _tokens => Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
 
   Future<void> _kirimTiket() async {
     if (_pesanController.text.trim().isEmpty) return;
@@ -40,10 +42,10 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
 
       if (!mounted) return;
       _pesanController.clear();
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Pesan terkirim ke Admin. Mohon tunggu balasan.", style: TextStyle(color: Colors.white)), backgroundColor: WarnaDesaPay.success));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Pesan terkirim ke Admin. Mohon tunggu balasan.", style: TextStyle(color: Theme.of(context).colorScheme.onPrimary)), backgroundColor: _tokens.success));
       Navigator.pop(context);
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Gagal mengirim: $e", style: const TextStyle(color: Colors.white)), backgroundColor: WarnaDesaPay.danger));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Gagal mengirim: $e", style: TextStyle(color: Theme.of(context).colorScheme.onPrimary)), backgroundColor: _tokens.danger));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -51,17 +53,18 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
-      appBar: AppBar(title: const Text("Pusat Bantuan CS", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)), backgroundColor: WarnaDesaPay.primary, foregroundColor: Colors.white),
+      backgroundColor: tokens.background,
+      appBar: AppBar(title: const Text("Pusat Bantuan CS", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)), backgroundColor: tokens.primary, foregroundColor: Theme.of(context).colorScheme.onPrimary),
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text("Ada kendala transaksi?", style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: WarnaDesaPay.textMain)),
+            Text("Ada kendala transaksi?", style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: tokens.textMain)),
             const SizedBox(height: 8),
-            const Text("Tuliskan detail masalah Anda. Tim CS kami akan segera mengeceknya ke sistem.", style: TextStyle(color: WarnaDesaPay.textSub, fontSize: 13)),
+            Text("Tuliskan detail masalah Anda. Tim CS kami akan segera mengeceknya ke sistem.", style: TextStyle(color: tokens.textSub, fontSize: 13)),
             const SizedBox(height: 24),
             TextField(
               controller: _pesanController,
@@ -69,9 +72,9 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
               decoration: InputDecoration(
                 hintText: "Contoh: Saldo pulsa saya belum masuk padahal sudah terpotong Rp 50.000",
                 filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: WarnaDesaPay.lightField)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: WarnaDesaPay.primary)),
+                fillColor: tokens.field,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: tokens.border)),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: tokens.primary)),
               ),
             ),
             const SizedBox(height: 24),
@@ -79,9 +82,9 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
               width: double.infinity,
               height: 50,
               child: ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: WarnaDesaPay.primary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                style: ElevatedButton.styleFrom(backgroundColor: tokens.primary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                 onPressed: _isLoading ? null : _kirimTiket,
-                child: _isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text("KIRIM KE ADMIN", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                child: _isLoading ? CircularProgressIndicator(color: Theme.of(context).colorScheme.onPrimary) : Text("KIRIM KE ADMIN", style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onPrimary)),
               ),
             )
           ],

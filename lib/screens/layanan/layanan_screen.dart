@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+
+import '../../config/app_tokens.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
-import '../../config/warna.dart';
 import '../ppob/ppob_generic_screen.dart';
 import '../pascabayar/pascabayar_screen.dart';
 import '../pulsa/pulsa_screen.dart';
@@ -32,6 +33,9 @@ class LayananScreen extends StatefulWidget {
 }
 
 class _LayananScreenState extends State<LayananScreen> with SingleTickerProviderStateMixin {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   late TabController _tabController;
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _keyKategori1 = GlobalKey();
@@ -66,14 +70,14 @@ class _LayananScreenState extends State<LayananScreen> with SingleTickerProvider
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
+      backgroundColor: _tokens.background,
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: _tokens.primary,
         foregroundColor: Colors.white,
-        title: const Text("Semua Kategori", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, letterSpacing: 0.3)),
+        title: Text("Semua Kategori", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, letterSpacing: 0.3)),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
         bottom: PreferredSize(
@@ -83,12 +87,12 @@ class _LayananScreenState extends State<LayananScreen> with SingleTickerProvider
             width: double.infinity,
             child: TabBar(
               controller: _tabController,
-              indicatorColor: WarnaDesaPay.primary,
+              indicatorColor: _tokens.primary,
               indicatorWeight: 3,
-              labelColor: WarnaDesaPay.primary,
-              unselectedLabelColor: WarnaDesaPay.textSub,
-              labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              labelColor: _tokens.primary,
+              unselectedLabelColor: _tokens.textSub,
+              labelStyle: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+              unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
               onTap: (index) {
                 if (index == 0) _scrollToSection(_keyKategori1);
                 if (index == 1) _scrollToSection(_keyKategori2);
@@ -174,7 +178,7 @@ class _LayananScreenState extends State<LayananScreen> with SingleTickerProvider
             SnackBar(
               content: Text("Layanan ${data.pesan ?? data.title} segera hadir!"),
               behavior: SnackBarBehavior.floating,
-              backgroundColor: WarnaDesaPay.primary,
+              backgroundColor: _tokens.primary,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
           );
@@ -206,7 +210,7 @@ class _LayananScreenState extends State<LayananScreen> with SingleTickerProvider
             const SizedBox(height: 8),
             Text(
               data.title,
-              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: WarnaDesaPay.textMain),
+              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _tokens.textMain),
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -222,11 +226,11 @@ class _LayananScreenState extends State<LayananScreen> with SingleTickerProvider
       key: key,
       margin: const EdgeInsets.only(bottom: 24),
       decoration: BoxDecoration(
-        color: WarnaDesaPay.lightCard,
+        color: _tokens.surface,
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: WarnaDesaPay.shadow.withOpacity(0.06),
+            color: _tokens.shadow.withOpacity(0.06),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -238,9 +242,9 @@ class _LayananScreenState extends State<LayananScreen> with SingleTickerProvider
         children: [
           Row(
             children: [
-              Icon(icon, size: 22, color: WarnaDesaPay.primary),
+              Icon(icon, size: 22, color: _tokens.primary),
               const SizedBox(width: 10),
-              Text(judul, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: WarnaDesaPay.textMain, letterSpacing: 0.2)),
+              Text(judul, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _tokens.textMain, letterSpacing: 0.2)),
             ],
           ),
           const SizedBox(height: 20),

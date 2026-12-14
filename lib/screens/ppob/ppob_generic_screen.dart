@@ -4,9 +4,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+
+import '../../config/app_tokens.dart';
 import 'package:intl/intl.dart';
 
-import '../../config/warna.dart';
 import '../../services/firestore_service.dart';
 import '../../services/pin_service.dart';
 
@@ -25,6 +26,9 @@ class PpobGenericScreen extends StatefulWidget {
 }
 
 class _PpobGenericScreenState extends State<PpobGenericScreen> {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   final TextEditingController _nomorController =
       TextEditingController();
 
@@ -668,7 +672,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Verifikasi PIN Transaksi'),
+        title: Text('Verifikasi PIN Transaksi'),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -678,14 +682,14 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
           decoration: const InputDecoration(labelText: 'PIN transaksi 6 digit', counterText: ''),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text('Batal')),
           ElevatedButton(
             onPressed: () {
               if (RegExp(r'^\d{6}$').hasMatch(controller.text)) {
                 Navigator.pop(dialogContext, controller.text);
               }
             },
-            child: const Text('Verifikasi & Bayar'),
+            child: Text('Verifikasi & Bayar'),
           ),
         ],
       ),
@@ -1024,14 +1028,14 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   color: Colors.green.withOpacity(0.1),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.check_circle_rounded,
                   color: Colors.green,
                   size: 27,
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Transaksi Berhasil',
                   style: TextStyle(
@@ -1065,9 +1069,9 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                 const SizedBox(height: 12),
                 Text(
                   message,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: WarnaDesaPay.textSub,
+                    color: _tokens.textSub,
                   ),
                 ),
               ],
@@ -1086,14 +1090,14 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                 _nomorController.clear();
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: WarnaDesaPay.primary,
+                backgroundColor: _tokens.primary,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: const Text(
+              child: Text(
                 'Selesai',
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
@@ -1118,20 +1122,20 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
           width: 65,
           child: Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
-              color: WarnaDesaPay.textSub,
+              color: _tokens.textSub,
             ),
           ),
         ),
-        const Text(': '),
+        Text(': '),
         Expanded(
           child: Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w800,
-              color: WarnaDesaPay.textMain,
+              color: _tokens.textMain,
             ),
           ),
         ),
@@ -1155,8 +1159,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
         SnackBar(
           content: Text(message),
           backgroundColor: danger
-              ? WarnaDesaPay.danger
-              : WarnaDesaPay.primary,
+              ? _tokens.danger
+              : _tokens.primary,
           behavior: SnackBarBehavior.floating,
           margin: const EdgeInsets.all(16),
           shape: RoundedRectangleBorder(
@@ -1232,15 +1236,15 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
+      backgroundColor: _tokens.background,
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: _tokens.primary,
         foregroundColor: Colors.white,
         centerTitle: true,
         title: Text(
           widget.kategori,
-          style: const TextStyle(
+          style: TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 18,
           ),
@@ -1251,7 +1255,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
             onPressed: _isLoadingData
                 ? null
                 : _fetchProdukDariFirestore,
-            icon: const Icon(
+            icon: Icon(
               Icons.refresh_rounded,
             ),
           ),
@@ -1260,7 +1264,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       body: Stack(
         children: [
           RefreshIndicator(
-            color: WarnaDesaPay.primary,
+            color: _tokens.primary,
             backgroundColor: Colors.white,
             onRefresh: _fetchProdukDariFirestore,
             child: SingleChildScrollView(
@@ -1292,12 +1296,12 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     mainAxisAlignment:
                         MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Pilih Produk',
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w900,
-                          color: WarnaDesaPay.textMain,
+                          color: _tokens.textMain,
                         ),
                       ),
                       if (!_isLoadingData)
@@ -1308,18 +1312,18 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                             vertical: 5,
                           ),
                           decoration: BoxDecoration(
-                            color: WarnaDesaPay.primary
+                            color: _tokens.primary
                                 .withOpacity(0.08),
                             borderRadius:
                                 BorderRadius.circular(20),
                           ),
                           child: Text(
                             '${_filteredProducts.length} produk',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
                               color:
-                                  WarnaDesaPay.primary,
+                                  _tokens.primary,
                             ),
                           ),
                         ),
@@ -1353,7 +1357,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            WarnaDesaPay.primary,
+            _tokens.primary,
             const Color(0xFF2563EB),
           ],
           begin: Alignment.topLeft,
@@ -1362,7 +1366,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
           BoxShadow(
-            color: WarnaDesaPay.primary
+            color: _tokens.primary
                 .withOpacity(0.18),
             blurRadius: 18,
             offset: const Offset(0, 8),
@@ -1396,7 +1400,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   maxLines: 1,
                   overflow:
                       TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Colors.white,
                     fontSize: 18,
                     fontWeight: FontWeight.w900,
@@ -1448,21 +1452,21 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
         decoration: InputDecoration(
           hintText:
               'Nomor HP / ID Pelanggan / Nomor Tujuan',
-          hintStyle: const TextStyle(
-            color: WarnaDesaPay.textSub,
+          hintStyle: TextStyle(
+            color: _tokens.textSub,
             fontSize: 12,
           ),
           prefixIcon: Container(
             margin: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: WarnaDesaPay.primary
+              color: _tokens.primary
                   .withOpacity(0.08),
               borderRadius:
                   BorderRadius.circular(11),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.person_search_rounded,
-              color: WarnaDesaPay.primary,
+              color: _tokens.primary,
               size: 21,
             ),
           ),
@@ -1473,7 +1477,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                         _nomorController.clear();
                         setState(() {});
                       },
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.close_rounded,
                         size: 19,
                       ),
@@ -1514,7 +1518,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
             BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: WarnaDesaPay.primary
+            color: _tokens.primary
                 .withOpacity(0.15),
             blurRadius: 16,
             offset: const Offset(0, 7),
@@ -1566,7 +1570,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     borderRadius:
                         BorderRadius.circular(16),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.local_offer_rounded,
                     color: Colors.white,
                     size: 27,
@@ -1580,7 +1584,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     mainAxisAlignment:
                         MainAxisAlignment.center,
                     children: [
-                      const Text(
+                      Text(
                         'PROMO DESAPAY',
                         style: TextStyle(
                           color: Colors.white,
@@ -1591,7 +1595,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         'Harga bersahabat, transaksi cepat.',
                         maxLines: 1,
                         overflow:
@@ -1633,13 +1637,13 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       decoration: InputDecoration(
         hintText:
             'Cari produk atau nominal...',
-        hintStyle: const TextStyle(
+        hintStyle: TextStyle(
           fontSize: 12,
-          color: WarnaDesaPay.textSub,
+          color: _tokens.textSub,
         ),
-        prefixIcon: const Icon(
+        prefixIcon: Icon(
           Icons.search_rounded,
-          color: WarnaDesaPay.primary,
+          color: _tokens.primary,
         ),
         suffixIcon:
             _searchController.text.isNotEmpty
@@ -1647,7 +1651,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     onPressed: () {
                       _searchController.clear();
                     },
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.close_rounded,
                     ),
                   )
@@ -1705,14 +1709,14 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: selected
-                    ? WarnaDesaPay.primary
+                    ? _tokens.primary
                     : Colors.white,
                 borderRadius:
                     BorderRadius.circular(20),
                 border: Border.all(
                   color: selected
-                      ? WarnaDesaPay.primary
-                      : WarnaDesaPay.lightField,
+                      ? _tokens.primary
+                      : _tokens.field,
                 ),
               ),
               child: Text(
@@ -1720,7 +1724,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                 style: TextStyle(
                   color: selected
                       ? Colors.white
-                      : WarnaDesaPay.textMain,
+                      : _tokens.textMain,
                   fontSize: 11,
                   fontWeight:
                       FontWeight.w700,
@@ -1753,7 +1757,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
               borderRadius:
                   BorderRadius.circular(17),
             ),
-            child: const Center(
+            child: Center(
               child: SizedBox(
                 width: 24,
                 height: 24,
@@ -1761,7 +1765,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     CircularProgressIndicator(
                   strokeWidth: 2.2,
                   color:
-                      WarnaDesaPay.primary,
+                      _tokens.primary,
                 ),
               ),
             ),
@@ -1794,47 +1798,47 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
             width: 70,
             height: 70,
             decoration: BoxDecoration(
-              color: WarnaDesaPay.primary
+              color: _tokens.primary
                   .withOpacity(0.07),
               shape: BoxShape.circle,
             ),
-            child: const Icon(
+            child: Icon(
               Icons.inventory_2_outlined,
               color:
-                  WarnaDesaPay.primary,
+                  _tokens.primary,
               size: 34,
             ),
           ),
           const SizedBox(height: 15),
-          const Text(
+          Text(
             'Produk belum tersedia',
             style: TextStyle(
               fontSize: 16,
               fontWeight:
                   FontWeight.w900,
               color:
-                  WarnaDesaPay.textMain,
+                  _tokens.textMain,
             ),
           ),
           const SizedBox(height: 7),
           Text(
             'Belum ada produk aktif untuk kategori ${widget.kategori}.',
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               color:
-                  WarnaDesaPay.textSub,
+                  _tokens.textSub,
             ),
           ),
           const SizedBox(height: 18),
           OutlinedButton.icon(
             onPressed:
                 _fetchProdukDariFirestore,
-            icon: const Icon(
+            icon: Icon(
               Icons.refresh_rounded,
               size: 18,
             ),
-            label: const Text(
+            label: Text(
               'Muat Ulang',
             ),
           ),
@@ -1933,15 +1937,15 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
               const EdgeInsets.all(13),
           decoration: BoxDecoration(
             color: isSelected
-                ? WarnaDesaPay.primary
+                ? _tokens.primary
                     .withOpacity(0.07)
                 : Colors.white,
             borderRadius:
                 BorderRadius.circular(18),
             border: Border.all(
               color: isSelected
-                  ? WarnaDesaPay.primary
-                  : WarnaDesaPay.lightField,
+                  ? _tokens.primary
+                  : _tokens.field,
               width:
                   isSelected ? 1.8 : 1,
             ),
@@ -1949,7 +1953,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                 ? [
                     BoxShadow(
                       color:
-                          WarnaDesaPay.primary
+                          _tokens.primary
                               .withOpacity(0.08),
                       blurRadius: 12,
                       offset:
@@ -1970,12 +1974,10 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     decoration:
                         BoxDecoration(
                       color: isSelected
-                          ? WarnaDesaPay
-                              .primary
+                          ? _tokens.primary
                               .withOpacity(
                                   0.12)
-                          : WarnaDesaPay
-                              .lightField,
+                          : _tokens.field,
                       borderRadius:
                           BorderRadius
                               .circular(9),
@@ -1989,12 +1991,12 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                               placeholder: (_, __) => Icon(
                                 _categoryIcon(),
                                 size: 17,
-                                color: WarnaDesaPay.textSub,
+                                color: _tokens.textSub,
                               ),
                               errorWidget: (_, __, ___) => Icon(
                                 _categoryIcon(),
                                 size: 17,
-                                color: WarnaDesaPay.textSub,
+                                color: _tokens.textSub,
                               ),
                             ),
                           )
@@ -2002,17 +2004,17 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                             _categoryIcon(),
                             size: 17,
                             color: isSelected
-                                ? WarnaDesaPay.primary
-                                : WarnaDesaPay.textSub,
+                                ? _tokens.primary
+                                : _tokens.textSub,
                           ),
                   ),
                   const Spacer(),
                   if (isSelected)
-                    const Icon(
+                    Icon(
                       Icons
                           .check_circle_rounded,
                       color:
-                          WarnaDesaPay.primary,
+                          _tokens.primary,
                       size: 19,
                     ),
                 ],
@@ -2028,10 +2030,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   fontWeight:
                       FontWeight.w900,
                   color: isSelected
-                      ? WarnaDesaPay
-                          .primary
-                      : WarnaDesaPay
-                          .textMain,
+                      ? _tokens.primary
+                      : _tokens.textMain,
                 ),
               ),
               const Spacer(),
@@ -2041,10 +2041,10 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   maxLines: 1,
                   overflow:
                       TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 9,
                     color:
-                        WarnaDesaPay.textSub,
+                        _tokens.textSub,
                     fontWeight:
                         FontWeight.w600,
                   ),
@@ -2057,10 +2057,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   fontWeight:
                       FontWeight.w900,
                   color: isSelected
-                      ? WarnaDesaPay
-                          .primary
-                      : WarnaDesaPay
-                          .textMain,
+                      ? _tokens.primary
+                      : _tokens.textMain,
                 ),
               ),
             ],
@@ -2123,13 +2121,12 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   mainAxisSize:
                       MainAxisSize.min,
                   children: [
-                    const Text(
+                    Text(
                       'Total Pembayaran',
                       style: TextStyle(
                         fontSize: 10,
                         color:
-                            WarnaDesaPay
-                                .textSub,
+                            _tokens.textSub,
                         fontWeight:
                             FontWeight.w600,
                       ),
@@ -2138,11 +2135,10 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     Text(
                       _formatRupiah(harga),
                       style:
-                          const TextStyle(
+                          TextStyle(
                         fontSize: 17,
                         color:
-                            WarnaDesaPay
-                                .primary,
+                            _tokens.primary,
                         fontWeight:
                             FontWeight.w900,
                       ),
@@ -2161,7 +2157,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   style:
                       ElevatedButton.styleFrom(
                     backgroundColor:
-                        WarnaDesaPay.primary,
+                        _tokens.primary,
                     disabledBackgroundColor:
                         Colors.grey.shade300,
                     foregroundColor:
@@ -2198,7 +2194,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                                   MainAxisSize
                                       .min,
                               children: [
-                                const Text(
+                                Text(
                                   'Lanjutkan',
                                   style:
                                       TextStyle(
@@ -2211,7 +2207,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                                 const SizedBox(
                                   width: 7,
                                 ),
-                                const Icon(
+                                Icon(
                                   Icons
                                       .arrow_forward_rounded,
                                   size: 18,

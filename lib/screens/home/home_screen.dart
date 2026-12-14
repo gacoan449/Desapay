@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../config/warna.dart';
+import '../../config/app_tokens.dart';
 import '../../services/saldo_service.dart';
 
 // ============================================================
@@ -32,6 +32,9 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   final ISaldoService _saldoService = SaldoService();
 
   final FirebaseFirestore _db =
@@ -247,11 +250,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor:
-          WarnaDesaPay.lightBg,
+          _tokens.background,
       body: RefreshIndicator(
         onRefresh: _onRefresh,
         color:
-            WarnaDesaPay.primary,
+            _tokens.primary,
         backgroundColor:
             Colors.white,
         child:
@@ -270,7 +273,7 @@ class _HomeScreenState extends State<HomeScreen> {
               pinned: true,
               elevation: 0,
               backgroundColor:
-                  WarnaDesaPay.primary,
+                  _tokens.primary,
               surfaceTintColor:
                   Colors.transparent,
               flexibleSpace:
@@ -282,13 +285,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     gradient:
                         LinearGradient(
                       colors: [
-                        WarnaDesaPay
-                            .primary,
+                        _tokens.primary,
                         const Color(
                           0xFF1D4ED8,
                         ),
-                        WarnaDesaPay
-                            .secondary,
+                        _tokens.secondary,
                       ],
                       begin:
                           Alignment.topLeft,
@@ -339,11 +340,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                           .circle,
                                     ),
                                     child:
-                                        const CircleAvatar(
+                                        CircleAvatar(
                                       radius: 19,
                                       backgroundColor:
-                                          WarnaDesaPay
-                                              .primary,
+                                          _tokens.primary,
                                       child:
                                           Icon(
                                         Icons
@@ -362,7 +362,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         CrossAxisAlignment
                                             .start,
                                     children: [
-                                      const Text(
+                                      Text(
                                         'DesaPay',
                                         style:
                                             TextStyle(
@@ -443,7 +443,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                             height:
                                                 8,
                                             decoration:
-                                                const BoxDecoration(
+                                                BoxDecoration(
                                               color:
                                                   Color(
                                                 0xFFFF3B30,
@@ -510,7 +510,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                               return Row(
                                 children: [
-                                  const Text(
+                                  Text(
                                     'Rp',
                                     style:
                                         TextStyle(
@@ -540,7 +540,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                           TextOverflow
                                               .ellipsis,
                                       style:
-                                          const TextStyle(
+                                          TextStyle(
                                         color:
                                             Colors.white,
                                         fontSize:
@@ -677,7 +677,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                               .circle,
                                     ),
                                     child:
-                                        const Icon(
+                                        Icon(
                                       Icons
                                           .add_rounded,
                                       color:
@@ -690,7 +690,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   const SizedBox(
                                     width: 11,
                                   ),
-                                  const Expanded(
+                                  Expanded(
                                     child:
                                         Column(
                                       mainAxisAlignment:
@@ -733,7 +733,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ],
                                     ),
                                   ),
-                                  const Icon(
+                                  Icon(
                                     Icons
                                         .arrow_forward_ios_rounded,
                                     color: Colors
@@ -760,9 +760,9 @@ class _HomeScreenState extends State<HomeScreen> {
               child:
                   Container(
                 decoration:
-                    const BoxDecoration(
+                    BoxDecoration(
                   color:
-                      WarnaDesaPay.lightBg,
+                      _tokens.background,
                   borderRadius:
                       BorderRadius.only(
                     topLeft:
@@ -838,8 +838,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 boxShadow: [
                                   BoxShadow(
                                     color:
-                                        WarnaDesaPay
-                                            .shadow
+                                        _tokens.shadow
                                             .withOpacity(
                                       0.15,
                                     ),
@@ -877,7 +876,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ) {
                                         return Container(
                                           decoration:
-                                              const BoxDecoration(
+                                              BoxDecoration(
                                             gradient:
                                                 LinearGradient(
                                               colors: [
@@ -902,7 +901,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                                     Container(
                                       decoration:
-                                          const BoxDecoration(
+                                          BoxDecoration(
                                         gradient:
                                             LinearGradient(
                                           colors: [
@@ -961,7 +960,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                             Text(
                                           banner.badge,
                                           style:
-                                              const TextStyle(
+                                              TextStyle(
                                             color: Colors
                                                 .white,
                                             fontSize:
@@ -994,7 +993,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                 TextOverflow
                                                     .ellipsis,
                                             style:
-                                                const TextStyle(
+                                                TextStyle(
                                               color:
                                                   Colors.white,
                                               fontSize:
@@ -1016,7 +1015,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                 TextOverflow
                                                     .ellipsis,
                                             style:
-                                                const TextStyle(
+                                                TextStyle(
                                               color:
                                                   Colors.white70,
                                               fontSize:
@@ -1076,10 +1075,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             decoration:
                                 BoxDecoration(
                               color: active
-                                  ? WarnaDesaPay
-                                      .primary
-                                  : WarnaDesaPay
-                                      .primary
+                                  ? _tokens.primary
+                                  : _tokens.primary
                                       .withOpacity(
                                     0.22,
                                   ),
@@ -1110,7 +1107,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child:
                           Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child:
                                 Column(
                               crossAxisAlignment:
@@ -1127,8 +1124,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         FontWeight
                                             .w900,
                                     color:
-                                        WarnaDesaPay
-                                            .textMain,
+                                        _tokens.textMain,
                                   ),
                                 ),
                                 SizedBox(
@@ -1142,8 +1138,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     fontSize:
                                         10,
                                     color:
-                                        WarnaDesaPay
-                                            .textSub,
+                                        _tokens.textSub,
                                     fontWeight:
                                         FontWeight
                                             .w500,
@@ -1175,8 +1170,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               decoration:
                                   BoxDecoration(
                                 color:
-                                    WarnaDesaPay
-                                        .primary
+                                    _tokens.primary
                                         .withOpacity(
                                   0.08,
                                 ),
@@ -1187,15 +1181,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ),
                               child:
-                                  const Row(
+                                  Row(
                                 children: [
                                   Text(
                                     'Lihat semua',
                                     style:
                                         TextStyle(
                                       color:
-                                          WarnaDesaPay
-                                              .primary,
+                                          _tokens.primary,
                                       fontSize:
                                           10,
                                       fontWeight:
@@ -1213,8 +1206,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     size:
                                         10,
                                     color:
-                                        WarnaDesaPay
-                                            .primary,
+                                        _tokens.primary,
                                   ),
                                 ],
                               ),
@@ -1315,8 +1307,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               0xFFEFF6FF,
                             ),
                             iconColor:
-                                WarnaDesaPay
-                                    .primary,
+                                _tokens.primary,
                             onTap: () {
                               Navigator
                                   .push(
@@ -1651,8 +1642,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               0xFFECFEFF,
                             ),
                             iconColor:
-                                WarnaDesaPay
-                                    .secondary,
+                                _tokens.secondary,
                             onTap: () {
                               _bukaLayananGenerik(
                                 firestoreKey:
@@ -1862,11 +1852,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             title:
                                 'Semua',
                             badgeColor:
-                                WarnaDesaPay
-                                    .lightField,
+                                _tokens.field,
                             iconColor:
-                                WarnaDesaPay
-                                    .textSub,
+                                _tokens.textSub,
                             onTap: () {
                               Navigator
                                   .push(
@@ -1914,8 +1902,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         border:
                             Border.all(
                           color:
-                              WarnaDesaPay
-                                  .lightField,
+                              _tokens.field,
                         ),
                       ),
                       child:
@@ -1926,8 +1913,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             height: 34,
                             decoration:
                                 BoxDecoration(
-                              color: WarnaDesaPay
-                                  .primary
+                              color: _tokens.primary
                                   .withOpacity(
                                 0.08,
                               ),
@@ -1938,12 +1924,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                             child:
-                                const Icon(
+                                Icon(
                               Icons
                                   .campaign_rounded,
                               color:
-                                  WarnaDesaPay
-                                      .primary,
+                                  _tokens.primary,
                               size:
                                   19,
                             ),
@@ -2014,15 +1999,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                       TextOverflow
                                           .ellipsis,
                                   style:
-                                      const TextStyle(
+                                      TextStyle(
                                     fontSize:
                                         11,
                                     fontWeight:
                                         FontWeight
                                             .w600,
                                     color:
-                                        WarnaDesaPay
-                                            .textMain,
+                                        _tokens.textMain,
                                   ),
                                 );
                               },
@@ -2048,7 +2032,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child:
                           Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child:
                                 Column(
                               crossAxisAlignment:
@@ -2065,8 +2049,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         FontWeight
                                             .w900,
                                     color:
-                                        WarnaDesaPay
-                                            .textMain,
+                                        _tokens.textMain,
                                   ),
                                 ),
                                 SizedBox(
@@ -2083,8 +2066,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         FontWeight
                                             .w500,
                                     color:
-                                        WarnaDesaPay
-                                            .textSub,
+                                        _tokens.textSub,
                                   ),
                                 ),
                               ],
@@ -2397,7 +2379,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Text(
                   smallText,
                   style:
-                      const TextStyle(
+                      TextStyle(
                     color: Colors
                         .white70,
                     fontSize: 8,
@@ -2416,7 +2398,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       TextOverflow
                           .ellipsis,
                   style:
-                      const TextStyle(
+                      TextStyle(
                     color: Colors
                         .white,
                     fontSize: 17,
@@ -2438,7 +2420,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         TextOverflow
                             .ellipsis,
                     style:
-                        const TextStyle(
+                        TextStyle(
                       color:
                           Colors.white70,
                       fontSize:
@@ -2486,8 +2468,7 @@ class _HomeScreenState extends State<HomeScreen> {
         border:
             Border.all(
           color:
-              WarnaDesaPay
-                  .lightField,
+              _tokens.field,
         ),
       ),
       child:
@@ -2497,8 +2478,7 @@ class _HomeScreenState extends State<HomeScreen> {
             icon,
             size: 20,
             color:
-                WarnaDesaPay
-                    .primary,
+                _tokens.primary,
           ),
           const SizedBox(
             height: 6,
@@ -2506,14 +2486,13 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(
             title,
             style:
-                const TextStyle(
+                TextStyle(
               fontSize: 10,
               fontWeight:
                   FontWeight
                       .w800,
               color:
-                  WarnaDesaPay
-                      .textMain,
+                  _tokens.textMain,
             ),
           ),
           const SizedBox(
@@ -2526,14 +2505,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 TextOverflow
                     .ellipsis,
             style:
-                const TextStyle(
+                TextStyle(
               fontSize: 8,
               fontWeight:
                   FontWeight
                       .w500,
               color:
-                  WarnaDesaPay
-                      .textSub,
+                  _tokens.textSub,
             ),
           ),
         ],

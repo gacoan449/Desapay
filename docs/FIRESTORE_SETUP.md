@@ -1,0 +1,101 @@
+# Panduan Firebase Console — DesaPay
+
+Dokumen ini adalah catatan operasional untuk menyalin konfigurasi Firestore dari GitHub ke Firebase Console. **Sumber kebenaran rules tetap file `/firestore.rules` di root repository.** Jangan menyalin potongan rules ke bagian tengah secara manual; buka file itu, salin seluruh isinya, lalu tempel ke tab Firestore Database → Rules → Publish.
+
+## 1. Konfigurasi tema live (F1-7)
+
+### Lokasi dokumen
+- Firestore collection: `app_config`
+- Document ID: `theme`
+- Path lengkap: `app_config/theme`
+
+### Contoh data yang dapat langsung disalin
+Buat dokumen `theme` di collection `app_config`, lalu tambahkan field berikut:
+
+```json
+{
+  "enabled": true,
+  "version": 1,
+  "live": {
+    "enabled": true,
+    "tokens": {
+      "primary": "#0A55D6",
+      "secondary": "#00C4FF"
+    }
+  }
+}
+```
+
+Di Firebase Console, pilih tipe data `boolean` untuk enabled, `number` untuk version, `map` untuk live dan tokens, serta `string` untuk nilai warna. Jika menambahkan metadata audit, gunakan tipe Timestamp untuk `updatedAt` dan string UID untuk `updatedBy`; keduanya opsional dan tidak dibaca oleh aplikasi.
+
+### Nilai yang didukung aplikasi
+- `live.tokens.primary`: warna utama, string HEX `#RRGGBB` atau `#AARRGGBB`.
+- `live.tokens.secondary`: warna sekunder, format sama.
+- `enabled`: boolean. Jika false, aplikasi kembali ke warna default.
+- `live.enabled`: boolean opsional untuk menonaktifkan konfigurasi live.
+- `version`, `updatedAt`, `updatedBy`: metadata untuk pengelolaan.
+
+Aplikasi mendengarkan snapshot dokumen secara realtime saat pengguna login. Cache lokal dipakai saat aplikasi offline. Jika dokumen tidak ada, aplikasi memakai palet default. Perubahan konfigurasi warna tidak memerlukan rebuild APK.
+
+### Contoh mematikan tema kustom
+Ubah `enabled` menjadi boolean `false`. Aplikasi kembali ke primary dan secondary default.
+
+## 2. Firestore Rules
+
+Rules lengkap yang berlaku untuk aplikasi berada di:
+- `/firestore.rules` — file kanonis, versi penuh.
+- Perubahan F1 menambahkan izin khusus `app_config/theme`: pengguna terautentikasi boleh membaca; hanya admin boleh membuat, mengubah, dan menghapus.
+
+Potongan aturan F1 (untuk referensi, **bukan pengganti file rules lengkap**):
+
+```javascript
+match /app_config/theme {
+  allow read: if signedIn();
+  allow create, update, delete: if isAdmin();
+}
+```
+
+Fungsi `isAdmin()` mengikuti skema saat ini: dokumen `users/{uid}` harus ada dan field `role` bernilai `"admin"`. Pastikan akun admin sudah memiliki role tersebut sebelum menguji tulis konfigurasi.
+
+### Cara menerapkan rules
+1. Buka GitHub: repository `gacoan449/Desapay`, branch `refactor/design-system` selama PR #15 belum digabung.
+2. Buka file `firestore.rules` di root dan salin seluruh isinya.
+3. Buka Firebase Console → Firestore Database → Rules.
+4. Ganti isi editor dengan seluruh isi file, lalu klik Publish.
+5. Uji dengan akun user biasa (harus bisa membaca tema, tidak boleh menulis) dan akun admin (boleh mengelola tema).
+
+**Penting:** Jangan mengganti seluruh rules production dengan potongan F1 di atas. File root mencakup izin koleksi aplikasi lainnya. Terapkan file rules lengkap hanya setelah memeriksa bahwa branch/commit yang disalin adalah versi yang ingin dirilis.
+
+## 3. Standar dokumentasi untuk fitur Firestore berikutnya
+
+Setiap PR yang menambah atau mengubah integrasi Firestore wajib memperbarui dokumen ini atau menambahkan dokumen khusus di `docs/firestore/`. Catat minimal:
+1. ID fase/tugas dan ringkasan perubahan.
+2. Collection dan document path.
+3. Field, tipe data Firestore, wajib/opsional, dan contoh JSON siap tempel.
+4. Siapa yang boleh read/create/update/delete.
+5. Rules lengkap yang harus diterapkan (sumber kanonis tetap `firestore.rules`).
+6. Indeks yang diperlukan dan file sumbernya (`firestore.indexes.json`).
+7. Dampak migrasi data, nilai default, dan langkah rollback.
+8. Langkah uji user biasa, admin, dan kondisi offline bila relevan.
+
+Template catatan fitur:
+
+```markdown
+## [Fase-Tugas] Nama fitur
+- Status/commit:
+- Collection/document path:
+- Field dan tipe:
+- Contoh JSON siap tempel:
+- Akses read/create/update/delete:
+- Rules yang berubah:
+- Indeks:
+- Migrasi dan rollback:
+- Cara uji:
+```
+
+## 4. Riwayat perubahan
+
+| Tanggal | Fase | Perubahan | File sumber |
+|---|---|---|---|
+| 2026-12-14 | F1-7 | Tambah konfigurasi tema live di `app_config/theme`; signed-in read, admin write | `firestore.rules`, `lib/config/theme_controller.dart` |
+

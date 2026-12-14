@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+
+import '../../config/app_tokens.dart';
 import 'package:intl/intl.dart';
 
 // Import Konfigurasi & Widget Modular Utama (CTO Standard)
-import '../../config/warna.dart';
 import '../../services/digiflazz_service.dart';
 import '../../widgets/menu_item.dart'; // Memuat CustomBounce dari sumber tunggal
 
@@ -20,6 +21,9 @@ class PaymentScreen extends StatefulWidget {
 }
 
 class _PaymentScreenState extends State<PaymentScreen> {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   final DigiflazzService _digiflazzService = DigiflazzService();
   late Map<String, dynamic> _currentTxData;
 
@@ -36,8 +40,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const Center(
-        child: CircularProgressIndicator(color: WarnaDesaPay.primary),
+      builder: (context) => Center(
+        child: CircularProgressIndicator(color: _tokens.primary),
       ),
     );
 
@@ -71,11 +75,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
       SnackBar(
         content: Text(
           pesan, 
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white)
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white)
         ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: _tokens.primary,
       ),
     );
   }
@@ -94,11 +98,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Color _getStatusColor(String status) {
     final String safeStatus = status.toUpperCase();
     if (safeStatus.contains("PAID") || safeStatus.contains("BERHASIL") || safeStatus.contains("SUKSES")) {
-      return WarnaDesaPay.success;
+      return _tokens.success;
     } else if (safeStatus.contains("FAIL") || safeStatus.contains("GAGAL")) {
-      return WarnaDesaPay.danger;
+      return _tokens.danger;
     }
-    return WarnaDesaPay.warning; // Default untuk UNPAID / PENDING
+    return _tokens.warning; // Default untuk UNPAID / PENDING
   }
 
   @override
@@ -108,18 +112,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
     final bool isSukses = statusText.contains("PAID") || statusText.contains("BERHASIL");
 
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
+      backgroundColor: _tokens.background,
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: _tokens.primary,
         foregroundColor: Colors.white,
         centerTitle: true,
-        title: const Text(
+        title: Text(
           "Invoice Pembayaran",
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, letterSpacing: 0.3),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -133,11 +137,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
             // ==========================================
             Container(
               decoration: BoxDecoration(
-                color: WarnaDesaPay.lightCard,
+                color: _tokens.surface,
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: [
                   BoxShadow(
-                    color: WarnaDesaPay.shadow.withOpacity(0.06),
+                    color: _tokens.shadow.withOpacity(0.06),
                     blurRadius: 16,
                     offset: const Offset(0, 6),
                   )
@@ -162,17 +166,17 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   Text(
                     _currentTxData["payment_name"] ?? "Deposit Saldo DesaPay",
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: WarnaDesaPay.textMain),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _tokens.textMain),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     "Detail instruksi invoice pengisian saldo akun",
-                    style: TextStyle(fontSize: 12, color: WarnaDesaPay.textSub, fontWeight: FontWeight.w500),
+                    style: TextStyle(fontSize: 12, color: _tokens.textSub, fontWeight: FontWeight.w500),
                   ),
                   
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Divider(height: 1, color: WarnaDesaPay.lightField),
+                    child: Divider(height: 1, color: _tokens.field),
                   ),
                   
                   _buildInvoiceRow("Total Pembayaran", _formatRupiah(_currentTxData["amount"]), isHighlight: true),
@@ -194,11 +198,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
-                  color: WarnaDesaPay.lightCard,
+                  color: _tokens.surface,
                   borderRadius: BorderRadius.circular(24),
                   boxShadow: [
                     BoxShadow(
-                      color: WarnaDesaPay.shadow.withOpacity(0.05),
+                      color: _tokens.shadow.withOpacity(0.05),
                       blurRadius: 14,
                       offset: const Offset(0, 6),
                     )
@@ -206,21 +210,21 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 ),
                 child: Column(
                   children: [
-                    const Row(
+                    Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.qr_code_scanner_rounded, size: 20, color: WarnaDesaPay.textMain),
+                        Icon(Icons.qr_code_scanner_rounded, size: 20, color: _tokens.textMain),
                         SizedBox(width: 8),
                         Text(
                           "Metode Pembayaran QRIS",
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: WarnaDesaPay.textMain),
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: _tokens.textMain),
                         ),
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       "Simpan atau screenshot kode QRIS di bawah ini",
-                      style: TextStyle(fontSize: 12, color: WarnaDesaPay.textSub, fontWeight: FontWeight.w500),
+                      style: TextStyle(fontSize: 12, color: _tokens.textSub, fontWeight: FontWeight.w500),
                     ),
                     const SizedBox(height: 24),
                     
@@ -229,7 +233,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: WarnaDesaPay.lightField, width: 2),
+                        border: Border.all(color: _tokens.field, width: 2),
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(12),
@@ -243,12 +247,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(Icons.broken_image_rounded, size: 48, color: WarnaDesaPay.textSub.withOpacity(0.3)),
+                                  Icon(Icons.broken_image_rounded, size: 48, color: _tokens.textSub.withOpacity(0.3)),
                                   const SizedBox(height: 12),
-                                  const Text(
+                                  Text(
                                     "Gagal memuat gambar QRIS.\nPeriksa koneksi internet Anda.", 
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(color: WarnaDesaPay.textSub, fontSize: 12)
+                                    style: TextStyle(color: _tokens.textSub, fontSize: 12)
                                   ),
                                 ],
                               ),
@@ -272,18 +276,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 width: double.infinity,
                 height: 54,
                 decoration: BoxDecoration(
-                  color: WarnaDesaPay.primary,
+                  color: _tokens.primary,
                   borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
-                      color: WarnaDesaPay.primary.withOpacity(0.24),
+                      color: _tokens.primary.withOpacity(0.24),
                       blurRadius: 14,
                       offset: const Offset(0, 6),
                     ),
                   ],
                 ),
                 alignment: Alignment.center,
-                child: const Row(
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(Icons.sync_rounded, color: Colors.white, size: 20),
@@ -313,7 +317,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
         children: [
           Text(
             label, 
-            style: const TextStyle(color: WarnaDesaPay.textSub, fontSize: 13, fontWeight: FontWeight.w600)
+            style: TextStyle(color: _tokens.textSub, fontSize: 13, fontWeight: FontWeight.w600)
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -323,7 +327,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
               style: TextStyle(
                 fontWeight: isHighlight || isStatus ? FontWeight.w900 : FontWeight.w700,
                 fontSize: isHighlight ? 16 : 13,
-                color: valueColor ?? (isHighlight ? WarnaDesaPay.primary : WarnaDesaPay.textMain),
+                color: valueColor ?? (isHighlight ? _tokens.primary : _tokens.textMain),
               ),
             ),
           ),

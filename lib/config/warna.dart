@@ -43,4 +43,6 @@ class WarnaDesaPay {
   // =========================================================================
   static const Color shadow = Color(0xFF64748B);       // Slate 500 - Base shadow warna untuk opasitas dinamis
   static const Color shadowSoft = Color(0x0A0F172A);   // Bayangan ultra-soft bawaan untuk kartu melayang
+  static const Color lightBorder = Color(0xFFE2E8F0);
+  static const Color darkBorder = Color(0xFF334155);
 }

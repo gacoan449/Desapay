@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../config/warna.dart';
+import '../../config/app_tokens.dart';
 import '../../services/auth_service.dart';
 
 class UbahPasswordScreen extends StatefulWidget {
@@ -25,6 +25,8 @@ class _UbahPasswordScreenState extends State<UbahPasswordScreen> {
   bool _obscureBaru = true;
   bool _obscureKonfirmasi = true;
   bool _loading = false;
+
+  AppTokens get _tokens => Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
 
   @override
   void dispose() {
@@ -147,23 +149,23 @@ class _UbahPasswordScreenState extends State<UbahPasswordScreen> {
           ),
         ),
         filled: true,
-        fillColor: Colors.white,
+        fillColor: _tokens.field,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
-            color: WarnaDesaPay.lightField,
+            color: _tokens.field,
           ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
-            color: WarnaDesaPay.lightField,
+            color: _tokens.field,
           ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(
-            color: WarnaDesaPay.primary,
+          borderSide: BorderSide(
+            color: _tokens.primary,
             width: 1.5,
           ),
         ),
@@ -174,7 +176,7 @@ class _UbahPasswordScreenState extends State<UbahPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
+      backgroundColor: _tokens.background,
       appBar: AppBar(
         title: const Text(
           "Ubah Kata Sandi",
@@ -183,8 +185,8 @@ class _UbahPasswordScreenState extends State<UbahPasswordScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
-        backgroundColor: WarnaDesaPay.primary,
-        foregroundColor: Colors.white,
+        backgroundColor: _tokens.primary,
+        foregroundColor: Theme.of(context).colorScheme.onPrimary,
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
@@ -195,15 +197,15 @@ class _UbahPasswordScreenState extends State<UbahPasswordScreen> {
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: WarnaDesaPay.primary.withOpacity(0.08),
+              color: _tokens.primary.withOpacity(0.08),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: const Row(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
                   Icons.security_rounded,
-                  color: WarnaDesaPay.primary,
+                  color: _tokens.primary,
                   size: 26,
                 ),
                 SizedBox(width: 12),
@@ -213,7 +215,7 @@ class _UbahPasswordScreenState extends State<UbahPasswordScreen> {
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.5,
-                      color: WarnaDesaPay.textSub,
+                      color: _tokens.textSub,
                     ),
                   ),
                 ),
@@ -280,20 +282,20 @@ class _UbahPasswordScreenState extends State<UbahPasswordScreen> {
             child: ElevatedButton(
               onPressed: _loading ? null : _ubahPassword,
               style: ElevatedButton.styleFrom(
-                backgroundColor: WarnaDesaPay.primary,
-                foregroundColor: Colors.white,
+                backgroundColor: _tokens.primary,
+                foregroundColor: Theme.of(context).colorScheme.onPrimary,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
               ),
               child: _loading
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.5,
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.onPrimary,
                       ),
                     )
                   : const Text(

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../config/warna.dart';
+import '../../config/app_tokens.dart';
 import '../../services/security_service.dart';
 import 'ubah_password_screen.dart';
 import 'ubah_pin_screen.dart';
@@ -16,6 +16,8 @@ class _KeamananScreenState extends State<KeamananScreen> {
 
   bool _biometricEnabled = false;
   bool _loadingBiometric = true;
+
+  AppTokens get _tokens => Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
 
   @override
   void initState() {
@@ -132,7 +134,7 @@ class _KeamananScreenState extends State<KeamananScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
+      backgroundColor: _tokens.background,
 
       appBar: AppBar(
         title: const Text(
@@ -142,8 +144,8 @@ class _KeamananScreenState extends State<KeamananScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
-        backgroundColor: WarnaDesaPay.primary,
-        foregroundColor: Colors.white,
+        backgroundColor: _tokens.primary,
+        foregroundColor: Theme.of(context).colorScheme.onPrimary,
       ),
 
       body: ListView(
@@ -152,10 +154,10 @@ class _KeamananScreenState extends State<KeamananScreen> {
         children: [
           Container(
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: Theme.of(context).colorScheme.onPrimary,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: WarnaDesaPay.lightField,
+                color: _tokens.field,
               ),
             ),
 
@@ -166,9 +168,9 @@ class _KeamananScreenState extends State<KeamananScreen> {
                 // UBAH PIN TRANSAKSI
                 // ==================================================
                 ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.pin_rounded,
-                    color: WarnaDesaPay.primary,
+                    color: _tokens.primary,
                   ),
 
                   title: const Text(
@@ -179,11 +181,11 @@ class _KeamananScreenState extends State<KeamananScreen> {
                     ),
                   ),
 
-                  subtitle: const Text(
+                  subtitle: Text(
                     "6 digit angka rahasia",
                     style: TextStyle(
                       fontSize: 12,
-                      color: WarnaDesaPay.textSub,
+                      color: _tokens.textSub,
                     ),
                   ),
 
@@ -198,19 +200,19 @@ class _KeamananScreenState extends State<KeamananScreen> {
                   onTap: _openPinScreen,
                 ),
 
-                const Divider(
+                Divider(
                   height: 1,
                   indent: 50,
-                  color: WarnaDesaPay.lightField,
+                  color: _tokens.field,
                 ),
 
                 // ==================================================
                 // UBAH KATA SANDI
                 // ==================================================
                 ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.lock_rounded,
-                    color: WarnaDesaPay.primary,
+                    color: _tokens.primary,
                   ),
 
                   title: const Text(
@@ -221,11 +223,11 @@ class _KeamananScreenState extends State<KeamananScreen> {
                     ),
                   ),
 
-                  subtitle: const Text(
+                  subtitle: Text(
                     "Untuk login ke aplikasi",
                     style: TextStyle(
                       fontSize: 12,
-                      color: WarnaDesaPay.textSub,
+                      color: _tokens.textSub,
                     ),
                   ),
 
@@ -245,10 +247,10 @@ class _KeamananScreenState extends State<KeamananScreen> {
                   },
                 ),
 
-                const Divider(
+                Divider(
                   height: 1,
                   indent: 50,
-                  color: WarnaDesaPay.lightField,
+                  color: _tokens.field,
                 ),
 
                 // ==================================================
@@ -257,7 +259,7 @@ class _KeamananScreenState extends State<KeamananScreen> {
                 SwitchListTile(
                   value: _biometricEnabled,
 
-                  activeColor: WarnaDesaPay.primary,
+                  activeColor: _tokens.primary,
 
                   secondary: _loadingBiometric
                       ? const SizedBox(
@@ -267,9 +269,9 @@ class _KeamananScreenState extends State<KeamananScreen> {
                             strokeWidth: 2,
                           ),
                         )
-                      : const Icon(
+                      : Icon(
                           Icons.fingerprint_rounded,
-                          color: WarnaDesaPay.primary,
+                          color: _tokens.primary,
                         ),
 
                   title: const Text(
@@ -280,11 +282,11 @@ class _KeamananScreenState extends State<KeamananScreen> {
                     ),
                   ),
 
-                  subtitle: const Text(
+                  subtitle: Text(
                     "Gunakan Sidik Jari / Face ID",
                     style: TextStyle(
                       fontSize: 12,
-                      color: WarnaDesaPay.textSub,
+                      color: _tokens.textSub,
                     ),
                   ),
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../config/app_tokens.dart';
 import 'package:firebase_auth/firebase_auth.dart'; // Dibutuhkan untuk mendapatkan UID pengguna
-import '../../config/warna.dart';
 import '../../services/firestore_service.dart'; // Pastikan path ini benar sesuai struktur Anda
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium untuk Komponen List & Tombol
@@ -61,6 +62,9 @@ class PlnScreen extends StatefulWidget {
 }
 
 class _PlnScreenState extends State<PlnScreen> {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   bool _isMenuTokenAktif = false;
   final TextEditingController _nomorController = TextEditingController();
   List<Map<String, dynamic>> _daftarToken = [];
@@ -112,17 +116,17 @@ class _PlnScreenState extends State<PlnScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xffF8FAFC), // Warna background abu-abu sangat terang (bersih)
+      backgroundColor: _tokens.background, // Warna background abu-abu sangat terang (bersih)
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: _tokens.primary,
         foregroundColor: Colors.white,
         title: Text(
           _isMenuTokenAktif ? "Beli Token Listrik" : "Layanan Listrik PLN",
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () {
             if (_isMenuTokenAktif) {
               setState(() {
@@ -149,7 +153,7 @@ class _PlnScreenState extends State<PlnScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             "Pilih Jenis Layanan PLN",
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black87),
           ),
@@ -235,9 +239,9 @@ class _PlnScreenState extends State<PlnScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white)),
+                Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white)),
                 const SizedBox(height: 2),
-                Text(desc, style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                Text(desc, style: TextStyle(fontSize: 11, color: Colors.white70)),
               ],
             )
           ],
@@ -261,7 +265,7 @@ class _PlnScreenState extends State<PlnScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 "Nomor Meter / ID Pelanggan",
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87),
               ),
@@ -269,13 +273,13 @@ class _PlnScreenState extends State<PlnScreen> {
               TextField(
                 controller: _nomorController,
                 keyboardType: TextInputType.number,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
                 decoration: InputDecoration(
                   filled: true,
-                  fillColor: const Color(0xFFF1F5F9), // Biru keputihan yang sangat terang
+                  fillColor: _tokens.field, // Biru keputihan yang sangat terang
                   hintText: "Contoh: 53123456789",
                   hintStyle: TextStyle(color: Colors.grey.shade400, letterSpacing: 0),
-                  prefixIcon: Icon(Icons.electric_bolt_rounded, color: WarnaDesaPay.primary),
+                  prefixIcon: Icon(Icons.electric_bolt_rounded, color: _tokens.primary),
                   contentPadding: const EdgeInsets.symmetric(vertical: 16),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -298,7 +302,7 @@ class _PlnScreenState extends State<PlnScreen> {
         // LIST VIEW NOMINAL PRABAYAR
         Expanded(
           child: _sedangMemuat
-              ? const Center(child: CircularProgressIndicator())
+              ? Center(child: CircularProgressIndicator())
               : _daftarToken.isEmpty
                   ? Center(
                       child: Column(
@@ -306,7 +310,7 @@ class _PlnScreenState extends State<PlnScreen> {
                         children: [
                           Icon(Icons.electrical_services_rounded, size: 64, color: Colors.grey.shade300),
                           const SizedBox(height: 12),
-                          const Text(
+                          Text(
                             "Produk token tidak ditemukan.\nPastikan produk telah ditambahkan di sistem.",
                             style: TextStyle(color: Colors.grey, fontSize: 13),
                             textAlign: TextAlign.center,
@@ -358,14 +362,14 @@ class _PlnScreenState extends State<PlnScreen> {
                               leading: Container(
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFF1F5F9),
+                                  color: _tokens.field,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: Icon(Icons.flash_on_rounded, color: WarnaDesaPay.primary),
+                                child: Icon(Icons.flash_on_rounded, color: _tokens.primary),
                               ),
                               title: Text(
                                 produk['name'] ?? '-',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87),
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87),
                               ),
                               subtitle: Padding(
                                 padding: const EdgeInsets.only(top: 4),
@@ -376,7 +380,7 @@ class _PlnScreenState extends State<PlnScreen> {
                               ),
                               trailing: Text(
                                 "Rp ${rupiah(jual)}",
-                                style: TextStyle(color: WarnaDesaPay.primary, fontWeight: FontWeight.bold, fontSize: 16),
+                                style: TextStyle(color: _tokens.primary, fontWeight: FontWeight.bold, fontSize: 16),
                               ),
                             ),
                           ),
@@ -421,24 +425,24 @@ class _PlnScreenState extends State<PlnScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              const Text("Konfirmasi Pembayaran", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Text("Konfirmasi Pembayaran", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
-              const Divider(),
+              Divider(),
               const SizedBox(height: 8),
               _buildInvoiceRow("Kategori Produk", "Listrik PLN Prabayar"),
               _buildInvoiceRow("Nama Layanan", produk['name'] ?? '-'),
               _buildInvoiceRow("No. Meter / ID", _nomorController.text),
               _buildInvoiceRow("Sumber Dana", "Saldo Utama DesaPay"),
               const SizedBox(height: 8),
-              const Divider(),
+              Divider(),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text("Total Tagihan", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                  Text("Total Tagihan", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                   Text(
                     "Rp ${rupiah(jual)}",
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: WarnaDesaPay.primary),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _tokens.primary),
                   )
                 ],
               ),
@@ -447,7 +451,7 @@ class _PlnScreenState extends State<PlnScreen> {
                 width: double.infinity,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: WarnaDesaPay.primary,
+                    backgroundColor: _tokens.primary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -457,7 +461,7 @@ class _PlnScreenState extends State<PlnScreen> {
                     Navigator.pop(context); // Tutup bottom sheet
                     _eksekusiTransaksiPusat(produk, jual);
                   },
-                  child: const Text("Konfirmasi & Bayar", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  child: Text("Konfirmasi & Bayar", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ),
               ),
             ],
@@ -474,7 +478,7 @@ class _PlnScreenState extends State<PlnScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
-          Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Colors.black87), textAlign: TextAlign.end)),
+          Expanded(child: Text(value, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Colors.black87), textAlign: TextAlign.end)),
         ],
       ),
     );
@@ -488,7 +492,7 @@ class _PlnScreenState extends State<PlnScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
+      builder: (context) => Center(child: CircularProgressIndicator()),
     );
 
     try {
@@ -582,13 +586,13 @@ class _PlnScreenState extends State<PlnScreen> {
               const SizedBox(height: 16),
               Text(
                 titleReceipt,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
+                  color: _tokens.field,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Column(
@@ -619,7 +623,7 @@ class _PlnScreenState extends State<PlnScreen> {
                       });
                     }
                   },
-                  child: const Text("Selesai", style: TextStyle(fontWeight: FontWeight.bold)),
+                  child: Text("Selesai", style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ),
             ],

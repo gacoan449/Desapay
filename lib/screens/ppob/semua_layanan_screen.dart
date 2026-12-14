@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import '../../config/warna.dart';
+import '../../config/app_tokens.dart';
 import 'ppob_generic_screen.dart'; 
 
 class SemuaLayananScreen extends StatelessWidget {
@@ -20,12 +20,13 @@ class SemuaLayananScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: tokens.background,
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: Colors.white,
-        foregroundColor: WarnaDesaPay.textMain,
+        backgroundColor: tokens.surface,
+        foregroundColor: tokens.textMain,
         title: const Text(
           "Semua Produk & Layanan",
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
@@ -40,27 +41,30 @@ class SemuaLayananScreen extends StatelessWidget {
         children: [
           _buildKategoriSection(
             context,
+            tokens: tokens,
             judul: "Telekomunikasi",
             layanan: [
-              _ItemData("Pulsa Murah", Icons.phone_android_rounded, const Color(0xFFEFF6FF), WarnaDesaPay.primary),
+              _ItemData("Pulsa Murah", Icons.phone_android_rounded, const Color(0xFFEFF6FF), tokens.primary),
               _ItemData("Paket Data", Icons.wifi_tethering_rounded, const Color(0xFFF0F9FF), const Color(0xFF0284C7)),
               _ItemData("Telkom", Icons.phone_in_talk_rounded, const Color(0xFFFEE2E2), const Color(0xFFDC2626)),
             ],
           ),
-          Container(height: 8, color: WarnaDesaPay.lightBg), 
+          Container(height: 8, color: tokens.background), 
           _buildKategoriSection(
             context,
+            tokens: tokens,
             judul: "Tagihan & Gaya Hidup",
             layanan: [
               _ItemData("Listrik PLN", Icons.bolt_rounded, const Color(0xFFFFFBEB), const Color(0xFFD97706)),
-              _ItemData("PDAM Air", Icons.water_drop_rounded, const Color(0xFFECFEFF), WarnaDesaPay.secondary),
+              _ItemData("PDAM Air", Icons.water_drop_rounded, const Color(0xFFECFEFF), tokens.secondary),
               _ItemData("BPJS", Icons.health_and_safety_rounded, const Color(0xFFF0FDF4), const Color(0xFF16A34A)),
               _ItemData("TV Kabel", Icons.tv_rounded, const Color(0xFFFAF5FF), const Color(0xFF9333EA)),
             ],
           ),
-          Container(height: 8, color: WarnaDesaPay.lightBg),
+          Container(height: 8, color: tokens.background),
           _buildKategoriSection(
             context,
+            tokens: tokens,
             judul: "Hiburan & Top Up",
             layanan: [
               _ItemData("Top Up Games", Icons.sports_esports_rounded, const Color(0xFFFFF1F2), const Color(0xFFE11D48)),
@@ -80,6 +84,7 @@ class SemuaLayananScreen extends StatelessWidget {
 
   Widget _buildKategoriSection(
     BuildContext context, {
+    required AppTokens tokens,
     required String judul,
     required List<_ItemData> layanan,
   }) {
@@ -90,10 +95,10 @@ class SemuaLayananScreen extends StatelessWidget {
         children: [
           Text(
             judul,
-            style: const TextStyle(
+            style: TextStyle(
               fontWeight: FontWeight.w800,
               fontSize: 16,
-              color: WarnaDesaPay.textMain,
+              color: tokens.textMain,
             ),
           ),
           const SizedBox(height: 20),
@@ -140,7 +145,7 @@ class SemuaLayananScreen extends StatelessWidget {
                         textAlign: TextAlign.center,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: WarnaDesaPay.textMain),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: tokens.textMain),
                       ),
                     ],
                   ),

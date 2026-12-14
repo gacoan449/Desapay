@@ -2,13 +2,18 @@
 // FILE: lib/main.dart
 // =====================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'config/warna.dart';
+import 'config/theme_controller.dart';
+import 'design_system/dp_component_catalog_screen.dart';
 import 'firebase_options.dart';
 import 'services/hybrid_backend_service.dart';
 
@@ -76,7 +81,7 @@ Future<void> main() async {
 // DESAPAY APP
 // =====================================================================
 
-class DesaPayApp extends StatelessWidget {
+class DesaPayApp extends StatefulWidget {
   final bool firebaseReady;
   final String? firebaseError;
 
@@ -87,31 +92,44 @@ class DesaPayApp extends StatelessWidget {
   });
 
   @override
+  State<DesaPayApp> createState() => _DesaPayAppState();
+}
+
+class _DesaPayAppState extends State<DesaPayApp> {
+  late final ThemeController _themeController;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeController = ThemeController();
+    if (widget.firebaseReady) unawaited(_themeController.start());
+  }
+
+  @override
+  void dispose() {
+    _themeController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return AnimatedBuilder(
+      animation: _themeController,
+      builder: (context, _) => MaterialApp(
       title: 'DesaPay',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: WarnaDesaPay.primary,
-          primary: WarnaDesaPay.primary,
-          onPrimary: Colors.white,
-          secondary: WarnaDesaPay.secondary,
-          surface: Colors.white,
-        ),
-        scaffoldBackgroundColor: WarnaDesaPay.lightBg,
-        fontFamily: 'Inter',
-        appBarTheme: const AppBarTheme(
-          centerTitle: true,
-          elevation: 0,
-        ),
-      ),
-      home: !firebaseReady
+      theme: _themeController.lightTheme,
+      darkTheme: _themeController.darkTheme,
+      themeMode: ThemeMode.system,
+      routes: kDebugMode
+          ? {'/debug/design-system': (_) => const DpComponentCatalogScreen()}
+          : const {},
+      home: !widget.firebaseReady
           ? FirebaseErrorScreen(
-              error: firebaseError ?? 'Unknown Firebase error',
+              error: widget.firebaseError ?? 'Unknown Firebase error',
             )
           : const DesaPayHome(),
+      ),
     );
   }
 }
