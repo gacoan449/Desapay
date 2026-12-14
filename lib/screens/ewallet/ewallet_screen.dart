@@ -169,7 +169,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xffF8FAFC),
+      backgroundColor: _tokens.background,
       appBar: AppBar(
         elevation: 0,
         backgroundColor: _tokens.primary,
@@ -359,7 +359,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
                 decoration: InputDecoration(
                   filled: true,
-                  fillColor: const Color(0xFFF1F5F9),
+                  fillColor: _tokens.field,
                   hintText: "Contoh: 081234567890",
                   hintStyle: TextStyle(color: Colors.grey.shade400, letterSpacing: 0),
                   prefixIcon: Icon(Icons.phone_android_rounded, color: _tokens.primary),
@@ -383,7 +383,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
         ),
         Expanded(
           child: _sedangMemuat
-              ? const Center(child: CircularProgressIndicator())
+              ? Center(child: CircularProgressIndicator())
               : _daftarProdukEwallet.isEmpty
                   ? Center(
                       child: Column(
@@ -434,7 +434,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
                               leading: Container(
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFF1F5F9),
+                                  color: _tokens.field,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Icon(Icons.account_balance_wallet, color: _tokens.primary),
@@ -543,7 +543,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
   void _eksekusiKirimPusat(Map<String, dynamic> produk, int jual) async {
     showDialog(
       context: context, barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
+      builder: (context) => Center(child: CircularProgressIndicator()),
     );
 
     try {
@@ -612,7 +612,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(16)),
+                decoration: BoxDecoration(color: _tokens.field, borderRadius: BorderRadius.circular(16)),
                 child: Column(
                   children: [
                     _buildInvoiceRow("Produk", produkName),
