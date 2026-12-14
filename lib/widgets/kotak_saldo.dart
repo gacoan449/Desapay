@@ -5,12 +5,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import '../services/saldo_service.dart';
 
-/// Palet Warna Resmi DesaPay Premium untuk Kebutuhan Visual UI Fintech
-class WarnaDesaPay {
-  static const Color primary = Color(0xFF1E3A8A);   // Royal Blue Utama DesaPay
-  static const Color secondary = Color(0xFF06B6D4); // Cyan/Teal Aksen Modern
-}
-
 /// Widget Dashboard Informasi Saldo Pengguna DesaPay (Presentation Layer)
 class KotakSaldo extends StatefulWidget {
   const KotakSaldo({super.key});
