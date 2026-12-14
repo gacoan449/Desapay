@@ -45,7 +45,7 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Pesan terkirim ke Admin. Mohon tunggu balasan.", style: TextStyle(color: Theme.of(context).colorScheme.onPrimary)), backgroundColor: _tokens.success));
       Navigator.pop(context);
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Gagal mengirim: $e", style: TextStyle(color: Theme.of(context).colorScheme.onPrimary)), backgroundColor: tokens.danger));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Gagal mengirim: $e", style: TextStyle(color: Theme.of(context).colorScheme.onPrimary)), backgroundColor: _tokens.danger));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
