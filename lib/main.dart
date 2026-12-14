@@ -11,6 +11,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'config/warna.dart';
 import 'config/tema.dart';
+import 'config/theme_controller.dart';
 import 'design_system/dp_component_catalog_screen.dart';
 import 'firebase_options.dart';
 import 'services/hybrid_backend_service.dart';
@@ -79,7 +80,7 @@ Future<void> main() async {
 // DESAPAY APP
 // =====================================================================
 
-class DesaPayApp extends StatelessWidget {
+class DesaPayApp extends StatefulWidget {
   final bool firebaseReady;
   final String? firebaseError;
 
@@ -90,21 +91,44 @@ class DesaPayApp extends StatelessWidget {
   });
 
   @override
+  State<DesaPayApp> createState() => _DesaPayAppState();
+}
+
+class _DesaPayAppState extends State<DesaPayApp> {
+  late final ThemeController _themeController;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeController = ThemeController();
+    if (widget.firebaseReady) _themeController.start();
+  }
+
+  @override
+  void dispose() {
+    _themeController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return AnimatedBuilder(
+      animation: _themeController,
+      builder: (context, _) => MaterialApp(
       title: 'DesaPay',
       debugShowCheckedModeBanner: false,
-      theme: TemaDesaPay.lightTheme,
-      darkTheme: TemaDesaPay.darkTheme,
+      theme: _themeController.lightTheme,
+      darkTheme: _themeController.darkTheme,
       themeMode: ThemeMode.system,
       routes: kDebugMode
           ? {'/debug/design-system': (_) => const DpComponentCatalogScreen()}
           : const {},
-      home: !firebaseReady
+      home: !widget.firebaseReady
           ? FirebaseErrorScreen(
-              error: firebaseError ?? 'Unknown Firebase error',
+              error: widget.firebaseError ?? 'Unknown Firebase error',
             )
           : const DesaPayHome(),
+      ),
     );
   }
 }
