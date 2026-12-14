@@ -59,9 +59,9 @@ class TentangScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: tokens.textMain)),
+          Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: tokens.textMain)),
           const SizedBox(height: 8),
-          Text(content, style: const TextStyle(color: tokens.textSub, fontSize: 13, height: 1.5), textAlign: TextAlign.justify),
+          Text(content, style: TextStyle(color: tokens.textSub, fontSize: 13, height: 1.5), textAlign: TextAlign.justify),
         ],
       ),
     );
