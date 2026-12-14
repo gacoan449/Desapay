@@ -49,13 +49,13 @@ class ThemeController extends ChangeNotifier {
     try {
       _preferences ??= await SharedPreferences.getInstance();
       final cached = _preferences!.getString(_cacheKey);
-      if (cached != null) _applyJson(cached, notify: false);
+      if (cached != null) _applyJson(cached, notify: true);
     } catch (error) {
       debugPrint('Theme cache tidak tersedia; memakai tema bawaan: $error');
     }
     if (_disposed) return;
     _authSubscription = _auth.authStateChanges().listen((user) {
-      _themeSubscription?.cancel();
+      if (_themeSubscription != null) unawaited(_themeSubscription!.cancel());
       _themeSubscription = null;
       if (user == null) return;
       _themeSubscription = _firestore
@@ -72,14 +72,21 @@ class ThemeController extends ChangeNotifier {
   void _onThemeSnapshot(DocumentSnapshot<Map<String, dynamic>> snapshot) {
     if (!snapshot.exists) return;
     final data = snapshot.data();
-    if (data == null || data['enabled'] == false) return;
+    if (data == null) return;
+    if (data['enabled'] == false) {
+      _primary = WarnaDesaPay.primary;
+      _secondary = WarnaDesaPay.secondary;
+      _notify();
+      unawaited(_preferences?.remove(_cacheKey) ?? Future<bool>.value(false));
+      return;
+    }
     final primary = _parseColor(data['primary']);
     final secondary = _parseColor(data['secondary']);
     if (primary == null && secondary == null) return;
     if (primary != null) _primary = primary;
     if (secondary != null) _secondary = secondary;
     _notify();
-    _saveCache();
+    unawaited(_saveCache());
   }
 
   Color? _parseColor(Object? value) {
@@ -120,8 +127,8 @@ class ThemeController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _authSubscription?.cancel();
-    _themeSubscription?.cancel();
+    if (_authSubscription != null) unawaited(_authSubscription!.cancel());
+    if (_themeSubscription != null) unawaited(_themeSubscription!.cancel());
     super.dispose();
   }
 }
