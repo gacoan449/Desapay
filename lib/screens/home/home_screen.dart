@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../config/warna.dart';
+import '../../config/app_tokens.dart';
 import '../../services/saldo_service.dart';
 
 // ============================================================
@@ -32,6 +32,9 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   final ISaldoService _saldoService = SaldoService();
 
   final FirebaseFirestore _db =
@@ -247,11 +250,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor:
-          WarnaDesaPay.lightBg,
+          _tokens.background,
       body: RefreshIndicator(
         onRefresh: _onRefresh,
         color:
-            WarnaDesaPay.primary,
+            _tokens.primary,
         backgroundColor:
             Colors.white,
         child:
@@ -270,7 +273,7 @@ class _HomeScreenState extends State<HomeScreen> {
               pinned: true,
               elevation: 0,
               backgroundColor:
-                  WarnaDesaPay.primary,
+                  _tokens.primary,
               surfaceTintColor:
                   Colors.transparent,
               flexibleSpace:
@@ -362,7 +365,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         CrossAxisAlignment
                                             .start,
                                     children: [
-                                      const Text(
+                                      Text(
                                         'DesaPay',
                                         style:
                                             TextStyle(
@@ -443,7 +446,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                             height:
                                                 8,
                                             decoration:
-                                                const BoxDecoration(
+                                                BoxDecoration(
                                               color:
                                                   Color(
                                                 0xFFFF3B30,
@@ -510,7 +513,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                               return Row(
                                 children: [
-                                  const Text(
+                                  Text(
                                     'Rp',
                                     style:
                                         TextStyle(
@@ -540,7 +543,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                           TextOverflow
                                               .ellipsis,
                                       style:
-                                          const TextStyle(
+                                          TextStyle(
                                         color:
                                             Colors.white,
                                         fontSize:
@@ -677,7 +680,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                               .circle,
                                     ),
                                     child:
-                                        const Icon(
+                                        Icon(
                                       Icons
                                           .add_rounded,
                                       color:
@@ -733,7 +736,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ],
                                     ),
                                   ),
-                                  const Icon(
+                                  Icon(
                                     Icons
                                         .arrow_forward_ios_rounded,
                                     color: Colors
@@ -760,9 +763,9 @@ class _HomeScreenState extends State<HomeScreen> {
               child:
                   Container(
                 decoration:
-                    const BoxDecoration(
+                    BoxDecoration(
                   color:
-                      WarnaDesaPay.lightBg,
+                      _tokens.background,
                   borderRadius:
                       BorderRadius.only(
                     topLeft:
@@ -877,7 +880,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ) {
                                         return Container(
                                           decoration:
-                                              const BoxDecoration(
+                                              BoxDecoration(
                                             gradient:
                                                 LinearGradient(
                                               colors: [
@@ -902,7 +905,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                                     Container(
                                       decoration:
-                                          const BoxDecoration(
+                                          BoxDecoration(
                                         gradient:
                                             LinearGradient(
                                           colors: [
@@ -961,7 +964,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                             Text(
                                           banner.badge,
                                           style:
-                                              const TextStyle(
+                                              TextStyle(
                                             color: Colors
                                                 .white,
                                             fontSize:
@@ -994,7 +997,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                 TextOverflow
                                                     .ellipsis,
                                             style:
-                                                const TextStyle(
+                                                TextStyle(
                                               color:
                                                   Colors.white,
                                               fontSize:
@@ -1016,7 +1019,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                 TextOverflow
                                                     .ellipsis,
                                             style:
-                                                const TextStyle(
+                                                TextStyle(
                                               color:
                                                   Colors.white70,
                                               fontSize:
@@ -1938,7 +1941,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                             child:
-                                const Icon(
+                                Icon(
                               Icons
                                   .campaign_rounded,
                               color:
@@ -2014,7 +2017,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       TextOverflow
                                           .ellipsis,
                                   style:
-                                      const TextStyle(
+                                      TextStyle(
                                     fontSize:
                                         11,
                                     fontWeight:
@@ -2397,7 +2400,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Text(
                   smallText,
                   style:
-                      const TextStyle(
+                      TextStyle(
                     color: Colors
                         .white70,
                     fontSize: 8,
@@ -2416,7 +2419,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       TextOverflow
                           .ellipsis,
                   style:
-                      const TextStyle(
+                      TextStyle(
                     color: Colors
                         .white,
                     fontSize: 17,
@@ -2438,7 +2441,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         TextOverflow
                             .ellipsis,
                     style:
-                        const TextStyle(
+                        TextStyle(
                       color:
                           Colors.white70,
                       fontSize:
@@ -2506,7 +2509,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(
             title,
             style:
-                const TextStyle(
+                TextStyle(
               fontSize: 10,
               fontWeight:
                   FontWeight
@@ -2526,7 +2529,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 TextOverflow
                     .ellipsis,
             style:
-                const TextStyle(
+                TextStyle(
               fontSize: 8,
               fontWeight:
                   FontWeight
