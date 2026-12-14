@@ -1,12 +1,6 @@
 import 'package:flutter/material.dart';
 import '../config/warna.dart';
 
-/// Palet Warna Resmi DesaPay Premium untuk Kebutuhan Visual UI Fintech
-class WarnaDesaPay {
-  static const Color primary = Color(0xFF1E3A8A);   // Royal Blue Utama DesaPay
-  static const Color secondary = Color(0xFF06B6D4); // Cyan/Teal Aksen Modern
-}
-
 /// Widget Komponen Visual Banner Promo Premium DesaPay (Presentation Layer)
 class BannerPromo extends StatelessWidget {
   const BannerPromo({super.key});
