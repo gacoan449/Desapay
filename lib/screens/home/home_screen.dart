@@ -814,7 +814,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                           ],
                                                         ),
                           'announcement': (_, __) => Container(
-                                                          margin: const EdgeInsets.symmetric(horizontal: 20),
+                                                          margin: const EdgeInsets.fromLTRB(20, 0, 20, 25),
                                                           padding: const EdgeInsets.symmetric(
                                                             horizontal: 13,
                                                             vertical: 11,
