@@ -28,7 +28,12 @@ service cloud.firestore {
         && request.resource.data.fotoSelfie == ""
         && request.resource.data.ktpUrl == ""
         && request.resource.data.selfieUrl == "";
-      allow update: if isAdmin() || (isOwner(uid)
+      allow update: if (isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "nama", "name", "displayName", "email", "phone", "fotoProfil",
+          "fotoKtp", "fotoSelfie", "photoUrl", "ktpUrl", "selfieUrl",
+          "kycStatus", "status", "updatedAt", "member"
+        ])) || (isOwner(uid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           "name", "displayName", "photoUrl", "phone", "email", "updatedAt",
           "nama", "fotoProfil", "fotoKtp", "fotoSelfie", "ktpUrl", "selfieUrl",
