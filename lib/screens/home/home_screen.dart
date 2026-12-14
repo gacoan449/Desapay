@@ -1006,9 +1006,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                                         )
                         },
                       ),
-                      isNewUser: false,
-                      isKycPending: false,
-
                           isNewUser: isNewUser,
                           isKycPending: isKycPending,
                           memberLevel: memberLevel.isEmpty ? 'regular' : memberLevel,
