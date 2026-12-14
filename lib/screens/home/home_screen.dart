@@ -340,7 +340,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                           .circle,
                                     ),
                                     child:
-                                        const CircleAvatar(
+                                        CircleAvatar(
                                       radius: 19,
                                       backgroundColor:
                                           _tokens.primary,
@@ -690,7 +690,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   const SizedBox(
                                     width: 11,
                                   ),
-                                  const Expanded(
+                                  Expanded(
                                     child:
                                         Column(
                                       mainAxisAlignment:
@@ -1107,7 +1107,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child:
                           Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child:
                                 Column(
                               crossAxisAlignment:
@@ -1181,7 +1181,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ),
                               child:
-                                  const Row(
+                                  Row(
                                 children: [
                                   Text(
                                     'Lihat semua',
@@ -2032,7 +2032,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child:
                           Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child:
                                 Column(
                               crossAxisAlignment:
