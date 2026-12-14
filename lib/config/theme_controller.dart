@@ -77,7 +77,7 @@ class ThemeController extends ChangeNotifier {
       _primary = WarnaDesaPay.primary;
       _secondary = WarnaDesaPay.secondary;
       _notify();
-      unawaited(_preferences?.remove(_cacheKey) ?? Future<bool>.value(false));
+      unawaited(_clearCache());
       return;
     }
     final primary = _parseColor(data['primary']);
@@ -106,6 +106,10 @@ class ThemeController extends ChangeNotifier {
     if (primary != null) _primary = primary;
     if (secondary != null) _secondary = secondary;
     if (notify) _notify();
+  }
+
+  Future<void> _clearCache() async {
+    await _preferences?.remove(_cacheKey);
   }
 
   Future<void> _saveCache() async {
