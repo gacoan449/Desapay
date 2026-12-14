@@ -116,7 +116,7 @@ class _PlnScreenState extends State<PlnScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xffF8FAFC), // Warna background abu-abu sangat terang (bersih)
+      backgroundColor: _tokens.background, // Warna background abu-abu sangat terang (bersih)
       appBar: AppBar(
         elevation: 0,
         backgroundColor: _tokens.primary,
@@ -276,7 +276,7 @@ class _PlnScreenState extends State<PlnScreen> {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
                 decoration: InputDecoration(
                   filled: true,
-                  fillColor: const Color(0xFFF1F5F9), // Biru keputihan yang sangat terang
+                  fillColor: _tokens.field, // Biru keputihan yang sangat terang
                   hintText: "Contoh: 53123456789",
                   hintStyle: TextStyle(color: Colors.grey.shade400, letterSpacing: 0),
                   prefixIcon: Icon(Icons.electric_bolt_rounded, color: _tokens.primary),
@@ -302,7 +302,7 @@ class _PlnScreenState extends State<PlnScreen> {
         // LIST VIEW NOMINAL PRABAYAR
         Expanded(
           child: _sedangMemuat
-              ? const Center(child: CircularProgressIndicator())
+              ? Center(child: CircularProgressIndicator())
               : _daftarToken.isEmpty
                   ? Center(
                       child: Column(
@@ -362,7 +362,7 @@ class _PlnScreenState extends State<PlnScreen> {
                               leading: Container(
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFF1F5F9),
+                                  color: _tokens.field,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Icon(Icons.flash_on_rounded, color: _tokens.primary),
@@ -492,7 +492,7 @@ class _PlnScreenState extends State<PlnScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
+      builder: (context) => Center(child: CircularProgressIndicator()),
     );
 
     try {
@@ -592,7 +592,7 @@ class _PlnScreenState extends State<PlnScreen> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
+                  color: _tokens.field,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Column(
