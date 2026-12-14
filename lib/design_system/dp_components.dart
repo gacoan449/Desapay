@@ -129,7 +129,7 @@ class DpBadge extends StatelessWidget {
     return Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(color: color ?? t.primary.withValues(alpha: .12),
         borderRadius: BorderRadius.circular(999)),
-      child: Text(label, style: Theme.of(context).textTheme.labelSmall?.copyWith(
+      child: Text(label, style: Theme.of(context).textTheme.labelMedium?.copyWith(
         color: textColor ?? t.primary, fontWeight: FontWeight.w700)));
   }
 }
