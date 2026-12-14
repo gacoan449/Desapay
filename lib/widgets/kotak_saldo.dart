@@ -1,5 +1,5 @@
 import 'dart:async';
-import '../config/warna.dart';
+import '../config/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
@@ -22,24 +22,6 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
   bool _isRefreshing = false;
 
   // Nilai konstan visual dideklarasikan di tingkat kelas demi efisiensi render (No Memory Leak)
-  static const LinearGradient _premiumCardGradient = LinearGradient(
-    colors: [
-      WarnaDesaPay.primary,
-      Color(0xFF1E40AF), // Royal Blue gelap untuk dimensi kedalaman visual
-    ],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static final List<BoxShadow> _cardShadow = [
-    BoxShadow(
-      color: WarnaDesaPay.primary.withOpacity(0.12),
-      blurRadius: 16,
-      spreadRadius: 0,
-      offset: const Offset(0, 8),
-    ),
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -98,12 +80,14 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+    final gradient = LinearGradient(colors: [tokens.primary, tokens.primary.withValues(alpha: .86)], begin: Alignment.topLeft, end: Alignment.bottomRight);
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: _premiumCardGradient,
-        boxShadow: _cardShadow,
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        gradient: gradient,
+        boxShadow: tokens.shadowCard,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
@@ -132,7 +116,7 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
                 height: 120,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: WarnaDesaPay.secondary.withOpacity(0.08),
+                  color: tokens.secondary.withOpacity(0.08),
                 ),
               ),
             ),
