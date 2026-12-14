@@ -30,3 +30,32 @@ class HomeBanner {
     );
   }
 }
+
+class HomeBannerDefaults {
+  static List<HomeBanner> build() => const [
+    HomeBanner(
+      id: 'default-1',
+      imageUrl: 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=1200&q=85',
+      badge: 'DESAPAY',
+      title: 'Semua kebutuhan digital',
+      subtitle: 'Praktis, cepat, dan langsung dari aplikasi.',
+      order: 0,
+    ),
+    HomeBanner(
+      id: 'default-2',
+      imageUrl: 'https://images.unsplash.com/photo-1556740749-887f6717d7e4?w=1200&q=85',
+      badge: 'TRANSAKSI CEPAT',
+      title: 'Pulsa & paket data',
+      subtitle: 'Pilih layanan favoritmu tanpa ribet.',
+      order: 1,
+    ),
+    HomeBanner(
+      id: 'default-3',
+      imageUrl: 'https://images.unsplash.com/photo-1556740738-b6a63e27c4df?w=1200&q=85',
+      badge: 'HEMAT',
+      title: 'Bayar tagihan lebih mudah',
+      subtitle: 'PLN, internet, BPJS, PDAM dan lainnya.',
+      order: 2,
+    ),
+  ];
+}
