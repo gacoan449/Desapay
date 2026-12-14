@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../config/warna.dart';
+
+import '../../config/app_tokens.dart';
 import '../../services/firestore_service.dart';
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium untuk Tombol Eksekusi
@@ -65,6 +66,9 @@ class PascabayarScreen extends StatefulWidget {
 }
 
 class _PascabayarScreenState extends State<PascabayarScreen> {
+  AppTokens get _tokens =>
+      Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   final TextEditingController _nomorController = TextEditingController();
 
   List<Map<String, dynamic>> _daftarProdukPPOB = [];
@@ -153,14 +157,14 @@ class _PascabayarScreenState extends State<PascabayarScreen> {
       backgroundColor: const Color(0xffF8FAFC),
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: _tokens.primary,
         foregroundColor: Colors.white,
         title: Text(
           "Tagihan ${widget.jenisLayanan}",
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -203,7 +207,7 @@ class _PascabayarScreenState extends State<PascabayarScreen> {
                                   value: produk,
                                   child: Text(
                                     produk['name'] ?? '-',
-                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.black87),
+                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.black87),
                                   ),
                                 );
                               }).toList(),
@@ -226,13 +230,13 @@ class _PascabayarScreenState extends State<PascabayarScreen> {
                         TextField(
                           controller: _nomorController,
                           keyboardType: TextInputType.number,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
                           decoration: InputDecoration(
                             filled: true,
                             fillColor: const Color(0xFFF1F5F9),
                             hintText: "Masukkan ID Pelanggan Kontrak",
                             hintStyle: TextStyle(color: Colors.grey.shade400, letterSpacing: 0),
-                            prefixIcon: Icon(iconLayanan, color: WarnaDesaPay.primary),
+                            prefixIcon: Icon(iconLayanan, color: _tokens.primary),
                             contentPadding: const EdgeInsets.symmetric(vertical: 16),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
@@ -255,18 +259,18 @@ class _PascabayarScreenState extends State<PascabayarScreen> {
                         width: double.infinity,
                         height: 54,
                         decoration: BoxDecoration(
-                          color: WarnaDesaPay.primary,
+                          color: _tokens.primary,
                           borderRadius: BorderRadius.circular(16),
                           boxShadow: [
                             BoxShadow(
-                              color: WarnaDesaPay.primary?.withOpacity(0.3) ?? Colors.blue.withOpacity(0.3),
+                              color: _tokens.primary.withOpacity(0.3) ?? Colors.blue.withOpacity(0.3),
                               blurRadius: 12,
                               offset: const Offset(0, 6),
                             ),
                           ],
                         ),
                         alignment: Alignment.center,
-                        child: const Text(
+                        child: Text(
                           "PERIKSA DATA TAGIHAN",
                           style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold, letterSpacing: 0.8),
                         ),
