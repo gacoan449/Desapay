@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 /// Menu layanan yang dapat diatur dari koleksi Firestore `home_menus`.
@@ -12,6 +13,8 @@ class HomeMenu {
     required this.order,
     this.enabled = true,
     this.imageUrl,
+    this.startAt,
+    this.endAt,
   });
 
   final String id;
@@ -23,6 +26,12 @@ class HomeMenu {
   final int order;
   final bool enabled;
   final String? imageUrl;
+  final DateTime? startAt;
+  final DateTime? endAt;
+
+  bool isAvailableAt(DateTime now) =>
+      (startAt == null || !now.isBefore(startAt!)) &&
+      (endAt == null || !now.isAfter(endAt!));
 
   factory HomeMenu.fromMap(Map<String, dynamic> data, {String? documentId}) {
     final id = (data['id'] is String ? data['id'] as String : documentId)?.trim();
@@ -31,6 +40,13 @@ class HomeMenu {
     if (id == null || id.isEmpty || title is! String || title.trim().isEmpty ||
         target is! String || target.trim().isEmpty) {
       throw const FormatException('Menu memerlukan id, title, dan target.');
+    }
+    final imageUrl = data['imageUrl'] is String ? (data['imageUrl'] as String).trim() : null;
+    if (imageUrl != null && imageUrl.isNotEmpty) {
+      final imageUri = Uri.tryParse(imageUrl);
+      if (imageUri == null || imageUri.scheme != 'https' || imageUri.host.isEmpty) {
+        throw const FormatException('imageUrl menu harus HTTPS yang valid.');
+      }
     }
     return HomeMenu(
       id: id,
@@ -41,8 +57,17 @@ class HomeMenu {
       target: target.trim(),
       order: data['order'] is num ? (data['order'] as num).toInt() : 0,
       enabled: data['enabled'] is bool ? data['enabled'] as bool : true,
-      imageUrl: data['imageUrl'] is String ? data['imageUrl'] as String : null,
+      imageUrl: imageUrl,
+      startAt: _parseSchedule(data['startAt']),
+      endAt: _parseSchedule(data['endAt']),
     );
+  }
+
+  static DateTime? _parseSchedule(Object? value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value);
+    return null;
   }
 
   static Color _color(Object? raw, Color fallback) {
