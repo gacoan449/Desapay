@@ -17,8 +17,8 @@ class ThemeController extends ChangeNotifier {
     FirebaseFirestore? firestore,
     FirebaseAuth? auth,
     SharedPreferences? preferences,
-  })  : _firestore = firestore ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance,
+  })  : _firestore = firestore,
+        _auth = auth,
         _preferences = preferences;
 
   static const _cacheKey = 'desapay.theme.v1';
@@ -70,18 +70,27 @@ class ThemeController extends ChangeNotifier {
   }
 
   void _onThemeSnapshot(DocumentSnapshot<Map<String, dynamic>> snapshot) {
-    if (!snapshot.exists) return;
-    final data = snapshot.data();
-    if (data == null) return;
-    if (data['enabled'] == false) {
+    if (!snapshot.exists) {
       _primary = WarnaDesaPay.primary;
       _secondary = WarnaDesaPay.secondary;
       _notify();
       unawaited(_clearCache());
       return;
     }
-    final primary = _parseColor(data['primary']);
-    final secondary = _parseColor(data['secondary']);
+    final data = snapshot.data();
+    if (data == null) return;
+    final live = data['live'] is Map<String, dynamic>
+        ? data['live'] as Map<String, dynamic>
+        : data;
+    if (data['enabled'] == false || live['enabled'] == false) {
+      _primary = WarnaDesaPay.primary;
+      _secondary = WarnaDesaPay.secondary;
+      _notify();
+      unawaited(_clearCache());
+      return;
+    }
+    final primary = _parseColor(live['primary']);
+    final secondary = _parseColor(live['secondary']);
     if (primary == null && secondary == null) return;
     if (primary != null) _primary = primary;
     if (secondary != null) _secondary = secondary;
