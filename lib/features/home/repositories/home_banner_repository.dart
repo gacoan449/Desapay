@@ -26,4 +26,10 @@ class HomeBannerRepository {
       debugPrint('Gagal memuat banner: $error');
     });
   }
+  Future<void> refresh() async {
+    await _firestore.collection('banners').get(
+      const GetOptions(source: Source.server),
+    );
+  }
+
 }
