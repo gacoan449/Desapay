@@ -44,7 +44,7 @@ class HomeDeepLink {
         }
       case 'url':
         final uri = Uri.tryParse(value);
-        if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) return false;
+        if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
         return launchUrl(uri, mode: LaunchMode.externalApplication);
       case 'voucher':
         return false;
