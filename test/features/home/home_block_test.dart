@@ -141,6 +141,13 @@ void main() {
     });
   });
 
+  test('default layout menyediakan sepuluh blok terurut', () {
+    final layout = HomeLayout.defaultLayout();
+    expect(layout.blocks, hasLength(10));
+    expect(layout.blocks.first.type, 'saldo_card');
+    expect(layout.blocks.last.type, 'promo_strip');
+  });
+
   group('HomeLayout.fromMap', () {
     test('mengurutkan blok dan mengabaikan konfigurasi yang rusak', () {
       final layout = HomeLayout.fromMap({
