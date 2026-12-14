@@ -1035,7 +1035,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Transaksi Berhasil',
                   style: TextStyle(
@@ -1757,7 +1757,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
               borderRadius:
                   BorderRadius.circular(17),
             ),
-            child: const Center(
+            child: Center(
               child: SizedBox(
                 width: 24,
                 height: 24,
