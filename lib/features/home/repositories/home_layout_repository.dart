@@ -19,13 +19,16 @@ class HomeLayoutRepository {
 
   Stream<HomeLayout> watchLayout() async* {
     var preferences = _preferences;
+    var hasUsableLayout = false;
     try {
       preferences ??= await SharedPreferences.getInstance();
       final cached = preferences.getString(_cacheKey);
       if (cached != null && cached.isNotEmpty) {
         final decoded = jsonDecode(cached);
         if (decoded is Map<String, dynamic>) {
-          yield HomeLayout.fromMap(decoded);
+          final cachedLayout = HomeLayout.fromMap(decoded);
+          yield cachedLayout;
+          hasUsableLayout = true;
         }
       }
     } catch (error) {
@@ -41,6 +44,7 @@ class HomeLayoutRepository {
             ? HomeLayout.fromMap(document.data() ?? const <String, dynamic>{})
             : HomeLayout.defaultLayout();
         yield layout;
+        hasUsableLayout = true;
         try {
           preferences ??= await SharedPreferences.getInstance();
           await preferences.setString(_cacheKey, jsonEncode(layout.toMap()));
@@ -50,15 +54,15 @@ class HomeLayoutRepository {
       }
     } catch (error) {
       debugPrint('Gagal memuat layout beranda; gunakan layout default: $error');
-      if (preferences == null || preferences.getString(_cacheKey) == null) {
+      if (!hasUsableLayout) {
         yield HomeLayout.defaultLayout();
       }
     }
   }
+
   Future<void> refresh() async {
     await _firestore.collection('app_config').doc('home_layout').get(
       const GetOptions(source: Source.server),
     );
   }
-
 }
