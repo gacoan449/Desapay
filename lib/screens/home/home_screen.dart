@@ -14,6 +14,10 @@ import '../../features/home/repositories/home_banner_repository.dart';
 import '../../features/home/models/home_menu.dart';
 import '../../features/home/models/home_banner.dart';
 import '../../features/home/widgets/home_banner_carousel.dart';
+import '../../features/home/models/home_block.dart';
+import '../../features/home/repositories/home_layout_repository.dart';
+import '../../features/home/rendering/home_block_registry.dart';
+import '../../features/home/widgets/home_layout_view.dart';
 
 // ============================================================
 // SCREEN MODULER
@@ -39,6 +43,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final HomeBannerRepository _homeBannerRepository = HomeBannerRepository();
   late final Stream<List<HomeMenu>> _homeMenus;
   late final Stream<List<HomeBanner>> _homeBanners;
+  final HomeLayoutRepository _homeLayoutRepository = HomeLayoutRepository();
+  late final Stream<HomeLayout> _homeLayout;
 
   final FirebaseFirestore _db =
       FirebaseFirestore.instance;
@@ -63,6 +69,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _homeMenus = _homeMenuRepository.watchMenus();
     _homeBanners = _homeBannerRepository.watchBanners();
+    _homeLayout = _homeLayoutRepository.watchLayout();
   }
 
   @override
@@ -702,185 +709,114 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
 
                     // ==================================================
-                    // BANNER PROMO — LIVE CONFIG WITH VISUAL FALLBACK
+                    // KONTEN BERANDA — DIATUR OLEH MESIN LEGO F2
                     // ==================================================
-                    HomeBannerCarousel(
-                      banners: _homeBanners,
-                    ),
-
-                    const SizedBox(height: 22),
-
-                    // ==================================================
-                    // HEADER MENU
-                    // ==================================================
-                    Padding(
-                      padding:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 20,
-                      ),
-                      child:
-                          Row(
-                        children: [
-                          Expanded(
-                            child:
-                                Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment
-                                      .start,
-                              children: [
-                                Text(
-                                  'Layanan DesaPay',
-                                  style:
-                                      TextStyle(
-                                    fontSize:
-                                        17,
-                                    fontWeight:
-                                        FontWeight
-                                            .w900,
-                                    color:
-                                        _tokens.textMain,
-                                  ),
-                                ),
-                                SizedBox(
-                                  height:
-                                      3,
-                                ),
-                                Text(
-                                  'Semua kebutuhan dalam satu aplikasi',
-                                  style:
-                                      TextStyle(
-                                    fontSize:
-                                        10,
-                                    color:
-                                        _tokens.textSub,
-                                    fontWeight:
-                                        FontWeight
-                                            .w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          CustomBounce(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) =>
-                                          const SemuaLayananScreen(),
-                                ),
-                              );
-                            },
-                            child:
-                                Container(
-                              padding:
-                                  const EdgeInsets
-                                      .symmetric(
-                                horizontal:
-                                    10,
-                                vertical: 7,
-                              ),
-                              decoration:
-                                  BoxDecoration(
-                                color:
-                                    _tokens.primary
-                                        .withOpacity(
-                                  0.08,
-                                ),
-                                borderRadius:
-                                    BorderRadius
-                                        .circular(
-                                  10,
-                                ),
-                              ),
-                              child:
-                                  Row(
+                    HomeLayoutView(
+                      layout: _homeLayout,
+                      registry: HomeBlockRegistry.withDefaults(
+                        builders: {
+                          'banner_carousel': (_, __) => Column(
                                 children: [
-                                  Text(
-                                    'Lihat semua',
-                                    style:
-                                        TextStyle(
-                                      color:
-                                          _tokens.primary,
-                                      fontSize:
-                                          10,
-                                      fontWeight:
-                                          FontWeight
-                                              .w800,
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width:
-                                        4,
-                                  ),
-                                  Icon(
-                                    Icons
-                                        .arrow_forward_ios_rounded,
-                                    size:
-                                        10,
-                                    color:
-                                        _tokens.primary,
-                                  ),
+                                  HomeBannerCarousel(banners: _homeBanners),
+                                  const SizedBox(height: 22),
                                 ],
                               ),
-                            ),
-                          ),
-                        ],
+                          'menu_grid': (context, block) => Column(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Layanan DesaPay',
+                                                style: TextStyle(
+                                                  fontSize: 17,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: _tokens.textMain,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                'Semua kebutuhan dalam satu aplikasi',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  color: _tokens.textSub,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        CustomBounce(
+                                          onTap: () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => const SemuaLayananScreen(),
+                                              ),
+                                            );
+                                          },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 7,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: _tokens.primary.withOpacity(0.08),
+                                              borderRadius: BorderRadius.circular(10),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Text(
+                                                  'Lihat semua',
+                                                  style: TextStyle(
+                                                    color: _tokens.primary,
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Icon(
+                                                  Icons.arrow_forward_ios_rounded,
+                                                  size: 10,
+                                                  color: _tokens.primary,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Container(
+                                    margin: const EdgeInsets.symmetric(horizontal: 20),
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(22),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withOpacity(0.035),
+                                          blurRadius: 20,
+                                          offset: const Offset(0, 8),
+                                        ),
+                                      ],
+                                    ),
+                                    child: HomeMenuGrid(menus: _homeMenus),
+                                  ),
+                                  const SizedBox(height: 18),
+                                ],
+                              ),
+                        },
                       ),
-                    ),
-
-                    const SizedBox(
-                      height: 16,
-                    ),
-
-                    // ==================================================
-                    // MENU GRID
-                    // ==================================================
-                    Container(
-                      margin:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 20,
-                      ),
-                      padding:
-                          const EdgeInsets
-                              .all(
-                        14,
-                      ),
-                      decoration:
-                          BoxDecoration(
-                        color:
-                            Colors.white,
-                        borderRadius:
-                            BorderRadius
-                                .circular(
-                          22,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors
-                                .black
-                                .withOpacity(
-                              0.035,
-                            ),
-                            blurRadius:
-                                20,
-                            offset:
-                                const Offset(
-                              0,
-                              8,
-                            ),
-                          ),
-                        ],
-                      ),
-                      child:
-                          HomeMenuGrid(menus: _homeMenus)
-                    ),
-
-                    const SizedBox(
-                      height: 18,
+                      isNewUser: false,
+                      isKycPending: false,
+                      memberLevel: 'regular',
                     ),
 
                     // ==================================================
