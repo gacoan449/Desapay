@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 // Import Konfigurasi & Widget Modular Utama (CTO Standard)
-import '../../config/warna.dart';
+import '../../config/app_tokens.dart';
 import '../../services/tripay_service.dart';
 import '../../models/payment_channel.dart';
 import '../../widgets/menu_item.dart'; // Mengambil CustomBounce terpusat
@@ -28,7 +28,7 @@ class MetodePembayaranScreen extends StatelessWidget {
   }
 
   /// Pemetaan Warna Spesifik Berdasarkan Identitas Brand (Bank/Retail)
-  Color _getChannelColor(String code) {
+  Color _getChannelColor(String code, AppTokens tokens) {
     final c = code.toUpperCase();
     if (c.contains("BCA")) return const Color(0xFF0054A6); // Biru BCA
     if (c.contains("BRI")) return const Color(0xFF0073C6); // Biru BRI
@@ -37,26 +37,27 @@ class MetodePembayaranScreen extends StatelessWidget {
     if (c.contains("ALFAMART")) return const Color(0xFFE52229); // Merah Alfamart
     if (c.contains("INDOMARET")) return const Color(0xFF0086FF); // Biru Indomaret
     if (c.contains("QRIS")) return const Color(0xFF9B5DE5); // Ungu QRIS
-    return WarnaDesaPay.primary; // Warna Default DesaPay
+    return tokens.primary; // Warna Default DesaPay
   }
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     final TripayService tripay = TripayService();
 
     return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
+      backgroundColor: tokens.background,
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: WarnaDesaPay.primary,
+        backgroundColor: tokens.primary,
         foregroundColor: Colors.white,
         centerTitle: true,
-        title: const Text(
+        title: Text(
           "Metode Pembayaran",
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, letterSpacing: 0.3),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+          icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -65,12 +66,12 @@ class MetodePembayaranScreen extends StatelessWidget {
         children: [
           Container(
             width: double.infinity,
-            color: Colors.white,
+            color: tokens.surface,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
             decoration: BoxDecoration(
               boxShadow: [
                 BoxShadow(
-                  color: WarnaDesaPay.shadow.withOpacity(0.04),
+                  color: tokens.shadow.withOpacity(0.04),
                   blurRadius: 10,
                   offset: const Offset(0, 4),
                 )
@@ -79,13 +80,13 @@ class MetodePembayaranScreen extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
+                Text(
                   "Total Pembayaran",
-                  style: TextStyle(color: WarnaDesaPay.textSub, fontSize: 13, fontWeight: FontWeight.w600),
+                  style: TextStyle(color: tokens.textSub, fontSize: 13, fontWeight: FontWeight.w600),
                 ),
                 Text(
                   "Rp ${_formatRupiah(nominal)}",
-                  style: const TextStyle(color: WarnaDesaPay.primary, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 0.3),
+                  style: TextStyle(color: tokens.primary, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 0.3),
                 ),
               ],
             ),
@@ -95,7 +96,7 @@ class MetodePembayaranScreen extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: 20),
             child: Text(
               "Pilih Channel Pembayaran",
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: WarnaDesaPay.textMain),
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: tokens.textMain),
             ),
           ),
           const SizedBox(height: 12),
@@ -104,8 +105,8 @@ class MetodePembayaranScreen extends StatelessWidget {
               future: tripay.getPaymentChannels(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(
-                    child: CircularProgressIndicator(color: WarnaDesaPay.primary),
+                  return Center(
+                    child: CircularProgressIndicator(color: tokens.primary),
                   );
                 }
 
@@ -114,11 +115,11 @@ class MetodePembayaranScreen extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.wifi_tethering_error_rounded, size: 54, color: WarnaDesaPay.danger.withOpacity(0.5)),
+                        Icon(Icons.wifi_tethering_error_rounded, size: 54, color: tokens.danger.withOpacity(0.5)),
                         const SizedBox(height: 16),
-                        const Text(
+                        Text(
                           "Gagal memuat saluran pembayaran.\nPeriksa koneksi atau kredensial API TriPay.",
-                          style: TextStyle(color: WarnaDesaPay.textSub, fontSize: 13, height: 1.4),
+                          style: TextStyle(color: tokens.textSub, fontSize: 13, height: 1.4),
                           textAlign: TextAlign.center,
                         ),
                       ],
@@ -133,11 +134,11 @@ class MetodePembayaranScreen extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.payment_rounded, size: 54, color: WarnaDesaPay.textSub.withOpacity(0.3)),
+                        Icon(Icons.payment_rounded, size: 54, color: tokens.textSub.withOpacity(0.3)),
                         const SizedBox(height: 16),
-                        const Text(
+                        Text(
                           "Belum ada metode pembayaran yang aktif.",
-                          style: TextStyle(color: WarnaDesaPay.textSub, fontSize: 13),
+                          style: TextStyle(color: tokens.textSub, fontSize: 13),
                         ),
                       ],
                     ),
@@ -150,17 +151,17 @@ class MetodePembayaranScreen extends StatelessWidget {
                   itemCount: channels.length,
                   itemBuilder: (context, index) {
                     final channel = channels[index];
-                    final Color channelColor = _getChannelColor(channel.code);
+                    final Color channelColor = _getChannelColor(channel.code, tokens);
 
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                        color: WarnaDesaPay.lightCard,
+                        color: tokens.surface,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: WarnaDesaPay.lightField),
+                        border: Border.all(color: tokens.field),
                         boxShadow: [
                           BoxShadow(
-                            color: WarnaDesaPay.shadow.withOpacity(0.02),
+                            color: tokens.shadow.withOpacity(0.02),
                             blurRadius: 10,
                             offset: const Offset(0, 4),
                           )
@@ -189,16 +190,16 @@ class MetodePembayaranScreen extends StatelessWidget {
                           ),
                           title: Text(
                             channel.name,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: WarnaDesaPay.textMain),
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: tokens.textMain),
                           ),
                           subtitle: const Padding(
                             padding: EdgeInsets.only(top: 4),
                             child: Text(
                               "Verifikasi otomatis instan",
-                              style: TextStyle(color: WarnaDesaPay.textSub, fontSize: 11, fontWeight: FontWeight.w500),
+                              style: TextStyle(color: tokens.textSub, fontSize: 11, fontWeight: FontWeight.w500),
                             ),
                           ),
-                          trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: WarnaDesaPay.textSub),
+                          trailing: Icon(Icons.arrow_forward_ios_rounded, size: 14, color: tokens.textSub),
                         ),
                       ),
                     );
