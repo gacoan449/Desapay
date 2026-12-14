@@ -23,7 +23,7 @@ Status: **Integrasi mesin Lego ke lima section utama sudah dikerjakan pada branc
 | F2-8 | Deep link ppob/screen/voucher/url | Selesai parsial: ppob, screen, dan url didukung; voucher detail ditolak sampai screen detail resmi tersedia |
 | F2-9 | Cache layout offline dan layout default | Selesai; SharedPreferences + fallback layout |
 | F2-10 | Skeleton dan pull-to-refresh | Selesai untuk renderer layout; pull-to-refresh HomeScreen melakukan server refresh menu/banner |
-| F2-11 | Targeting audience | Parser/renderer mendukung segmen, tetapi HomeScreen saat ini memakai konteks `regular`/false; pemetaan status akun aktual masih perlu audit skema profil sebelum dinyatakan aktif |
+| F2-11 | Targeting audience | Terhubung ke profil live `users/{uid}`: `createdAt` 7 hari untuk new_user, `kycStatus` PENDING/MENUNGGU, dan `member` untuk member_level |
 
 ## Integrasi layout pada HomeScreen
 
@@ -36,7 +36,7 @@ Renderer global mengatur urutan dan visibilitas:
 
 Header dan kartu saldo tetap berada pada `SliverAppBar`, di luar renderer, agar identitas visual dan alur saldo tidak berubah. Tipe lain sudah terdaftar di registry tetapi belum memiliki builder visual aktif pada HomeScreen; jangan menganggap seluruh sepuluh tipe sudah dapat dipindah/ditampilkan hanya dengan mengubah dokumen Firestore.
 
-Renderer memakai satu broadcast stream layout agar satu snapshot dapat dikonsumsi aman, dan memakai layout default bila stream gagal sebelum data tersedia. Uji widget memverifikasi urutan dan blok nonaktif.
+Renderer memakai satu broadcast stream layout agar satu snapshot dapat dikonsumsi aman, dan memakai layout default bila stream gagal sebelum data tersedia. Audience diambil dari dokumen profil live `users/{uid}`: akun baru berarti dibuat dalam 7 hari terakhir, KYC pending berarti status PENDING/MENUNGGU, dan level member memakai field `member` (fallback `regular`). Uji widget memverifikasi urutan dan blok nonaktif.
 
 ## Model blok dan tipe resmi
 Dokumen Firestore: `app_config/home_layout`. Parser menerima `live.blocks` atau `blocks`.
