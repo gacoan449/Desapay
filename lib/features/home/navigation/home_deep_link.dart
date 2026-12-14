@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../screens/belanjaku/belanjaku_home_screen.dart';
-import '../../screens/notifikasi/notifikasi_screen.dart';
-import '../../screens/ppob/ppob_generic_screen.dart';
-import '../../screens/ppob/semua_layanan_screen.dart';
-import '../../screens/pulsa/pulsa_screen.dart';
-import '../../screens/saldo/topup_saldo_screen.dart';
+import '../../../screens/belanjaku/belanjaku_home_screen.dart';
+import '../../../screens/notifikasi/notifikasi_screen.dart';
+import '../../../screens/ppob/ppob_generic_screen.dart';
+import '../../../screens/ppob/semua_layanan_screen.dart';
+import '../../../screens/pulsa/pulsa_screen.dart';
+import '../../../screens/saldo/topup_saldo_screen.dart';
 
 /// Resolver deeplink beranda. Target eksternal dibatasi ke HTTP(S).
 class HomeDeepLink {
