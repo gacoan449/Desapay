@@ -225,7 +225,7 @@ class _DesaPayHomeState extends State<DesaPayHome> {
 
       if (!snapshot.exists) {
         return _AccountDestination.error(
-          'Data akun tidak ditemukan di database DesaPay.\n\nUID: $uid',
+          'Data akun tidak ditemukan di database DesaPay. Hubungi administrator.',
         );
       }
 
@@ -274,8 +274,7 @@ class _DesaPayHomeState extends State<DesaPayHome> {
       }
 
       return _AccountDestination.error(
-        'Role akun tidak valid.\n\nUID: $uid\n'
-        'Role: ${role.isEmpty ? '(kosong)' : role}',
+        'Role akun tidak valid. Hubungi administrator DesaPay.',
       );
     } on FirebaseException catch (e) {
       debugPrint('Firestore account check gagal: ${e.code} - ${e.message}');
