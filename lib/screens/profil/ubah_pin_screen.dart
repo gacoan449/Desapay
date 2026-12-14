@@ -425,7 +425,7 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
                     ),
 
                     child: _loading
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 22,
                             height: 22,
                             child:
