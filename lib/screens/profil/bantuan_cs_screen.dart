@@ -14,6 +14,8 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
   final TextEditingController _pesanController = TextEditingController();
   bool _isLoading = false;
 
+  AppTokens get _tokens => Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+
   Future<void> _kirimTiket() async {
     if (_pesanController.text.trim().isEmpty) return;
     setState(() => _isLoading = true);
@@ -40,7 +42,7 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
 
       if (!mounted) return;
       _pesanController.clear();
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Pesan terkirim ke Admin. Mohon tunggu balasan.", style: TextStyle(color: Theme.of(context).colorScheme.onPrimary)), backgroundColor: tokens.success));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Pesan terkirim ke Admin. Mohon tunggu balasan.", style: TextStyle(color: Theme.of(context).colorScheme.onPrimary)), backgroundColor: _tokens.success));
       Navigator.pop(context);
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Gagal mengirim: $e", style: TextStyle(color: Theme.of(context).colorScheme.onPrimary)), backgroundColor: tokens.danger));
@@ -60,9 +62,9 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text("Ada kendala transaksi?", style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: tokens.textMain)),
+            Text("Ada kendala transaksi?", style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: tokens.textMain)),
             const SizedBox(height: 8),
-            const Text("Tuliskan detail masalah Anda. Tim CS kami akan segera mengeceknya ke sistem.", style: TextStyle(color: tokens.textSub, fontSize: 13)),
+            Text("Tuliskan detail masalah Anda. Tim CS kami akan segera mengeceknya ke sistem.", style: TextStyle(color: tokens.textSub, fontSize: 13)),
             const SizedBox(height: 24),
             TextField(
               controller: _pesanController,
@@ -71,8 +73,8 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
                 hintText: "Contoh: Saldo pulsa saya belum masuk padahal sudah terpotong Rp 50.000",
                 filled: true,
                 fillColor: tokens.field,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: tokens.border)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: tokens.primary)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: tokens.border)),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: tokens.primary)),
               ),
             ),
             const SizedBox(height: 24),
@@ -82,7 +84,7 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: tokens.primary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                 onPressed: _isLoading ? null : _kirimTiket,
-                child: _isLoading ? const CircularProgressIndicator(color: Colors.white) : const Text("KIRIM KE ADMIN", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                child: _isLoading ? CircularProgressIndicator(color: Theme.of(context).colorScheme.onPrimary) : Text("KIRIM KE ADMIN", style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onPrimary)),
               ),
             )
           ],
