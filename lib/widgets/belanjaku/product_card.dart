@@ -42,11 +42,11 @@ class BelanjakuProductCard extends StatelessWidget {
           const SizedBox(height: 9),
           Text(product.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
           const SizedBox(height: 4),
-          Text(_rupiah(product.price) + ' / ' + product.unit, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF0866D9), fontWeight: FontWeight.w800, fontSize: 12)),
+          Text(_rupiah(product.price) + ' / ' + product.unit, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tokens.primary, fontWeight: FontWeight.w800, fontSize: 12)),
           const SizedBox(height: 7),
           BelanjakuAvailabilityBadge(status: product.stock <= 0 && product.status == 'available' ? 'out_of_stock' : product.status),
           if (product.isAvailable && onAdd != null)
-            Align(alignment: Alignment.centerRight, child: IconButton(onPressed: onAdd, visualDensity: VisualDensity.compact, icon: const Icon(Icons.add_circle, color: Color(0xFF0866D9)))),
+            Align(alignment: Alignment.centerRight, child: IconButton(onPressed: onAdd, visualDensity: VisualDensity.compact, icon: Icon(Icons.add_circle, color: tokens.primary))),
         ]),
       ),
     );
