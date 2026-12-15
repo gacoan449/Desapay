@@ -103,3 +103,9 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 - Existing Super Admin accounts must be provisioned with the custom claim through a trusted Admin SDK environment and must enroll/use MFA before direct Firestore access works. Bootstrap now requires the approved UID, expected Firebase project, and an explicit confirmation environment value. Do not deploy these Rules until the intended Super Admin UID has been provisioned and tested in Firebase Emulator/staging; deploying early will intentionally deny old role-only admins.
 - External home `url:` deep links now require HTTPS plus an exact host allowlist supplied at build time with `--dart-define=DESAPAY_ALLOWED_LINK_HOSTS=host1.example,host2.example`. The default allowlist is empty (fail closed); configure only domains owned/approved by DesaPay.
 - Automated unit tests cover HTTPS-only behavior, exact host matching, suffix spoofing, credentials, and empty allowlist. Firestore Rules still require emulator tests before production publication.
+
+
+## Storage and build-time allowlist follow-up
+- Storage privileged Belanjaku product writes/deletes and admin KYC reads now use the same custom claim gate as Firestore: `adminRole=super_admin` plus a non-empty `firebase.sign_in_second_factor`. Legacy `users.role=admin` is no longer an authorization source.
+- Set GitHub Actions repository secret `DESAPAY_ALLOWED_LINK_HOSTS` to a comma-separated list of exact approved hostnames (no scheme, path, wildcard, or trailing dot). The same value is passed to Admin Web and Release APK builds. If unset, external `url:` deep links remain blocked by design.
+- Storage rules must be emulator-tested and deployed together with Firestore rules only after trusted Super Admin bootstrap and MFA verification. No rules deployment is performed by this PR.
