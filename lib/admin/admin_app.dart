@@ -401,7 +401,7 @@ class _AdminShellState extends State<AdminShell> {
         item.group.toLowerCase().contains(_search.toLowerCase())).toList();
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < 900;
-    final selectedItem = _items[_selected.clamp(0, _items.length - 1) as int];
+    final selectedItem = _items[_selected.clamp(0, _items.length - 1)];
     return Listener(
       onPointerDown: (_) => _resetIdleTimer(),
       onPointerMove: (_) => _resetIdleTimer(),
@@ -538,7 +538,7 @@ class _AdminShellState extends State<AdminShell> {
     return switch (item.key) {
       'overview' => const AdminOverviewPage(),
       'legacy' => const AdminDashboardScreen(),
-      'belanjaku' => const AdminBelanjakuDashboardScreen(),
+      'belanjaku' => const BelanjakuAdminDashboardScreen(),
       'audit' => const AdminAuditPage(),
       'roles' => const AdminRoleManagementPage(),
       'products' => const AdminDashboardScreen(initialMenu: 1, embedded: true),
