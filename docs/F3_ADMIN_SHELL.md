@@ -32,7 +32,7 @@ Jangan mengubah custom claims dari browser atau menyimpan service-account JSON d
    GOOGLE_APPLICATION_CREDENTIALS=/path/aman/service-account.json \
      node functions/scripts/bootstrap-super-admin.js FIREBASE_AUTH_UID
    ```
-3. Aktifkan MFA pada akun Super Admin di Firebase Authentication.
+3. Saat login portal pertama, Super Admin yang belum memiliki faktor kedua akan diarahkan ke layar pendaftaran MFA SMS. Daftarkan nomor berformat E.164, lalu masukkan kode SMS.
 4. Logout/login kembali agar token baru memuat `adminRole=super_admin` dan bukti faktor kedua.
 5. Gunakan menu **Peran Admin** untuk menetapkan role lain. Pengguna sasaran harus login ulang setelah role berubah.
 
@@ -67,7 +67,7 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 ## Fitur yang sudah dibuat
 
 - Shell responsif dengan sidebar bergrup, topbar, breadcrumb, pencarian menu, profil, dan timeout idle 30 menit.
-- Login email/password, challenge MFA SMS untuk Super Admin, pemeriksaan custom claim, dan logout otomatis setelah 30 menit tanpa aktivitas.
+- Login email/password, pendaftaran faktor SMS pertama kali, challenge MFA SMS untuk Super Admin, pemeriksaan custom claim, dan logout otomatis setelah 30 menit tanpa aktivitas.
 - Tabel generik `AdminCursorTable`: query per halaman (default 25), cursor next/previous, sorting, filter exact-match, dan ekspor CSV halaman aktif.
 - Audit log dibaca dari `audit_logs`; browser tidak boleh menulis langsung. Event server-side yang sudah tercatat: perubahan role, penyesuaian saldo, review penarikan/refund, perubahan status pesanan Belanjaku, penugasan kurir, perubahan role kurir, dan toggle rilis Belanjaku.
 - Cloud Function `adminSetRole` mencatat perubahan role (PENDING/SUCCESS/FAILED/MANUAL_REVIEW), mengatur custom claims, dan mencoba rollback claims jika update profil gagal.
@@ -75,7 +75,7 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 
 ## Batas yang belum selesai
 
-- Login UI menyelesaikan challenge MFA SMS; faktor TOTP belum didukung oleh UI. Aktifkan MFA SMS untuk Super Admin dan uji end-to-end sebelum produksi. Gate memeriksa bukti faktor kedua di ID token.
+- UI mendukung pendaftaran dan challenge MFA SMS; faktor TOTP belum didukung. Aktifkan MFA SMS dan enforcement wajib di Firebase Authentication, lalu uji end-to-end sebelum produksi. Gate memeriksa bukti faktor kedua di ID token.
 - Audit log belum otomatis mencakup **setiap** aksi tulis dari seluruh modul lama. Aksi inti saldo, penarikan, role, dan Belanjaku sudah dicatat server-side; perubahan langsung pada produk, pengumuman, tema, menu, banner, dan beberapa konfigurasi masih perlu instrumentasi server-side sebelum F3-7 dinyatakan selesai.
 - Tabel cursor/CSV sudah tersedia dan dipakai Audit Log serta antrean keluhan; filter exact-match, sorting, cursor paging, dan ekspor CSV per halaman.
 - Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan baru memakai agregasi hitungan, belum omzet, margin, saldo modal Digiflazz, dan metrik penarikan/keluhan lengkap.
