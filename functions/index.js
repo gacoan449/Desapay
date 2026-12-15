@@ -1201,6 +1201,7 @@ exports.adminAdjustBalance =
         db
           .collection("users")
           .doc(uid);
+      const auditRef = db.collection("audit_logs").doc();
 
       try {
         const result =
@@ -1353,6 +1354,19 @@ exports.adminAdjustBalance =
                       .serverTimestamp(),
                 }
               );
+
+              transaction.create(auditRef, {
+                action: "ADMIN_BALANCE_ADJUSTMENT",
+                actorUid: adminUid,
+                actorRole: request.auth.token.adminRole,
+                targetUid: uid,
+                resourceId: ledgerRef.id,
+                amount,
+                before,
+                after,
+                reason: alasan,
+                createdAt: admin.firestore.FieldValue.serverTimestamp(),
+              });
 
               return {
                 uid,
@@ -4855,6 +4869,7 @@ exports.adminReviewWithdrawal = onCall(
     const withdrawalRef = db.collection("withdrawal_requests").doc(withdrawalId);
     const ledgerRef = db.collection("balance_ledger").doc();
     const mutasiRef = db.collection("mutasi_saldo").doc();
+    const auditRef = db.collection("audit_logs").doc();
 
     try {
       return await db.runTransaction(async (transaction) => {
@@ -4886,6 +4901,17 @@ exports.adminReviewWithdrawal = onCall(
             reviewedAt: now,
             reviewReason: reason,
             updatedAt: now,
+          });
+          transaction.create(auditRef, {
+            action: "WITHDRAWAL_APPROVED",
+            actorUid: request.auth.uid,
+            actorRole: request.auth.token.adminRole,
+            targetUid: normalizeString(withdrawal.uid),
+            resourceId: withdrawalId,
+            before: {status: withdrawal.status},
+            after: {status: "APPROVED"},
+            reason,
+            createdAt: now,
           });
           return { success: true, request_id: withdrawalId, status: "APPROVED", refunded: false, reused: false };
         }
@@ -4946,6 +4972,18 @@ exports.adminReviewWithdrawal = onCall(
           sumber: "WITHDRAWAL_REFUND",
           transactionId: withdrawalId,
           waktu: now,
+        });
+        transaction.create(auditRef, {
+          action: "WITHDRAWAL_REJECTED_AND_REFUNDED",
+          actorUid: request.auth.uid,
+          actorRole: request.auth.token.adminRole,
+          targetUid: uid,
+          resourceId: withdrawalId,
+          amount,
+          before: {status: withdrawal.status, balance: balanceBefore},
+          after: {status: "REJECTED", balance: balanceAfter},
+          reason,
+          createdAt: now,
         });
 
         return { success: true, request_id: withdrawalId, status: "REJECTED", refunded: true, saldoAkhir: balanceAfter, reused: false };
