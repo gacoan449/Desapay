@@ -1,0 +1,728 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../screens/admin/admin_main_dashboard_screen.dart';
+import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
+
+const _brand = Color(0xFF125BC3);
+const _surface = Color(0xFFF5F7FB);
+
+class AdminRole {
+  const AdminRole._();
+
+  static const superAdmin = 'super_admin';
+  static const finance = 'finance';
+  static const cs = 'cs';
+  static const marketing = 'marketing';
+  static const ops = 'ops';
+
+  static const all = {superAdmin, finance, cs, marketing, ops};
+
+  static String label(String role) => switch (role) {
+        superAdmin => 'Super Admin',
+        finance => 'Finance',
+        cs => 'Customer Service',
+        marketing => 'Marketing',
+        ops => 'Operasional',
+        _ => 'Tidak dikenal',
+      };
+
+  static bool has(String role, Set<String> allowed) => allowed.contains(role);
+}
+
+class AdminPortalApp extends StatelessWidget {
+  const AdminPortalApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'DesaPay Admin',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: _brand),
+        scaffoldBackgroundColor: _surface,
+        useMaterial3: true,
+        cardTheme: const CardThemeData(
+          elevation: 0,
+          color: Colors.white,
+          margin: EdgeInsets.zero,
+        ),
+      ),
+      home: const AdminAuthGate(),
+    );
+  }
+}
+
+class AdminAuthGate extends StatelessWidget {
+  const AdminAuthGate({super.key});
+
+  Future<_AdminIdentity> _identity(User user) async {
+    final result = await user.getIdTokenResult(true);
+    final claims = result.claims ?? const <String, dynamic>{};
+    final role = (claims['adminRole'] ?? '').toString();
+    final firebaseClaims = claims['firebase'];
+    final secondFactor = firebaseClaims is Map
+        ? firebaseClaims['sign_in_second_factor']
+        : null;
+    final mfaVerified = secondFactor is String && secondFactor.isNotEmpty;
+    if (!AdminRole.all.contains(role)) {
+      return const _AdminIdentity.denied(
+        'Akun ini belum memiliki custom claim adminRole yang sah.',
+      );
+    }
+    if (role == AdminRole.superAdmin && !mfaVerified) {
+      return const _AdminIdentity.denied(
+        'Super Admin wajib masuk dengan verifikasi dua langkah (MFA). Aktifkan MFA pada Firebase Authentication.',
+      );
+    }
+    return _AdminIdentity.allowed(role);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.idTokenChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const _LoadingPage();
+        }
+        final user = snapshot.data;
+        if (user == null) return const AdminLoginPage();
+        return FutureBuilder<_AdminIdentity>(
+          key: ValueKey(user.uid),
+          future: _identity(user),
+          builder: (context, identitySnapshot) {
+            if (identitySnapshot.connectionState == ConnectionState.waiting) {
+              return const _LoadingPage();
+            }
+            final identity = identitySnapshot.data;
+            if (identity == null || !identity.allowed) {
+              return _AccessDeniedPage(
+                message: identity?.message ?? 'Identitas admin tidak dapat diverifikasi.',
+                onSignOut: () => FirebaseAuth.instance.signOut(),
+              );
+            }
+            return AdminShell(role: identity.role!, email: user.email ?? '');
+          },
+        );
+      },
+    );
+  }
+}
+
+class _AdminIdentity {
+  final bool allowed;
+  final String? role;
+  final String? message;
+  const _AdminIdentity.allowed(this.role) : allowed = true, message = null;
+  const _AdminIdentity.denied(this.message) : allowed = false, role = null;
+}
+
+class AdminLoginPage extends StatefulWidget {
+  const AdminLoginPage({super.key});
+
+  @override
+  State<AdminLoginPage> createState() => _AdminLoginPageState();
+}
+
+class _AdminLoginPageState extends State<AdminLoginPage> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false;
+  bool _obscure = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    if (_email.text.trim().isEmpty || _password.text.isEmpty) {
+      setState(() => _error = 'Email dan kata sandi wajib diisi.');
+      return;
+    }
+    setState(() { _busy = true; _error = null; });
+    try {
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: _email.text.trim(),
+        password: _password.text,
+      );
+      await credential.user?.getIdToken(true);
+    } on FirebaseAuthException catch (error) {
+      setState(() {
+        _error = error.code == 'multi-factor-auth-required'
+            ? 'Firebase meminta faktor kedua. Selesaikan konfigurasi MFA untuk akun admin sebelum login.'
+            : 'Login gagal. Periksa email, kata sandi, dan status akun.';
+      });
+    } catch (_) {
+      setState(() => _error = 'Login admin gagal. Silakan coba kembali.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 430),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(30),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Icon(Icons.admin_panel_settings_rounded, size: 54, color: _brand),
+                    const SizedBox(height: 18),
+                    const Text('DesaPay Command Center',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    const Text('Masuk menggunakan akun admin resmi.',
+                        textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
+                    const SizedBox(height: 26),
+                    TextField(
+                      controller: _email,
+                      keyboardType: TextInputType.emailAddress,
+                      autofillHints: const [AutofillHints.username],
+                      decoration: const InputDecoration(
+                        labelText: 'Email admin',
+                        prefixIcon: Icon(Icons.mail_outline),
+                        border: OutlineInputBorder(),
+                      ),
+                      onSubmitted: (_) => _signIn(),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _password,
+                      obscureText: _obscure,
+                      autofillHints: const [AutofillHints.password],
+                      decoration: InputDecoration(
+                        labelText: 'Kata sandi',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          onPressed: () => setState(() => _obscure = !_obscure),
+                          icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
+                        ),
+                      ),
+                      onSubmitted: (_) => _signIn(),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 14),
+                      Text(_error!, style: const TextStyle(color: Colors.red)),
+                    ],
+                    const SizedBox(height: 22),
+                    FilledButton(
+                      onPressed: _busy ? null : _signIn,
+                      child: _busy
+                          ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Text('Masuk ke Dashboard'),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Akses dashboard ditentukan oleh custom claims Firebase, bukan oleh teks role yang dikirim dari browser.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11, color: Colors.black54),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AdminShell extends StatefulWidget {
+  final String role;
+  final String email;
+  const AdminShell({super.key, required this.role, required this.email});
+
+  @override
+  State<AdminShell> createState() => _AdminShellState();
+}
+
+class _AdminShellState extends State<AdminShell> {
+  int _selected = 0;
+  String _search = '';
+  Timer? _idleTimer;
+  static const _idleLimit = Duration(minutes: 30);
+
+  List<_AdminNavItem> get _items {
+    final role = widget.role;
+    final items = <_AdminNavItem>[
+      const _AdminNavItem('Ringkasan', Icons.space_dashboard_rounded, 'Umum', {AdminRole.superAdmin, AdminRole.finance, AdminRole.cs, AdminRole.marketing, AdminRole.ops}, 'overview'),
+    ];
+    if (role == AdminRole.superAdmin) {
+      items.add(const _AdminNavItem('Konsol Operasional Lama', Icons.dashboard_customize, 'Operasional', {AdminRole.superAdmin}, 'legacy'));
+      items.add(const _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku'));
+      items.add(const _AdminNavItem('Audit Log', Icons.fact_check_outlined, 'Sistem', {AdminRole.superAdmin}, 'audit'));
+      items.add(const _AdminNavItem('Peran Admin', Icons.admin_panel_settings_outlined, 'Sistem', {AdminRole.superAdmin}, 'roles'));
+    } else if (role == AdminRole.finance) {
+      items.add(const _AdminNavItem('Keuangan', Icons.account_balance_wallet_outlined, 'Operasional', {AdminRole.finance}, 'finance'));
+    } else if (role == AdminRole.cs) {
+      items.add(const _AdminNavItem('Layanan Pelanggan', Icons.support_agent, 'Operasional', {AdminRole.cs}, 'cs'));
+    } else if (role == AdminRole.marketing) {
+      items.add(const _AdminNavItem('Promo & Tampilan', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'marketing'));
+    } else if (role == AdminRole.ops) {
+      items.add(const _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.ops}, 'belanjaku'));
+    }
+    return items;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _resetIdleTimer();
+  }
+
+  void _resetIdleTimer() {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(_idleLimit, () async {
+      await FirebaseAuth.instance.signOut();
+    });
+  }
+
+  @override
+  void dispose() {
+    _idleTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visibleItems = _items.where((item) =>
+        item.label.toLowerCase().contains(_search.toLowerCase()) ||
+        item.group.toLowerCase().contains(_search.toLowerCase())).toList();
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width < 900;
+    final selectedItem = _items[_selected.clamp(0, _items.length - 1)];
+    return Listener(
+      onPointerDown: (_) => _resetIdleTimer(),
+      onPointerMove: (_) => _resetIdleTimer(),
+      child: Scaffold(
+        drawer: compact ? Drawer(child: _sidebar(visibleItems, selectedItem)) : null,
+        body: Row(
+          children: [
+            if (!compact) SizedBox(width: 270, child: _sidebar(visibleItems, selectedItem)),
+            Expanded(
+              child: Column(
+                children: [
+                  _topbar(selectedItem, compact),
+                  Expanded(child: _page(selectedItem)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sidebar(List<_AdminNavItem> visible, _AdminNavItem selected) {
+    final groups = <String, List<_AdminNavItem>>{};
+    for (final item in visible) { groups.putIfAbsent(item.group, () => []).add(item); }
+    return Material(
+      color: const Color(0xFF10243D),
+      child: SafeArea(
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 24, 20, 18),
+              child: Row(children: [
+                Icon(Icons.hub_rounded, color: Colors.white, size: 30),
+                SizedBox(width: 12),
+                Expanded(child: Text('DESAPAY\nADMIN', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: 1.2))),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: TextField(
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  hintText: 'Cari menu...',
+                  hintStyle: const TextStyle(color: Colors.white60),
+                  prefixIcon: const Icon(Icons.search, color: Colors.white60),
+                  filled: true,
+                  fillColor: Colors.white12,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                  contentPadding: EdgeInsets.zero,
+                ),
+                onChanged: (value) => setState(() => _search = value),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                children: groups.entries.expand((entry) => [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
+                    child: Text(entry.key.toUpperCase(), style: const TextStyle(color: Colors.white54, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.1)),
+                  ),
+                  ...entry.value.map((item) {
+                    final index = _items.indexOf(item);
+                    final active = item.key == selected.key;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: ListTile(
+                        dense: true,
+                        selected: active,
+                        selectedTileColor: Colors.white.withValues(alpha: .13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        leading: Icon(item.icon, color: active ? Colors.white : Colors.white70, size: 20),
+                        title: Text(item.label, style: TextStyle(color: active ? Colors.white : Colors.white70, fontWeight: active ? FontWeight.w700 : FontWeight.w500, fontSize: 13)),
+                        onTap: () {
+                          setState(() => _selected = index);
+                          if (MediaQuery.sizeOf(context).width < 900) Navigator.pop(context);
+                        },
+                      ),
+                    );
+                  }),
+                ]).toList(),
+              ),
+            ),
+            const Divider(color: Colors.white24),
+            ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+              title: Text(widget.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12)),
+              subtitle: Text(AdminRole.label(widget.role), style: const TextStyle(color: Colors.white60, fontSize: 11)),
+              trailing: IconButton(
+                tooltip: 'Keluar',
+                onPressed: () => FirebaseAuth.instance.signOut(),
+                icon: const Icon(Icons.logout, color: Colors.white70),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _topbar(_AdminNavItem item, bool compact) {
+    return Container(
+      height: 76,
+      padding: const EdgeInsets.symmetric(horizontal: 22),
+      color: Colors.white,
+      child: Row(
+        children: [
+          if (compact)
+            Builder(builder: (context) => IconButton(
+              onPressed: () => Scaffold.of(context).openDrawer(),
+              icon: const Icon(Icons.menu),
+            )),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                Text('Beranda / ${item.group} / ${item.label}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+              ],
+            ),
+          ),
+          const Icon(Icons.verified_user_outlined, color: _brand),
+          const SizedBox(width: 8),
+          Text(AdminRole.label(widget.role), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
+  Widget _page(_AdminNavItem item) {
+    return switch (item.key) {
+      'overview' => const AdminOverviewPage(),
+      'legacy' => const AdminDashboardScreen(),
+      'belanjaku' => const AdminBelanjakuDashboardScreen(),
+      'audit' => const AdminAuditPage(),
+      'roles' => const AdminRoleManagementPage(),
+      _ => AdminModulePendingPage(title: item.label, role: widget.role),
+    };
+  }
+}
+
+class _AdminNavItem {
+  final String label;
+  final IconData icon;
+  final String group;
+  final Set<String> roles;
+  final String key;
+  const _AdminNavItem(this.label, this.icon, this.group, this.roles, this.key);
+}
+
+class AdminOverviewPage extends StatefulWidget {
+  const AdminOverviewPage({super.key});
+  @override
+  State<AdminOverviewPage> createState() => _AdminOverviewPageState();
+}
+
+class _AdminOverviewPageState extends State<AdminOverviewPage> {
+  late Future<Map<String, int>> _metrics;
+  @override
+  void initState() { super.initState(); _metrics = _load(); }
+
+  Future<int> _count(String collection, {String? field, Object? value}) async {
+    Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection(collection);
+    if (field != null) query = query.where(field, isEqualTo: value);
+    final result = await query.count().get();
+    return result.count ?? 0;
+  }
+
+  Future<Map<String, int>> _load() async {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    final startTimestamp = Timestamp.fromDate(start);
+    final results = await Future.wait([
+      _count('transactions', field: 'createdAt', value: startTimestamp),
+      _count('transactions', field: 'status', value: 'FAILED'),
+      _count('withdrawal_requests', field: 'status', value: 'PENDING'),
+      _count('keluhan_pelanggan', field: 'status', value: 'Pending'),
+      _count('users', field: 'kycStatus', value: 'Pending'),
+    ]);
+    return {
+      'transactionsToday': results[0],
+      'failed': results[1],
+      'withdrawalsPending': results[2],
+      'complaints': results[3],
+      'kycPending': results[4],
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: () async => setState(() => _metrics = _load()),
+      child: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const Text('Ringkasan operasional', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          const Text('Angka dihitung dari query agregasi Firestore; data tidak diunduh seluruhnya ke browser.'),
+          const SizedBox(height: 22),
+          FutureBuilder<Map<String, int>>(
+            future: _metrics,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) return Text('Gagal memuat KPI: ${snapshot.error}');
+              if (!snapshot.hasData) return const LinearProgressIndicator();
+              final m = snapshot.data!;
+              return LayoutBuilder(builder: (context, constraints) {
+                final columns = constraints.maxWidth > 1000 ? 4 : constraints.maxWidth > 600 ? 2 : 1;
+                return GridView.count(
+                  crossAxisCount: columns,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  crossAxisSpacing: 14,
+                  mainAxisSpacing: 14,
+                  childAspectRatio: 2.4,
+                  children: [
+                    _MetricCard('Transaksi hari ini', '${m['transactionsToday']}', Icons.receipt_long),
+                    _MetricCard('Transaksi gagal', '${m['failed']}', Icons.error_outline),
+                    _MetricCard('Penarikan menunggu', '${m['withdrawalsPending']}', Icons.account_balance_wallet_outlined),
+                    _MetricCard('Keluhan baru', '${m['complaints']}', Icons.support_agent),
+                    _MetricCard('KYC menunggu', '${m['kycPending']}', Icons.verified_user_outlined),
+                  ],
+                );
+              });
+            },
+          ),
+          const SizedBox(height: 20),
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(18),
+              child: Text(
+                'Catatan: omzet, margin, dan saldo modal Digiflazz belum ditampilkan di KPI ini karena perlu agregasi server yang terverifikasi. Dashboard tidak mengunduh semua transaksi untuk menghitung angka keuangan.',
+                style: TextStyle(height: 1.45),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MetricCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  const _MetricCard(this.label, this.value, this.icon);
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(18),
+      child: Row(children: [
+        CircleAvatar(backgroundColor: _brand.withValues(alpha: .1), child: Icon(icon, color: _brand)),
+        const SizedBox(width: 14),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text(label, style: const TextStyle(color: Colors.black54, fontSize: 12)),
+          const SizedBox(height: 5),
+          Text(value, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w800)),
+        ])),
+      ]),
+    ),
+  );
+}
+
+class AdminAuditPage extends StatelessWidget {
+  const AdminAuditPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final query = FirebaseFirestore.instance.collection('audit_logs').orderBy('createdAt', descending: true).limit(50);
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: query.snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('Audit log belum dapat dibaca: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        final docs = snapshot.data!.docs;
+        if (docs.isEmpty) return const Center(child: Text('Belum ada aktivitas yang tercatat.'));
+        return ListView.separated(
+          padding: const EdgeInsets.all(24),
+          itemCount: docs.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 8),
+          itemBuilder: (context, index) {
+            final data = docs[index].data();
+            final time = data['createdAt'];
+            return Card(
+              child: ListTile(
+                leading: const Icon(Icons.history),
+                title: Text((data['action'] ?? 'ADMIN_ACTION').toString()),
+                subtitle: Text('Aktor: ${data['actorUid'] ?? '-'} • Target: ${data['targetUid'] ?? data['resourceId'] ?? '-'}\nWaktu: ${time is Timestamp ? time.toDate().toLocal() : '-'}'),
+                isThreeLine: true,
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class AdminRoleManagementPage extends StatefulWidget {
+  const AdminRoleManagementPage({super.key});
+  @override
+  State<AdminRoleManagementPage> createState() => _AdminRoleManagementPageState();
+}
+
+class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
+  final _uid = TextEditingController();
+  String _role = AdminRole.finance;
+  bool _busy = false;
+  String? _message;
+
+  @override
+  void dispose() { _uid.dispose(); super.dispose(); }
+
+  Future<void> _save() async {
+    if (_uid.text.trim().isEmpty) {
+      setState(() => _message = 'UID target wajib diisi.');
+      return;
+    }
+    setState(() { _busy = true; _message = null; });
+    try {
+      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('adminSetRole')
+          .call({'uid': _uid.text.trim(), 'role': _role});
+      setState(() => _message = 'Peran berhasil diperbarui. Minta pengguna login ulang agar token diperbarui.');
+    } on FirebaseFunctionsException catch (error) {
+      setState(() => _message = error.message ?? 'Gagal memperbarui peran.');
+    } catch (_) {
+      setState(() => _message = 'Gagal memperbarui peran.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(24),
+    children: [
+      const Text('Manajemen peran admin', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 8),
+      const Text('Perubahan role hanya dilakukan melalui Cloud Function. Jangan mengubah custom claims dari browser.'),
+      const SizedBox(height: 20),
+      TextField(controller: _uid, decoration: const InputDecoration(labelText: 'UID pengguna', border: OutlineInputBorder())),
+      const SizedBox(height: 14),
+      DropdownButtonFormField<String>(
+        value: _role,
+        decoration: const InputDecoration(labelText: 'Peran', border: OutlineInputBorder()),
+        items: [
+          for (final role in [AdminRole.superAdmin, AdminRole.finance, AdminRole.cs, AdminRole.marketing, AdminRole.ops, 'user'])
+            DropdownMenuItem(value: role, child: Text(AdminRole.label(role))),
+        ],
+        onChanged: _busy ? null : (value) => setState(() => _role = value ?? AdminRole.finance),
+      ),
+      const SizedBox(height: 18),
+      FilledButton.icon(onPressed: _busy ? null : _save, icon: const Icon(Icons.save), label: Text(_busy ? 'Menyimpan...' : 'Simpan Peran')),
+      if (_message != null) ...[const SizedBox(height: 12), Text(_message!)],
+    ],
+  );
+}
+
+class AdminModulePendingPage extends StatelessWidget {
+  final String title;
+  final String role;
+  const AdminModulePendingPage({super.key, required this.title, required this.role});
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(28),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 540),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.construction_rounded, size: 42, color: _brand),
+              const SizedBox(height: 14),
+              Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Text('Akses peran ${AdminRole.label(role)} sudah dikenali. Layar operasional khusus modul ini masih dalam tahap migrasi; belum ada aksi tulis yang dibuka dari halaman ini.', textAlign: TextAlign.center),
+            ]),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _AccessDeniedPage extends StatelessWidget {
+  final String message;
+  final VoidCallback onSignOut;
+  const _AccessDeniedPage({required this.message, required this.onSignOut});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.lock_outline, size: 54, color: Colors.redAccent),
+          const SizedBox(height: 14),
+          const Text('Akses ditolak', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Text(message, textAlign: TextAlign.center),
+          const SizedBox(height: 18),
+          FilledButton(onPressed: onSignOut, child: const Text('Keluar')),
+        ]),
+      ),
+    ),
+  );
+}
+
+class _LoadingPage extends StatelessWidget {
+  const _LoadingPage();
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
+}
