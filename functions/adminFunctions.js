@@ -1,6 +1,7 @@
 "use strict";
 
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {onDocumentWrittenWithAuthContext} = require("firebase-functions/v2/firestore");
 const admin = require("firebase-admin");
 
 const db = admin.firestore();
@@ -105,4 +106,88 @@ exports.adminSetRole = onCall({region: "asia-southeast2", timeoutSeconds: 30}, a
     });
     throw new HttpsError("internal", "Gagal memperbarui peran admin.");
   }
+});
+
+
+// Admin client-side writes are audited from Firestore auth-context events.
+// Server-side callable mutations write their own audit event transactionally.
+function sanitizeAuditValue(value, depth = 0) {
+  if (value === null || value === undefined) return value;
+  if (depth > 4) return "[TRUNCATED]";
+  if (typeof value === "string") return value.length > 500 ? value.slice(0, 500) : value;
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (value instanceof Date) return value.toISOString();
+  if (value && typeof value.toDate === "function") return value.toDate().toISOString();
+  if (Array.isArray(value)) return value.slice(0, 20).map((item) => sanitizeAuditValue(item, depth + 1));
+  if (typeof value === "object") {
+    const output = {};
+    for (const [key, child] of Object.entries(value).slice(0, 80)) {
+      if (/password|pin|token|secret|apikey|api_key|ktp|selfie|photo|image|file|credential/i.test(key)) {
+        output[key] = "[REDACTED]";
+      } else {
+        output[key] = sanitizeAuditValue(child, depth + 1);
+      }
+    }
+    return output;
+  }
+  return String(value);
+}
+
+async function auditAdminFirestoreWrite(event) {
+  const actorUid = event.authId;
+  if (!actorUid) return;
+
+  let actor;
+  try {
+    actor = await admin.auth().getUser(actorUid);
+  } catch (_) {
+    // Ignore service accounts, API keys, and identities that are not Firebase users.
+    return;
+  }
+  const actorRole = actor.customClaims && actor.customClaims.adminRole;
+  if (!["super_admin", "finance", "cs", "marketing", "ops"].includes(actorRole)) return;
+
+  const change = event.data;
+  if (!change) return;
+  const before = change.before && change.before.exists ? change.before.data() : null;
+  const after = change.after && change.after.exists ? change.after.data() : null;
+  const resourcePath = (change.after && change.after.ref.path) ||
+    (change.before && change.before.ref.path) || event.document || "unknown";
+
+  await db.collection("audit_logs").add({
+    action: "ADMIN_FIRESTORE_WRITE",
+    actorUid,
+    actorRole,
+    resourcePath,
+    before: sanitizeAuditValue(before),
+    after: sanitizeAuditValue(after),
+    authType: event.authType || "unknown",
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+const auditedAdminPaths = [
+  "users/{uid}",
+  "keluhan_pelanggan/{ticketId}",
+  "products/{productId}",
+  "promos/{promoId}",
+  "announcements/{announcementId}",
+  "banners/{bannerId}",
+  "home_menus/{menuId}",
+  "app_config/theme",
+  "app_config/home_layout",
+  "settings/{settingId}",
+  "devices/{deviceId}",
+  "bank_mutations/{mutationId}",
+  "belanjaku_products/{productId}",
+  "belanjaku_delivery_areas/{areaId}",
+  "belanjaku_vouchers/{voucherCode}",
+];
+
+auditedAdminPaths.forEach((documentPath, index) => {
+  exports[`auditAdminFirestoreWrite${index + 1}`] =
+    onDocumentWrittenWithAuthContext(
+      {document: documentPath, region: "asia-southeast2"},
+      auditAdminFirestoreWrite,
+    );
 });
