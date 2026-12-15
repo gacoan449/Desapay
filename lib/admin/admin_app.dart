@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../screens/admin/admin_main_dashboard_screen.dart';
+import '../screens/admin/courier_management_screen.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
 import 'widgets/admin_cursor_table.dart';
 
@@ -266,20 +267,30 @@ class _AdminShellState extends State<AdminShell> {
   List<_AdminNavItem> get _items {
     final role = widget.role;
     final items = <_AdminNavItem>[
-      const _AdminNavItem('Ringkasan', Icons.space_dashboard_rounded, 'Umum', {AdminRole.superAdmin, AdminRole.finance, AdminRole.cs, AdminRole.marketing, AdminRole.ops}, 'overview'),
+      const _AdminNavItem('Ringkasan', Icons.space_dashboard_rounded, 'Umum',
+          {AdminRole.superAdmin, AdminRole.finance, AdminRole.cs, AdminRole.marketing, AdminRole.ops}, 'overview'),
     ];
     if (role == AdminRole.superAdmin) {
-      items.add(const _AdminNavItem('Konsol Operasional Lama', Icons.dashboard_customize, 'Operasional', {AdminRole.superAdmin}, 'legacy'));
+      items.add(const _AdminNavItem('Konsol Operasional', Icons.dashboard_customize, 'Operasional', {AdminRole.superAdmin}, 'legacy'));
       items.add(const _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku'));
       items.add(const _AdminNavItem('Audit Log', Icons.fact_check_outlined, 'Sistem', {AdminRole.superAdmin}, 'audit'));
       items.add(const _AdminNavItem('Peran Admin', Icons.admin_panel_settings_outlined, 'Sistem', {AdminRole.superAdmin}, 'roles'));
     } else if (role == AdminRole.finance) {
-      items.add(const _AdminNavItem('Keuangan', Icons.account_balance_wallet_outlined, 'Operasional', {AdminRole.finance}, 'finance'));
+      items.add(const _AdminNavItem('Produk PPOB', Icons.inventory_2_outlined, 'Keuangan', {AdminRole.finance}, 'products'));
+      items.add(const _AdminNavItem('Transaksi PPOB', Icons.receipt_long, 'Keuangan', {AdminRole.finance}, 'transactions'));
+      items.add(const _AdminNavItem('Pengguna & Saldo', Icons.people_outline, 'Keuangan', {AdminRole.finance}, 'users'));
+      items.add(const _AdminNavItem('Mutasi Bank', Icons.account_balance, 'Keuangan', {AdminRole.finance}, 'bank'));
+      items.add(const _AdminNavItem('Penarikan', Icons.account_balance_wallet_outlined, 'Keuangan', {AdminRole.finance}, 'withdrawals'));
     } else if (role == AdminRole.cs) {
-      items.add(const _AdminNavItem('Layanan Pelanggan', Icons.support_agent, 'Operasional', {AdminRole.cs}, 'cs'));
+      items.add(const _AdminNavItem('Transaksi PPOB', Icons.receipt_long, 'Layanan', {AdminRole.cs}, 'transactions'));
+      items.add(const _AdminNavItem('KYC', Icons.verified_user_outlined, 'Layanan', {AdminRole.cs}, 'kyc'));
+      items.add(const _AdminNavItem('Keluhan', Icons.support_agent, 'Layanan', {AdminRole.cs}, 'complaints'));
     } else if (role == AdminRole.marketing) {
-      items.add(const _AdminNavItem('Promo & Tampilan', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'marketing'));
+      items.add(const _AdminNavItem('Pengumuman / Promo', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'announcements'));
+      items.add(const _AdminNavItem('Tampilan Beranda', Icons.dashboard_customize, 'Marketing', {AdminRole.marketing}, 'marketing'));
     } else if (role == AdminRole.ops) {
+      items.add(const _AdminNavItem('Manajemen Kurir', Icons.delivery_dining, 'Operasional', {AdminRole.ops}, 'couriers'));
+      items.add(const _AdminNavItem('Device Management', Icons.devices, 'Operasional', {AdminRole.ops}, 'devices'));
       items.add(const _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.ops}, 'belanjaku'));
     }
     return items;
@@ -451,6 +462,16 @@ class _AdminShellState extends State<AdminShell> {
       'belanjaku' => const AdminBelanjakuDashboardScreen(),
       'audit' => const AdminAuditPage(),
       'roles' => const AdminRoleManagementPage(),
+      'products' => const AdminDashboardScreen(initialMenu: 1, embedded: true),
+      'transactions' => const AdminDashboardScreen(initialMenu: 2, embedded: true),
+      'users' => const AdminDashboardScreen(initialMenu: 3, embedded: true),
+      'kyc' => const AdminDashboardScreen(initialMenu: 4, embedded: true),
+      'devices' => const AdminDashboardScreen(initialMenu: 5, embedded: true),
+      'bank' => const AdminDashboardScreen(initialMenu: 6, embedded: true),
+      'announcements' => const AdminDashboardScreen(initialMenu: 7, embedded: true),
+      'withdrawals' => const AdminDashboardScreen(initialMenu: 8, embedded: true),
+      'couriers' => const CourierManagementScreen(),
+      'complaints' => const AdminComplaintsPage(),
       _ => AdminModulePendingPage(title: item.label, role: widget.role),
     };
   }
@@ -584,6 +605,28 @@ class _MetricCard extends StatelessWidget {
       ]),
     ),
   );
+}
+
+class AdminComplaintsPage extends StatelessWidget {
+  const AdminComplaintsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AdminCursorTable(
+      title: 'Keluhan Pelanggan',
+      query: FirebaseFirestore.instance.collection('keluhan_pelanggan'),
+      initialSortField: 'waktuMasuk',
+      filterField: 'status',
+      columns: const {
+        'status': 'Status',
+        'uid': 'UID Pengguna',
+        'namaUser': 'Nama',
+        'phoneUser': 'Telepon',
+        'pesan': 'Keluhan',
+        'waktuMasuk': 'Waktu Masuk',
+      },
+    );
+  }
 }
 
 class AdminAuditPage extends StatelessWidget {
