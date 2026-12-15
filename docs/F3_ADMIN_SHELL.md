@@ -67,20 +67,20 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 ## Fitur yang sudah dibuat
 
 - Shell responsif dengan sidebar bergrup, topbar, breadcrumb, pencarian menu, profil, dan timeout idle 30 menit.
-- Login email/password dan pemeriksaan custom claim. Super Admin ditolak jika token tidak menunjukkan faktor kedua.
+- Login email/password, challenge MFA SMS untuk Super Admin, pemeriksaan custom claim, dan logout otomatis setelah 30 menit tanpa aktivitas.
 - Tabel generik `AdminCursorTable`: query per halaman (default 25), cursor next/previous, sorting, filter exact-match, dan ekspor CSV halaman aktif.
-- Audit log dibaca dari `audit_logs`; browser tidak boleh menulis langsung.
+- Audit log dibaca dari `audit_logs`; browser tidak boleh menulis langsung. Event server-side yang sudah tercatat: perubahan role, penyesuaian saldo, review penarikan/refund, perubahan status pesanan Belanjaku, penugasan kurir, perubahan role kurir, dan toggle rilis Belanjaku.
 - Cloud Function `adminSetRole` mencatat perubahan role (PENDING/SUCCESS/FAILED/MANUAL_REVIEW), mengatur custom claims, dan mencoba rollback claims jika update profil gagal.
 - Pengecekan role callable untuk finance pada harga/modal/penyesuaian saldo/penarikan serta ops untuk alur Belanjaku.
 
 ## Batas yang belum selesai
 
-- Login UI belum menyelesaikan challenge SMS/TOTP saat Firebase Auth melempar `multi-factor-auth-required`; aktifkan dan uji konfigurasi MFA end-to-end sebelum Super Admin digunakan. Gate memeriksa bukti faktor kedua di ID token.
-- Audit log belum otomatis mencakup **setiap** aksi tulis dari seluruh modul lama. Saat ini event perubahan role dicatat server-side; semua callable mutasi lain harus diinstrumentasi sebelum F3-7 dinyatakan selesai.
-- Tabel cursor/CSV sudah tersedia dan dipakai Audit Log, tetapi belum semua modul memakai komponen standar.
-- Konsol operasional lama masih melakukan `loadAll`; perlu migrasi tiap menu ke query per halaman. Ringkasan baru memakai agregasi hitungan, belum omzet, margin, saldo modal Digiflazz, dan metrik penarikan/keluhan lengkap.
-- Menu finance, CS, dan marketing sudah dibatasi berdasarkan role, tetapi layar modul khusus masih placeholder. Jangan memberi role non-super-admin akses ke konsol lama yang masih memiliki menu lintas fungsi.
-- Belanjaku sudah muncul sebagai grup shell; uji seluruh operasi dengan role `ops` di staging.
+- Login UI menyelesaikan challenge MFA SMS; faktor TOTP belum didukung oleh UI. Aktifkan MFA SMS untuk Super Admin dan uji end-to-end sebelum produksi. Gate memeriksa bukti faktor kedua di ID token.
+- Audit log belum otomatis mencakup **setiap** aksi tulis dari seluruh modul lama. Aksi inti saldo, penarikan, role, dan Belanjaku sudah dicatat server-side; perubahan langsung pada produk, pengumuman, tema, menu, banner, dan beberapa konfigurasi masih perlu instrumentasi server-side sebelum F3-7 dinyatakan selesai.
+- Tabel cursor/CSV sudah tersedia dan dipakai Audit Log serta antrean keluhan; filter exact-match, sorting, cursor paging, dan ekspor CSV per halaman.
+- Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan baru memakai agregasi hitungan, belum omzet, margin, saldo modal Digiflazz, dan metrik penarikan/keluhan lengkap.
+- Finance, CS, marketing, dan ops sudah mendapat menu sesuai role; produk/transaksi/pengguna/mutasi/penarikan, KYC/keluhan, pengumuman, device, dan Belanjaku memakai layar yang ada. Builder tampilan beranda masih placeholder. Jangan memberi role non-super-admin akses ke konsol lama yang masih memiliki menu lintas fungsi.
+- Belanjaku sudah muncul sebagai grup shell; uji seluruh operasi dengan role `ops` di staging. Manajemen kurir tetap tersedia pada konsol Super Admin lama karena daftar kandidat kurir belum dipindahkan ke endpoint tersanitasi untuk role ops.
 - Rules dan Cloud Functions baru belum dideploy ke Firebase. Uji Emulator wajib sebelum publish, terutama alur transaksi pengguna, pembacaan data admin, dan larangan akses silang role.
 
 ## Checklist sebelum merge/rilis
