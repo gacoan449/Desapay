@@ -581,6 +581,7 @@ class _AdminShellState extends State<AdminShell> {
       items.add(const _AdminNavItem('Pengumuman / Promo', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'announcements'));
       items.add(const _AdminNavItem('Tampilan Beranda', Icons.dashboard_customize, 'Marketing', {AdminRole.marketing}, 'marketing'));
     } else if (role == AdminRole.ops) {
+      items.add(const _AdminNavItem('Manajemen Kurir', Icons.delivery_dining, 'Operasional', {AdminRole.ops}, 'couriers'));
       items.add(const _AdminNavItem('Device Management', Icons.devices, 'Operasional', {AdminRole.ops}, 'devices'));
       items.add(const _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.ops}, 'belanjaku'));
     }
@@ -758,6 +759,7 @@ class _AdminShellState extends State<AdminShell> {
       'users' => const AdminDashboardScreen(initialMenu: 3, embedded: true),
       'kyc' => const AdminDashboardScreen(initialMenu: 4, embedded: true),
       'devices' => const AdminDashboardScreen(initialMenu: 5, embedded: true),
+      'couriers' => const AdminCourierManagementPage(),
       'bank' => const AdminDashboardScreen(initialMenu: 6, embedded: true),
       'announcements' => const AdminDashboardScreen(initialMenu: 7, embedded: true),
       'withdrawals' => const AdminDashboardScreen(initialMenu: 8, embedded: true),
@@ -933,6 +935,215 @@ class _MetricCard extends StatelessWidget {
       ]),
     ),
   );
+}
+
+class AdminCourierManagementPage extends StatefulWidget {
+  const AdminCourierManagementPage({super.key});
+
+  @override
+  State<AdminCourierManagementPage> createState() => _AdminCourierManagementPageState();
+}
+
+class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+  final _search = TextEditingController();
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+  List<Map<String, dynamic>> _users = [];
+  List<Map<String, dynamic>> _couriers = [];
+  List<Map<String, dynamic>> _areas = [];
+  final Set<String> _selectedAreas = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 2, vsync: this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('belanjakuListCourierCandidates').call();
+      final data = response.data;
+      if (data is! Map) throw StateError('Format data kurir tidak valid.');
+      List<Map<String, dynamic>> parseList(Object? value) {
+        if (value is! List) return [];
+        return value.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+      }
+      if (!mounted) return;
+      setState(() {
+        _users = parseList(data['users']);
+        _couriers = parseList(data['couriers']);
+        _areas = parseList(data['areas']);
+        _loading = false;
+      });
+    } catch (error) {
+      if (mounted) setState(() { _error = 'Gagal memuat daftar kurir: $error'; _loading = false; });
+    }
+  }
+
+  List<Map<String, dynamic>> _filtered(List<Map<String, dynamic>> source) {
+    final term = _search.text.trim().toLowerCase();
+    if (term.isEmpty) return source;
+    return source.where((user) =>
+      (user['name'] ?? '').toString().toLowerCase().contains(term) ||
+      (user['email'] ?? '').toString().toLowerCase().contains(term) ||
+      (user['phone'] ?? '').toString().toLowerCase().contains(term) ||
+      (user['uid'] ?? '').toString().toLowerCase().contains(term)
+    ).toList();
+  }
+
+  Future<void> _changeRole(Map<String, dynamic> user, bool makeCourier) async {
+    if (_busy) return;
+    if (makeCourier && _selectedAreas.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pilih minimal satu wilayah layanan.')),
+      );
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(makeCourier ? 'Aktifkan sebagai kurir?' : 'Cabut role kurir?'),
+        content: Text('${user['name']} • ${user['email']}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Konfirmasi')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _busy = true);
+    try {
+      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('belanjakuAdminSetCourierRole')
+          .call({
+        'uid': user['uid'],
+        'makeCourier': makeCourier,
+        'serviceAreaIds': makeCourier ? _selectedAreas.toList() : <String>[],
+      });
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(makeCourier ? 'Role kurir berhasil diberikan.' : 'Role kurir berhasil dicabut.')),
+        );
+      }
+    } on FirebaseFunctionsException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message ?? 'Perubahan role kurir gagal.')),
+      );
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Perubahan role kurir gagal.')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _userList(List<Map<String, dynamic>> users, {required bool isCourier}) {
+    final filtered = _filtered(users);
+    if (filtered.isEmpty) return const Center(child: Text('Tidak ada data yang cocok.'));
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: filtered.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final user = filtered[index];
+        final areas = (user['serviceAreaIds'] as List? ?? []).join(', ');
+        return Card(
+          child: ListTile(
+            leading: CircleAvatar(child: Icon(isCourier ? Icons.delivery_dining : Icons.person_outline)),
+            title: Text((user['name'] ?? 'Pengguna').toString()),
+            subtitle: Text('${user['email'] ?? '-'} • ${user['phone'] ?? '-'}${isCourier ? '\nWilayah: $areas' : ''}'),
+            isThreeLine: isCourier,
+            trailing: FilledButton.tonal(
+              onPressed: _busy ? null : () => _changeRole(user, !isCourier),
+              child: Text(isCourier ? 'Cabut' : 'Jadikan Kurir'),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) return Center(child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(_error!, textAlign: TextAlign.center),
+        const SizedBox(height: 12),
+        FilledButton(onPressed: _load, child: const Text('Coba lagi')),
+      ]),
+    ));
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _search,
+                decoration: const InputDecoration(
+                  labelText: 'Cari nama, email, telepon, atau UID',
+                  prefixIcon: Icon(Icons.search),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              const Text('Wilayah layanan untuk kurir baru'),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                children: _areas.map((area) {
+                  final id = area['id'].toString();
+                  return FilterChip(
+                    label: Text((area['name'] ?? id).toString()),
+                    selected: _selectedAreas.contains(id),
+                    onSelected: _busy ? null : (selected) => setState(() {
+                      if (selected) { _selectedAreas.add(id); } else { _selectedAreas.remove(id); }
+                    }),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+        TabBar(
+          controller: _tabs,
+          tabs: [
+            Tab(text: 'Kandidat (${_users.length})'),
+            Tab(text: 'Kurir Aktif (${_couriers.length})'),
+          ],
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              _userList(_users, isCourier: false),
+              _userList(_couriers, isCourier: true),
+            ],
+          ),
+        ),
+        if (_busy) const LinearProgressIndicator(),
+      ],
+    );
+  }
 }
 
 class AdminComplaintsPage extends StatelessWidget {
