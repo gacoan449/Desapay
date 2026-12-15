@@ -58,7 +58,7 @@ match /app_config/theme {
 Fungsi `isAdmin()` mengikuti skema saat ini: dokumen `users/{uid}` harus ada dan field `role` bernilai `"admin"`. Pastikan akun admin sudah memiliki role tersebut sebelum menguji tulis konfigurasi.
 
 ### Cara menerapkan rules
-1. Buka GitHub: repository `gacoan449/Desapay`, branch `refactor/design-system` selama PR #15 belum digabung.
+1. Buka GitHub: repository `gacoan449/Desapay`, branch `main` untuk rules yang sudah dirilis; untuk konfigurasi F2 yang belum digabung, gunakan branch `feature/f2-home-engine` dan periksa PR #16.
 2. Buka file `firestore.rules` di root dan salin seluruh isinya.
 3. Buka Firebase Console → Firestore Database → Rules.
 4. Ganti isi editor dengan seluruh isi file, lalu klik Publish.
@@ -99,3 +99,40 @@ Template catatan fitur:
 |---|---|---|---|
 | 2026-12-14 | F1-7 | Tambah konfigurasi tema live di `app_config/theme`; signed-in read, admin write | `firestore.rules`, `lib/config/theme_controller.dart` |
 
+
+
+## 5. Konfigurasi beranda modular (F2)
+
+F2 menambahkan tiga sumber konfigurasi yang dibaca pengguna login dan hanya dapat dikelola admin:
+
+- `app_config/home_layout`: dokumen layout beranda, field `version` dan `live.blocks`.
+- `home_menus/{menuId}`: satu dokumen per menu, field `title`, `iconKey`, `badgeColor`, `iconColor`, `target`, `enabled`, `order`; `imageUrl` opsional.
+- `banners/{bannerId}`: satu dokumen per banner, field `imageUrl` (HTTPS), `badge`, `title`, `subtitle`, `target`, `enabled`, `order`.
+
+Contoh dokumen `home_menus/wallet`:
+```json
+{
+  "title": "E-Wallet",
+  "iconKey": "wallet",
+  "badgeColor": "#F5F3FF",
+  "iconColor": "#7C3AED",
+  "target": "ppob:E-Money",
+  "enabled": true,
+  "order": 7
+}
+```
+
+Contoh dokumen `banners/promo-desember`:
+```json
+{
+  "imageUrl": "https://example.com/banner.jpg",
+  "badge": "PROMO",
+  "title": "Promo spesial",
+  "subtitle": "Penawaran untuk pengguna DesaPay",
+  "target": "url:https://example.com/promo",
+  "enabled": true,
+  "order": 1
+}
+```
+
+Rules kanonis untuk ketiga path ini berada pada root `firestore.rules` di branch `feature/f2-home-engine` selama PR F2 belum digabung. Salin seluruh isi file rules dari branch tersebut ke Firebase Console hanya setelah pemeriksaan dan persetujuan rilis; jangan mengganti rules produksi dengan snippet parsial.

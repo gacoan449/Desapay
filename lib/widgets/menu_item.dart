@@ -7,6 +7,7 @@ class MenuItem extends StatelessWidget {
   final Color badgeColor;
   final Color iconColor;
   final VoidCallback onTap;
+  final String? imageUrl;
 
   const MenuItem({
     super.key,
@@ -15,6 +16,7 @@ class MenuItem extends StatelessWidget {
     required this.badgeColor,
     required this.iconColor,
     required this.onTap,
+    this.imageUrl,
   });
 
   @override
@@ -30,7 +32,19 @@ class MenuItem extends StatelessWidget {
               color: badgeColor,
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Icon(icon, color: iconColor, size: 28),
+            child: imageUrl != null && imageUrl!.startsWith('https://')
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(
+                      imageUrl!,
+                      width: 28,
+                      height: 28,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) =>
+                          Icon(icon, color: iconColor, size: 28),
+                    ),
+                  )
+                : Icon(icon, color: iconColor, size: 28),
           ),
           const SizedBox(height: 8),
           Text(

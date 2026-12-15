@@ -7,22 +7,26 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_tokens.dart';
+import '../../config/support_contacts.dart';
 import '../../services/saldo_service.dart';
+import '../../features/home/repositories/home_menu_repository.dart';
+import '../../features/home/widgets/home_menu_grid.dart';
+import '../../features/home/repositories/home_banner_repository.dart';
+import '../../features/home/models/home_menu.dart';
+import '../../features/home/models/home_banner.dart';
+import '../../features/home/widgets/home_banner_carousel.dart';
+import '../../features/home/models/home_block.dart';
+import '../../features/home/repositories/home_layout_repository.dart';
+import '../../features/home/rendering/home_block_registry.dart';
+import '../../features/home/widgets/home_layout_view.dart';
 
 // ============================================================
 // SCREEN MODULER
 // ============================================================
-import '../pulsa/pulsa_screen.dart' hide CustomBounce;
-import '../saldo/topup_saldo_screen.dart' hide CustomBounce;
+import '../saldo/topup_saldo_screen.dart';
 import '../notifikasi/notifikasi_screen.dart' hide CustomBounce;
-import '../ppob/ppob_generic_screen.dart' hide CustomBounce;
-import '../ppob/semua_layanan_screen.dart' hide CustomBounce;
-import '../belanjaku/belanjaku_home_screen.dart';
+import '../ppob/semua_layanan_screen.dart';
 
-// ============================================================
-// WIDGET
-// ============================================================
-import '../../widgets/menu_item.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -36,17 +40,17 @@ class _HomeScreenState extends State<HomeScreen> {
       Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
 
   final ISaldoService _saldoService = SaldoService();
+  final HomeMenuRepository _homeMenuRepository = HomeMenuRepository();
+  final HomeBannerRepository _homeBannerRepository = HomeBannerRepository();
+  late final Stream<List<HomeMenu>> _homeMenus;
+  late final Stream<List<HomeBanner>> _homeBanners;
+  final HomeLayoutRepository _homeLayoutRepository = HomeLayoutRepository();
+  late final Stream<HomeLayout> _homeLayout;
 
   final FirebaseFirestore _db =
       FirebaseFirestore.instance;
 
   bool _isSaldoHidden = false;
-
-  late PageController _pageController;
-
-  int _currentBannerIndex = 0;
-
-  Timer? _bannerTimer;
 
   // ============================================================
   // USER LOGIN TERKINI
@@ -59,79 +63,18 @@ class _HomeScreenState extends State<HomeScreen> {
       FirebaseAuth.instance.currentUser;
 
   // ============================================================
-  // BANNER UTAMA
-  // ============================================================
-  final List<_BannerData> _promoBanners = const [
-    _BannerData(
-      image:
-          'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=1200&q=85',
-      badge: 'DESAPAY',
-      title: 'Semua kebutuhan digital',
-      subtitle:
-          'Praktis, cepat, dan langsung dari aplikasi.',
-    ),
-    _BannerData(
-      image:
-          'https://images.unsplash.com/photo-1556740749-887f6717d7e4?w=1200&q=85',
-      badge: 'TRANSAKSI CEPAT',
-      title: 'Pulsa & paket data',
-      subtitle:
-          'Pilih layanan favoritmu tanpa ribet.',
-    ),
-    _BannerData(
-      image:
-          'https://images.unsplash.com/photo-1556740738-b6a63e27c4df?w=1200&q=85',
-      badge: 'HEMAT',
-      title: 'Bayar tagihan lebih mudah',
-      subtitle:
-          'PLN, internet, BPJS, PDAM dan lainnya.',
-    ),
-  ];
-
-  // ============================================================
   // INIT
   // ============================================================
   @override
   void initState() {
     super.initState();
-
-    _pageController = PageController(
-      initialPage: 0,
-      viewportFraction: 0.94,
-    );
-
-    _startBannerAnimation();
-  }
-
-  void _startBannerAnimation() {
-    _bannerTimer = Timer.periodic(
-      const Duration(seconds: 4),
-      (timer) {
-        if (!mounted) return;
-        if (!_pageController.hasClients) return;
-        if (_promoBanners.isEmpty) return;
-
-        if (_currentBannerIndex <
-            _promoBanners.length - 1) {
-          _currentBannerIndex++;
-        } else {
-          _currentBannerIndex = 0;
-        }
-
-        _pageController.animateToPage(
-          _currentBannerIndex,
-          duration:
-              const Duration(milliseconds: 650),
-          curve: Curves.easeOutCubic,
-        );
-      },
-    );
+    _homeMenus = _homeMenuRepository.watchMenus();
+    _homeBanners = _homeBannerRepository.watchBanners();
+    _homeLayout = _homeLayoutRepository.watchLayout().asBroadcastStream();
   }
 
   @override
   void dispose() {
-    _bannerTimer?.cancel();
-    _pageController.dispose();
     super.dispose();
   }
 
@@ -161,14 +104,11 @@ class _HomeScreenState extends State<HomeScreen> {
   // WHATSAPP CS
   // ============================================================
   Future<void> _launchWA() async {
-    const String phone =
-        '6285642131263';
-
     const String message =
         'Halo CS DesaPay, saya butuh bantuan terkait transaksi akun saya.';
 
     final Uri waUrl = Uri.parse(
-      'https://wa.me/$phone?text=${Uri.encodeComponent(message)}',
+      'https://wa.me/${SupportContacts.whatsappNumber}?text=${Uri.encodeComponent(message)}',
     );
 
     try {
@@ -200,37 +140,19 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _onRefresh() async {
     HapticFeedback.mediumImpact();
 
-    await Future.delayed(
-      const Duration(milliseconds: 900),
-    );
+    try {
+      await Future.wait([
+        _homeMenuRepository.refresh(),
+        _homeBannerRepository.refresh(),
+        _homeLayoutRepository.refresh(),
+      ]);
+    } catch (error) {
+      debugPrint('Refresh konfigurasi beranda gagal: $error');
+    }
 
     if (mounted) {
       setState(() {});
     }
-  }
-
-  // ============================================================
-  // ROUTING PPOB
-  // ============================================================
-  //
-  // Home hanya mengirim KEY kategori ke screen layanan.
-  // Label UI tidak digunakan sebagai security boundary.
-  //
-  // ============================================================
-
-  void _bukaLayananGenerik({
-    required String firestoreKey,
-    required String displayName,
-  }) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) =>
-            PpobGenericScreen(
-          kategori: firestoreKey,
-        ),
-      ),
-    );
   }
 
   // ============================================================
@@ -786,1441 +708,312 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
 
                     // ==================================================
-                    // BANNER PROMO
+                    // KONTEN BERANDA — DIATUR OLEH MESIN LEGO F2
                     // ==================================================
-                    SizedBox(
-                      height: 168,
-                      child:
-                          PageView.builder(
-                        controller:
-                            _pageController,
-                        itemCount:
-                            _promoBanners
-                                .length,
-                        onPageChanged:
-                            (index) {
-                          if (!mounted) {
-                            return;
-                          }
+                    // Satu renderer agar urutan seluruh blok konten mengikuti konfigurasi Firestore.
+                    StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                      stream: _currentUser == null
+                          ? const Stream<DocumentSnapshot<Map<String, dynamic>>>.empty()
+                          : _db.collection('users').doc(_currentUser!.uid).snapshots(),
+                      builder: (context, profileSnapshot) {
+                        final profile = profileSnapshot.data?.data() ?? const <String, dynamic>{};
+                        final rawCreatedAt = profile['createdAt'];
+                        final createdAt = rawCreatedAt is Timestamp
+                            ? rawCreatedAt.toDate()
+                            : rawCreatedAt is DateTime
+                                ? rawCreatedAt
+                                : null;
+                        final now = DateTime.now();
+                        final isNewUser = createdAt != null &&
+                            !createdAt.isAfter(now) &&
+                            now.difference(createdAt) < const Duration(days: 7);
+                        final kycStatus =
+                            (profile['kycStatus'] ?? '').toString().trim().toUpperCase();
+                        final isKycPending =
+                            kycStatus == 'PENDING' || kycStatus == 'MENUNGGU';
+                        final memberLevel =
+                            (profile['member'] ?? 'regular').toString().trim().toLowerCase();
 
-                          setState(() {
-                            _currentBannerIndex =
-                                index;
-                          });
-                        },
-                        itemBuilder:
-                            (
-                          context,
-                          index,
-                        ) {
-                          final banner =
-                              _promoBanners[
-                                  index];
-
-                          return CustomBounce(
-                            onTap:
-                                () {},
-                            child:
-                                Container(
-                              margin:
-                                  const EdgeInsets
-                                      .symmetric(
-                                horizontal:
-                                    5,
-                              ),
-                              decoration:
-                                  BoxDecoration(
-                                borderRadius:
-                                    BorderRadius
-                                        .circular(
-                                  22,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color:
-                                        _tokens.shadow
-                                            .withOpacity(
-                                      0.15,
-                                    ),
-                                    blurRadius:
-                                        18,
-                                    offset:
-                                        const Offset(
-                                      0,
-                                      9,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              child:
-                                  ClipRRect(
-                                borderRadius:
-                                    BorderRadius
-                                        .circular(
-                                  22,
-                                ),
-                                child:
-                                    Stack(
-                                  fit: StackFit
-                                      .expand,
-                                  children: [
-                                    Image.network(
-                                      banner.image,
-                                      fit: BoxFit
-                                          .cover,
-                                      errorBuilder:
-                                          (
-                                        _,
-                                        __,
-                                        ___,
-                                      ) {
-                                        return Container(
-                                          decoration:
-                                              BoxDecoration(
-                                            gradient:
-                                                LinearGradient(
-                                              colors: [
-                                                Color(
-                                                  0xFF1D4ED8,
-                                                ),
-                                                Color(
-                                                  0xFF0F766E,
-                                                ),
-                                              ],
-                                              begin:
-                                                  Alignment
-                                                      .topLeft,
-                                              end:
-                                                  Alignment
-                                                      .bottomRight,
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-
-                                    Container(
-                                      decoration:
-                                          BoxDecoration(
-                                        gradient:
-                                            LinearGradient(
-                                          colors: [
-                                            Colors
-                                                .black54,
-                                            Colors
-                                                .transparent,
-                                            Colors
-                                                .black26,
-                                          ],
-                                          begin:
-                                              Alignment
-                                                  .centerLeft,
-                                          end:
-                                              Alignment
-                                                  .centerRight,
-                                        ),
-                                      ),
-                                    ),
-
-                                    Positioned(
-                                      left: 18,
-                                      top: 18,
-                                      child:
-                                          Container(
-                                        padding:
-                                            const EdgeInsets
-                                                .symmetric(
-                                          horizontal:
-                                              10,
-                                          vertical:
-                                              5,
-                                        ),
-                                        decoration:
-                                            BoxDecoration(
-                                          color: Colors
-                                              .white
-                                              .withOpacity(
-                                            0.18,
-                                          ),
-                                          borderRadius:
-                                              BorderRadius
-                                                  .circular(
-                                            30,
-                                          ),
-                                          border:
-                                              Border.all(
-                                            color: Colors
-                                                .white
-                                                .withOpacity(
-                                              0.20,
-                                            ),
-                                          ),
-                                        ),
-                                        child:
-                                            Text(
-                                          banner.badge,
-                                          style:
-                                              TextStyle(
-                                            color: Colors
-                                                .white,
-                                            fontSize:
-                                                9,
-                                            fontWeight:
-                                                FontWeight
-                                                    .w900,
-                                            letterSpacing:
-                                                0.8,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-
-                                    Positioned(
-                                      left: 18,
-                                      right: 20,
-                                      bottom: 17,
-                                      child:
-                                          Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment
-                                                .start,
-                                        children: [
-                                          Text(
-                                            banner.title,
-                                            maxLines:
-                                                1,
-                                            overflow:
-                                                TextOverflow
-                                                    .ellipsis,
-                                            style:
-                                                TextStyle(
-                                              color:
-                                                  Colors.white,
-                                              fontSize:
-                                                  19,
-                                              fontWeight:
-                                                  FontWeight
-                                                      .w900,
-                                            ),
-                                          ),
-                                          const SizedBox(
-                                            height:
-                                                4,
-                                          ),
-                                          Text(
-                                            banner.subtitle,
-                                            maxLines:
-                                                2,
-                                            overflow:
-                                                TextOverflow
-                                                    .ellipsis,
-                                            style:
-                                                TextStyle(
-                                              color:
-                                                  Colors.white70,
-                                              fontSize:
-                                                  11,
-                                              fontWeight:
-                                                  FontWeight
-                                                      .w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-
-                    const SizedBox(
-                      height: 10,
-                    ),
-
-                    // ==================================================
-                    // INDICATOR
-                    // ==================================================
-                    Row(
-                      mainAxisAlignment:
-                          MainAxisAlignment
-                              .center,
-                      children:
-                          List.generate(
-                        _promoBanners
-                            .length,
-                        (index) {
-                          final bool active =
-                              index ==
-                                  _currentBannerIndex;
-
-                          return AnimatedContainer(
-                            duration:
-                                const Duration(
-                              milliseconds:
-                                  250,
-                            ),
-                            width:
-                                active ? 20 : 6,
-                            height: 5,
-                            margin:
-                                const EdgeInsets
-                                    .symmetric(
-                              horizontal:
-                                  2,
-                            ),
-                            decoration:
-                                BoxDecoration(
-                              color: active
-                                  ? _tokens.primary
-                                  : _tokens.primary
-                                      .withOpacity(
-                                    0.22,
-                                  ),
-                              borderRadius:
-                                  BorderRadius
-                                      .circular(
-                                10,
-                              ),
-                            ),
-                          );
+                        return HomeLayoutView(
+                          layout: _homeLayout,
+                          registry: HomeBlockRegistry.withDefaults(
+                        builders: {
+                          'banner_carousel': (_, __) => Column(
+                                                          children: [
+                                                            HomeBannerCarousel(banners: _homeBanners),
+                                                            const SizedBox(height: 22),
+                                                          ],
+                                                        ),
+                          'menu_grid': (context, block) => Column(
+                                                          children: [
+                                                            Padding(
+                                                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                                                              child: Row(
+                                                                children: [
+                                                                  Expanded(
+                                                                    child: Column(
+                                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                                      children: [
+                                                                        Text(
+                                                                          'Layanan DesaPay',
+                                                                          style: TextStyle(
+                                                                            fontSize: 17,
+                                                                            fontWeight: FontWeight.w900,
+                                                                            color: _tokens.textMain,
+                                                                          ),
+                                                                        ),
+                                                                        const SizedBox(height: 3),
+                                                                        Text(
+                                                                          'Semua kebutuhan dalam satu aplikasi',
+                                                                          style: TextStyle(
+                                                                            fontSize: 10,
+                                                                            color: _tokens.textSub,
+                                                                            fontWeight: FontWeight.w500,
+                                                                          ),
+                                                                        ),
+                                                                      ],
+                                                                    ),
+                                                                  ),
+                                                                  CustomBounce(
+                                                                    onTap: () {
+                                                                      Navigator.push(
+                                                                        context,
+                                                                        MaterialPageRoute(
+                                                                          builder: (_) => const SemuaLayananScreen(),
+                                                                        ),
+                                                                      );
+                                                                    },
+                                                                    child: Container(
+                                                                      padding: const EdgeInsets.symmetric(
+                                                                        horizontal: 10,
+                                                                        vertical: 7,
+                                                                      ),
+                                                                      decoration: BoxDecoration(
+                                                                        color: _tokens.primary.withOpacity(0.08),
+                                                                        borderRadius: BorderRadius.circular(10),
+                                                                      ),
+                                                                      child: Row(
+                                                                        children: [
+                                                                          Text(
+                                                                            'Lihat semua',
+                                                                            style: TextStyle(
+                                                                              color: _tokens.primary,
+                                                                              fontSize: 10,
+                                                                              fontWeight: FontWeight.w800,
+                                                                            ),
+                                                                          ),
+                                                                          const SizedBox(width: 4),
+                                                                          Icon(
+                                                                            Icons.arrow_forward_ios_rounded,
+                                                                            size: 10,
+                                                                            color: _tokens.primary,
+                                                                          ),
+                                                                        ],
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                            const SizedBox(height: 16),
+                                                            Container(
+                                                              margin: const EdgeInsets.symmetric(horizontal: 20),
+                                                              padding: const EdgeInsets.all(14),
+                                                              decoration: BoxDecoration(
+                                                                color: Colors.white,
+                                                                borderRadius: BorderRadius.circular(22),
+                                                                boxShadow: [
+                                                                  BoxShadow(
+                                                                    color: Colors.black.withOpacity(0.035),
+                                                                    blurRadius: 20,
+                                                                    offset: const Offset(0, 8),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                              child: HomeMenuGrid(menus: _homeMenus),
+                                                            ),
+                                                            const SizedBox(height: 18),
+                                                          ],
+                                                        ),
+                          'announcement': (_, __) => Container(
+                                                          margin: const EdgeInsets.fromLTRB(20, 0, 20, 25),
+                                                          padding: const EdgeInsets.symmetric(
+                                                            horizontal: 13,
+                                                            vertical: 11,
+                                                          ),
+                                                          decoration: BoxDecoration(
+                                                            color: Colors.white,
+                                                            borderRadius: BorderRadius.circular(15),
+                                                            border: Border.all(color: _tokens.field),
+                                                          ),
+                                                          child: Row(
+                                                            children: [
+                                                              Container(
+                                                                width: 34,
+                                                                height: 34,
+                                                                decoration: BoxDecoration(
+                                                                  color: _tokens.primary.withOpacity(0.08),
+                                                                  borderRadius: BorderRadius.circular(10),
+                                                                ),
+                                                                child: Icon(
+                                                                  Icons.campaign_rounded,
+                                                                  color: _tokens.primary,
+                                                                  size: 19,
+                                                                ),
+                                                              ),
+                                                              const SizedBox(width: 10),
+                                                              Expanded(
+                                                                child: StreamBuilder<QuerySnapshot>(
+                                                                  stream: _db
+                                                                      .collection('announcements')
+                                                                      .orderBy('timestamp', descending: true)
+                                                                      .limit(1)
+                                                                      .snapshots(),
+                                                                  builder: (context, snapshot) {
+                                                                    var textBerjalan =
+                                                                        'Selamat datang di DesaPay • Transaksi cepat dan aman.';
+                                                                    if (snapshot.hasData &&
+                                                                        snapshot.data!.docs.isNotEmpty) {
+                                                                      final raw = snapshot.data!.docs.first.data();
+                                                                      if (raw is Map<String, dynamic>) {
+                                                                        final pesan = raw['pesan'];
+                                                                        if (pesan is String &&
+                                                                            pesan.trim().isNotEmpty) {
+                                                                          textBerjalan = pesan.trim();
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                    return Text(
+                                                                      textBerjalan,
+                                                                      maxLines: 1,
+                                                                      overflow: TextOverflow.ellipsis,
+                                                                      style: TextStyle(
+                                                                        fontSize: 11,
+                                                                        fontWeight: FontWeight.w600,
+                                                                        color: _tokens.textMain,
+                                                                      ),
+                                                                    );
+                                                                  },
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                          'promo_cards': (_, __) => Column(
+                                                          children: [
+                                                            Padding(
+                                                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                                                              child: Row(
+                                                                children: [
+                                                                  Expanded(
+                                                                    child: Column(
+                                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                                      children: [
+                                                                        Text(
+                                                                          'Promo & Keuntungan',
+                                                                          style: TextStyle(
+                                                                            fontSize: 16,
+                                                                            fontWeight: FontWeight.w900,
+                                                                            color: _tokens.textMain,
+                                                                          ),
+                                                                        ),
+                                                                        const SizedBox(height: 3),
+                                                                        Text(
+                                                                          'Penawaran pilihan untuk transaksi harianmu',
+                                                                          style: TextStyle(
+                                                                            fontSize: 10,
+                                                                            fontWeight: FontWeight.w500,
+                                                                            color: _tokens.textSub,
+                                                                          ),
+                                                                        ),
+                                                                      ],
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                            const SizedBox(height: 13),
+                                                            SizedBox(
+                                                              height: 142,
+                                                              child: ListView(
+                                                                scrollDirection: Axis.horizontal,
+                                                                padding: const EdgeInsets.only(left: 20, right: 8),
+                                                                physics: const BouncingScrollPhysics(),
+                                                                children: [
+                                                                  _modernPromoCard(
+                                                                    width: 250,
+                                                                    title: 'Pulsa & Data',
+                                                                    subtitle: 'Transaksi kapan saja tanpa ribet',
+                                                                    smallText: 'DESAPAY • CEPAT',
+                                                                    icon: Icons.phone_android_rounded,
+                                                                    startColor: const Color(0xFF2563EB),
+                                                                    endColor: const Color(0xFF4F46E5),
+                                                                  ),
+                                                                  _modernPromoCard(
+                                                                    width: 250,
+                                                                    title: 'Bayar Tagihan',
+                                                                    subtitle: 'PLN, internet, air, BPJS & lainnya',
+                                                                    smallText: 'SEMUA DALAM SATU APP',
+                                                                    icon: Icons.receipt_long_rounded,
+                                                                    startColor: const Color(0xFF0F766E),
+                                                                    endColor: const Color(0xFF0891B2),
+                                                                  ),
+                                                                  _modernPromoCard(
+                                                                    width: 250,
+                                                                    title: 'Top Up Digital',
+                                                                    subtitle: 'Game, e-wallet dan voucher digital',
+                                                                    smallText: 'PRAKTIS & AMAN',
+                                                                    icon: Icons.account_balance_wallet_rounded,
+                                                                    startColor: const Color(0xFF7C3AED),
+                                                                    endColor: const Color(0xFFDB2777),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                            const SizedBox(height: 28),
+                                                          ],
+                                                        ),
+                          'service_highlights': (_, __) => Padding(
+                                                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                                                          child: Row(
+                                                            children: [
+                                                              Expanded(
+                                                                child: _miniInfoCard(
+                                                                  icon: Icons.flash_on_rounded,
+                                                                  title: 'Cepat',
+                                                                  subtitle: 'Proses praktis',
+                                                                ),
+                                                              ),
+                                                              const SizedBox(width: 9),
+                                                              Expanded(
+                                                                child: _miniInfoCard(
+                                                                  icon: Icons.lock_rounded,
+                                                                  title: 'Aman',
+                                                                  subtitle: 'Data terlindungi',
+                                                                ),
+                                                              ),
+                                                              const SizedBox(width: 9),
+                                                              Expanded(
+                                                                child: _miniInfoCard(
+                                                                  icon: Icons.support_agent_rounded,
+                                                                  title: 'CS',
+                                                                  subtitle: 'Siap membantu',
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        )
                         },
                       ),
+                          isNewUser: isNewUser,
+                          isKycPending: isKycPending,
+                          memberLevel: memberLevel.isEmpty ? 'regular' : memberLevel,
+                        );
+                      },
                     ),
 
-                    const SizedBox(
-                      height: 22,
-                    ),
+                    const SizedBox(height: 35),
 
-                    // ==================================================
-                    // HEADER MENU
-                    // ==================================================
-                    Padding(
-                      padding:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 20,
-                      ),
-                      child:
-                          Row(
-                        children: [
-                          Expanded(
-                            child:
-                                Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment
-                                      .start,
-                              children: [
-                                Text(
-                                  'Layanan DesaPay',
-                                  style:
-                                      TextStyle(
-                                    fontSize:
-                                        17,
-                                    fontWeight:
-                                        FontWeight
-                                            .w900,
-                                    color:
-                                        _tokens.textMain,
-                                  ),
-                                ),
-                                SizedBox(
-                                  height:
-                                      3,
-                                ),
-                                Text(
-                                  'Semua kebutuhan dalam satu aplikasi',
-                                  style:
-                                      TextStyle(
-                                    fontSize:
-                                        10,
-                                    color:
-                                        _tokens.textSub,
-                                    fontWeight:
-                                        FontWeight
-                                            .w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          CustomBounce(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) =>
-                                          const SemuaLayananScreen(),
-                                ),
-                              );
-                            },
-                            child:
-                                Container(
-                              padding:
-                                  const EdgeInsets
-                                      .symmetric(
-                                horizontal:
-                                    10,
-                                vertical: 7,
-                              ),
-                              decoration:
-                                  BoxDecoration(
-                                color:
-                                    _tokens.primary
-                                        .withOpacity(
-                                  0.08,
-                                ),
-                                borderRadius:
-                                    BorderRadius
-                                        .circular(
-                                  10,
-                                ),
-                              ),
-                              child:
-                                  Row(
-                                children: [
-                                  Text(
-                                    'Lihat semua',
-                                    style:
-                                        TextStyle(
-                                      color:
-                                          _tokens.primary,
-                                      fontSize:
-                                          10,
-                                      fontWeight:
-                                          FontWeight
-                                              .w800,
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width:
-                                        4,
-                                  ),
-                                  Icon(
-                                    Icons
-                                        .arrow_forward_ios_rounded,
-                                    size:
-                                        10,
-                                    color:
-                                        _tokens.primary,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(
-                      height: 16,
-                    ),
-
-                    // ==================================================
-                    // MENU GRID
-                    // ==================================================
-                    Container(
-                      margin:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 20,
-                      ),
-                      padding:
-                          const EdgeInsets
-                              .all(
-                        14,
-                      ),
-                      decoration:
-                          BoxDecoration(
-                        color:
-                            Colors.white,
-                        borderRadius:
-                            BorderRadius
-                                .circular(
-                          22,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors
-                                .black
-                                .withOpacity(
-                              0.035,
-                            ),
-                            blurRadius:
-                                20,
-                            offset:
-                                const Offset(
-                              0,
-                              8,
-                            ),
-                          ),
-                        ],
-                      ),
-                      child:
-                          GridView.count(
-                        crossAxisCount:
-                            4,
-                        shrinkWrap:
-                            true,
-                        physics:
-                            const NeverScrollableScrollPhysics(),
-                        mainAxisSpacing:
-                            22,
-                        crossAxisSpacing:
-                            8,
-                        padding:
-                            EdgeInsets.zero,
-                        children: [
-                          // =================================================
-                          // BELANJAKU — KATALOG PRODUK FISIK
-                          // Modul terpisah; tidak mengubah alur transaksi PPOB.
-                          // =================================================
-                          MenuItem(
-                            icon: Icons.shopping_cart_rounded,
-                            title: 'Belanjaku',
-                            badgeColor: const Color(0xFFEAF3FF),
-                            iconColor: const Color(0xFF0866D9),
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const BelanjakuHomeScreen(),
-                                ),
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 1. TELEKOMUNIKASI
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .phone_android_rounded,
-                            title:
-                                'Pulsa',
-                            badgeColor:
-                                const Color(
-                              0xFFEFF6FF,
-                            ),
-                            iconColor:
-                                _tokens.primary,
-                            onTap: () {
-                              Navigator
-                                  .push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) =>
-                                          const PulsaScreen(),
-                                ),
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .wifi_tethering_rounded,
-                            title:
-                                'Paket Data',
-                            badgeColor:
-                                const Color(
-                              0xFFF0FDF4,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF16A34A,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Data',
-                                displayName:
-                                    'Paket Data',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .phone_in_talk_rounded,
-                            title:
-                                'Telp & SMS',
-                            badgeColor:
-                                const Color(
-                              0xFFFEF2F2,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFDC2626,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Telpon dan SMS',
-                                displayName:
-                                    'Telp & SMS',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon:
-                                Icons.bolt_rounded,
-                            title:
-                                'Token PLN',
-                            badgeColor:
-                                const Color(
-                              0xFFFFFBEB,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFD97706,
-                            ),
-                            onTap: () {
-                              Navigator
-                                  .push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) =>
-                                          const PpobGenericScreen(kategori: "PLN"),
-                                ),
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 2. GAME & DIGITAL
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .sports_esports_rounded,
-                            title:
-                                'Top Up Game',
-                            badgeColor:
-                                const Color(
-                              0xFFFFF1F2,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFE11D48,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Games',
-                                displayName:
-                                    'Top Up Game',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .gamepad_rounded,
-                            title:
-                                'Voucher Game',
-                            badgeColor:
-                                const Color(
-                              0xFFFAF5FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF9333EA,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Voucher Game',
-                                displayName:
-                                    'Voucher Game',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .account_balance_wallet_rounded,
-                            title:
-                                'E-Wallet',
-                            badgeColor:
-                                const Color(
-                              0xFFF5F3FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF7C3AED,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'E-Money',
-                                displayName:
-                                    'E-Wallet',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .shopping_bag_rounded,
-                            title:
-                                'Voucher',
-                            badgeColor:
-                                const Color(
-                              0xFFFFF7ED,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFEA580C,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Voucher Digital',
-                                displayName:
-                                    'Voucher Belanja',
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 3. DIGITAL
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .play_circle_filled_rounded,
-                            title:
-                                'Streaming',
-                            badgeColor:
-                                const Color(
-                              0xFFFEF2F2,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFDC2626,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Streaming',
-                                displayName:
-                                    'Streaming',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .update_rounded,
-                            title:
-                                'Masa Aktif',
-                            badgeColor:
-                                const Color(
-                              0xFFECFEFF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF0891B2,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Masa Aktif',
-                                displayName:
-                                    'Masa Aktif',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .qr_code_scanner_rounded,
-                            title:
-                                'Aktivasi',
-                            badgeColor:
-                                const Color(
-                              0xFFF1F5F9,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF475569,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Aktivasi Voucher',
-                                displayName:
-                                    'Aktivasi Voucher',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .sim_card_rounded,
-                            title:
-                                'Kartu Perdana',
-                            badgeColor:
-                                const Color(
-                              0xFFEFF6FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF2563EB,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Paket Perdana',
-                                displayName:
-                                    'Kartu Perdana',
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 4. TAGIHAN
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .electric_meter_rounded,
-                            title:
-                                'PLN Pasca',
-                            badgeColor:
-                                const Color(
-                              0xFFFFFBEB,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFD97706,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Pascabayar',
-                                displayName:
-                                    'PLN Pasca',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .router_rounded,
-                            title:
-                                'IndiHome',
-                            badgeColor:
-                                const Color(
-                              0xFFF3F4F6,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF111827,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'IndiHome',
-                                displayName:
-                                    'IndiHome',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .water_drop_rounded,
-                            title:
-                                'PDAM',
-                            badgeColor:
-                                const Color(
-                              0xFFECFEFF,
-                            ),
-                            iconColor:
-                                _tokens.secondary,
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'PDAM',
-                                displayName:
-                                    'PDAM',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .health_and_safety_rounded,
-                            title:
-                                'BPJS',
-                            badgeColor:
-                                const Color(
-                              0xFFF0FDF4,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF16A34A,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'BPJS Kesehatan',
-                                displayName:
-                                    'BPJS',
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 5. CICILAN & PAJAK
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .receipt_long_rounded,
-                            title:
-                                'Angsuran',
-                            badgeColor:
-                                const Color(
-                              0xFFF1F5F9,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF475569,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Multifinance',
-                                displayName:
-                                    'Angsuran',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .contact_phone_rounded,
-                            title:
-                                'HP Pasca',
-                            badgeColor:
-                                const Color(
-                              0xFFEFF6FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF2563EB,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'HP Pascabayar',
-                                displayName:
-                                    'HP Pasca',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .tv_rounded,
-                            title:
-                                'TV',
-                            badgeColor:
-                                const Color(
-                              0xFFFAF5FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF9333EA,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'TV Berlangganan',
-                                displayName:
-                                    'TV Kabel',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .account_balance_rounded,
-                            title:
-                                'PBB',
-                            badgeColor:
-                                const Color(
-                              0xFFF0FDF4,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF059669,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'PBB',
-                                displayName:
-                                    'Pajak PBB',
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // 6. TRANSPORTASI / LAINNYA
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .local_fire_department_rounded,
-                            title:
-                                'Gas',
-                            badgeColor:
-                                const Color(
-                              0xFFFFF7ED,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFEA580C,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'PGN',
-                                displayName:
-                                    'Gas PGN',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .directions_car_rounded,
-                            title:
-                                'E-Samsat',
-                            badgeColor:
-                                const Color(
-                              0xFFF5F3FF,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFF7C3AED,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'E-Samsat',
-                                displayName:
-                                    'E-Samsat',
-                              );
-                            },
-                          ),
-
-                          MenuItem(
-                            icon: Icons
-                                .directions_bus_rounded,
-                            title:
-                                'Tiket',
-                            badgeColor:
-                                const Color(
-                              0xFFFEF2F2,
-                            ),
-                            iconColor:
-                                const Color(
-                              0xFFDC2626,
-                            ),
-                            onTap: () {
-                              _bukaLayananGenerik(
-                                firestoreKey:
-                                    'Tiket Perjalanan',
-                                displayName:
-                                    'Tiket',
-                              );
-                            },
-                          ),
-
-                          // =================================================
-                          // SEMUA
-                          // =================================================
-                          MenuItem(
-                            icon: Icons
-                                .grid_view_rounded,
-                            title:
-                                'Semua',
-                            badgeColor:
-                                _tokens.field,
-                            iconColor:
-                                _tokens.textSub,
-                            onTap: () {
-                              Navigator
-                                  .push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) =>
-                                          const SemuaLayananScreen(),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(
-                      height: 18,
-                    ),
-
-                    // ==================================================
-                    // PENGUMUMAN REALTIME
-                    // ==================================================
-                    Container(
-                      margin:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 20,
-                      ),
-                      padding:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 13,
-                        vertical: 11,
-                      ),
-                      decoration:
-                          BoxDecoration(
-                        color:
-                            Colors.white,
-                        borderRadius:
-                            BorderRadius
-                                .circular(
-                          15,
-                        ),
-                        border:
-                            Border.all(
-                          color:
-                              _tokens.field,
-                        ),
-                      ),
-                      child:
-                          Row(
-                        children: [
-                          Container(
-                            width: 34,
-                            height: 34,
-                            decoration:
-                                BoxDecoration(
-                              color: _tokens.primary
-                                  .withOpacity(
-                                0.08,
-                              ),
-                              borderRadius:
-                                  BorderRadius
-                                      .circular(
-                                10,
-                              ),
-                            ),
-                            child:
-                                Icon(
-                              Icons
-                                  .campaign_rounded,
-                              color:
-                                  _tokens.primary,
-                              size:
-                                  19,
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 10,
-                          ),
-                          Expanded(
-                            child:
-                                StreamBuilder<
-                                    QuerySnapshot>(
-                              stream: _db
-                                  .collection(
-                                    'announcements',
-                                  )
-                                  .orderBy(
-                                    'timestamp',
-                                    descending:
-                                        true,
-                                  )
-                                  .limit(1)
-                                  .snapshots(),
-                              builder:
-                                  (
-                                context,
-                                snapshot,
-                              ) {
-                                String textBerjalan =
-                                    'Selamat datang di DesaPay • Transaksi cepat dan aman.';
-
-                                if (snapshot
-                                        .hasData &&
-                                    snapshot
-                                        .data!
-                                        .docs
-                                        .isNotEmpty) {
-                                  final dynamic raw =
-                                      snapshot
-                                          .data!
-                                          .docs
-                                          .first
-                                          .data();
-
-                                  if (raw
-                                      is Map<String,
-                                          dynamic>) {
-                                    final dynamic pesan =
-                                        raw[
-                                            'pesan'];
-
-                                    if (pesan
-                                            is String &&
-                                        pesan
-                                            .trim()
-                                            .isNotEmpty) {
-                                      textBerjalan =
-                                          pesan
-                                              .trim();
-                                    }
-                                  }
-                                }
-
-                                return Text(
-                                  textBerjalan,
-                                  maxLines:
-                                      1,
-                                  overflow:
-                                      TextOverflow
-                                          .ellipsis,
-                                  style:
-                                      TextStyle(
-                                    fontSize:
-                                        11,
-                                    fontWeight:
-                                        FontWeight
-                                            .w600,
-                                    color:
-                                        _tokens.textMain,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(
-                      height: 25,
-                    ),
-
-                    // ==================================================
-                    // PROMO
-                    // ==================================================
-                    Padding(
-                      padding:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 20,
-                      ),
-                      child:
-                          Row(
-                        children: [
-                          Expanded(
-                            child:
-                                Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment
-                                      .start,
-                              children: [
-                                Text(
-                                  'Promo & Keuntungan',
-                                  style:
-                                      TextStyle(
-                                    fontSize:
-                                        16,
-                                    fontWeight:
-                                        FontWeight
-                                            .w900,
-                                    color:
-                                        _tokens.textMain,
-                                  ),
-                                ),
-                                SizedBox(
-                                  height:
-                                      3,
-                                ),
-                                Text(
-                                  'Penawaran pilihan untuk transaksi harianmu',
-                                  style:
-                                      TextStyle(
-                                    fontSize:
-                                        10,
-                                    fontWeight:
-                                        FontWeight
-                                            .w500,
-                                    color:
-                                        _tokens.textSub,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(
-                      height: 13,
-                    ),
-
-                    // ==================================================
-                    // PROMO CARDS
-                    // ==================================================
-                    SizedBox(
-                      height: 142,
-                      child:
-                          ListView(
-                        scrollDirection:
-                            Axis.horizontal,
-                        padding:
-                            const EdgeInsets
-                                .only(
-                          left: 20,
-                          right: 8,
-                        ),
-                        physics:
-                            const BouncingScrollPhysics(),
-                        children: [
-                          _modernPromoCard(
-                            width: 250,
-                            title:
-                                'Pulsa & Data',
-                            subtitle:
-                                'Transaksi kapan saja tanpa ribet',
-                            smallText:
-                                'DESAPAY • CEPAT',
-                            icon: Icons
-                                .phone_android_rounded,
-                            startColor:
-                                const Color(
-                              0xFF2563EB,
-                            ),
-                            endColor:
-                                const Color(
-                              0xFF4F46E5,
-                            ),
-                          ),
-                          _modernPromoCard(
-                            width: 250,
-                            title:
-                                'Bayar Tagihan',
-                            subtitle:
-                                'PLN, internet, air, BPJS & lainnya',
-                            smallText:
-                                'SEMUA DALAM SATU APP',
-                            icon: Icons
-                                .receipt_long_rounded,
-                            startColor:
-                                const Color(
-                              0xFF0F766E,
-                            ),
-                            endColor:
-                                const Color(
-                              0xFF0891B2,
-                            ),
-                          ),
-                          _modernPromoCard(
-                            width: 250,
-                            title:
-                                'Top Up Digital',
-                            subtitle:
-                                'Game, e-wallet dan voucher digital',
-                            smallText:
-                                'PRAKTIS & AMAN',
-                            icon: Icons
-                                .account_balance_wallet_rounded,
-                            startColor:
-                                const Color(
-                              0xFF7C3AED,
-                            ),
-                            endColor:
-                                const Color(
-                              0xFFDB2777,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(
-                      height: 28,
-                    ),
-
-                    // ==================================================
-                    // KEUNGGULAN KECIL
-                    // ==================================================
-                    Padding(
-                      padding:
-                          const EdgeInsets
-                              .symmetric(
-                        horizontal: 20,
-                      ),
-                      child:
-                          Row(
-                        children: [
-                          Expanded(
-                            child:
-                                _miniInfoCard(
-                              icon:
-                                  Icons.flash_on_rounded,
-                              title:
-                                  'Cepat',
-                              subtitle:
-                                  'Proses praktis',
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 9,
-                          ),
-                          Expanded(
-                            child:
-                                _miniInfoCard(
-                              icon:
-                                  Icons.lock_rounded,
-                              title:
-                                  'Aman',
-                              subtitle:
-                                  'Data terlindungi',
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 9,
-                          ),
-                          Expanded(
-                            child:
-                                _miniInfoCard(
-                              icon:
-                                  Icons.support_agent_rounded,
-                              title:
-                                  'CS',
-                              subtitle:
-                                  'Siap membantu',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(
-                      height: 35,
-                    ),
                   ],
                 ),
               ),
@@ -2518,23 +1311,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-}
-
-// ================================================================
-// BANNER MODEL
-// ================================================================
-class _BannerData {
-  final String image;
-  final String badge;
-  final String title;
-  final String subtitle;
-
-  const _BannerData({
-    required this.image,
-    required this.badge,
-    required this.title,
-    required this.subtitle,
-  });
 }
 
 // ================================================================

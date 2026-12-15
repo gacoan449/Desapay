@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../config/warna.dart';
+import '../config/warna.dart';
 import 'home/home_screen.dart';
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium untuk Tombol Utama

@@ -28,7 +28,12 @@ service cloud.firestore {
         && request.resource.data.fotoSelfie == ""
         && request.resource.data.ktpUrl == ""
         && request.resource.data.selfieUrl == "";
-      allow update: if isAdmin() || (isOwner(uid)
+      allow update: if (isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "nama", "name", "displayName", "email", "phone", "fotoProfil",
+          "fotoKtp", "fotoSelfie", "photoUrl", "ktpUrl", "selfieUrl",
+          "kycStatus", "status", "updatedAt", "member"
+        ])) || (isOwner(uid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           "name", "displayName", "photoUrl", "phone", "email", "updatedAt",
           "nama", "fotoProfil", "fotoKtp", "fotoSelfie", "ktpUrl", "selfieUrl",
@@ -138,6 +143,20 @@ service cloud.firestore {
 
     // Tema live: semua pengguna login boleh membaca; hanya admin dapat mengelola.
     match /app_config/theme {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Konfigurasi beranda modular: user login hanya membaca; admin mengelola.
+    match /app_config/home_layout {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /home_menus/{menuId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /banners/{bannerId} {
       allow read: if signedIn();
       allow create, update, delete: if isAdmin();
     }
