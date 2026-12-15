@@ -568,26 +568,14 @@ class _AdminShellState extends State<AdminShell> {
       items.add(const _AdminNavItem('Audit Log', Icons.fact_check_outlined, 'Sistem', {AdminRole.superAdmin}, 'audit'));
       items.add(const _AdminNavItem('Peran Admin', Icons.admin_panel_settings_outlined, 'Sistem', {AdminRole.superAdmin}, 'roles'));
     } else if (role == AdminRole.finance) {
-      items.add(const _AdminNavItem('Produk PPOB', Icons.inventory_2_outlined, 'Keuangan', {AdminRole.finance}, 'products'));
-      items.add(const _AdminNavItem('Transaksi PPOB', Icons.receipt_long, 'Keuangan', {AdminRole.finance}, 'transactions'));
-      items.add(const _AdminNavItem('Pengguna & Saldo', Icons.people_outline, 'Keuangan', {AdminRole.finance}, 'users'));
-      items.add(const _AdminNavItem('Mutasi Bank', Icons.account_balance, 'Keuangan', {AdminRole.finance}, 'bank'));
-      items.add(const _AdminNavItem('Penarikan', Icons.account_balance_wallet_outlined, 'Keuangan', {AdminRole.finance}, 'withdrawals'));
+      items.add(const _AdminNavItem('Keuangan', Icons.account_balance_wallet_outlined, 'Keuangan', {AdminRole.finance}, 'finance'));
     } else if (role == AdminRole.cs) {
-      items.add(const _AdminNavItem('Transaksi PPOB', Icons.receipt_long, 'Layanan', {AdminRole.cs}, 'transactions'));
-      items.add(const _AdminNavItem('KYC', Icons.verified_user_outlined, 'Layanan', {AdminRole.cs}, 'kyc'));
-      items.add(const _AdminNavItem('Pengguna', Icons.people_outline, 'Layanan', {AdminRole.cs}, 'cs_users'));
-      items.add(const _AdminNavItem('Keluhan', Icons.support_agent, 'Layanan', {AdminRole.cs}, 'complaints'));
+      items.add(const _AdminNavItem('Layanan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.cs}, 'cs'));
     } else if (role == AdminRole.marketing) {
-      items.add(const _AdminNavItem('Voucher & Promo', Icons.local_offer_outlined, 'Marketing', {AdminRole.marketing}, 'promos'));
-      items.add(const _AdminNavItem('Banner', Icons.image_outlined, 'Marketing', {AdminRole.marketing}, 'banners'));
-      items.add(const _AdminNavItem('Pengumuman', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'announcements'));
-      items.add(const _AdminNavItem('Menu Layanan', Icons.grid_view_rounded, 'Marketing', {AdminRole.marketing}, 'menus'));
-      items.add(const _AdminNavItem('Tampilan Beranda', Icons.dashboard_customize, 'Marketing', {AdminRole.marketing}, 'marketing'));
+      items.add(const _AdminNavItem('Marketing', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'marketing'));
     } else if (role == AdminRole.ops) {
       items.add(const _AdminNavItem('Manajemen Kurir', Icons.delivery_dining, 'Operasional', {AdminRole.ops}, 'couriers'));
-      items.add(const _AdminNavItem('Device Management', Icons.devices, 'Operasional', {AdminRole.ops}, 'devices'));
-      items.add(const _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.ops}, 'belanjaku'));
+      items.add(const _AdminNavItem('Operasional Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.ops}, 'ops'));
     }
     return items;
   }
@@ -756,6 +744,10 @@ class _AdminShellState extends State<AdminShell> {
       'overview' => AdminOverviewPage(role: widget.role),
       'legacy' => const AdminDashboardScreen(),
       'belanjaku' => const BelanjakuAdminDashboardScreen(),
+      'finance' => AdminModulePendingPage(title: item.label, role: widget.role),
+      'cs' => AdminModulePendingPage(title: item.label, role: widget.role),
+      'marketing' => AdminModulePendingPage(title: item.label, role: widget.role),
+      'ops' => AdminModulePendingPage(title: item.label, role: widget.role),
       'audit' => const AdminAuditPage(),
       'roles' => const AdminRoleManagementPage(),
       'products' => const AdminDashboardScreen(initialMenu: 1, embedded: true),
