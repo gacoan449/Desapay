@@ -1274,8 +1274,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
         fileName: 'desapay_audit_page_${_cursorStack.length}.csv',
         type: FileType.custom,
         allowedExtensions: const ['csv'],
-        bytes: Uint8List.fromList(utf8.encode('﻿${lines.join('
-')}')),
+        bytes: Uint8List.fromList(utf8.encode(lines.join('\\r\\n'))),
       );
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
