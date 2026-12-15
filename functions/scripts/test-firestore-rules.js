@@ -49,6 +49,17 @@ test("custom Super Admin claim without MFA cannot write admin collections", asyn
   ));
 });
 
+test("SMS second factor is not accepted for Super Admin writes", async () => {
+  const smsAdmin = env.authenticatedContext("admin-sms-factor", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "phone"},
+  });
+  await assertFails(setDoc(
+      doc(smsAdmin.firestore(), "products/sms-factor-denied"),
+      {name: "blocked"},
+  ));
+});
+
 test("Super Admin claim with second factor can write admin collections", async () => {
   const admin = env.authenticatedContext("admin-mfa", {
     adminRole: "super_admin",
@@ -97,6 +108,17 @@ test("Super Admin without MFA cannot upload Belanjaku product images", async () 
     adminRole: "super_admin",
   });
   const file = ref(noMfa.storage(), "belanjaku/products/p1/no-mfa.png");
+  await assert.rejects(uploadBytes(file, new Uint8Array([1, 2, 3]), {
+    contentType: "image/png",
+  }));
+});
+
+test("SMS second factor is not accepted for Super Admin Storage writes", async () => {
+  const smsAdmin = env.authenticatedContext("storage-admin-sms-factor", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "phone"},
+  });
+  const file = ref(smsAdmin.storage(), "belanjaku/products/p1/sms-denied.png");
   await assert.rejects(uploadBytes(file, new Uint8Array([1, 2, 3]), {
     contentType: "image/png",
   }));
