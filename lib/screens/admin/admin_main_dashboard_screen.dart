@@ -96,32 +96,6 @@ class _AdminDashboardScreenState
   // LOAD DATA
   // =========================================================
 
-  Future<void> loadAll() async {
-    if (mounted) {
-      setState(() {
-        loading = true;
-      });
-    }
-
-    await Future.wait([
-      loadSettings(),
-      loadProducts(),
-      loadTransactions(),
-      loadUsers(),
-      loadKyc(),
-      loadDevices(),
-      loadMutations(),
-      loadAnnouncements(),
-      loadSaldo(),
-    ]);
-
-    if (!mounted) return;
-
-    setState(() {
-      loading = false;
-    });
-  }
-
   Future<void> loadSettings() async {
     try {
       maintenance =
