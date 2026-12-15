@@ -139,8 +139,31 @@ class AdminMfaEnrollmentPage extends StatefulWidget {
 class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
   final _phone = TextEditingController();
   bool _busy = false;
+  bool _alreadyEnrolled = false;
+  bool _checkingFactors = true;
   String? _error;
   String? _success;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadEnrolledFactors();
+  }
+
+  Future<void> _loadEnrolledFactors() async {
+    try {
+      final factors = await widget.user.multiFactor.getEnrolledFactors();
+      if (mounted) setState(() {
+        _alreadyEnrolled = factors.isNotEmpty;
+        _checkingFactors = false;
+      });
+    } catch (error) {
+      if (mounted) setState(() {
+        _error = 'Gagal memeriksa faktor keamanan: $error';
+        _checkingFactors = false;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -245,7 +268,8 @@ class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
 
   @override
   Widget build(BuildContext context) {
-    final alreadyEnrolled = widget.user.multiFactor.enrolledFactors.isNotEmpty;
+    final alreadyEnrolled = _alreadyEnrolled;
+    if (_checkingFactors) return const _LoadingPage();
     return Scaffold(
       body: Center(
         child: SingleChildScrollView(
