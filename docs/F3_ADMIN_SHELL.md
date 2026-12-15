@@ -20,7 +20,7 @@ Status pada branch `feature/f3-admin-shell`: **fondasi portal web, autentikasi b
 | `marketing` | Promo, pengumuman, tema, layout, menu, banner |
 | `ops` | Device dan seluruh area Belanjaku |
 
-UI menyembunyikan menu di luar role. Callable admin memeriksa custom claim dari Firebase Auth, bukan hanya field `users.role`. Aksi pengubahan role memakai `adminSetRole` dan hanya Super Admin dengan MFA. **Firestore Rules production sengaja tidak diubah pada F3** karena merupakan area terlindungi di roadmap. Hanya Super Admin yang tetap memiliki profil `role=admin` untuk konsol Firestore lama; role finance/CS/marketing/ops disimpan sebagai role masing-masing sehingga tidak memperoleh akses luas dari rule lama. Modul non-super harus dimigrasikan ke endpoint server sebelum diaktifkan.
+UI menyembunyikan menu di luar role. Callable admin memeriksa custom claim dari Firebase Auth, bukan hanya field `users.role`. Aksi pengubahan role memakai `adminSetRole` dan hanya Super Admin dengan MFA. **Firestore Rules pada branch F3 sudah diperketat** agar akses langsung admin hanya untuk custom claim Super Admin dengan MFA. Rules belum dideploy; role finance/CS/marketing/ops harus memakai callable server sampai layar mereka dimigrasikan.
 
 ## Bootstrap admin pertama
 
@@ -36,7 +36,7 @@ Jangan mengubah custom claims dari browser atau menyimpan service-account JSON d
 4. Logout/login kembali agar token baru memuat `adminRole=super_admin` dan bukti faktor kedua.
 5. Gunakan menu **Peran Admin** untuk menetapkan role lain. Pengguna sasaran harus login ulang setelah role berubah.
 
-**Penting:** `firestore.rules` tidak diubah oleh F3. Jangan deploy Rules baru sebagai bagian dari PR ini. Admin lama yang akan menjadi Super Admin harus menjalankan bootstrap custom claim; role non-super tidak diberi `users.role=admin`.
+**Penting:** `firestore.rules` pada branch ini mensyaratkan custom claim Super Admin dan MFA. Jangan deploy sebelum UID Super Admin diprovision melalui bootstrap tepercaya, MFA didaftarkan, dan pengujian Emulator lulus.
 
 ## Firebase Web dan Hosting
 
@@ -76,13 +76,14 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 
 ## Batas yang belum selesai
 
-- UI mendukung pendaftaran dan challenge MFA SMS; faktor TOTP belum didukung. Aktifkan MFA SMS dan enforcement wajib di Firebase Authentication, lalu uji end-to-end sebelum produksi. Gate memeriksa bukti faktor kedua di ID token.
+- UI mendukung pendaftaran dan challenge MFA SMS; faktor TOTP belum didukung. Aktifkan provider MFA SMS di Firebase Authentication. Portal mewajibkan faktor kedua bagi Super Admin; Rules dan callable menolak token Super Admin tanpa klaim faktor kedua. Uji end-to-end sebelum produksi. Gate memeriksa bukti faktor kedua di ID token.
 - Audit log menangkap direct writes admin pada koleksi yang didaftarkan ke auth-context triggers dan aksi callable penting. Tetap perlu uji staging bahwa `authId` tersedia pada trigger untuk semua jenis write dan instrumentasi tambahan untuk callable mutasi lama yang belum mencatat event eksplisit.
 - Komponen tabel cursor/CSV tersedia untuk koleksi Firestore yang kelak dimigrasikan; audit log sudah memakai cursor callable dan ekspor CSV per halaman. Pencarian bebas lintas seluruh koleksi dan ekspor Excel belum dibuat.
 - Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan memakai agregasi server untuk transaksi, omzet, margin netto, gagal, penarikan, keluhan, KYC, promo/banner, pesanan Belanjaku, dan saldo Digiflazz; angka tetap perlu dicocokkan dengan skema produksi.
-- Finance, CS, marketing, dan ops mendapat menu sesuai role. Untuk menghindari akses langsung yang terlalu luas di Firestore Rules lama, modul non-super masih placeholder kecuali Ringkasan dan Manajemen Kurir (server-callable). Belanjaku dan konsol Firestore lama tetap khusus Super Admin sampai layar role-scoped dipindah ke callable API.
+- Finance, CS, marketing, dan ops mendapat menu sesuai role. Karena Rules branch ini hanya memberi akses langsung kepada Super Admin+MFA, modul non-super masih placeholder kecuali Ringkasan dan Manajemen Kurir (server-callable). Belanjaku dan konsol Firestore lama tetap khusus Super Admin sampai layar role-scoped dipindah ke callable API.
 - Belanjaku muncul sebagai grup shell untuk Super Admin. Ops mendapat daftar kandidat dan manajemen kurir melalui callable tersanitasi; layar pesanan Belanjaku role ops belum dimigrasikan.
-- Maker-checker untuk penyesuaian saldo/refund di atas ambang belum diaktifkan. Ambang rupiah harus disepakati sebelum mengubah perilaku fungsi saldo; jangan menebak nominal kebijakan.\n- Firestore Rules branch F3 mensyaratkan custom claim Super Admin + MFA; belum dideploy. Cloud Functions baru belum dideploy ke Firebase. Uji Emulator/staging wajib sebelum deploy fungsi, terutama audit auth-context, role claim, dan alur transaksi pengguna.
+- Maker-checker untuk penyesuaian saldo/refund di atas ambang belum diaktifkan. Ambang rupiah harus disepakati sebelum mengubah perilaku fungsi saldo; jangan menebak nominal kebijakan.
+- Firestore Rules branch F3 mensyaratkan custom claim Super Admin + MFA; belum dideploy. Cloud Functions baru belum dideploy ke Firebase. Uji Emulator/staging wajib sebelum deploy fungsi, terutama audit auth-context, role claim, dan alur transaksi pengguna.
 
 ## Checklist sebelum merge/rilis
 
