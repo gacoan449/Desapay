@@ -69,7 +69,7 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 - Shell responsif dengan sidebar bergrup, topbar, breadcrumb, pencarian menu, profil, dan timeout idle 30 menit.
 - Login email/password, pendaftaran faktor SMS pertama kali, challenge MFA SMS untuk Super Admin, pemeriksaan custom claim, dan logout otomatis setelah 30 menit tanpa aktivitas.
 - Tabel generik `AdminCursorTable`: query per halaman (default 25), cursor next/previous, sorting, filter exact-match, dan ekspor CSV halaman aktif.
-- Audit log dibaca dari `audit_logs`; browser tidak boleh menulis langsung. Event server-side yang sudah tercatat: perubahan role, penyesuaian saldo, review penarikan/refund, perubahan status pesanan Belanjaku, penugasan kurir, perubahan role kurir, dan toggle rilis Belanjaku.
+- Audit log dibaca melalui callable Super Admin dengan cursor pagination; browser tidak membaca koleksi `audit_logs` langsung. Event server-side yang sudah tercatat: perubahan role, penyesuaian saldo, review penarikan/refund, perubahan status pesanan Belanjaku, penugasan kurir, perubahan role kurir, dan toggle rilis Belanjaku.
 - Cloud Function `adminSetRole` mencatat perubahan role (PENDING/SUCCESS/FAILED/MANUAL_REVIEW), mengatur custom claims, dan mencoba rollback claims jika update profil gagal.
 - Pengecekan role callable untuk finance pada harga/modal/penyesuaian saldo/penarikan serta ops untuk alur Belanjaku.
 
@@ -77,7 +77,7 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 
 - UI mendukung pendaftaran dan challenge MFA SMS; faktor TOTP belum didukung. Aktifkan MFA SMS dan enforcement wajib di Firebase Authentication, lalu uji end-to-end sebelum produksi. Gate memeriksa bukti faktor kedua di ID token.
 - Audit log menangkap direct writes admin pada koleksi yang didaftarkan ke auth-context triggers dan aksi callable penting. Tetap perlu uji staging bahwa `authId` tersedia pada trigger untuk semua jenis write dan instrumentasi tambahan untuk callable mutasi lama yang belum mencatat event eksplisit.
-- Tabel cursor/CSV sudah tersedia dan dipakai Audit Log serta antrean keluhan; filter exact-match, sorting, cursor paging, dan ekspor CSV per halaman. Pencarian bebas lintas seluruh koleksi dan ekspor Excel belum dibuat.
+- Komponen tabel cursor/CSV tersedia untuk koleksi Firestore yang kelak dimigrasikan; audit log sudah memakai cursor callable dan ekspor CSV per halaman. Pencarian bebas lintas seluruh koleksi dan ekspor Excel belum dibuat.
 - Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan baru memakai agregasi hitungan, belum omzet, margin, saldo modal Digiflazz, dan metrik penarikan/keluhan lengkap.
 - Finance, CS, marketing, dan ops mendapat menu sesuai role. Untuk menghindari akses langsung yang terlalu luas di Firestore Rules lama, modul non-super masih placeholder kecuali Ringkasan dan Manajemen Kurir (server-callable). Belanjaku dan konsol Firestore lama tetap khusus Super Admin sampai layar role-scoped dipindah ke callable API.
 - Belanjaku sudah muncul sebagai grup shell; uji seluruh operasi dengan role `ops` di staging. Manajemen kurir tetap tersedia pada konsol Super Admin lama karena daftar kandidat kurir belum dipindahkan ke endpoint tersanitasi untuk role ops.
