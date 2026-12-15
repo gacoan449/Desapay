@@ -74,7 +74,7 @@ class AdminAuthGate extends StatelessWidget {
     final secondFactor = firebaseClaims is Map
         ? firebaseClaims['sign_in_second_factor']
         : null;
-    final mfaVerified = secondFactor is String && secondFactor.isNotEmpty;
+    final mfaVerified = secondFactor == 'totp';
     if (!AdminRole.all.contains(role)) {
       return const _AdminIdentity.denied(
         'Akun ini belum memiliki custom claim adminRole yang sah.',
