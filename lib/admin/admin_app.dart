@@ -157,16 +157,97 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
         password: _password.text,
       );
       await credential.user?.getIdToken(true);
-    } on FirebaseAuthException catch (error) {
-      setState(() {
-        _error = error.code == 'multi-factor-auth-required'
-            ? 'Firebase meminta faktor kedua. Selesaikan konfigurasi MFA untuk akun admin sebelum login.'
-            : 'Login gagal. Periksa email, kata sandi, dan status akun.';
-      });
+    } on FirebaseAuthMultiFactorException catch (error) {
+      try {
+        await _resolvePhoneMfa(error.resolver);
+      } catch (mfaError) {
+        setState(() => _error = mfaError.toString());
+      }
+    } on FirebaseAuthException {
+      setState(() => _error = 'Login gagal. Periksa email, kata sandi, dan status akun.');
     } catch (_) {
       setState(() => _error = 'Login admin gagal. Silakan coba kembali.');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _resolvePhoneMfa(MultiFactorResolver resolver) async {
+    final phoneHints = resolver.hints.whereType<PhoneMultiFactorInfo>().toList();
+    if (phoneHints.isEmpty) {
+      throw StateError('Akun Super Admin harus memiliki faktor MFA SMS. Daftarkan nomor pemulihan pada Firebase Authentication.');
+    }
+
+    final completer = Completer<void>();
+    await FirebaseAuth.instance.verifyPhoneNumber(
+      multiFactorSession: resolver.session,
+      multiFactorInfo: phoneHints.first,
+      verificationCompleted: (credential) async {
+        if (completer.isCompleted) return;
+        try {
+          await resolver.resolveSignIn(PhoneMultiFactorGenerator.getAssertion(credential));
+          completer.complete();
+        } catch (error) {
+          if (!completer.isCompleted) completer.completeError(error);
+        }
+      },
+      verificationFailed: (error) {
+        if (!completer.isCompleted) completer.completeError(error);
+      },
+      codeSent: (verificationId, resendToken) async {
+        if (completer.isCompleted) return;
+        try {
+          final code = await _promptSmsCode();
+          if (code == null || code.trim().isEmpty) {
+            throw StateError('Verifikasi dua langkah dibatalkan.');
+          }
+          final credential = PhoneAuthProvider.credential(
+            verificationId: verificationId,
+            smsCode: code.trim(),
+          );
+          await resolver.resolveSignIn(PhoneMultiFactorGenerator.getAssertion(credential));
+          if (!completer.isCompleted) completer.complete();
+        } catch (error) {
+          if (!completer.isCompleted) completer.completeError(error);
+        }
+      },
+      codeAutoRetrievalTimeout: (_) {},
+    );
+    await completer.future.timeout(const Duration(minutes: 3));
+  }
+
+  Future<String?> _promptSmsCode() async {
+    final controller = TextEditingController();
+    try {
+      return await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Verifikasi dua langkah'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            maxLength: 8,
+            decoration: const InputDecoration(
+              labelText: 'Kode SMS',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, controller.text),
+              child: const Text('Verifikasi'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
     }
   }
 
