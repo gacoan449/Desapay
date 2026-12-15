@@ -406,8 +406,7 @@ async function checkAdmin(
     if (token.adminRole !== role) return false;
     if (role === "super_admin") {
       const firebaseClaims = token.firebase || {};
-      if (typeof firebaseClaims.sign_in_second_factor !== "string" ||
-          !firebaseClaims.sign_in_second_factor) return false;
+      if (firebaseClaims.sign_in_second_factor !== "totp") return false;
     }
     return true;
   } catch (error) {
