@@ -20,7 +20,7 @@ Status pada branch `feature/f3-admin-shell`: **fondasi portal web, autentikasi b
 | `marketing` | Promo, pengumuman, tema, layout, menu, banner |
 | `ops` | Device dan seluruh area Belanjaku |
 
-UI menyembunyikan menu di luar role. Firestore Rules memakai custom claim `adminRole`; callable admin di `functions/index.js` memeriksa custom claim dari Firebase Auth, bukan hanya field `users.role`. Aksi pengubahan role memakai `adminSetRole` dan hanya Super Admin dengan MFA.
+UI menyembunyikan menu di luar role. Callable admin memeriksa custom claim dari Firebase Auth, bukan hanya field `users.role`. Aksi pengubahan role memakai `adminSetRole` dan hanya Super Admin dengan MFA. **Firestore Rules production sengaja tidak diubah pada F3** karena merupakan area terlindungi di roadmap. Hanya Super Admin yang tetap memiliki profil `role=admin` untuk konsol Firestore lama; role finance/CS/marketing/ops disimpan sebagai role masing-masing sehingga tidak memperoleh akses luas dari rule lama. Modul non-super harus dimigrasikan ke endpoint server sebelum diaktifkan.
 
 ## Bootstrap admin pertama
 
@@ -79,9 +79,9 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 - Audit log menangkap direct writes admin pada koleksi yang didaftarkan ke auth-context triggers dan aksi callable penting. Tetap perlu uji staging bahwa `authId` tersedia pada trigger untuk semua jenis write dan instrumentasi tambahan untuk callable mutasi lama yang belum mencatat event eksplisit.
 - Tabel cursor/CSV sudah tersedia dan dipakai Audit Log serta antrean keluhan; filter exact-match, sorting, cursor paging, dan ekspor CSV per halaman. Pencarian bebas lintas seluruh koleksi dan ekspor Excel belum dibuat.
 - Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan baru memakai agregasi hitungan, belum omzet, margin, saldo modal Digiflazz, dan metrik penarikan/keluhan lengkap.
-- Finance, CS, marketing, dan ops sudah mendapat menu sesuai role; produk/transaksi/pengguna/mutasi/penarikan, KYC/keluhan, pengumuman, device, dan Belanjaku memakai layar yang ada. Builder tampilan beranda masih placeholder. Jangan memberi role non-super-admin akses ke konsol lama yang masih memiliki menu lintas fungsi.
+- Finance, CS, marketing, dan ops mendapat menu sesuai role. Untuk menghindari akses langsung yang terlalu luas di Firestore Rules lama, modul non-super masih placeholder kecuali Ringkasan dan Manajemen Kurir (server-callable). Belanjaku dan konsol Firestore lama tetap khusus Super Admin sampai layar role-scoped dipindah ke callable API.
 - Belanjaku sudah muncul sebagai grup shell; uji seluruh operasi dengan role `ops` di staging. Manajemen kurir tetap tersedia pada konsol Super Admin lama karena daftar kandidat kurir belum dipindahkan ke endpoint tersanitasi untuk role ops.
-- Maker-checker untuk penyesuaian saldo/refund di atas ambang belum diaktifkan. Ambang rupiah harus disepakati sebelum mengubah perilaku fungsi saldo; jangan menebak nominal kebijakan.\n- Rules dan Cloud Functions baru belum dideploy ke Firebase. Uji Emulator wajib sebelum publish, terutama alur transaksi pengguna, pembacaan data admin, dan larangan akses silang role.
+- Maker-checker untuk penyesuaian saldo/refund di atas ambang belum diaktifkan. Ambang rupiah harus disepakati sebelum mengubah perilaku fungsi saldo; jangan menebak nominal kebijakan.\n- Firestore Rules tidak diubah. Cloud Functions baru belum dideploy ke Firebase. Uji Emulator/staging wajib sebelum deploy fungsi, terutama audit auth-context, role claim, dan alur transaksi pengguna.
 
 ## Checklist sebelum merge/rilis
 
