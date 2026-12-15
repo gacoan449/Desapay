@@ -4,18 +4,12 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
-    function hasAdminRole(roles) {
-      return signedIn()
-        && request.auth.token.adminRole is string
-        && roles.hasAny([request.auth.token.adminRole]);
-    }
-    function isSuperAdmin() { return hasAdminRole(["super_admin"]); }
     function isAdmin() {
-      return hasAdminRole(["super_admin", "finance", "cs", "marketing", "ops"]);
+      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin";
     }
 
     match /users/{uid} {
-      allow read: if isOwner(uid) || hasAdminRole(["super_admin", "finance", "cs"]);
+      allow read: if isOwner(uid) || isAdmin();
       allow create: if isOwner(uid)
         && request.resource.data.keys().hasOnly([
           "uid", "nama", "name", "displayName", "email", "phone",
@@ -34,7 +28,7 @@ service cloud.firestore {
         && request.resource.data.fotoSelfie == ""
         && request.resource.data.ktpUrl == ""
         && request.resource.data.selfieUrl == "";
-      allow update: if ((isSuperAdmin() || hasAdminRole(["cs"]))
+      allow update: if (isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           "nama", "name", "displayName", "email", "phone", "fotoProfil",
           "fotoKtp", "fotoSelfie", "photoUrl", "ktpUrl", "selfieUrl",
@@ -60,7 +54,7 @@ service cloud.firestore {
             && request.resource.data.fotoKtp.size() > 0
             && request.resource.data.fotoSelfie is string
             && request.resource.data.fotoSelfie.size() > 0)));
-      allow delete: if isSuperAdmin();
+      allow delete: if isAdmin();
     }
 
     match /keluhan_pelanggan/{ticketId} {
@@ -73,12 +67,12 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           "uid", "namaUser", "phoneUser", "pesan", "status", "waktuMasuk"
         ]);
-      allow read: if hasAdminRole(["super_admin", "cs"]) || (signedIn() && resource.data.uid == request.auth.uid);
-      allow update, delete: if hasAdminRole(["super_admin", "cs"]);
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow update, delete: if isAdmin();
     }
 
     match /transaction_requests/{requestId} {
-      allow read: if hasAdminRole(["super_admin", "finance", "cs"]) || (signedIn() && resource.data.uid == request.auth.uid);
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == "WAITING" && request.resource.data.pinAuthorizationId is string && request.resource.data.pinAuthorizationId.size() == 64 && ((request.resource.data.buyer_sku_code is string && request.resource.data.buyer_sku_code.size() > 0) || (request.resource.data.sku is string && request.resource.data.sku.size() > 0)) && request.resource.data.customerNo is string && request.resource.data.customerNo.size() > 0 && request.resource.data.keys().hasOnly(["requestId", "transactionId", "uid", "type", "sku", "buyer_sku_code", "productName", "category", "brand", "customerNo", "customer_no", "operator", "amount", "sellingPrice", "cost", "margin", "paymentMethod", "status", "isTest", "testMode", "digiflazzSent", "source", "categoryScreen", "pinAuthorizationId", "createdAt", "updatedAt"]);
       allow update, delete: if false;
     }
@@ -86,38 +80,38 @@ service cloud.firestore {
     match /user_security/{uid} { allow read, write: if false; }
     match /pin_authorizations/{authorizationId} { allow read, write: if false; }
 
-    match /withdrawal_requests/{requestId} { allow read: if hasAdminRole(["super_admin", "finance", "cs"]) || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
-    match /balance_ledger/{ledgerId} { allow read: if hasAdminRole(["super_admin", "finance", "cs"]) || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
-    match /mutasi_saldo/{mutasiId} { allow read: if hasAdminRole(["super_admin", "finance", "cs"]) || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
-    match /topup_transactions/{transactionId} { allow read: if hasAdminRole(["super_admin", "finance", "cs"]) || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
-    match /transactions/{transactionId} { allow read: if hasAdminRole(["super_admin", "finance", "cs"]) || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
-    match /notifications/{notificationId} { allow read: if hasAdminRole(["super_admin", "cs"]) || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
-    match /notifikasi/{notificationId} { allow read: if hasAdminRole(["super_admin", "cs"]) || (signedIn() && (resource.data.uid == request.auth.uid || resource.data.uid == "global")); allow create, update, delete: if false; }
-    match /products/{productId} { allow read: if signedIn(); allow create, update, delete: if hasAdminRole(["super_admin", "finance"]); }
-    match /kyc/{uid} { allow read: if isOwner(uid) || hasAdminRole(["super_admin", "cs"]); allow create, update, delete: if false; }
-    match /promos/{promoId} { allow read: if signedIn(); allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]); }
-    match /settings/{settingId} { allow read: if signedIn(); allow create, update, delete: if isSuperAdmin(); }
-    match /devices/{deviceId} { allow read: if hasAdminRole(["super_admin", "ops"]); allow create, update, delete: if hasAdminRole(["super_admin", "ops"]); }
-    match /bank_mutations/{mutationId} { allow read: if hasAdminRole(["super_admin", "finance"]); allow create, update, delete: if hasAdminRole(["super_admin", "finance"]); }
-    match /announcements/{announcementId} { allow read: if signedIn(); allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]); }
+    match /withdrawal_requests/{requestId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /balance_ledger/{ledgerId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /mutasi_saldo/{mutasiId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /topup_transactions/{transactionId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /transactions/{transactionId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /notifications/{notificationId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /notifikasi/{notificationId} { allow read: if isAdmin() || (signedIn() && (resource.data.uid == request.auth.uid || resource.data.uid == "global")); allow create, update, delete: if false; }
+    match /products/{productId} { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }
+    match /kyc/{uid} { allow read: if isOwner(uid) || isAdmin(); allow create, update, delete: if false; }
+    match /promos/{promoId} { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }
+    match /settings/{settingId} { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }
+    match /devices/{deviceId} { allow read: if isAdmin(); allow create, update, delete: if isAdmin(); }
+    match /bank_mutations/{mutationId} { allow read: if isAdmin(); allow create, update, delete: if isAdmin(); }
+    match /announcements/{announcementId} { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }
     // Belanjaku: katalog produk fisik terpisah dari produk PPOB.
     match /belanjaku_products/{productId} {
       allow read: if signedIn();
-      allow create, update, delete: if hasAdminRole(["super_admin", "ops"]);
+      allow create, update, delete: if isAdmin();
     }
 
     match /belanjaku_delivery_areas/{areaId} {
       allow read: if signedIn();
-      allow create, update, delete: if hasAdminRole(["super_admin", "ops"]);
+      allow create, update, delete: if isAdmin();
     }
 
     match /belanjaku_vouchers/{voucherCode} {
       allow read: if signedIn();
-      allow create, update, delete: if hasAdminRole(["super_admin", "ops"]);
+      allow create, update, delete: if isAdmin();
     }
 
     match /belanjaku_product_interests/{interestId} {
-      allow read: if hasAdminRole(["super_admin", "ops"]) || (signedIn() && resource.data.uid == request.auth.uid);
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.productId is string
@@ -133,43 +127,38 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           "uid", "productId", "productName", "areaId", "areaName", "createdAt"
         ]);
-      allow delete: if hasAdminRole(["super_admin", "ops"]);
+      allow delete: if isAdmin();
     }
 
     match /belanjaku_orders/{orderId} {
-      allow read: if hasAdminRole(["super_admin", "ops", "cs"]) || (signedIn() && (resource.data.uid == request.auth.uid || resource.data.courierUid == request.auth.uid));
+      allow read: if isAdmin() || (signedIn() && (resource.data.uid == request.auth.uid || resource.data.courierUid == request.auth.uid));
       // Writes remain server-only; state changes go through callable functions.
       allow create, update, delete: if false;
     }
 
     match /belanjaku_analytics/{summaryId} {
-      allow read: if hasAdminRole(["super_admin", "ops"]);
+      allow read: if isAdmin();
       allow create, update, delete: if false;
     }
 
     // Tema live: semua pengguna login boleh membaca; hanya admin dapat mengelola.
     match /app_config/theme {
       allow read: if signedIn();
-      allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]);
+      allow create, update, delete: if isAdmin();
     }
 
     // Konfigurasi beranda modular: user login hanya membaca; admin mengelola.
     match /app_config/home_layout {
       allow read: if signedIn();
-      allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]);
+      allow create, update, delete: if isAdmin();
     }
     match /home_menus/{menuId} {
       allow read: if signedIn();
-      allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]);
+      allow create, update, delete: if isAdmin();
     }
     match /banners/{bannerId} {
       allow read: if signedIn();
-      allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]);
-    }
-
-    match /audit_logs/{logId} {
-      allow read: if isSuperAdmin();
-      allow create, update, delete: if false;
+      allow create, update, delete: if isAdmin();
     }
 
     match /{document=**} { allow read, write: if false; }
