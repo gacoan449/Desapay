@@ -68,7 +68,7 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 ## Fitur yang sudah dibuat
 
 - Shell responsif dengan sidebar bergrup, topbar, breadcrumb, pencarian menu, profil, dan timeout idle 30 menit.
-- Login email/password, pendaftaran faktor SMS pertama kali, challenge MFA SMS untuk Super Admin, pemeriksaan custom claim, dan logout otomatis setelah 30 menit tanpa aktivitas.
+- Login email/password, pendaftaran faktor TOTP pertama kali, challenge Authenticator TOTP untuk Super Admin, pemeriksaan custom claim, dan logout otomatis setelah 30 menit tanpa aktivitas.
 - Tabel generik `AdminCursorTable`: query per halaman (default 25), cursor next/previous, sorting, filter exact-match, dan ekspor CSV halaman aktif.
 - Audit log dibaca melalui callable Super Admin dengan cursor pagination; browser tidak membaca koleksi `audit_logs` langsung. Event server-side yang sudah tercatat: perubahan role, penyesuaian saldo, review penarikan/refund, perubahan status pesanan Belanjaku, penugasan kurir, perubahan role kurir, dan toggle rilis Belanjaku.
 - Cloud Function `adminSetRole` mencatat perubahan role (PENDING/SUCCESS/FAILED/MANUAL_REVIEW), mengatur custom claims, dan mencoba rollback claims jika update profil gagal.
