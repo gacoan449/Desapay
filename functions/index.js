@@ -392,25 +392,28 @@ async function edpoinRequest(
 |--------------------------------------------------------------------------
 */
 
-async function checkAdmin(uid) {
-  if (!uid) {
+async function checkAdmin(
+  uid,
+  allowedRoles = ["super_admin", "finance", "cs", "marketing", "ops"],
+  token = null
+) {
+  if (!uid || !token) return false;
+
+  try {
+    const authUser = await admin.auth().getUser(uid);
+    const role = authUser.customClaims && authUser.customClaims.adminRole;
+    if (typeof role !== "string" || !allowedRoles.includes(role)) return false;
+    if (token.adminRole !== role) return false;
+    if (role === "super_admin") {
+      const firebaseClaims = token.firebase || {};
+      if (typeof firebaseClaims.sign_in_second_factor !== "string" ||
+          !firebaseClaims.sign_in_second_factor) return false;
+    }
+    return true;
+  } catch (error) {
+    logger.warn("Admin custom claim verification failed", {uid, code: error.code || "unknown"});
     return false;
   }
-
-  const snap =
-    await db
-      .collection("users")
-      .doc(uid)
-      .get();
-
-  if (!snap.exists) {
-    return false;
-  }
-
-  const data =
-    snap.data() || {};
-
-  return data.role === "admin";
 }
 
 /*
