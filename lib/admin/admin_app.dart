@@ -6,7 +6,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../screens/admin/admin_main_dashboard_screen.dart';
-import '../screens/admin/courier_management_screen.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
 import 'widgets/admin_cursor_table.dart';
 
@@ -289,7 +288,6 @@ class _AdminShellState extends State<AdminShell> {
       items.add(const _AdminNavItem('Pengumuman / Promo', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'announcements'));
       items.add(const _AdminNavItem('Tampilan Beranda', Icons.dashboard_customize, 'Marketing', {AdminRole.marketing}, 'marketing'));
     } else if (role == AdminRole.ops) {
-      items.add(const _AdminNavItem('Manajemen Kurir', Icons.delivery_dining, 'Operasional', {AdminRole.ops}, 'couriers'));
       items.add(const _AdminNavItem('Device Management', Icons.devices, 'Operasional', {AdminRole.ops}, 'devices'));
       items.add(const _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.ops}, 'belanjaku'));
     }
@@ -470,7 +468,6 @@ class _AdminShellState extends State<AdminShell> {
       'bank' => const AdminDashboardScreen(initialMenu: 6, embedded: true),
       'announcements' => const AdminDashboardScreen(initialMenu: 7, embedded: true),
       'withdrawals' => const AdminDashboardScreen(initialMenu: 8, embedded: true),
-      'couriers' => const CourierManagementScreen(),
       'complaints' => const AdminComplaintsPage(),
       _ => AdminModulePendingPage(title: item.label, role: widget.role),
     };
