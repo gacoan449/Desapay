@@ -92,7 +92,7 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
     }
     final bytes = Uint8List.fromList(utf8.encode('\uFEFF${lines.join('\r\n')}'));
     try {
-      await FilePicker.platform.saveFile(
+      await FilePicker.saveFile(
         dialogTitle: 'Ekspor halaman data',
         fileName: '${widget.title.toLowerCase().replaceAll(' ', '_')}_halaman.csv',
         type: FileType.custom,
