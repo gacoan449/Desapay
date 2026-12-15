@@ -108,7 +108,7 @@ jobs:
             --dart-define=FIREBASE_AUTH_DOMAIN="${{ secrets.FIREBASE_AUTH_DOMAIN }}" \
             --dart-define=FIREBASE_SENDER_ID="${{ secrets.FIREBASE_SENDER_ID }}" \
             --dart-define=FIREBASE_PROJECT_ID="${{ secrets.FIREBASE_PROJECT_ID }}" \
-            --dart-define=FIREBASE_STORAGE_BUCKET="${{ secrets.STORAGE_BUCKET }}"
+            --dart-define=FIREBASE_STORAGE_BUCKET="${{ secrets.STORAGE_BUCKET }}" \\\n            --dart-define=DESAPAY_ALLOWED_LINK_HOSTS="${{ secrets.DESAPAY_ALLOWED_LINK_HOSTS }}"
       - name: Upload Admin Web Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -126,7 +126,7 @@ jobs:
             --dart-define=FIREBASE_STORAGE_BUCKET="${{ secrets.STORAGE_BUCKET }}" \
             --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}" \
-            --dart-define=ADMIN_WEB_URL="${{ secrets.ADMIN_WEB_URL }}"
+            --dart-define=ADMIN_WEB_URL="${{ secrets.ADMIN_WEB_URL }}" \\\n            --dart-define=DESAPAY_ALLOWED_LINK_HOSTS="${{ secrets.DESAPAY_ALLOWED_LINK_HOSTS }}"
       - name: Check APK
         run: |
           ls -lh build/app/outputs/flutter-apk/
