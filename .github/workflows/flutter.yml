@@ -33,6 +33,8 @@ jobs:
           test -f pubspec.yaml
           test -d lib
           test -f lib/main.dart
+          test -f lib/main_admin.dart
+          test -f web/index.html
           test -d functions
           test -f functions/index.js
           test -f functions/bootstrap.js
@@ -80,6 +82,8 @@ jobs:
         working-directory: functions
         run: |
           node --check index.js
+          node --check adminFunctions.js
+          node --check scripts/bootstrap-super-admin.js
           node --check bootstrap.js
           node --check transactionFlow.js
           node --check pinFunctions.js
@@ -88,6 +92,22 @@ jobs:
         run: flutter test
       - name: Analyze Flutter
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Build Admin Web
+        run: |
+          flutter build web --release -t lib/main_admin.dart \
+            --dart-define=FIREBASE_WEB_API_KEY="${{ secrets.FIREBASE_WEB_API_KEY }}" \
+            --dart-define=FIREBASE_WEB_APP_ID="${{ secrets.FIREBASE_WEB_APP_ID }}" \
+            --dart-define=FIREBASE_AUTH_DOMAIN="${{ secrets.FIREBASE_AUTH_DOMAIN }}" \
+            --dart-define=FIREBASE_SENDER_ID="${{ secrets.FIREBASE_SENDER_ID }}" \
+            --dart-define=FIREBASE_PROJECT_ID="${{ secrets.FIREBASE_PROJECT_ID }}" \
+            --dart-define=FIREBASE_STORAGE_BUCKET="${{ secrets.STORAGE_BUCKET }}"
+      - name: Upload Admin Web Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desapay-admin-web
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 14
       - name: Build APK Release
         run: |
           flutter build apk --release --no-tree-shake-icons \
@@ -97,7 +117,8 @@ jobs:
             --dart-define=FIREBASE_PROJECT_ID="${{ secrets.FIREBASE_PROJECT_ID }}" \
             --dart-define=FIREBASE_STORAGE_BUCKET="${{ secrets.STORAGE_BUCKET }}" \
             --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}"
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}" \\
+            --dart-define=ADMIN_WEB_URL="${{ secrets.ADMIN_WEB_URL }}"
       - name: Check APK
         run: |
           ls -lh build/app/outputs/flutter-apk/
