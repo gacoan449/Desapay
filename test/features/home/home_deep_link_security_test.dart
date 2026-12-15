@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../../lib/features/home/navigation/home_deep_link.dart';
+import '../../../lib/features/home/navigation/home_deep_link.dart';
 
 void main() {
   group('isAllowedExternalHomeLink', () {
