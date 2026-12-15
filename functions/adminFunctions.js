@@ -209,7 +209,10 @@ async function auditAdminFirestoreWrite(event) {
   const resourcePath = (change.after && change.after.ref.path) ||
     (change.before && change.before.ref.path) || event.document || "unknown";
 
-  await db.collection("audit_logs").add({
+  const auditRef = event.id
+    ? db.collection("audit_logs").doc(event.id)
+    : db.collection("audit_logs").doc();
+  await auditRef.set({
     action: "ADMIN_FIRESTORE_WRITE",
     actorUid,
     actorRole,
