@@ -76,12 +76,12 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 ## Batas yang belum selesai
 
 - UI mendukung pendaftaran dan challenge MFA SMS; faktor TOTP belum didukung. Aktifkan MFA SMS dan enforcement wajib di Firebase Authentication, lalu uji end-to-end sebelum produksi. Gate memeriksa bukti faktor kedua di ID token.
-- Audit log belum otomatis mencakup **setiap** aksi tulis dari seluruh modul lama. Aksi inti saldo, penarikan, role, dan Belanjaku sudah dicatat server-side; perubahan langsung pada produk, pengumuman, tema, menu, banner, dan beberapa konfigurasi masih perlu instrumentasi server-side sebelum F3-7 dinyatakan selesai.
-- Tabel cursor/CSV sudah tersedia dan dipakai Audit Log serta antrean keluhan; filter exact-match, sorting, cursor paging, dan ekspor CSV per halaman.
+- Audit log menangkap direct writes admin pada koleksi yang didaftarkan ke auth-context triggers dan aksi callable penting. Tetap perlu uji staging bahwa `authId` tersedia pada trigger untuk semua jenis write dan instrumentasi tambahan untuk callable mutasi lama yang belum mencatat event eksplisit.
+- Tabel cursor/CSV sudah tersedia dan dipakai Audit Log serta antrean keluhan; filter exact-match, sorting, cursor paging, dan ekspor CSV per halaman. Pencarian bebas lintas seluruh koleksi dan ekspor Excel belum dibuat.
 - Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan baru memakai agregasi hitungan, belum omzet, margin, saldo modal Digiflazz, dan metrik penarikan/keluhan lengkap.
 - Finance, CS, marketing, dan ops sudah mendapat menu sesuai role; produk/transaksi/pengguna/mutasi/penarikan, KYC/keluhan, pengumuman, device, dan Belanjaku memakai layar yang ada. Builder tampilan beranda masih placeholder. Jangan memberi role non-super-admin akses ke konsol lama yang masih memiliki menu lintas fungsi.
 - Belanjaku sudah muncul sebagai grup shell; uji seluruh operasi dengan role `ops` di staging. Manajemen kurir tetap tersedia pada konsol Super Admin lama karena daftar kandidat kurir belum dipindahkan ke endpoint tersanitasi untuk role ops.
-- Rules dan Cloud Functions baru belum dideploy ke Firebase. Uji Emulator wajib sebelum publish, terutama alur transaksi pengguna, pembacaan data admin, dan larangan akses silang role.
+- Maker-checker untuk penyesuaian saldo/refund di atas ambang belum diaktifkan. Ambang rupiah harus disepakati sebelum mengubah perilaku fungsi saldo; jangan menebak nominal kebijakan.\n- Rules dan Cloud Functions baru belum dideploy ke Firebase. Uji Emulator wajib sebelum publish, terutama alur transaksi pengguna, pembacaan data admin, dan larangan akses silang role.
 
 ## Checklist sebelum merge/rilis
 
