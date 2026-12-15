@@ -245,7 +245,7 @@ const auditedAdminPaths = [
 auditedAdminPaths.forEach((documentPath, index) => {
   exports[`auditAdminFirestoreWrite${index + 1}`] =
     onDocumentWrittenWithAuthContext(
-      {document: documentPath, region: "asia-southeast2"},
+      {document: documentPath, region: "asia-southeast2", retry: true},
       auditAdminFirestoreWrite,
     );
 });
