@@ -10,6 +10,7 @@ const {
   assertFails,
 } = require("@firebase/rules-unit-testing");
 const {doc, setDoc, updateDoc, getDoc} = require("firebase/firestore");
+const {ref, uploadBytes} = require("firebase/storage");
 
 const projectId = "demo-desapay-rules";
 let env;
@@ -22,6 +23,7 @@ test.before(async () => {
   env = await initializeTestEnvironment({
     projectId,
     firestore: {rules},
+    storage: {rules: fs.readFileSync(path.join(__dirname, "../../storage.rules"), "utf8")},
   });
 });
 
@@ -80,4 +82,33 @@ test("Super Admin cannot directly change user balance or role", async () => {
 test("ordinary signed-in user cannot read admin-only bank mutations", async () => {
   const user = env.authenticatedContext("ordinary-user", {role: "user"});
   await assertFails(getDoc(doc(user.firestore(), "bank_mutations/private")));
+});
+
+test("legacy role-only admin cannot upload Belanjaku product images", async () => {
+  const legacy = env.authenticatedContext("legacy-storage-admin", {role: "admin"});
+  const file = ref(legacy.storage(), "belanjaku/products/p1/blocked.png");
+  await assert.rejects(uploadBytes(file, new Uint8Array([1, 2, 3]), {
+    contentType: "image/png",
+  }));
+});
+
+test("Super Admin without MFA cannot upload Belanjaku product images", async () => {
+  const noMfa = env.authenticatedContext("storage-admin-no-mfa", {
+    adminRole: "super_admin",
+  });
+  const file = ref(noMfa.storage(), "belanjaku/products/p1/no-mfa.png");
+  await assert.rejects(uploadBytes(file, new Uint8Array([1, 2, 3]), {
+    contentType: "image/png",
+  }));
+});
+
+test("Super Admin with MFA can upload valid Belanjaku product images", async () => {
+  const admin = env.authenticatedContext("storage-admin-mfa", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "phone"},
+  });
+  const file = ref(admin.storage(), "belanjaku/products/p1/allowed.png");
+  await assertSucceeds(uploadBytes(file, new Uint8Array([1, 2, 3]), {
+    contentType: "image/png",
+  }));
 });
