@@ -77,9 +77,7 @@ class AdminAuthGate extends StatelessWidget {
       );
     }
     if (role == AdminRole.superAdmin && !mfaVerified) {
-      return const _AdminIdentity.denied(
-        'Super Admin wajib masuk dengan verifikasi dua langkah (MFA). Aktifkan MFA pada Firebase Authentication.',
-      );
+      return _AdminIdentity.mfaRequired(role);
     }
     return _AdminIdentity.allowed(role);
   }
@@ -102,6 +100,9 @@ class AdminAuthGate extends StatelessWidget {
               return const _LoadingPage();
             }
             final identity = identitySnapshot.data;
+            if (identity?.needsMfa == true) {
+              return AdminMfaEnrollmentPage(user: user);
+            }
             if (identity == null || !identity.allowed) {
               return _AccessDeniedPage(
                 message: identity?.message ?? 'Identitas admin tidak dapat diverifikasi.',
@@ -118,10 +119,196 @@ class AdminAuthGate extends StatelessWidget {
 
 class _AdminIdentity {
   final bool allowed;
+  final bool needsMfa;
   final String? role;
   final String? message;
-  const _AdminIdentity.allowed(this.role) : allowed = true, message = null;
-  const _AdminIdentity.denied(this.message) : allowed = false, role = null;
+  const _AdminIdentity.allowed(this.role) : allowed = true, needsMfa = false, message = null;
+  const _AdminIdentity.denied(this.message) : allowed = false, needsMfa = false, role = null;
+  const _AdminIdentity.mfaRequired(this.role) : allowed = false, needsMfa = true, message = null;
+}
+
+class AdminMfaEnrollmentPage extends StatefulWidget {
+  final User user;
+  const AdminMfaEnrollmentPage({super.key, required this.user});
+
+  @override
+  State<AdminMfaEnrollmentPage> createState() => _AdminMfaEnrollmentPageState();
+}
+
+class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
+  final _phone = TextEditingController();
+  bool _busy = false;
+  String? _error;
+  String? _success;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    super.dispose();
+  }
+
+  Future<String?> _askCode() async {
+    final controller = TextEditingController();
+    try {
+      return await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Kode verifikasi Super Admin'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            maxLength: 8,
+            decoration: const InputDecoration(
+              labelText: 'Kode SMS',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, controller.text),
+              child: const Text('Verifikasi'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  Future<void> _enroll() async {
+    final phone = _phone.text.trim();
+    if (!phone.startsWith('+') || phone.length < 9) {
+      setState(() => _error = 'Gunakan format internasional E.164, contoh +628xxxxxxxxxx.');
+      return;
+    }
+    setState(() { _busy = true; _error = null; _success = null; });
+    final completer = Completer<void>();
+
+    Future<void> finish(PhoneAuthCredential credential) async {
+      if (completer.isCompleted) return;
+      try {
+        await widget.user.multiFactor.enroll(
+          PhoneMultiFactorGenerator.getAssertion(credential),
+          displayName: 'DesaPay Admin SMS',
+        );
+        if (!completer.isCompleted) completer.complete();
+      } catch (error) {
+        if (!completer.isCompleted) completer.completeError(error);
+      }
+    }
+
+    try {
+      final session = await widget.user.multiFactor.getSession();
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        multiFactorSession: session,
+        phoneNumber: phone,
+        verificationCompleted: finish,
+        verificationFailed: (error) {
+          if (!completer.isCompleted) completer.completeError(error);
+        },
+        codeSent: (verificationId, resendToken) async {
+          if (completer.isCompleted) return;
+          try {
+            final code = await _askCode();
+            if (code == null || code.trim().isEmpty) {
+              throw StateError('Pendaftaran MFA dibatalkan.');
+            }
+            final credential = PhoneAuthProvider.credential(
+              verificationId: verificationId,
+              smsCode: code.trim(),
+            );
+            await finish(credential);
+          } catch (error) {
+            if (!completer.isCompleted) completer.completeError(error);
+          }
+        },
+        codeAutoRetrievalTimeout: (_) {},
+      );
+      await completer.future.timeout(const Duration(minutes: 3));
+      if (mounted) {
+        setState(() => _success = 'Faktor SMS berhasil didaftarkan. Keluar, lalu login kembali untuk menyelesaikan verifikasi dua langkah.');
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Pendaftaran MFA gagal: $error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final alreadyEnrolled = widget.user.multiFactor.enrolledFactors.isNotEmpty;
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(26),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Icon(Icons.phonelink_lock_rounded, size: 52, color: _brand),
+                    const SizedBox(height: 14),
+                    const Text('Aktifkan MFA Super Admin',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 10),
+                    Text(
+                      alreadyEnrolled
+                          ? 'Faktor kedua sudah terdaftar. Pastikan MFA SMS diaktifkan dan enforcement diwajibkan pada Firebase Authentication, lalu keluar dan login ulang.'
+                          : 'Daftarkan nomor pemulihan Super Admin. Kode SMS digunakan sebagai faktor kedua setelah kata sandi.',
+                      textAlign: TextAlign.center,
+                    ),
+                    if (!alreadyEnrolled) ...[
+                      const SizedBox(height: 20),
+                      TextField(
+                        controller: _phone,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Nomor telepon internasional',
+                          hintText: '+628xxxxxxxxxx',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: _busy ? null : _enroll,
+                        child: Text(_busy ? 'Mengirim kode...' : 'Kirim kode & daftarkan MFA'),
+                      ),
+                    ],
+                    if (_error != null) ...[
+                      const SizedBox(height: 14),
+                      Text(_error!, style: const TextStyle(color: Colors.red)),
+                    ],
+                    if (_success != null) ...[
+                      const SizedBox(height: 14),
+                      Text(_success!, style: const TextStyle(color: Colors.green)),
+                    ],
+                    const SizedBox(height: 14),
+                    OutlinedButton.icon(
+                      onPressed: () => FirebaseAuth.instance.signOut(),
+                      icon: const Icon(Icons.logout),
+                      label: const Text('Keluar'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class AdminLoginPage extends StatefulWidget {
