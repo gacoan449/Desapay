@@ -576,9 +576,13 @@ class _AdminShellState extends State<AdminShell> {
     } else if (role == AdminRole.cs) {
       items.add(const _AdminNavItem('Transaksi PPOB', Icons.receipt_long, 'Layanan', {AdminRole.cs}, 'transactions'));
       items.add(const _AdminNavItem('KYC', Icons.verified_user_outlined, 'Layanan', {AdminRole.cs}, 'kyc'));
+      items.add(const _AdminNavItem('Pengguna', Icons.people_outline, 'Layanan', {AdminRole.cs}, 'cs_users'));
       items.add(const _AdminNavItem('Keluhan', Icons.support_agent, 'Layanan', {AdminRole.cs}, 'complaints'));
     } else if (role == AdminRole.marketing) {
-      items.add(const _AdminNavItem('Pengumuman / Promo', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'announcements'));
+      items.add(const _AdminNavItem('Voucher & Promo', Icons.local_offer_outlined, 'Marketing', {AdminRole.marketing}, 'promos'));
+      items.add(const _AdminNavItem('Banner', Icons.image_outlined, 'Marketing', {AdminRole.marketing}, 'banners'));
+      items.add(const _AdminNavItem('Pengumuman', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'announcements'));
+      items.add(const _AdminNavItem('Menu Layanan', Icons.grid_view_rounded, 'Marketing', {AdminRole.marketing}, 'menus'));
       items.add(const _AdminNavItem('Tampilan Beranda', Icons.dashboard_customize, 'Marketing', {AdminRole.marketing}, 'marketing'));
     } else if (role == AdminRole.ops) {
       items.add(const _AdminNavItem('Manajemen Kurir', Icons.delivery_dining, 'Operasional', {AdminRole.ops}, 'couriers'));
@@ -758,10 +762,14 @@ class _AdminShellState extends State<AdminShell> {
       'transactions' => const AdminDashboardScreen(initialMenu: 2, embedded: true),
       'users' => const AdminDashboardScreen(initialMenu: 3, embedded: true),
       'kyc' => const AdminDashboardScreen(initialMenu: 4, embedded: true),
+      'cs_users' => const AdminCustomerUsersPage(),
       'devices' => const AdminDashboardScreen(initialMenu: 5, embedded: true),
       'couriers' => const AdminCourierManagementPage(),
       'bank' => const AdminDashboardScreen(initialMenu: 6, embedded: true),
       'announcements' => const AdminDashboardScreen(initialMenu: 7, embedded: true),
+      'promos' => const AdminCursorTable(title: 'Voucher & Promo', query: _adminDbPromos, initialSortField: 'createdAt', filterField: 'status', columns: {'title': 'Nama Promo', 'status': 'Status', 'startAt': 'Mulai', 'endAt': 'Berakhir', 'createdAt': 'Dibuat'}),
+      'banners' => const AdminCursorTable(title: 'Banner', query: _adminDbBanners, initialSortField: 'createdAt', filterField: 'status', columns: {'title': 'Judul', 'status': 'Status', 'imageUrl': 'URL Gambar', 'startAt': 'Mulai', 'endAt': 'Berakhir', 'createdAt': 'Dibuat'}),
+      'menus' => const AdminCursorTable(title: 'Menu Layanan', query: _adminDbMenus, initialSortField: 'order', filterField: 'category', columns: {'title': 'Judul', 'label': 'Label', 'category': 'Kategori', 'enabled': 'Aktif', 'order': 'Urutan', 'target': 'Tujuan'}),
       'withdrawals' => const AdminDashboardScreen(initialMenu: 8, embedded: true),
       'complaints' => const AdminComplaintsPage(),
       _ => AdminModulePendingPage(title: item.label, role: widget.role),
@@ -935,6 +943,32 @@ class _MetricCard extends StatelessWidget {
       ]),
     ),
   );
+}
+
+final _adminDbPromos = FirebaseFirestore.instance.collection('promos');
+final _adminDbBanners = FirebaseFirestore.instance.collection('banners');
+final _adminDbMenus = FirebaseFirestore.instance.collection('home_menus');
+
+class AdminCustomerUsersPage extends StatelessWidget {
+  const AdminCustomerUsersPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AdminCursorTable(
+      title: 'Pengguna',
+      query: FirebaseFirestore.instance.collection('users'),
+      initialSortField: 'createdAt',
+      filterField: 'email',
+      columns: const {
+        'nama': 'Nama',
+        'email': 'Email',
+        'phone': 'Telepon',
+        'status': 'Status',
+        'kycStatus': 'KYC',
+        'createdAt': 'Terdaftar',
+      },
+    );
+  }
 }
 
 class AdminCourierManagementPage extends StatefulWidget {
