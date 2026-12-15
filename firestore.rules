@@ -95,11 +95,11 @@ service cloud.firestore {
     match /notifikasi/{notificationId} { allow read: if hasAdminRole(["super_admin", "cs"]) || (signedIn() && (resource.data.uid == request.auth.uid || resource.data.uid == "global")); allow create, update, delete: if false; }
     match /products/{productId} { allow read: if signedIn(); allow create, update, delete: if hasAdminRole(["super_admin", "finance"]); }
     match /kyc/{uid} { allow read: if isOwner(uid) || hasAdminRole(["super_admin", "cs"]); allow create, update, delete: if false; }
-    match /promos/{promoId} { allow read: if signedIn(); allow create, update, delete: if hasAdminRole(["super_admin", "ops"]); }
+    match /promos/{promoId} { allow read: if signedIn(); allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]); }
     match /settings/{settingId} { allow read: if signedIn(); allow create, update, delete: if isSuperAdmin(); }
     match /devices/{deviceId} { allow read: if hasAdminRole(["super_admin", "ops"]); allow create, update, delete: if hasAdminRole(["super_admin", "ops"]); }
     match /bank_mutations/{mutationId} { allow read: if hasAdminRole(["super_admin", "finance"]); allow create, update, delete: if hasAdminRole(["super_admin", "finance"]); }
-    match /announcements/{announcementId} { allow read: if signedIn(); allow create, update, delete: if hasAdminRole(["super_admin", "ops"]); }
+    match /announcements/{announcementId} { allow read: if signedIn(); allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]); }
     // Belanjaku: katalog produk fisik terpisah dari produk PPOB.
     match /belanjaku_products/{productId} {
       allow read: if signedIn();
@@ -108,12 +108,12 @@ service cloud.firestore {
 
     match /belanjaku_delivery_areas/{areaId} {
       allow read: if signedIn();
-      allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]);
+      allow create, update, delete: if hasAdminRole(["super_admin", "ops"]);
     }
 
     match /belanjaku_vouchers/{voucherCode} {
       allow read: if signedIn();
-      allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]);
+      allow create, update, delete: if hasAdminRole(["super_admin", "ops"]);
     }
 
     match /belanjaku_product_interests/{interestId} {
@@ -156,17 +156,22 @@ service cloud.firestore {
     // Konfigurasi beranda modular: user login hanya membaca; admin mengelola.
     match /app_config/home_layout {
       allow read: if signedIn();
-      allow create, update, delete: if isAdmin();
+      allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]);
     }
     match /home_menus/{menuId} {
       allow read: if signedIn();
-      allow create, update, delete: if isAdmin();
+      allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]);
     }
     match /banners/{bannerId} {
       allow read: if signedIn();
-      allow create, update, delete: if isAdmin();
+      allow create, update, delete: if hasAdminRole(["super_admin", "marketing"]);
     }
 
-    match /audit_logs/{logId} {\n      allow read: if isSuperAdmin();\n      allow create, update, delete: if false;\n    }\n\n    match /{document=**} { allow read, write: if false; }
+    match /audit_logs/{logId} {
+      allow read: if isSuperAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /{document=**} { allow read, write: if false; }
   }
 }
