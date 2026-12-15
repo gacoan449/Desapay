@@ -376,7 +376,7 @@ class _AdminShellState extends State<AdminShell> {
                     child: Text(entry.key.toUpperCase(), style: const TextStyle(color: Colors.white54, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.1)),
                   ),
                   ...entry.value.map((item) {
-                    final index = _items.indexOf(item);
+                    final index = _items.indexWhere((candidate) => candidate.key == item.key);
                     final active = item.key == selected.key;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 3),
@@ -495,9 +495,6 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   }
 
   Future<Map<String, int>> _load() async {
-    final now = DateTime.now();
-    final start = DateTime(now.year, now.month, now.day);
-    final startTimestamp = Timestamp.fromDate(start);
     final results = await Future.wait([
       _countToday(),
       _count('transactions', field: 'status', value: 'FAILED'),
