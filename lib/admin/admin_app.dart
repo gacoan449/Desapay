@@ -566,10 +566,24 @@ class _AdminShellState extends State<AdminShell> {
           {AdminRole.superAdmin, AdminRole.finance, AdminRole.cs, AdminRole.marketing, AdminRole.ops}, 'overview'),
     ];
     if (role == AdminRole.superAdmin) {
-      items.add(const _AdminNavItem('Konsol Operasional', Icons.dashboard_customize, 'Operasional', {AdminRole.superAdmin}, 'legacy'));
-      items.add(const _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku'));
-      items.add(const _AdminNavItem('Audit Log', Icons.fact_check_outlined, 'Sistem', {AdminRole.superAdmin}, 'audit'));
-      items.add(const _AdminNavItem('Peran Admin', Icons.admin_panel_settings_outlined, 'Sistem', {AdminRole.superAdmin}, 'roles'));
+      items.addAll(const [
+        _AdminNavItem('Konsol Operasional', Icons.dashboard_customize, 'Operasional', {AdminRole.superAdmin}, 'legacy'),
+        _AdminNavItem('Produk PPOB', Icons.inventory_2_outlined, 'Operasional', {AdminRole.superAdmin}, 'products'),
+        _AdminNavItem('Transaksi', Icons.receipt_long_outlined, 'Operasional', {AdminRole.superAdmin}, 'transactions'),
+        _AdminNavItem('Pengguna', Icons.people_alt_outlined, 'Pengguna', {AdminRole.superAdmin}, 'users'),
+        _AdminNavItem('Verifikasi KYC', Icons.verified_user_outlined, 'Pengguna', {AdminRole.superAdmin}, 'kyc'),
+        _AdminNavItem('Perangkat', Icons.devices_outlined, 'Operasional', {AdminRole.superAdmin}, 'devices'),
+        _AdminNavItem('Mutasi Bank', Icons.account_balance_outlined, 'Keuangan', {AdminRole.superAdmin}, 'bank'),
+        _AdminNavItem('Penarikan', Icons.outbox_outlined, 'Keuangan', {AdminRole.superAdmin}, 'withdrawals'),
+        _AdminNavItem('Pengumuman', Icons.campaign_outlined, 'Konten', {AdminRole.superAdmin}, 'announcements'),
+        _AdminNavItem('Promo & Voucher', Icons.local_offer_outlined, 'Konten', {AdminRole.superAdmin}, 'promos'),
+        _AdminNavItem('Banner', Icons.image_outlined, 'Konten', {AdminRole.superAdmin}, 'banners'),
+        _AdminNavItem('Menu Beranda', Icons.dashboard_outlined, 'Konten', {AdminRole.superAdmin}, 'menus'),
+        _AdminNavItem('Keluhan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.superAdmin}, 'complaints'),
+        _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku'),
+        _AdminNavItem('Audit Log', Icons.fact_check_outlined, 'Sistem', {AdminRole.superAdmin}, 'audit'),
+        _AdminNavItem('Peran Admin', Icons.admin_panel_settings_outlined, 'Sistem', {AdminRole.superAdmin}, 'roles'),
+      ]);
     } else if (role == AdminRole.finance) {
       items.add(const _AdminNavItem('Keuangan', Icons.account_balance_wallet_outlined, 'Keuangan', {AdminRole.finance}, 'finance'));
     } else if (role == AdminRole.cs) {
