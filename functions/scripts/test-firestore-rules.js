@@ -52,7 +52,7 @@ test("custom Super Admin claim without MFA cannot write admin collections", asyn
 test("Super Admin claim with second factor can write admin collections", async () => {
   const admin = env.authenticatedContext("admin-mfa", {
     adminRole: "super_admin",
-    firebase: {sign_in_second_factor: "phone"},
+    firebase: {sign_in_second_factor: "totp"},
   });
   await assertSucceeds(setDoc(
       doc(admin.firestore(), "products/allowed"),
@@ -71,7 +71,7 @@ test("Super Admin cannot directly change user balance or role", async () => {
   });
   const admin = env.authenticatedContext("admin-mfa", {
     adminRole: "super_admin",
-    firebase: {sign_in_second_factor: "phone"},
+    firebase: {sign_in_second_factor: "totp"},
   });
   const userRef = doc(admin.firestore(), "users/customer-1");
   await assertFails(updateDoc(userRef, {balance: 999999}));
@@ -105,7 +105,7 @@ test("Super Admin without MFA cannot upload Belanjaku product images", async () 
 test("Super Admin with MFA can upload valid Belanjaku product images", async () => {
   const admin = env.authenticatedContext("storage-admin-mfa", {
     adminRole: "super_admin",
-    firebase: {sign_in_second_factor: "phone"},
+    firebase: {sign_in_second_factor: "totp"},
   });
   const file = ref(admin.storage(), "belanjaku/products/p1/allowed.png");
   await assertSucceeds(uploadBytes(file, new Uint8Array([1, 2, 3]), {
