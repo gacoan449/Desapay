@@ -164,6 +164,59 @@ exports.adminSetRole = onCall({region: "asia-southeast2", timeoutSeconds: 30}, a
 });
 
 
+
+exports.adminListAuditLogs = onCall(
+  {region: "asia-southeast2", timeoutSeconds: 30},
+  async (request) => {
+    requireSuperAdmin(request);
+    const cursor = request.data && request.data.cursor;
+    let query = db.collection("audit_logs")
+      .orderBy("createdAt", "desc")
+      .orderBy(admin.firestore.FieldPath.documentId(), "desc");
+    if (cursor !== null && cursor !== undefined) {
+      const createdAtMs = Number(cursor.createdAtMs);
+      const id = typeof cursor.id === "string" ? cursor.id : "";
+      if (!Number.isFinite(createdAtMs) || !id || id.length > 1500) {
+        throw new HttpsError("invalid-argument", "Cursor audit log tidak valid.");
+      }
+      query = query.startAfter(
+        admin.firestore.Timestamp.fromMillis(createdAtMs),
+        id,
+      );
+    }
+    const snapshot = await query.limit(26).get();
+    const page = snapshot.docs.slice(0, 25);
+    const items = page.map((doc) => {
+      const data = doc.data() || {};
+      const createdAt = data.createdAt;
+      return {
+        id: doc.id,
+        action: data.action || "ADMIN_ACTION",
+        actorUid: data.actorUid || "",
+        actorRole: data.actorRole || "",
+        targetUid: data.targetUid || "",
+        resourceId: data.resourceId || "",
+        resourcePath: data.resourcePath || "",
+        status: data.status || "",
+        amount: typeof data.amount === "number" ? data.amount : null,
+        reason: data.reason || "",
+        previousRole: data.previousRole || "",
+        nextRole: data.nextRole || "",
+        before: sanitizeAuditValue(data.before),
+        after: sanitizeAuditValue(data.after),
+        createdAtMs: createdAt && typeof createdAt.toMillis === "function"
+          ? createdAt.toMillis()
+          : null,
+      };
+    });
+    const last = page.length ? page[page.length - 1] : null;
+    const nextCursor = snapshot.docs.length > 25 && last && last.createdAtMs
+      ? {createdAtMs: last.createdAtMs, id: last.id}
+      : null;
+    return {items, nextCursor};
+  }
+);
+
 // Admin client-side writes are audited from Firestore auth-context events.
 // Server-side callable mutations write their own audit event transactionally.
 function sanitizeAuditValue(value, depth = 0) {
