@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../screens/admin/admin_main_dashboard_screen.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
@@ -723,7 +724,7 @@ class _AdminShellState extends State<AdminShell> {
 
   Widget _page(_AdminNavItem item) {
     return switch (item.key) {
-      'overview' => const AdminOverviewPage(),
+      'overview' => AdminOverviewPage(role: widget.role),
       'legacy' => const AdminDashboardScreen(),
       'belanjaku' => const BelanjakuAdminDashboardScreen(),
       'audit' => const AdminAuditPage(),
@@ -752,70 +753,114 @@ class _AdminNavItem {
 }
 
 class AdminOverviewPage extends StatefulWidget {
-  const AdminOverviewPage({super.key});
+  final String role;
+  const AdminOverviewPage({super.key, required this.role});
+
   @override
   State<AdminOverviewPage> createState() => _AdminOverviewPageState();
 }
 
 class _AdminOverviewPageState extends State<AdminOverviewPage> {
   late Future<Map<String, int>> _metrics;
+
   @override
-  void initState() { super.initState(); _metrics = _load(); }
-
-  Future<int> _countToday() async {
-    final now = DateTime.now();
-    final start = DateTime(now.year, now.month, now.day);
-    final end = start.add(const Duration(days: 1));
-    final query = FirebaseFirestore.instance.collection('transactions')
-        .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
-        .where('createdAt', isLessThan: Timestamp.fromDate(end));
-    final result = await query.count().get();
-    return result.count ?? 0;
-  }
-
-  Future<int> _count(String collection, {String? field, Object? value}) async {
-    Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection(collection);
-    if (field != null) query = query.where(field, isEqualTo: value);
-    final result = await query.count().get();
-    return result.count ?? 0;
+  void initState() {
+    super.initState();
+    _metrics = _load();
   }
 
   Future<Map<String, int>> _load() async {
-    final results = await Future.wait([
-      _countToday(),
-      _count('transactions', field: 'status', value: 'FAILED'),
-      _count('withdrawal_requests', field: 'status', value: 'PENDING'),
-      _count('keluhan_pelanggan', field: 'status', value: 'Pending'),
-      _count('users', field: 'kycStatus', value: 'Pending'),
-    ]);
-    return {
-      'transactionsToday': results[0],
-      'failed': results[1],
-      'withdrawalsPending': results[2],
-      'complaints': results[3],
-      'kycPending': results[4],
-    };
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    final end = start.add(const Duration(days: 1));
+    final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+        .httpsCallable('adminGetDailyKpis');
+    final response = await callable.call({
+      'startAtMs': start.millisecondsSinceEpoch,
+      'endAtMs': end.millisecondsSinceEpoch,
+    });
+    final raw = response.data;
+    final metrics = <String, int>{};
+    if (raw is Map) {
+      for (final entry in raw.entries) {
+        if (entry.key == 'role') continue;
+        final value = entry.value;
+        if (value is num) metrics[entry.key.toString()] = value.round();
+      }
+    }
+
+    if (widget.role == AdminRole.finance || widget.role == AdminRole.superAdmin) {
+      try {
+        final balanceResponse = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+            .httpsCallable('digiflazzCekSaldo').call();
+        final data = balanceResponse.data;
+        if (data is Map && data['data'] is Map) {
+          final deposit = data['data']['deposit'];
+          metrics['digiflazzBalance'] = int.tryParse(deposit.toString()) ?? 0;
+        }
+      } catch (_) {
+        // Saldo modal tetap ditandai tidak tersedia; KPI lain tetap dapat dibaca.
+      }
+    }
+    return metrics;
   }
+
+  String _rupiah(int value) => NumberFormat.currency(
+        locale: 'id_ID',
+        symbol: 'Rp ',
+        decimalDigits: 0,
+      ).format(value);
 
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
       onRefresh: () async => setState(() => _metrics = _load()),
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(24),
         children: [
-          const Text('Ringkasan operasional', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
+          const Text('Ringkasan operasional',
+              style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
-          const Text('Angka dihitung dari query agregasi Firestore; data tidak diunduh seluruhnya ke browser.'),
+          const Text('KPI dihitung di server melalui agregasi Firestore; browser tidak mengunduh seluruh transaksi.'),
           const SizedBox(height: 22),
           FutureBuilder<Map<String, int>>(
             future: _metrics,
             builder: (context, snapshot) {
-              if (snapshot.hasError) return Text('Gagal memuat KPI: ${snapshot.error}');
+              if (snapshot.hasError) {
+                return Text('Gagal memuat KPI: ${snapshot.error}');
+              }
               if (!snapshot.hasData) return const LinearProgressIndicator();
               final m = snapshot.data!;
+              final cards = <Widget>[];
+              void addCount(String key, String label, IconData icon) {
+                if (m.containsKey(key)) cards.add(_MetricCard(label, m[key]!.toString(), icon));
+              }
+              void addMoney(String key, String label, IconData icon) {
+                if (m.containsKey(key)) cards.add(_MetricCard(label, _rupiah(m[key]!), icon));
+              }
+
+              addCount('transactionCount', 'Transaksi hari ini', Icons.receipt_long);
+              addMoney('omzet', 'Omzet hari ini', Icons.payments_outlined);
+              addMoney('marginNet', 'Margin netto hari ini', Icons.trending_up);
+              addCount('failedCount', 'Transaksi gagal hari ini', Icons.error_outline);
+              addMoney('digiflazzBalance', 'Saldo modal Digiflazz', Icons.account_balance_wallet_outlined);
+              addCount('withdrawalsPending', 'Penarikan menunggu', Icons.account_balance);
+              addCount('complaintsNew', 'Keluhan baru', Icons.support_agent);
+              addCount('kycPending', 'KYC menunggu', Icons.verified_user_outlined);
+              addCount('promosTotal', 'Promo terdaftar', Icons.local_offer_outlined);
+              addCount('bannersTotal', 'Banner terdaftar', Icons.image_outlined);
+              addCount('belanjakuOrdersPending', 'Pesanan Belanjaku aktif', Icons.shopping_bag_outlined);
+
+              if (cards.isEmpty) {
+                return const Text('Belum ada KPI yang tersedia untuk peran ini.');
+              }
               return LayoutBuilder(builder: (context, constraints) {
-                final columns = constraints.maxWidth > 1000 ? 4 : constraints.maxWidth > 600 ? 2 : 1;
+                final columns = constraints.maxWidth > 1100
+                    ? 4
+                    : constraints.maxWidth > 650
+                        ? 2
+                        : 1;
                 return GridView.count(
                   crossAxisCount: columns,
                   shrinkWrap: true,
@@ -823,13 +868,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
                   crossAxisSpacing: 14,
                   mainAxisSpacing: 14,
                   childAspectRatio: 2.4,
-                  children: [
-                    _MetricCard('Transaksi hari ini', '${m['transactionsToday']}', Icons.receipt_long),
-                    _MetricCard('Transaksi gagal', '${m['failed']}', Icons.error_outline),
-                    _MetricCard('Penarikan menunggu', '${m['withdrawalsPending']}', Icons.account_balance_wallet_outlined),
-                    _MetricCard('Keluhan baru', '${m['complaints']}', Icons.support_agent),
-                    _MetricCard('KYC menunggu', '${m['kycPending']}', Icons.verified_user_outlined),
-                  ],
+                  children: cards,
                 );
               });
             },
@@ -839,7 +878,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             child: Padding(
               padding: EdgeInsets.all(18),
               child: Text(
-                'Catatan: omzet, margin, dan saldo modal Digiflazz belum ditampilkan di KPI ini karena perlu agregasi server yang terverifikasi. Dashboard tidak mengunduh semua transaksi untuk menghitung angka keuangan.',
+                'Omzet dan margin hanya menghitung transaksi SUCCESS pada tanggal lokal dashboard. Saldo Digiflazz diambil langsung dari callable server. KPI yang tampil mengikuti hak akses role.',
                 style: TextStyle(height: 1.45),
               ),
             ),
