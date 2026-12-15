@@ -24,6 +24,61 @@ function requireSuperAdmin(request) {
   }
 }
 
+
+async function requireAdminRole(request, allowedRoles) {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Admin harus login.");
+  }
+  const token = request.auth.token || {};
+  const role = token.adminRole;
+  if (!allowedRoles.includes(role)) {
+    throw new HttpsError("permission-denied", "Role tidak memiliki akses.");
+  }
+  if (role === "super_admin") {
+    const firebase = token.firebase || {};
+    if (typeof firebase.sign_in_second_factor !== "string" ||
+        !firebase.sign_in_second_factor) {
+      throw new HttpsError("permission-denied", "Super Admin wajib menggunakan MFA.");
+    }
+  }
+}
+
+exports.belanjakuListCourierCandidates = onCall(
+  {region: "asia-southeast2", timeoutSeconds: 30},
+  async (request) => {
+    await requireAdminRole(request, ["ops", "super_admin"]);
+    const [users, couriers, areaSnapshot] = await Promise.all([
+      db.collection("users").where("role", "==", "user").limit(50).get(),
+      db.collection("users").where("role", "==", "courier").limit(50).get(),
+      db.collection("belanjaku_delivery_areas").limit(100).get(),
+    ]);
+
+    const mapUser = (doc) => {
+      const data = doc.data() || {};
+      return {
+        uid: doc.id,
+        name: String(data.nama || data.name || data.displayName || "Pengguna"),
+        email: String(data.email || ""),
+        phone: String(data.phone || data.telepon || ""),
+        role: data.role === "courier" ? "courier" : "user",
+        isActive: data.isActive !== false,
+        serviceAreaIds: Array.isArray(data.serviceAreaIds) ? data.serviceAreaIds : [],
+      };
+    };
+    const areas = areaSnapshot.docs
+      .filter((doc) => doc.data().isActive !== false)
+      .map((doc) => ({
+        id: doc.id,
+        name: String(doc.data().name || doc.data().nama || doc.data().title || doc.id),
+      }));
+    return {
+      users: users.docs.map(mapUser),
+      couriers: couriers.docs.map(mapUser),
+      areas,
+    };
+  }
+);
+
 exports.adminSetRole = onCall({region: "asia-southeast2", timeoutSeconds: 30}, async (request) => {
   requireSuperAdmin(request);
   const uid = typeof request.data?.uid === "string" ? request.data.uid.trim() : "";
