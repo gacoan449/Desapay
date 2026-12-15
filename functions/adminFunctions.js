@@ -4,14 +4,8 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 
 const db = admin.firestore();
-const ALLOWED_ROLES = new Set([
-  "super_admin",
-  "finance",
-  "cs",
-  "marketing",
-  "ops",
-  "user",
-]);
+const ROLE_VALUES = new Set(["super_admin", "finance", "cs", "marketing", "ops", "user"]);
+const ALLOWED_ROLES = ROLE_VALUES;
 
 function requireSuperAdmin(request) {
   if (!request.auth) {
