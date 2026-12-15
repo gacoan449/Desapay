@@ -149,7 +149,6 @@ class FirebaseErrorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final adminUrl = _resolvedAdminUrl;
     return Scaffold(
       backgroundColor: WarnaDesaPay.lightBg,
       body: SafeArea(
@@ -526,6 +525,7 @@ class AdminWebOnlyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final adminUrl = _resolvedAdminUrl;
     return Scaffold(
       backgroundColor: WarnaDesaPay.lightBg,
       body: SafeArea(
