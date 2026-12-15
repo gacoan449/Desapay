@@ -476,7 +476,18 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   @override
   void initState() { super.initState(); _metrics = _load(); }
 
-  Future<int> _countToday() async {\n    final now = DateTime.now();\n    final start = DateTime(now.year, now.month, now.day);\n    final end = start.add(const Duration(days: 1));\n    final query = FirebaseFirestore.instance.collection('transactions')\n        .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(start))\n        .where('createdAt', isLessThan: Timestamp.fromDate(end));\n    final result = await query.count().get();\n    return result.count ?? 0;\n  }\n\n  Future<int> _count(String collection, {String? field, Object? value}) async {
+  Future<int> _countToday() async {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    final end = start.add(const Duration(days: 1));
+    final query = FirebaseFirestore.instance.collection('transactions')
+        .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
+        .where('createdAt', isLessThan: Timestamp.fromDate(end));
+    final result = await query.count().get();
+    return result.count ?? 0;
+  }
+
+  Future<int> _count(String collection, {String? field, Object? value}) async {
     Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection(collection);
     if (field != null) query = query.where(field, isEqualTo: value);
     final result = await query.count().get();
@@ -580,33 +591,21 @@ class _MetricCard extends StatelessWidget {
 
 class AdminAuditPage extends StatelessWidget {
   const AdminAuditPage({super.key});
+
   @override
   Widget build(BuildContext context) {
-    final query = FirebaseFirestore.instance.collection('audit_logs').orderBy('createdAt', descending: true).limit(50);
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: query.snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('Audit log belum dapat dibaca: ${snapshot.error}'));
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-        final docs = snapshot.data!.docs;
-        if (docs.isEmpty) return const Center(child: Text('Belum ada aktivitas yang tercatat.'));
-        return ListView.separated(
-          padding: const EdgeInsets.all(24),
-          itemCount: docs.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 8),
-          itemBuilder: (context, index) {
-            final data = docs[index].data();
-            final time = data['createdAt'];
-            return Card(
-              child: ListTile(
-                leading: const Icon(Icons.history),
-                title: Text((data['action'] ?? 'ADMIN_ACTION').toString()),
-                subtitle: Text('Aktor: ${data['actorUid'] ?? '-'} • Target: ${data['targetUid'] ?? data['resourceId'] ?? '-'}\nWaktu: ${time is Timestamp ? time.toDate().toLocal() : '-'}'),
-                isThreeLine: true,
-              ),
-            );
-          },
-        );
+    return AdminCursorTable(
+      title: 'Audit Log',
+      query: FirebaseFirestore.instance.collection('audit_logs'),
+      initialSortField: 'createdAt',
+      filterField: 'actorUid',
+      columns: const {
+        'action': 'Aksi',
+        'actorUid': 'Aktor',
+        'actorRole': 'Peran',
+        'targetUid': 'Target',
+        'status': 'Status',
+        'createdAt': 'Waktu',
       },
     );
   }
