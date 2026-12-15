@@ -2259,7 +2259,7 @@ exports.digiflazzCekTransaksi =
           {};
 
         const isAdmin =
-          await checkAdmin(request.auth.uid, undefined, request.auth.token);
+          await checkAdmin(request.auth.uid, ["finance", "cs", "super_admin"], request.auth.token);
 
         if (
           transaksi.uid !==
