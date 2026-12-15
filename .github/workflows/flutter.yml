@@ -94,6 +94,8 @@ jobs:
         run: |
           npm install --no-save --package-lock=false @firebase/rules-unit-testing firebase firebase-tools
           npx firebase emulators:exec --only firestore --project demo-desapay-rules "node scripts/test-firestore-rules.js"
+      - name: Clean emulator dependencies before Flutter analysis
+        run: rm -rf functions/node_modules
       - name: Test Flutter
         run: flutter test
       - name: Analyze Flutter
