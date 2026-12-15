@@ -93,3 +93,11 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 5. Uji bahwa APK user tidak mengandung dashboard admin dan role admin diarahkan ke URL HTTPS.
 6. Cocokkan semua event audit trigger dan callable di staging; instrumentasikan callable mutasi yang belum tercatat.
 7. Migrasikan layar legacy dari `loadAll` ke pagination sebelum menghapus konsol lama.
+
+
+## Security follow-up (F3 hardening)
+- APK splash no longer imports or routes to the legacy AdminDashboardScreen. Mobile account routing remains separate from the web-only admin entrypoint.
+- Firestore `isAdmin()` now requires both custom claim `adminRole=super_admin` and a Firebase Auth second-factor claim (`firebase.sign_in_second_factor`). Legacy `users.role=admin` by itself is no longer sufficient for direct Firestore admin access.
+- Existing Super Admin accounts must be provisioned with the custom claim through a trusted Admin SDK environment and must enroll/use MFA before direct Firestore access works. Do not deploy these Rules until the intended Super Admin UID has been provisioned and tested in Firebase Emulator/staging; deploying early will intentionally deny old role-only admins.
+- External home `url:` deep links now require HTTPS plus an exact host allowlist supplied at build time with `--dart-define=DESAPAY_ALLOWED_LINK_HOSTS=host1.example,host2.example`. The default allowlist is empty (fail closed); configure only domains owned/approved by DesaPay.
+- Automated unit tests cover HTTPS-only behavior, exact host matching, suffix spoofing, credentials, and empty allowlist. Firestore Rules still require emulator tests before production publication.
