@@ -2,7 +2,7 @@
 
 // Run only from a trusted workstation with Firebase Admin SDK credentials.
 // Example:
-// GOOGLE_APPLICATION_CREDENTIALS=/secure/service-account.json \//   node functions/scripts/bootstrap-super-admin.js FIREBASE_AUTH_UID
+// GOOGLE_APPLICATION_CREDENTIALS=/secure/service-account.json node functions/scripts/bootstrap-super-admin.js FIREBASE_AUTH_UID
 
 const admin = require("firebase-admin");
 
