@@ -8,7 +8,6 @@ import '../../config/warna.dart';
 import '../../widgets/bottom_nav.dart'; 
 // PERBAIKAN PATH: Pastikan file 'admin_dashboard_screen.dart' berada di folder ini.
 // Jika posisi foldernya sejajar dengan splash, ganti menjadi: import '../admin/admin_main_dashboard_screen.dart';
-import '../admin/admin_main_dashboard_screen.dart'; 
 import '../welcome_screen.dart'; 
 
 class SplashScreen extends StatefulWidget {
@@ -27,33 +26,13 @@ class _SplashScreenState extends State<SplashScreen> {
 
     _timer = Timer(const Duration(seconds: 3), () {
       if (!mounted) return;
-      
-      // LOGIKA PENJAGA KELAS BERAT: Cek status login setelah animasi selesai
-      final User? user = FirebaseAuth.instance.currentUser;
-      
-      if (user != null) {
-        // ✅ PERBAIKAN 2: Cek Email untuk memisahkan Admin dan User
-        if (user.email?.toLowerCase() == "annisaulinayah55@gmail.com") {
-          // JIKA ADMIN: Lempar langsung ke Command Center / Dashboard Admin
-          Navigator.pushReplacement(
-            context,
-            // ✅ PERBAIKAN FATAAL: Menghapus kata 'const' karena memicu error 'Not a constant expression'
-            MaterialPageRoute(builder: (_) => AdminDashboardScreen()),
-          );
-        } else {
-          // JIKA USER BIASA: Lempar ke BottomNav (agar menu bawah muncul)
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (_) => const BottomNav()),
-          );
-        }
-      } else {
-        // Jika belum login, lempar ke Welcome Screen
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-        );
-      }
+      final isSignedIn = FirebaseAuth.instance.currentUser != null;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => isSignedIn ? const BottomNav() : const WelcomeScreen(),
+        ),
+      );
     });
   }
 
