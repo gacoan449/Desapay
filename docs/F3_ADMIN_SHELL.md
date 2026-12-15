@@ -82,22 +82,23 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 - Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan memakai agregasi server untuk transaksi, omzet, margin netto, gagal, penarikan, keluhan, KYC, promo/banner, pesanan Belanjaku, dan saldo Digiflazz; angka tetap perlu dicocokkan dengan skema produksi.
 - Finance, CS, marketing, dan ops mendapat menu sesuai role. Untuk menghindari akses langsung yang terlalu luas di Firestore Rules lama, modul non-super masih placeholder kecuali Ringkasan dan Manajemen Kurir (server-callable). Belanjaku dan konsol Firestore lama tetap khusus Super Admin sampai layar role-scoped dipindah ke callable API.
 - Belanjaku muncul sebagai grup shell untuk Super Admin. Ops mendapat daftar kandidat dan manajemen kurir melalui callable tersanitasi; layar pesanan Belanjaku role ops belum dimigrasikan.
-- Maker-checker untuk penyesuaian saldo/refund di atas ambang belum diaktifkan. Ambang rupiah harus disepakati sebelum mengubah perilaku fungsi saldo; jangan menebak nominal kebijakan.\n- Firestore Rules tidak diubah. Cloud Functions baru belum dideploy ke Firebase. Uji Emulator/staging wajib sebelum deploy fungsi, terutama audit auth-context, role claim, dan alur transaksi pengguna.
+- Maker-checker untuk penyesuaian saldo/refund di atas ambang belum diaktifkan. Ambang rupiah harus disepakati sebelum mengubah perilaku fungsi saldo; jangan menebak nominal kebijakan.\n- Firestore Rules branch F3 mensyaratkan custom claim Super Admin + MFA; belum dideploy. Cloud Functions baru belum dideploy ke Firebase. Uji Emulator/staging wajib sebelum deploy fungsi, terutama audit auth-context, role claim, dan alur transaksi pengguna.
 
 ## Checklist sebelum merge/rilis
 
 1. CI pada SHA branch terbaru: Flutter tests, analyze, JS syntax, Web build, APK Release.
 2. Firebase Emulator: uji role user, finance, cs, marketing, ops, super_admin; pastikan tidak ada akses silang.
 3. Uji Super Admin MFA benar-benar menghasilkan `firebase.sign_in_second_factor` pada token.
-4. Uji bootstrap dan rotasi role di project staging.
-5. Uji bahwa APK user tidak mengandung dashboard admin dan role admin diarahkan ke URL HTTPS.
-6. Cocokkan semua event audit trigger dan callable di staging; instrumentasikan callable mutasi yang belum tercatat.
-7. Migrasikan layar legacy dari `loadAll` ke pagination sebelum menghapus konsol lama.
+4. Jalankan `functions/scripts/bootstrap-super-admin.js` hanya dari workstation tepercaya, dengan `DESAPAY_BOOTSTRAP_SUPER_ADMIN_UID`, `DESAPAY_CONFIRM_SUPER_ADMIN_BOOTSTRAP=I_CONFIRM_SUPER_ADMIN_BOOTSTRAP`, `DESAPAY_FIREBASE_PROJECT_ID`, dan ADC untuk project yang sama.
+5. Uji bootstrap dan rotasi role di project staging.
+6. Uji bahwa APK user tidak mengandung dashboard admin dan role admin diarahkan ke URL HTTPS.
+7. Cocokkan semua event audit trigger dan callable di staging; instrumentasikan callable mutasi yang belum tercatat.
+8. Migrasikan layar legacy dari `loadAll` ke pagination sebelum menghapus konsol lama.
 
 
 ## Security follow-up (F3 hardening)
 - APK splash no longer imports or routes to the legacy AdminDashboardScreen. Mobile account routing remains separate from the web-only admin entrypoint.
 - Firestore `isAdmin()` now requires both custom claim `adminRole=super_admin` and a Firebase Auth second-factor claim (`firebase.sign_in_second_factor`). Legacy `users.role=admin` by itself is no longer sufficient for direct Firestore admin access.
-- Existing Super Admin accounts must be provisioned with the custom claim through a trusted Admin SDK environment and must enroll/use MFA before direct Firestore access works. Do not deploy these Rules until the intended Super Admin UID has been provisioned and tested in Firebase Emulator/staging; deploying early will intentionally deny old role-only admins.
+- Existing Super Admin accounts must be provisioned with the custom claim through a trusted Admin SDK environment and must enroll/use MFA before direct Firestore access works. Bootstrap now requires the approved UID, expected Firebase project, and an explicit confirmation environment value. Do not deploy these Rules until the intended Super Admin UID has been provisioned and tested in Firebase Emulator/staging; deploying early will intentionally deny old role-only admins.
 - External home `url:` deep links now require HTTPS plus an exact host allowlist supplied at build time with `--dart-define=DESAPAY_ALLOWED_LINK_HOSTS=host1.example,host2.example`. The default allowlist is empty (fail closed); configure only domains owned/approved by DesaPay.
 - Automated unit tests cover HTTPS-only behavior, exact host matching, suffix spoofing, credentials, and empty allowlist. Firestore Rules still require emulator tests before production publication.
