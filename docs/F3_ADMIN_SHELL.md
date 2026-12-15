@@ -1,0 +1,111 @@
+# F3 — Admin Shell DesaPay
+
+Status pada branch `feature/f3-admin-shell`: **fondasi portal web, autentikasi berbasis custom claims, role rules, tabel cursor, dan audit perubahan role telah dibuat. F3 belum boleh dianggap selesai/production-ready sampai CI, Firebase Emulator, MFA, konfigurasi Web, dan migrasi layar operasional diselesaikan.**
+
+## Arsitektur
+
+- Aplikasi pengguna: `lib/main.dart`. Tidak lagi mengimpor dashboard admin; akun dengan profil `role=admin` diarahkan ke halaman informasi dashboard web.
+- Portal web: `lib/main_admin.dart` → `lib/admin/admin_app.dart`.
+- Hosting: `firebase.json` menyajikan `build/web` dan rewrite SPA.
+- Opsi Firebase Web dibaca dari `--dart-define` melalui `DefaultFirebaseOptions.web`; tidak ada service-account/private key di client.
+- Modul Belanjaku yang sudah ada dimasukkan sebagai grup menu portal. Konsol lama hanya dapat dibuka oleh `super_admin` selama migrasi modul berlangsung.
+
+## Role dan akses
+
+| Custom claim `adminRole` | Area |
+|---|---|
+| `super_admin` | Semua menu, pengaturan, audit, dan manajemen role |
+| `finance` | Produk PPOB, transaksi/ledger, penarikan, mutasi bank, saldo |
+| `cs` | Keluhan, profil pengguna, KYC, transaksi untuk dukungan |
+| `marketing` | Promo, pengumuman, tema, layout, menu, banner |
+| `ops` | Device dan seluruh area Belanjaku |
+
+UI menyembunyikan menu di luar role. Callable admin memeriksa custom claim dari Firebase Auth, bukan hanya field `users.role`. Aksi pengubahan role memakai `adminSetRole` dan hanya Super Admin dengan MFA. **Firestore Rules pada branch F3 sudah diperketat** agar akses langsung admin hanya untuk custom claim Super Admin dengan MFA. Rules belum dideploy; role finance/CS/marketing/ops harus memakai callable server sampai layar mereka dimigrasikan.
+
+## Bootstrap admin pertama
+
+Jangan mengubah custom claims dari browser atau menyimpan service-account JSON di repository.
+
+1. Buat/konfirmasi akun Firebase Authentication admin dan pastikan dokumen `users/{uid}` sudah ada.
+2. Dari workstation tepercaya dengan Firebase Admin SDK credentials, jalankan:
+   ```bash
+   GOOGLE_APPLICATION_CREDENTIALS=/path/aman/service-account.json \
+     node functions/scripts/bootstrap-super-admin.js FIREBASE_AUTH_UID
+   ```
+3. Saat login portal pertama, Super Admin yang belum memiliki faktor kedua akan diarahkan ke layar pendaftaran MFA SMS. Daftarkan nomor berformat E.164, lalu masukkan kode SMS.
+4. Logout/login kembali agar token baru memuat `adminRole=super_admin` dan bukti faktor kedua.
+5. Gunakan menu **Peran Admin** untuk menetapkan role lain. Pengguna sasaran harus login ulang setelah role berubah.
+
+**Penting:** `firestore.rules` pada branch ini mensyaratkan custom claim Super Admin dan MFA. Jangan deploy sebelum UID Super Admin diprovision melalui bootstrap tepercaya, MFA didaftarkan, dan pengujian Emulator lulus.
+
+## Firebase Web dan Hosting
+
+Tambahkan GitHub Actions repository secrets berikut:
+
+- `FIREBASE_WEB_API_KEY`
+- `FIREBASE_WEB_APP_ID` (daftarkan aplikasi Web di Firebase Console; jangan memakai Android App ID)
+- `FIREBASE_AUTH_DOMAIN` (biasanya `<project-id>.firebaseapp.com`)
+- `FIREBASE_SENDER_ID`
+- `FIREBASE_PROJECT_ID`
+- `STORAGE_BUCKET`
+- `ADMIN_WEB_URL` (URL HTTPS hosting admin yang akan ditampilkan di APK)
+
+Tambahkan domain Hosting ke Authentication → Settings → Authorized domains. CI membangun artifact `desapay-admin-web`; deploy setelah konfigurasi benar menggunakan:
+```bash
+flutter build web --release -t lib/main_admin.dart \
+  --dart-define=FIREBASE_WEB_API_KEY=... \
+  --dart-define=FIREBASE_WEB_APP_ID=... \
+  --dart-define=FIREBASE_AUTH_DOMAIN=... \
+  --dart-define=FIREBASE_SENDER_ID=... \
+  --dart-define=FIREBASE_PROJECT_ID=... \
+  --dart-define=FIREBASE_STORAGE_BUCKET=...
+firebase deploy --only hosting --project <project-id>
+```
+
+Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan halaman konfigurasi dan tidak dapat login. Deployment Hosting belum dilakukan otomatis oleh workflow.
+
+## Fitur yang sudah dibuat
+
+- Shell responsif dengan sidebar bergrup, topbar, breadcrumb, pencarian menu, profil, dan timeout idle 30 menit.
+- Login email/password, pendaftaran faktor SMS pertama kali, challenge MFA SMS untuk Super Admin, pemeriksaan custom claim, dan logout otomatis setelah 30 menit tanpa aktivitas.
+- Tabel generik `AdminCursorTable`: query per halaman (default 25), cursor next/previous, sorting, filter exact-match, dan ekspor CSV halaman aktif.
+- Audit log dibaca melalui callable Super Admin dengan cursor pagination; browser tidak membaca koleksi `audit_logs` langsung. Event server-side yang sudah tercatat: perubahan role, penyesuaian saldo, review penarikan/refund, perubahan status pesanan Belanjaku, penugasan kurir, perubahan role kurir, dan toggle rilis Belanjaku.
+- Cloud Function `adminSetRole` mencatat perubahan role (PENDING/SUCCESS/FAILED/MANUAL_REVIEW), mengatur custom claims, dan mencoba rollback claims jika update profil gagal.
+- Callable `adminGetDailyKpis` menghitung KPI sesuai role tanpa mengunduh semua dokumen; `adminListAuditLogs` memberi audit cursor-page; `belanjakuListCourierCandidates` mengembalikan data kurir minimum untuk role ops.
+- Pengecekan role callable untuk finance pada harga/modal/penyesuaian saldo/penarikan serta ops untuk alur Belanjaku.
+
+## Batas yang belum selesai
+
+- UI mendukung pendaftaran dan challenge MFA SMS; faktor TOTP belum didukung. Aktifkan provider MFA SMS di Firebase Authentication. Portal mewajibkan faktor kedua bagi Super Admin; Rules dan callable menolak token Super Admin tanpa klaim faktor kedua. Uji end-to-end sebelum produksi. Gate memeriksa bukti faktor kedua di ID token.
+- Audit log menangkap direct writes admin pada koleksi yang didaftarkan ke auth-context triggers dan aksi callable penting. Tetap perlu uji staging bahwa `authId` tersedia pada trigger untuk semua jenis write dan instrumentasi tambahan untuk callable mutasi lama yang belum mencatat event eksplisit.
+- Komponen tabel cursor/CSV tersedia untuk koleksi Firestore yang kelak dimigrasikan; audit log sudah memakai cursor callable dan ekspor CSV per halaman. Pencarian bebas lintas seluruh koleksi dan ekspor Excel belum dibuat.
+- Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan memakai agregasi server untuk transaksi, omzet, margin netto, gagal, penarikan, keluhan, KYC, promo/banner, pesanan Belanjaku, dan saldo Digiflazz; angka tetap perlu dicocokkan dengan skema produksi.
+- Finance, CS, marketing, dan ops mendapat menu sesuai role. Karena Rules branch ini hanya memberi akses langsung kepada Super Admin+MFA, modul non-super masih placeholder kecuali Ringkasan dan Manajemen Kurir (server-callable). Belanjaku dan konsol Firestore lama tetap khusus Super Admin sampai layar role-scoped dipindah ke callable API.
+- Belanjaku muncul sebagai grup shell untuk Super Admin. Ops mendapat daftar kandidat dan manajemen kurir melalui callable tersanitasi; layar pesanan Belanjaku role ops belum dimigrasikan.
+- Maker-checker untuk penyesuaian saldo/refund di atas ambang belum diaktifkan. Ambang rupiah harus disepakati sebelum mengubah perilaku fungsi saldo; jangan menebak nominal kebijakan.
+- Firestore Rules branch F3 mensyaratkan custom claim Super Admin + MFA; belum dideploy. Cloud Functions baru belum dideploy ke Firebase. Uji Emulator/staging wajib sebelum deploy fungsi, terutama audit auth-context, role claim, dan alur transaksi pengguna.
+
+## Checklist sebelum merge/rilis
+
+1. CI pada SHA branch terbaru: Flutter tests, analyze, JS syntax, Web build, APK Release.
+2. Firebase Emulator: uji role user, finance, cs, marketing, ops, super_admin; pastikan tidak ada akses silang.
+3. Uji Super Admin MFA benar-benar menghasilkan `firebase.sign_in_second_factor` pada token.
+4. Jalankan `functions/scripts/bootstrap-super-admin.js` hanya dari workstation tepercaya, dengan `DESAPAY_BOOTSTRAP_SUPER_ADMIN_UID`, `DESAPAY_CONFIRM_SUPER_ADMIN_BOOTSTRAP=I_CONFIRM_SUPER_ADMIN_BOOTSTRAP`, `DESAPAY_FIREBASE_PROJECT_ID`, dan ADC untuk project yang sama.
+5. Uji bootstrap dan rotasi role di project staging.
+6. Uji bahwa APK user tidak mengandung dashboard admin dan role admin diarahkan ke URL HTTPS.
+7. Cocokkan semua event audit trigger dan callable di staging; instrumentasikan callable mutasi yang belum tercatat.
+8. Migrasikan layar legacy dari `loadAll` ke pagination sebelum menghapus konsol lama.
+
+
+## Security follow-up (F3 hardening)
+- APK splash no longer imports or routes to the legacy AdminDashboardScreen. Mobile account routing remains separate from the web-only admin entrypoint.
+- Firestore `isAdmin()` now requires both custom claim `adminRole=super_admin` and a Firebase Auth second-factor claim (`firebase.sign_in_second_factor`). Legacy `users.role=admin` by itself is no longer sufficient for direct Firestore admin access.
+- Existing Super Admin accounts must be provisioned with the custom claim through a trusted Admin SDK environment and must enroll/use MFA before direct Firestore access works. Bootstrap now requires the approved UID, expected Firebase project, and an explicit confirmation environment value. Do not deploy these Rules until the intended Super Admin UID has been provisioned and tested in Firebase Emulator/staging; deploying early will intentionally deny old role-only admins.
+- External home `url:` deep links now require HTTPS plus an exact host allowlist supplied at build time with `--dart-define=DESAPAY_ALLOWED_LINK_HOSTS=host1.example,host2.example`. The default allowlist is empty (fail closed); configure only domains owned/approved by DesaPay.
+- Automated unit tests cover HTTPS-only behavior, exact host matching, suffix spoofing, credentials, and empty allowlist. Firestore Rules still require emulator tests before production publication.
+
+
+## Storage and build-time allowlist follow-up
+- Storage privileged Belanjaku product writes/deletes and admin KYC reads now use the same custom claim gate as Firestore: `adminRole=super_admin` plus a non-empty `firebase.sign_in_second_factor`. Legacy `users.role=admin` is no longer an authorization source.
+- Set GitHub Actions repository secret `DESAPAY_ALLOWED_LINK_HOSTS` to a comma-separated list of exact approved hostnames (no scheme, path, wildcard, or trailing dot). The same value is passed to Admin Web and Release APK builds. If unset, external `url:` deep links remain blocked by design.
+- Storage rules must be emulator-tested and deployed together with Firestore rules only after trusted Super Admin bootstrap and MFA verification. No rules deployment is performed by this PR.

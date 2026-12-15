@@ -8,7 +8,14 @@ import '../belanjaku/admin/admin_belanjaku_dashboard_screen.dart' as belanjaku_a
 import 'courier_management_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
-  const AdminDashboardScreen({super.key});
+  final int initialMenu;
+  final bool embedded;
+
+  const AdminDashboardScreen({
+    super.key,
+    this.initialMenu = 0,
+    this.embedded = false,
+  });
 
   @override
   State<AdminDashboardScreen> createState() =>
@@ -44,38 +51,50 @@ class _AdminDashboardScreenState
   @override
   void initState() {
     super.initState();
-    loadAll();
+    menu = widget.initialMenu;
+    _loadCurrentMenu();
+  }
+
+  Future<void> _loadCurrentMenu() async {
+    if (mounted) setState(() => loading = true);
+    try {
+      switch (menu) {
+        case 0:
+          await Future.wait([loadSettings(), loadProducts(), loadTransactions(), loadUsers(), loadKyc(), loadSaldo()]);
+          break;
+        case 1:
+          await loadProducts();
+          break;
+        case 2:
+          await loadTransactions();
+          break;
+        case 3:
+          await loadUsers();
+          break;
+        case 4:
+          await loadKyc();
+          break;
+        case 5:
+          await loadDevices();
+          break;
+        case 6:
+          await loadMutations();
+          break;
+        case 7:
+          await loadAnnouncements();
+          break;
+        case 8:
+          // Penarikan dibaca secara paged stream oleh withdrawalsPage.
+          break;
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
   // =========================================================
   // LOAD DATA
   // =========================================================
-
-  Future<void> loadAll() async {
-    if (mounted) {
-      setState(() {
-        loading = true;
-      });
-    }
-
-    await Future.wait([
-      loadSettings(),
-      loadProducts(),
-      loadTransactions(),
-      loadUsers(),
-      loadKyc(),
-      loadDevices(),
-      loadMutations(),
-      loadAnnouncements(),
-      loadSaldo(),
-    ]);
-
-    if (!mounted) return;
-
-    setState(() {
-      loading = false;
-    });
-  }
 
   Future<void> loadSettings() async {
     try {
@@ -229,7 +248,7 @@ class _AdminDashboardScreenState
     }
 
     return RefreshIndicator(
-      onRefresh: loadAll,
+      onRefresh: _loadCurrentMenu,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -677,15 +696,14 @@ class _AdminDashboardScreenState
 
         const SizedBox(height: 15),
 
-        ElevatedButton.icon(
-          onPressed: _setLimitUnverified,
-          icon: const Icon(Icons.lock),
-          label: const Text(
-            'Atur Limit Saldo User Belum KYC',
+        if (!widget.embedded) ...[
+          ElevatedButton.icon(
+            onPressed: _setLimitUnverified,
+            icon: const Icon(Icons.lock),
+            label: const Text('Atur Limit Saldo User Belum KYC'),
           ),
-        ),
-
-        const SizedBox(height: 15),
+          const SizedBox(height: 15),
+        ],
 
         ...users.map(
           (user) => Card(
@@ -715,14 +733,12 @@ class _AdminDashboardScreenState
                     onPressed: () =>
                         _ubahSaldo(user, false),
                   ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.tune,
+                  if (!widget.embedded)
+                    IconButton(
+                      icon: const Icon(Icons.tune),
+                      tooltip: 'Atur Limit',
+                      onPressed: () => _setLimitUser(user),
                     ),
-                    tooltip: 'Atur Limit',
-                    onPressed: () =>
-                        _setLimitUser(user),
-                  ),
                 ],
               ),
             ),
@@ -2132,6 +2148,7 @@ class _AdminDashboardScreenState
         setState(() {
           menu = index;
         });
+        _loadCurrentMenu();
 
         if (MediaQuery.of(context)
                 .size
@@ -2253,6 +2270,9 @@ class _AdminDashboardScreenState
   Widget build(
     BuildContext context,
   ) {
+    if (widget.embedded) {
+      return Scaffold(body: content());
+    }
     return LayoutBuilder(
       builder: (
         _,
@@ -2305,7 +2325,7 @@ class _AdminDashboardScreenState
                   icon: const Icon(Icons.shopping_basket_outlined),
                 ),
                 IconButton(
-                  onPressed: loadAll,
+                  onPressed: _loadCurrentMenu,
                   icon: const Icon(Icons.refresh),
                 ),
               ],

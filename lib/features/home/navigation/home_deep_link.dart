@@ -8,7 +8,19 @@ import '../../../screens/ppob/semua_layanan_screen.dart';
 import '../../../screens/pulsa/pulsa_screen.dart';
 import '../../../screens/saldo/topup_saldo_screen.dart';
 
-/// Resolver deeplink beranda. Target eksternal dibatasi ke HTTP(S).
+/// Resolver deeplink beranda. Host eksternal harus di-allowlist saat build:
+/// --dart-define=DESAPAY_ALLOWED_LINK_HOSTS=example.com,help.example.com
+const _allowedExternalHosts = String.fromEnvironment('DESAPAY_ALLOWED_LINK_HOSTS');
+
+/// Host cocok secara exact; tidak menerima wildcard atau suffix palsu.
+bool isAllowedExternalHomeLink(Uri uri, {required Set<String> allowedHosts}) {
+  if (uri.scheme.toLowerCase() != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return false;
+  }
+  return allowedHosts.contains(uri.host.toLowerCase());
+}
 class HomeDeepLink {
   const HomeDeepLink._();
 
@@ -44,7 +56,15 @@ class HomeDeepLink {
         }
       case 'url':
         final uri = Uri.tryParse(value);
-        if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
+        if (uri == null) return false;
+        final allowedHosts = _allowedExternalHosts
+            .split(',')
+            .map((host) => host.trim().toLowerCase())
+            .where((host) => host.isNotEmpty)
+            .toSet();
+        if (!isAllowedExternalHomeLink(uri, allowedHosts: allowedHosts)) {
+          return false;
+        }
         return launchUrl(uri, mode: LaunchMode.externalApplication);
       case 'voucher':
         return false;

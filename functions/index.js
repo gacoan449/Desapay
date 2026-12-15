@@ -392,25 +392,28 @@ async function edpoinRequest(
 |--------------------------------------------------------------------------
 */
 
-async function checkAdmin(uid) {
-  if (!uid) {
+async function checkAdmin(
+  uid,
+  allowedRoles = ["super_admin", "finance", "cs", "marketing", "ops"],
+  token = null
+) {
+  if (!uid || !token) return false;
+
+  try {
+    const authUser = await admin.auth().getUser(uid);
+    const role = authUser.customClaims && authUser.customClaims.adminRole;
+    if (typeof role !== "string" || !allowedRoles.includes(role)) return false;
+    if (token.adminRole !== role) return false;
+    if (role === "super_admin") {
+      const firebaseClaims = token.firebase || {};
+      if (typeof firebaseClaims.sign_in_second_factor !== "string" ||
+          !firebaseClaims.sign_in_second_factor) return false;
+    }
+    return true;
+  } catch (error) {
+    logger.warn("Admin custom claim verification failed", {uid, code: error.code || "unknown"});
     return false;
   }
-
-  const snap =
-    await db
-      .collection("users")
-      .doc(uid)
-      .get();
-
-  if (!snap.exists) {
-    return false;
-  }
-
-  const data =
-    snap.data() || {};
-
-  return data.role === "admin";
 }
 
 /*
@@ -1116,9 +1119,7 @@ exports.adminAdjustBalance =
         request.auth.uid;
 
       if (
-        !(await checkAdmin(
-          adminUid
-        ))
+        !(await checkAdmin(adminUid, ["finance", "super_admin"], request.auth.token))
       ) {
         throw new HttpsError(
           "permission-denied",
@@ -1200,6 +1201,7 @@ exports.adminAdjustBalance =
         db
           .collection("users")
           .doc(uid);
+      const auditRef = db.collection("audit_logs").doc();
 
       try {
         const result =
@@ -1353,6 +1355,19 @@ exports.adminAdjustBalance =
                 }
               );
 
+              transaction.create(auditRef, {
+                action: "ADMIN_BALANCE_ADJUSTMENT",
+                actorUid: adminUid,
+                actorRole: request.auth.token.adminRole,
+                targetUid: uid,
+                resourceId: ledgerRef.id,
+                amount,
+                before,
+                after,
+                reason: alasan,
+                createdAt: admin.firestore.FieldValue.serverTimestamp(),
+              });
+
               return {
                 uid,
 
@@ -1447,9 +1462,7 @@ exports.digiflazzPriceList =
       }
 
       if (
-        !(await checkAdmin(
-          request.auth.uid
-        ))
+        !(await checkAdmin(request.auth.uid, ["finance","super_admin"], request.auth.token))
       ) {
         throw new HttpsError(
           "permission-denied",
@@ -1521,9 +1534,7 @@ exports.digiflazzCekSaldo =
       }
 
       if (
-        !(await checkAdmin(
-          request.auth.uid
-        ))
+        !(await checkAdmin(request.auth.uid, ["finance","super_admin"], request.auth.token))
       ) {
         throw new HttpsError(
           "permission-denied",
@@ -2262,9 +2273,7 @@ exports.digiflazzCekTransaksi =
           {};
 
         const isAdmin =
-          await checkAdmin(
-            request.auth.uid
-          );
+          await checkAdmin(request.auth.uid, ["finance", "cs", "super_admin"], request.auth.token);
 
         if (
           transaksi.uid !==
@@ -2670,9 +2679,7 @@ exports.digiflazzMintaDeposit =
       }
 
       if (
-        !(await checkAdmin(
-          request.auth.uid
-        ))
+        !(await checkAdmin(request.auth.uid, ["finance","super_admin"], request.auth.token))
       ) {
         throw new HttpsError(
           "permission-denied",
@@ -4845,7 +4852,7 @@ exports.adminReviewWithdrawal = onCall(
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Admin harus login.");
     }
-    if (!(await checkAdmin(request.auth.uid))) {
+    if (!(await checkAdmin(request.auth.uid, ["finance","super_admin"], request.auth.token))) {
       throw new HttpsError("permission-denied", "Akses hanya untuk admin.");
     }
 
@@ -4862,6 +4869,7 @@ exports.adminReviewWithdrawal = onCall(
     const withdrawalRef = db.collection("withdrawal_requests").doc(withdrawalId);
     const ledgerRef = db.collection("balance_ledger").doc();
     const mutasiRef = db.collection("mutasi_saldo").doc();
+    const auditRef = db.collection("audit_logs").doc();
 
     try {
       return await db.runTransaction(async (transaction) => {
@@ -4893,6 +4901,17 @@ exports.adminReviewWithdrawal = onCall(
             reviewedAt: now,
             reviewReason: reason,
             updatedAt: now,
+          });
+          transaction.create(auditRef, {
+            action: "WITHDRAWAL_APPROVED",
+            actorUid: request.auth.uid,
+            actorRole: request.auth.token.adminRole,
+            targetUid: normalizeString(withdrawal.uid),
+            resourceId: withdrawalId,
+            before: {status: withdrawal.status},
+            after: {status: "APPROVED"},
+            reason,
+            createdAt: now,
           });
           return { success: true, request_id: withdrawalId, status: "APPROVED", refunded: false, reused: false };
         }
@@ -4953,6 +4972,18 @@ exports.adminReviewWithdrawal = onCall(
           sumber: "WITHDRAWAL_REFUND",
           transactionId: withdrawalId,
           waktu: now,
+        });
+        transaction.create(auditRef, {
+          action: "WITHDRAWAL_REJECTED_AND_REFUNDED",
+          actorUid: request.auth.uid,
+          actorRole: request.auth.token.adminRole,
+          targetUid: uid,
+          resourceId: withdrawalId,
+          amount,
+          before: {status: withdrawal.status, balance: balanceBefore},
+          after: {status: "REJECTED", balance: balanceAfter},
+          reason,
+          createdAt: now,
         });
 
         return { success: true, request_id: withdrawalId, status: "REJECTED", refunded: true, saldoAkhir: balanceAfter, reused: false };
@@ -5177,7 +5208,7 @@ exports.belanjakuCreateOrder = onCall({ region: REGION }, async (request) => {
 
 /* BELANJAKU OPS: server-authoritative order lifecycle and courier assignment. */
 exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) => {
-  if (!request.auth || !(await checkAdmin(request.auth.uid))) throw new HttpsError("permission-denied", "Hanya admin yang dapat memproses pesanan.");
+  if (!request.auth || !(await checkAdmin(request.auth.uid, ["ops","super_admin"], request.auth.token))) throw new HttpsError("permission-denied", "Hanya admin yang dapat memproses pesanan.");
   const data = request.data || {}, orderId = normalizeString(data.orderId), action = normalizeString(data.action).toUpperCase();
   if (!orderId || !["CONFIRM", "ASSIGN_AUTO", "CANCEL"].includes(action)) throw new HttpsError("invalid-argument", "Pesanan atau tindakan tidak valid.");
   const orderRef = db.collection("belanjaku_orders").doc(orderId);
@@ -5195,13 +5226,27 @@ exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) 
     candidates.sort((a, b) => a.areaMatch - b.areaMatch || a.workload - b.workload || a.uid.localeCompare(b.uid));
     if (!candidates.length) throw new HttpsError("failed-precondition", "Belum ada kurir aktif yang melayani wilayah ini.");
     const chosen = candidates[0];
+    const assignmentAuditRef = db.collection("audit_logs").doc();
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(orderRef);
       if (!snap.exists || snap.data().status !== "CONFIRMED") throw new HttpsError("aborted", "Status pesanan berubah; muat ulang.");
-      tx.update(orderRef, { courierUid: chosen.uid, assignedBy: request.auth.uid, assignedAt: admin.firestore.FieldValue.serverTimestamp(), status: "ASSIGNED", updatedAt: admin.firestore.FieldValue.serverTimestamp(), assignmentAlgorithm: "AREA_THEN_LOWEST_ACTIVE_WORKLOAD_V1" });
+      const previousStatus = snap.data().status;
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      tx.update(orderRef, { courierUid: chosen.uid, assignedBy: request.auth.uid, assignedAt: now, status: "ASSIGNED", updatedAt: now, assignmentAlgorithm: "AREA_THEN_LOWEST_ACTIVE_WORKLOAD_V1" });
+      tx.create(assignmentAuditRef, {
+        action: "BELANJAKU_COURIER_ASSIGNED",
+        actorUid: request.auth.uid,
+        actorRole: request.auth.token.adminRole,
+        resourceId: orderId,
+        targetUid: chosen.uid,
+        before: {status: previousStatus},
+        after: {status: "ASSIGNED", courierUid: chosen.uid},
+        createdAt: now,
+      });
       return { success: true, orderId, courierUid: chosen.uid, workloadBeforeAssignment: chosen.workload };
     });
   }
+  const orderAuditRef = db.collection("audit_logs").doc();
   return db.runTransaction(async (tx) => {
     const os = await tx.get(orderRef);
     if (!os.exists) throw new HttpsError("not-found", "Pesanan tidak ditemukan.");
@@ -5210,6 +5255,16 @@ exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) 
       if (order.status === "CONFIRMED") return { success: true, reused: true, status: order.status };
       if (order.status !== "NEW") throw new HttpsError("failed-precondition", "Hanya pesanan baru yang dapat dikonfirmasi.");
       tx.update(orderRef, { status: "CONFIRMED", confirmedBy: request.auth.uid, confirmedAt: now, updatedAt: now });
+      tx.create(orderAuditRef, {
+        action: "BELANJAKU_ORDER_CONFIRMED",
+        actorUid: request.auth.uid,
+        actorRole: request.auth.token.adminRole,
+        resourceId: orderId,
+        targetUid: normalizeString(order.uid),
+        before: {status: order.status},
+        after: {status: "CONFIRMED"},
+        createdAt: now,
+      });
       return { success: true, status: "CONFIRMED" };
     }
     if (["PICKED_UP", "ON_DELIVERY", "DELIVERED", "COMPLETED", "CANCELLED"].includes(order.status)) throw new HttpsError("failed-precondition", "Pesanan sudah terlalu jauh diproses untuk dibatalkan.");
@@ -5236,6 +5291,18 @@ exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) 
       tx.create(mutation, { uid: order.uid, tipe: "MASUK", nominal: amount, saldoAwal: before, saldoAkhir: after, keterangan: "Refund pembatalan Belanjaku #" + orderId, sumber: "BELANJAKU_REFUND", transactionId: orderId, waktu: now });
     }
     tx.update(orderRef, { status: "CANCELLED", paymentStatus: userRef ? "REFUNDED" : order.paymentStatus, refunded: Boolean(userRef), cancelledBy: request.auth.uid, cancelledAt: now, cancelReason: normalizeString(data.reason).slice(0, 300) || "Dibatalkan admin", updatedAt: now });
+    tx.create(orderAuditRef, {
+      action: "BELANJAKU_ORDER_CANCELLED",
+      actorUid: request.auth.uid,
+      actorRole: request.auth.token.adminRole,
+      resourceId: orderId,
+      targetUid: normalizeString(order.uid),
+      before: {status: order.status, balance: before},
+      after: {status: "CANCELLED", balance: after},
+      amount,
+      reason: normalizeString(data.reason).slice(0, 300),
+      createdAt: now,
+    });
     return { success: true, status: "CANCELLED", refunded: Boolean(userRef) };
   });
 });
@@ -5268,7 +5335,7 @@ exports.belanjakuCourierUpdateOrder = onCall({ region: REGION }, async (request)
 });
 // Admin-only role provisioning. Public registration can only create role=user.
 exports.belanjakuAdminSetCourierRole = onCall({ region: REGION }, async (request) => {
-  if (!request.auth || !(await checkAdmin(request.auth.uid))) {
+  if (!request.auth || !(await checkAdmin(request.auth.uid, ["ops","super_admin"], request.auth.token))) {
     throw new HttpsError("permission-denied", "Hanya admin yang dapat mengatur role kurir.");
   }
   const data = request.data || {};
@@ -5281,6 +5348,7 @@ exports.belanjakuAdminSetCourierRole = onCall({ region: REGION }, async (request
     throw new HttpsError("invalid-argument", "UID target tidak valid.");
   }
   const userRef = db.collection("users").doc(uid);
+  const courierAuditRef = db.collection("audit_logs").doc();
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(userRef);
     if (!snap.exists) throw new HttpsError("not-found", "Akun pengguna tidak ditemukan.");
@@ -5290,23 +5358,150 @@ exports.belanjakuAdminSetCourierRole = onCall({ region: REGION }, async (request
     if (makeCourier) {
       if (!areaIds.length) throw new HttpsError("invalid-argument", "Pilih minimal satu wilayah layanan untuk kurir.");
       tx.update(userRef, { role: "courier", serviceAreaIds: areaIds, courierApproved: true, courierApprovedBy: request.auth.uid, courierApprovedAt: now, isActive: true, updatedAt: now });
+      tx.create(courierAuditRef, {
+        action: "BELANJAKU_COURIER_ROLE_GRANTED",
+        actorUid: request.auth.uid,
+        actorRole: request.auth.token.adminRole,
+        targetUid: uid,
+        before: {role: user.role || "user"},
+        after: {role: "courier", serviceAreaIds: areaIds},
+        createdAt: now,
+      });
       return { success: true, uid, role: "courier", serviceAreaIds: areaIds };
     }
     tx.update(userRef, { role: "user", serviceAreaIds: admin.firestore.FieldValue.delete(), courierApproved: false, courierRevokedBy: request.auth.uid, courierRevokedAt: now, updatedAt: now });
+    tx.create(courierAuditRef, {
+      action: "BELANJAKU_COURIER_ROLE_REVOKED",
+      actorUid: request.auth.uid,
+      actorRole: request.auth.token.adminRole,
+      targetUid: uid,
+      before: {role: user.role || "courier"},
+      after: {role: "user"},
+      createdAt: now,
+    });
     return { success: true, uid, role: "user" };
   });
 });
 
 exports.belanjakuSetRelease = onCall({ region: REGION }, async (request) => {
-  if (!request.auth || !(await checkAdmin(request.auth.uid))) {
+  if (!request.auth || !(await checkAdmin(request.auth.uid, ["ops","super_admin"], request.auth.token))) {
     throw new HttpsError("permission-denied", "Hanya admin yang dapat merilis Belanjaku.");
   }
   const enabled = request.data && request.data.enabled;
   if (typeof enabled !== "boolean") throw new HttpsError("invalid-argument", "Status rilis tidak valid.");
-  await db.collection("settings").doc("belanjaku").set({
+  const batch = db.batch();
+  const now = admin.firestore.FieldValue.serverTimestamp();
+  const settingRef = db.collection("settings").doc("belanjaku");
+  const auditRef = db.collection("audit_logs").doc();
+  batch.set(settingRef, {
     releaseEnabled: enabled,
-    releaseUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    releaseUpdatedAt: now,
     releaseUpdatedBy: request.auth.uid,
   }, { merge: true });
+  batch.set(auditRef, {
+    action: "BELANJAKU_RELEASE_TOGGLED",
+    actorUid: request.auth.uid,
+    actorRole: request.auth.token.adminRole,
+    resourceId: "settings/belanjaku",
+    after: {releaseEnabled: enabled},
+    createdAt: now,
+  });
+  await batch.commit();
   return { success: true, releaseEnabled: enabled };
 });
+
+
+// ---------------------------------------------------------------------------
+// F3 — Role-scoped daily admin KPIs. Aggregate queries avoid downloading rows.
+// ---------------------------------------------------------------------------
+exports.adminGetDailyKpis = onCall(
+  {region: REGION, timeoutSeconds: 30},
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Admin harus login.");
+    }
+    const allowed = ["super_admin", "finance", "cs", "marketing", "ops"];
+    const isAllowed = await checkAdmin(
+      request.auth.uid,
+      allowed,
+      request.auth.token
+    );
+    if (!isAllowed) {
+      throw new HttpsError("permission-denied", "Role tidak diizinkan membaca KPI.");
+    }
+
+    const startMs = Number(request.data && request.data.startAtMs);
+    const endMs = Number(request.data && request.data.endAtMs);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) ||
+        endMs <= startMs || endMs - startMs > 26 * 60 * 60 * 1000 ||
+        endMs > Date.now() + 5 * 60 * 1000) {
+      throw new HttpsError("invalid-argument", "Rentang tanggal KPI tidak valid.");
+    }
+
+    const role = request.auth.token.adminRole;
+    const start = admin.firestore.Timestamp.fromMillis(startMs);
+    const end = admin.firestore.Timestamp.fromMillis(endMs);
+    const result = {role};
+
+    const financeAccess = role === "finance" || role === "super_admin";
+    const csAccess = role === "cs" || role === "super_admin";
+    const marketingAccess = role === "marketing" || role === "super_admin";
+    const opsAccess = role === "ops" || role === "super_admin";
+
+    if (financeAccess) {
+      const dayTransactions = db.collection("transactions")
+        .where("createdAt", ">=", start)
+        .where("createdAt", "<", end);
+      const [allCount, failedCount, successfulTotals, pendingWithdrawals] =
+        await Promise.all([
+          dayTransactions.count().get(),
+          dayTransactions.where("status", "==", "FAILED").count().get(),
+          dayTransactions.where("status", "==", "SUCCESS").aggregate({
+            omzet: admin.firestore.AggregateField.sum("amount"),
+            margin: admin.firestore.AggregateField.sum("margin"),
+            fee: admin.firestore.AggregateField.sum("fee"),
+          }).get(),
+          db.collection("withdrawal_requests")
+            .where("status", "==", "PENDING").count().get(),
+        ]);
+      const totals = successfulTotals.data() || {};
+      const omzet = Number(totals.omzet || 0);
+      const margin = Number(totals.margin || 0);
+      const fee = Number(totals.fee || 0);
+      result.transactionCount = allCount.data().count || 0;
+      result.failedCount = failedCount.data().count || 0;
+      result.omzet = Number.isFinite(omzet) ? omzet : 0;
+      result.marginNet = Number.isFinite(margin - fee) ? margin - fee : 0;
+      result.withdrawalsPending = pendingWithdrawals.data().count || 0;
+    }
+
+    if (csAccess) {
+      const [complaints, kyc] = await Promise.all([
+        db.collection("keluhan_pelanggan")
+          .where("status", "==", "Pending").count().get(),
+        db.collection("users")
+          .where("kycStatus", "==", "Pending").count().get(),
+      ]);
+      result.complaintsNew = complaints.data().count || 0;
+      result.kycPending = kyc.data().count || 0;
+    }
+
+    if (marketingAccess) {
+      const [promos, banners] = await Promise.all([
+        db.collection("promos").count().get(),
+        db.collection("banners").count().get(),
+      ]);
+      result.promosTotal = promos.data().count || 0;
+      result.bannersTotal = banners.data().count || 0;
+    }
+
+    if (opsAccess) {
+      const pendingOrders = await db.collection("belanjaku_orders")
+        .where("status", "in", ["CONFIRMED", "ASSIGNED", "PREPARING"])
+        .count().get();
+      result.belanjakuOrdersPending = pendingOrders.data().count || 0;
+    }
+
+    return result;
+  }
+);
