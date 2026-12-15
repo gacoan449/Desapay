@@ -39,11 +39,7 @@ class DefaultFirebaseOptions {
   // ===================================================================
 
   static FirebaseOptions get currentPlatform {
-    if (kIsWeb) {
-      throw UnsupportedError(
-        'DefaultFirebaseOptions belum dikonfigurasi untuk platform Web.',
-      );
-    }
+    if (kIsWeb) return web;
 
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
@@ -63,6 +59,19 @@ class DefaultFirebaseOptions {
         );
     }
   }
+
+  // ===================================================================
+  // WEB (nilai berasal dari --dart-define; tidak menyimpan kredensial privat)
+  // ===================================================================
+
+  static const FirebaseOptions web = FirebaseOptions(
+    apiKey: String.fromEnvironment('FIREBASE_WEB_API_KEY'),
+    appId: String.fromEnvironment('FIREBASE_WEB_APP_ID'),
+    messagingSenderId: String.fromEnvironment('FIREBASE_SENDER_ID'),
+    projectId: String.fromEnvironment('FIREBASE_PROJECT_ID'),
+    authDomain: String.fromEnvironment('FIREBASE_AUTH_DOMAIN'),
+    storageBucket: String.fromEnvironment('FIREBASE_STORAGE_BUCKET'),
+  );
 
   // ===================================================================
   // ANDROID
