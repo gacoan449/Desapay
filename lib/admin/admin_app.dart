@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -1194,24 +1197,221 @@ class AdminComplaintsPage extends StatelessWidget {
   }
 }
 
-class AdminAuditPage extends StatelessWidget {
+class AdminAuditPage extends StatefulWidget {
   const AdminAuditPage({super.key});
 
   @override
+  State<AdminAuditPage> createState() => _AdminAuditPageState();
+}
+
+class _AdminAuditPageState extends State<AdminAuditPage> {
+  final _filter = TextEditingController();
+  final List<Map<String, dynamic>?> _cursorStack = [null];
+  List<Map<String, dynamic>> _items = [];
+  Map<String, dynamic>? _nextCursor;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('adminListAuditLogs')
+          .call({'cursor': _cursorStack.last});
+      final data = response.data;
+      if (data is! Map) throw StateError('Format audit log tidak valid.');
+      final rawItems = data['items'];
+      final items = rawItems is List
+          ? rawItems.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
+          : <Map<String, dynamic>>[];
+      final rawCursor = data['nextCursor'];
+      if (!mounted) return;
+      setState(() {
+        _items = items;
+        _nextCursor = rawCursor is Map ? Map<String, dynamic>.from(rawCursor) : null;
+        _loading = false;
+      });
+    } catch (error) {
+      if (mounted) setState(() { _error = 'Gagal memuat audit log: $error'; _loading = false; });
+    }
+  }
+
+  List<Map<String, dynamic>> get _filtered {
+    final term = _filter.text.trim().toLowerCase();
+    if (term.isEmpty) return _items;
+    return _items.where((item) =>
+      (item['actorUid'] ?? '').toString().toLowerCase().contains(term) ||
+      (item['action'] ?? '').toString().toLowerCase().contains(term) ||
+      (item['resourcePath'] ?? '').toString().toLowerCase().contains(term) ||
+      (item['targetUid'] ?? '').toString().toLowerCase().contains(term)
+    ).toList();
+  }
+
+  String _csv(String value) => '"${value.replaceAll('"', '""')}"';
+
+  Future<void> _exportPage() async {
+    final fields = ['action', 'actorUid', 'actorRole', 'targetUid', 'resourcePath', 'status', 'amount', 'reason', 'createdAtMs'];
+    final lines = <String>[
+      fields.map(_csv).join(','),
+      for (final item in _filtered)
+        fields.map((field) => _csv(item[field]?.toString() ?? '')).join(','),
+    ];
+    try {
+      await FilePicker.saveFile(
+        dialogTitle: 'Ekspor audit log',
+        fileName: 'desapay_audit_page_${_cursorStack.length}.csv',
+        type: FileType.custom,
+        allowedExtensions: const ['csv'],
+        bytes: Uint8List.fromList(utf8.encode('﻿${lines.join('
+')}')),
+      );
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ekspor gagal: $error')),
+      );
+    }
+  }
+
+  Future<void> _showDetails(Map<String, dynamic> item) async {
+    final json = const JsonEncoder.withIndent('  ').convert({
+      'before': item['before'],
+      'after': item['after'],
+      'reason': item['reason'],
+      'amount': item['amount'],
+      'previousRole': item['previousRole'],
+      'nextRole': item['nextRole'],
+    });
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text((item['action'] ?? 'Audit detail').toString()),
+        content: SizedBox(
+          width: 620,
+          child: SingleChildScrollView(child: SelectableText(json)),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup')),
+        ],
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return AdminCursorTable(
-      title: 'Audit Log',
-      query: FirebaseFirestore.instance.collection('audit_logs'),
-      initialSortField: 'createdAt',
-      filterField: 'actorUid',
-      columns: const {
-        'action': 'Aksi',
-        'actorUid': 'Aktor',
-        'actorRole': 'Peran',
-        'targetUid': 'Target',
-        'status': 'Status',
-        'createdAt': 'Waktu',
-      },
+    final rows = _filtered;
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) return Center(child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(_error!, textAlign: TextAlign.center),
+        const SizedBox(height: 12),
+        FilledButton(onPressed: _load, child: const Text('Coba lagi')),
+      ]),
+    ));
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _filter,
+                  decoration: const InputDecoration(
+                    labelText: 'Cari aksi, aktor, target, atau resource',
+                    prefixIcon: Icon(Icons.search),
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: 10),
+              OutlinedButton.icon(
+                onPressed: rows.isEmpty ? null : _exportPage,
+                icon: const Icon(Icons.download_outlined),
+                label: const Text('CSV'),
+              ),
+              IconButton(onPressed: _load, tooltip: 'Muat ulang', icon: const Icon(Icons.refresh)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: rows.isEmpty
+              ? const Center(child: Text('Belum ada audit log pada halaman ini.'))
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SingleChildScrollView(
+                    child: DataTable(
+                      columns: const [
+                        DataColumn(label: Text('Waktu')),
+                        DataColumn(label: Text('Aksi')),
+                        DataColumn(label: Text('Aktor')),
+                        DataColumn(label: Text('Role')),
+                        DataColumn(label: Text('Target / Resource')),
+                        DataColumn(label: Text('Status')),
+                      ],
+                      rows: rows.map((item) {
+                        final ms = item['createdAtMs'];
+                        final time = ms is num
+                            ? DateTime.fromMillisecondsSinceEpoch(ms.toInt()).toLocal().toString()
+                            : '-';
+                        return DataRow(
+                          onSelectChanged: (_) => _showDetails(item),
+                          cells: [
+                            DataCell(SelectableText(time)),
+                            DataCell(SelectableText((item['action'] ?? '-').toString())),
+                            DataCell(SelectableText((item['actorUid'] ?? '-').toString())),
+                            DataCell(SelectableText((item['actorRole'] ?? '-').toString())),
+                            DataCell(SelectableText((item['targetUid'] ?? item['resourcePath'] ?? item['resourceId'] ?? '-').toString())),
+                            DataCell(SelectableText((item['status'] ?? 'SUCCESS').toString())),
+                          ],
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Text('Halaman ${_cursorStack.length} • ${rows.length} baris'),
+              const Spacer(),
+              IconButton(
+                onPressed: _cursorStack.length <= 1 || _loading
+                    ? null
+                    : () {
+                        setState(() => _cursorStack.removeLast());
+                        _load();
+                      },
+                icon: const Icon(Icons.chevron_left),
+              ),
+              IconButton(
+                onPressed: _nextCursor == null || _loading
+                    ? null
+                    : () {
+                        setState(() => _cursorStack.add(_nextCursor));
+                        _load();
+                      },
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
