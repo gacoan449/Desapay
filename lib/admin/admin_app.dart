@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../screens/admin/admin_main_dashboard_screen.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
+import 'widgets/admin_cursor_table.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -24,6 +25,7 @@ class AdminRole {
 
   static String label(String role) => switch (role) {
         superAdmin => 'Super Admin',
+        'user' => 'Pengguna',
         finance => 'Finance',
         cs => 'Customer Service',
         marketing => 'Marketing',
@@ -309,7 +311,7 @@ class _AdminShellState extends State<AdminShell> {
         item.group.toLowerCase().contains(_search.toLowerCase())).toList();
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < 900;
-    final selectedItem = _items[_selected.clamp(0, _items.length - 1)];
+    final selectedItem = _items[_selected.clamp(0, _items.length - 1) as int];
     return Listener(
       onPointerDown: (_) => _resetIdleTimer(),
       onPointerMove: (_) => _resetIdleTimer(),
@@ -474,7 +476,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   @override
   void initState() { super.initState(); _metrics = _load(); }
 
-  Future<int> _count(String collection, {String? field, Object? value}) async {
+  Future<int> _countToday() async {\n    final now = DateTime.now();\n    final start = DateTime(now.year, now.month, now.day);\n    final end = start.add(const Duration(days: 1));\n    final query = FirebaseFirestore.instance.collection('transactions')\n        .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(start))\n        .where('createdAt', isLessThan: Timestamp.fromDate(end));\n    final result = await query.count().get();\n    return result.count ?? 0;\n  }\n\n  Future<int> _count(String collection, {String? field, Object? value}) async {
     Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection(collection);
     if (field != null) query = query.where(field, isEqualTo: value);
     final result = await query.count().get();
@@ -486,7 +488,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
     final start = DateTime(now.year, now.month, now.day);
     final startTimestamp = Timestamp.fromDate(start);
     final results = await Future.wait([
-      _count('transactions', field: 'createdAt', value: startTimestamp),
+      _countToday(),
       _count('transactions', field: 'status', value: 'FAILED'),
       _count('withdrawal_requests', field: 'status', value: 'PENDING'),
       _count('keluhan_pelanggan', field: 'status', value: 'Pending'),
