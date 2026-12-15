@@ -149,6 +149,7 @@ class FirebaseErrorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final adminUrl = _resolvedAdminUrl;
     return Scaffold(
       backgroundColor: WarnaDesaPay.lightBg,
       body: SafeArea(
@@ -517,6 +518,11 @@ class AdminWebOnlyScreen extends StatelessWidget {
   const AdminWebOnlyScreen({super.key});
 
   static const String _adminUrl = String.fromEnvironment('ADMIN_WEB_URL');
+  static const String _projectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
+
+  String get _resolvedAdminUrl => _adminUrl.startsWith('https://')
+      ? _adminUrl
+      : (_projectId.isNotEmpty ? 'https://$_projectId.web.app' : '');
 
   @override
   Widget build(BuildContext context) {
@@ -542,10 +548,10 @@ class AdminWebOnlyScreen extends StatelessWidget {
                     'Untuk keamanan, panel pengelola DesaPay hanya tersedia melalui dashboard web khusus.',
                     textAlign: TextAlign.center,
                   ),
-                  if (_adminUrl.startsWith('https://')) ...[
+                  if (adminUrl.startsWith('https://')) ...[
                     const SizedBox(height: 22),
                     FilledButton.icon(
-                      onPressed: () => launchUrl(Uri.parse(_adminUrl),
+                      onPressed: () => launchUrl(Uri.parse(adminUrl),
                           mode: LaunchMode.externalApplication),
                       icon: const Icon(Icons.open_in_new),
                       label: const Text('Buka Dashboard Admin'),
