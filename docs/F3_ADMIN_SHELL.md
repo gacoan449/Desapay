@@ -1,0 +1,94 @@
+# F3 — Admin Shell DesaPay
+
+Status pada branch `feature/f3-admin-shell`: **fondasi portal web, autentikasi berbasis custom claims, role rules, tabel cursor, dan audit perubahan role telah dibuat. F3 belum boleh dianggap selesai/production-ready sampai CI, Firebase Emulator, MFA, konfigurasi Web, dan migrasi layar operasional diselesaikan.**
+
+## Arsitektur
+
+- Aplikasi pengguna: `lib/main.dart`. Tidak lagi mengimpor dashboard admin; akun dengan profil `role=admin` diarahkan ke halaman informasi dashboard web.
+- Portal web: `lib/main_admin.dart` → `lib/admin/admin_app.dart`.
+- Hosting: `firebase.json` menyajikan `build/web` dan rewrite SPA.
+- Opsi Firebase Web dibaca dari `--dart-define` melalui `DefaultFirebaseOptions.web`; tidak ada service-account/private key di client.
+- Modul Belanjaku yang sudah ada dimasukkan sebagai grup menu portal. Konsol lama hanya dapat dibuka oleh `super_admin` selama migrasi modul berlangsung.
+
+## Role dan akses
+
+| Custom claim `adminRole` | Area |
+|---|---|
+| `super_admin` | Semua menu, pengaturan, audit, dan manajemen role |
+| `finance` | Produk PPOB, transaksi/ledger, penarikan, mutasi bank, saldo |
+| `cs` | Keluhan, profil pengguna, KYC, transaksi untuk dukungan |
+| `marketing` | Promo, pengumuman, tema, layout, menu, banner |
+| `ops` | Device dan seluruh area Belanjaku |
+
+UI menyembunyikan menu di luar role. Firestore Rules memakai custom claim `adminRole`; callable admin di `functions/index.js` memeriksa custom claim dari Firebase Auth, bukan hanya field `users.role`. Aksi pengubahan role memakai `adminSetRole` dan hanya Super Admin dengan MFA.
+
+## Bootstrap admin pertama
+
+Jangan mengubah custom claims dari browser atau menyimpan service-account JSON di repository.
+
+1. Buat/konfirmasi akun Firebase Authentication admin dan pastikan dokumen `users/{uid}` sudah ada.
+2. Dari workstation tepercaya dengan Firebase Admin SDK credentials, jalankan:
+   ```bash
+   GOOGLE_APPLICATION_CREDENTIALS=/path/aman/service-account.json \
+     node functions/scripts/bootstrap-super-admin.js FIREBASE_AUTH_UID
+   ```
+3. Aktifkan MFA pada akun Super Admin di Firebase Authentication.
+4. Logout/login kembali agar token baru memuat `adminRole=super_admin` dan bukti faktor kedua.
+5. Gunakan menu **Peran Admin** untuk menetapkan role lain. Pengguna sasaran harus login ulang setelah role berubah.
+
+**Penting:** sebelum menerbitkan `firestore.rules` baru ke Firebase production, provision custom claims untuk seluruh admin yang masih aktif. Rules baru memang akan menolak akses admin lama yang hanya memiliki `users.role=admin` tanpa custom claim. Jangan publish rules ini sebelum migrasi claims selesai dan diuji di staging.
+
+## Firebase Web dan Hosting
+
+Tambahkan GitHub Actions repository secrets berikut:
+
+- `FIREBASE_WEB_API_KEY`
+- `FIREBASE_WEB_APP_ID` (daftarkan aplikasi Web di Firebase Console; jangan memakai Android App ID)
+- `FIREBASE_AUTH_DOMAIN` (biasanya `<project-id>.firebaseapp.com`)
+- `FIREBASE_SENDER_ID`
+- `FIREBASE_PROJECT_ID`
+- `STORAGE_BUCKET`
+- `ADMIN_WEB_URL` (URL HTTPS hosting admin yang akan ditampilkan di APK)
+
+Tambahkan domain Hosting ke Authentication → Settings → Authorized domains. CI membangun artifact `desapay-admin-web`; deploy setelah konfigurasi benar menggunakan:
+```bash
+flutter build web --release -t lib/main_admin.dart \
+  --dart-define=FIREBASE_WEB_API_KEY=... \
+  --dart-define=FIREBASE_WEB_APP_ID=... \
+  --dart-define=FIREBASE_AUTH_DOMAIN=... \
+  --dart-define=FIREBASE_SENDER_ID=... \
+  --dart-define=FIREBASE_PROJECT_ID=... \
+  --dart-define=FIREBASE_STORAGE_BUCKET=...
+firebase deploy --only hosting --project <project-id>
+```
+
+Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan halaman konfigurasi dan tidak dapat login. Deployment Hosting belum dilakukan otomatis oleh workflow.
+
+## Fitur yang sudah dibuat
+
+- Shell responsif dengan sidebar bergrup, topbar, breadcrumb, pencarian menu, profil, dan timeout idle 30 menit.
+- Login email/password dan pemeriksaan custom claim. Super Admin ditolak jika token tidak menunjukkan faktor kedua.
+- Tabel generik `AdminCursorTable`: query per halaman (default 25), cursor next/previous, sorting, filter exact-match, dan ekspor CSV halaman aktif.
+- Audit log dibaca dari `audit_logs`; browser tidak boleh menulis langsung.
+- Cloud Function `adminSetRole` mencatat perubahan role (PENDING/SUCCESS/FAILED/MANUAL_REVIEW), mengatur custom claims, dan mencoba rollback claims jika update profil gagal.
+- Pengecekan role callable untuk finance pada harga/modal/penyesuaian saldo/penarikan serta ops untuk alur Belanjaku.
+
+## Batas yang belum selesai
+
+- Login UI belum menyelesaikan challenge SMS/TOTP saat Firebase Auth melempar `multi-factor-auth-required`; aktifkan dan uji konfigurasi MFA end-to-end sebelum Super Admin digunakan. Gate memeriksa bukti faktor kedua di ID token.
+- Audit log belum otomatis mencakup **setiap** aksi tulis dari seluruh modul lama. Saat ini event perubahan role dicatat server-side; semua callable mutasi lain harus diinstrumentasi sebelum F3-7 dinyatakan selesai.
+- Tabel cursor/CSV sudah tersedia dan dipakai Audit Log, tetapi belum semua modul memakai komponen standar.
+- Konsol operasional lama masih melakukan `loadAll`; perlu migrasi tiap menu ke query per halaman. Ringkasan baru memakai agregasi hitungan, belum omzet, margin, saldo modal Digiflazz, dan metrik penarikan/keluhan lengkap.
+- Menu finance, CS, dan marketing sudah dibatasi berdasarkan role, tetapi layar modul khusus masih placeholder. Jangan memberi role non-super-admin akses ke konsol lama yang masih memiliki menu lintas fungsi.
+- Belanjaku sudah muncul sebagai grup shell; uji seluruh operasi dengan role `ops` di staging.
+- Rules dan Cloud Functions baru belum dideploy ke Firebase. Uji Emulator wajib sebelum publish, terutama alur transaksi pengguna, pembacaan data admin, dan larangan akses silang role.
+
+## Checklist sebelum merge/rilis
+
+1. CI: Flutter tests, analyze, JS syntax, Web build, APK Release.
+2. Firebase Emulator: uji role user, finance, cs, marketing, ops, super_admin; pastikan tidak ada akses silang.
+3. Uji Super Admin MFA benar-benar menghasilkan `firebase.sign_in_second_factor` pada token.
+4. Uji bootstrap dan rotasi role di project staging.
+5. Uji bahwa APK user tidak mengandung dashboard admin dan role admin diarahkan ke URL HTTPS.
+6. Instrumentasikan semua mutasi server ke audit log dengan actor, waktu, resource, before/after.
+7. Migrasikan layar legacy dari `loadAll` ke pagination sebelum menghapus konsol lama.
