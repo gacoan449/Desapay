@@ -130,7 +130,7 @@ exports.adminSetRole = onCall({region: "asia-southeast2", timeoutSeconds: 30}, a
     await admin.auth().setCustomUserClaims(uid, nextClaims);
     claimsChanged = true;
     await userRef.set({
-      role: role === "user" ? "user" : "admin",
+      role: role === "user" ? "user" : (role === "super_admin" ? "admin" : role),
       adminRole: role === "user" ? admin.firestore.FieldValue.delete() : role,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, {merge: true});
