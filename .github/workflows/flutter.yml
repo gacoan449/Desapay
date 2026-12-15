@@ -84,6 +84,7 @@ jobs:
           node --check index.js
           node --check adminFunctions.js
           node --check scripts/bootstrap-super-admin.js
+          node --check scripts/test-firestore-rules.js
           node --check bootstrap.js
           node --check transactionFlow.js
           node --check pinFunctions.js
