@@ -36,7 +36,7 @@ Jangan mengubah custom claims dari browser atau menyimpan service-account JSON d
 4. Logout/login kembali agar token baru memuat `adminRole=super_admin` dan bukti faktor kedua.
 5. Gunakan menu **Peran Admin** untuk menetapkan role lain. Pengguna sasaran harus login ulang setelah role berubah.
 
-**Penting:** sebelum menerbitkan `firestore.rules` baru ke Firebase production, provision custom claims untuk seluruh admin yang masih aktif. Rules baru memang akan menolak akses admin lama yang hanya memiliki `users.role=admin` tanpa custom claim. Jangan publish rules ini sebelum migrasi claims selesai dan diuji di staging.
+**Penting:** `firestore.rules` tidak diubah oleh F3. Jangan deploy Rules baru sebagai bagian dari PR ini. Admin lama yang akan menjadi Super Admin harus menjalankan bootstrap custom claim; role non-super tidak diberi `users.role=admin`.
 
 ## Firebase Web dan Hosting
 
@@ -71,6 +71,7 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 - Tabel generik `AdminCursorTable`: query per halaman (default 25), cursor next/previous, sorting, filter exact-match, dan ekspor CSV halaman aktif.
 - Audit log dibaca melalui callable Super Admin dengan cursor pagination; browser tidak membaca koleksi `audit_logs` langsung. Event server-side yang sudah tercatat: perubahan role, penyesuaian saldo, review penarikan/refund, perubahan status pesanan Belanjaku, penugasan kurir, perubahan role kurir, dan toggle rilis Belanjaku.
 - Cloud Function `adminSetRole` mencatat perubahan role (PENDING/SUCCESS/FAILED/MANUAL_REVIEW), mengatur custom claims, dan mencoba rollback claims jika update profil gagal.
+- Callable `adminGetDailyKpis` menghitung KPI sesuai role tanpa mengunduh semua dokumen; `adminListAuditLogs` memberi audit cursor-page; `belanjakuListCourierCandidates` mengembalikan data kurir minimum untuk role ops.
 - Pengecekan role callable untuk finance pada harga/modal/penyesuaian saldo/penarikan serta ops untuk alur Belanjaku.
 
 ## Batas yang belum selesai
@@ -78,17 +79,17 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 - UI mendukung pendaftaran dan challenge MFA SMS; faktor TOTP belum didukung. Aktifkan MFA SMS dan enforcement wajib di Firebase Authentication, lalu uji end-to-end sebelum produksi. Gate memeriksa bukti faktor kedua di ID token.
 - Audit log menangkap direct writes admin pada koleksi yang didaftarkan ke auth-context triggers dan aksi callable penting. Tetap perlu uji staging bahwa `authId` tersedia pada trigger untuk semua jenis write dan instrumentasi tambahan untuk callable mutasi lama yang belum mencatat event eksplisit.
 - Komponen tabel cursor/CSV tersedia untuk koleksi Firestore yang kelak dimigrasikan; audit log sudah memakai cursor callable dan ekspor CSV per halaman. Pencarian bebas lintas seluruh koleksi dan ekspor Excel belum dibuat.
-- Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan baru memakai agregasi hitungan, belum omzet, margin, saldo modal Digiflazz, dan metrik penarikan/keluhan lengkap.
+- Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan memakai agregasi server untuk transaksi, omzet, margin netto, gagal, penarikan, keluhan, KYC, promo/banner, pesanan Belanjaku, dan saldo Digiflazz; angka tetap perlu dicocokkan dengan skema produksi.
 - Finance, CS, marketing, dan ops mendapat menu sesuai role. Untuk menghindari akses langsung yang terlalu luas di Firestore Rules lama, modul non-super masih placeholder kecuali Ringkasan dan Manajemen Kurir (server-callable). Belanjaku dan konsol Firestore lama tetap khusus Super Admin sampai layar role-scoped dipindah ke callable API.
-- Belanjaku sudah muncul sebagai grup shell; uji seluruh operasi dengan role `ops` di staging. Manajemen kurir tetap tersedia pada konsol Super Admin lama karena daftar kandidat kurir belum dipindahkan ke endpoint tersanitasi untuk role ops.
+- Belanjaku muncul sebagai grup shell untuk Super Admin. Ops mendapat daftar kandidat dan manajemen kurir melalui callable tersanitasi; layar pesanan Belanjaku role ops belum dimigrasikan.
 - Maker-checker untuk penyesuaian saldo/refund di atas ambang belum diaktifkan. Ambang rupiah harus disepakati sebelum mengubah perilaku fungsi saldo; jangan menebak nominal kebijakan.\n- Firestore Rules tidak diubah. Cloud Functions baru belum dideploy ke Firebase. Uji Emulator/staging wajib sebelum deploy fungsi, terutama audit auth-context, role claim, dan alur transaksi pengguna.
 
 ## Checklist sebelum merge/rilis
 
-1. CI: Flutter tests, analyze, JS syntax, Web build, APK Release.
+1. CI pada SHA branch terbaru: Flutter tests, analyze, JS syntax, Web build, APK Release.
 2. Firebase Emulator: uji role user, finance, cs, marketing, ops, super_admin; pastikan tidak ada akses silang.
 3. Uji Super Admin MFA benar-benar menghasilkan `firebase.sign_in_second_factor` pada token.
 4. Uji bootstrap dan rotasi role di project staging.
 5. Uji bahwa APK user tidak mengandung dashboard admin dan role admin diarahkan ke URL HTTPS.
-6. Instrumentasikan semua mutasi server ke audit log dengan actor, waktu, resource, before/after.
+6. Cocokkan semua event audit trigger dan callable di staging; instrumentasikan callable mutasi yang belum tercatat.
 7. Migrasikan layar legacy dari `loadAll` ke pagination sebelum menghapus konsol lama.
