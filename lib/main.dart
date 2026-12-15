@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'config/warna.dart';
 import 'config/theme_controller.dart';
@@ -20,7 +21,6 @@ import 'services/hybrid_backend_service.dart';
 import 'screens/splash/splash_screen.dart';
 import 'screens/login/login_screen.dart';
 import 'widgets/bottom_nav.dart';
-import 'screens/admin/admin_main_dashboard_screen.dart';
 import 'screens/belanjaku/courier_home_screen.dart';
 
 
@@ -362,7 +362,7 @@ class _DesaPayHomeState extends State<DesaPayHome> {
 
             if (destination.isAdmin) {
               debugPrint('Routing ke AdminDashboardScreen');
-              return const AdminDashboardScreen();
+              return const AdminWebOnlyScreen();
             }
             if (destination.isCourier) {
               return const BelanjakuCourierHomeScreen();
@@ -504,6 +504,61 @@ class _AccountErrorScreen extends StatelessWidget {
                   label: const Text('Keluar'),
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+class AdminWebOnlyScreen extends StatelessWidget {
+  const AdminWebOnlyScreen({super.key});
+
+  static const String _adminUrl = String.fromEnvironment('ADMIN_WEB_URL');
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: WarnaDesaPay.lightBg,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.admin_panel_settings_rounded,
+                      size: 64, color: WarnaDesaPay.primary),
+                  const SizedBox(height: 18),
+                  const Text('Dashboard admin dipisah',
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                      textAlign: TextAlign.center),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Untuk keamanan, panel pengelola DesaPay hanya tersedia melalui dashboard web khusus.',
+                    textAlign: TextAlign.center,
+                  ),
+                  if (_adminUrl.startsWith('https://')) ...[
+                    const SizedBox(height: 22),
+                    FilledButton.icon(
+                      onPressed: () => launchUrl(Uri.parse(_adminUrl),
+                          mode: LaunchMode.externalApplication),
+                      icon: const Icon(Icons.open_in_new),
+                      label: const Text('Buka Dashboard Admin'),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () => FirebaseAuth.instance.signOut(),
+                    icon: const Icon(Icons.logout),
+                    label: const Text('Keluar'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
