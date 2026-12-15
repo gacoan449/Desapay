@@ -1119,9 +1119,7 @@ exports.adminAdjustBalance =
         request.auth.uid;
 
       if (
-        !(await checkAdmin(
-          adminUid
-        ))
+        !(await checkAdmin(adminUid, ["finance", "super_admin"], request.auth.token))
       ) {
         throw new HttpsError(
           "permission-denied",
@@ -1450,9 +1448,7 @@ exports.digiflazzPriceList =
       }
 
       if (
-        !(await checkAdmin(
-          request.auth.uid
-        ))
+        !(await checkAdmin(request.auth.uid, ["finance","super_admin"], request.auth.token))
       ) {
         throw new HttpsError(
           "permission-denied",
@@ -1524,9 +1520,7 @@ exports.digiflazzCekSaldo =
       }
 
       if (
-        !(await checkAdmin(
-          request.auth.uid
-        ))
+        !(await checkAdmin(request.auth.uid, ["finance","super_admin"], request.auth.token))
       ) {
         throw new HttpsError(
           "permission-denied",
@@ -2265,9 +2259,7 @@ exports.digiflazzCekTransaksi =
           {};
 
         const isAdmin =
-          await checkAdmin(
-            request.auth.uid
-          );
+          await checkAdmin(request.auth.uid, undefined, request.auth.token);
 
         if (
           transaksi.uid !==
@@ -2673,9 +2665,7 @@ exports.digiflazzMintaDeposit =
       }
 
       if (
-        !(await checkAdmin(
-          request.auth.uid
-        ))
+        !(await checkAdmin(request.auth.uid, ["finance","super_admin"], request.auth.token))
       ) {
         throw new HttpsError(
           "permission-denied",
@@ -4848,7 +4838,7 @@ exports.adminReviewWithdrawal = onCall(
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Admin harus login.");
     }
-    if (!(await checkAdmin(request.auth.uid))) {
+    if (!(await checkAdmin(request.auth.uid, ["finance","super_admin"], request.auth.token))) {
       throw new HttpsError("permission-denied", "Akses hanya untuk admin.");
     }
 
@@ -5180,7 +5170,7 @@ exports.belanjakuCreateOrder = onCall({ region: REGION }, async (request) => {
 
 /* BELANJAKU OPS: server-authoritative order lifecycle and courier assignment. */
 exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) => {
-  if (!request.auth || !(await checkAdmin(request.auth.uid))) throw new HttpsError("permission-denied", "Hanya admin yang dapat memproses pesanan.");
+  if (!request.auth || !(await checkAdmin(request.auth.uid, ["ops","super_admin"], request.auth.token))) throw new HttpsError("permission-denied", "Hanya admin yang dapat memproses pesanan.");
   const data = request.data || {}, orderId = normalizeString(data.orderId), action = normalizeString(data.action).toUpperCase();
   if (!orderId || !["CONFIRM", "ASSIGN_AUTO", "CANCEL"].includes(action)) throw new HttpsError("invalid-argument", "Pesanan atau tindakan tidak valid.");
   const orderRef = db.collection("belanjaku_orders").doc(orderId);
@@ -5271,7 +5261,7 @@ exports.belanjakuCourierUpdateOrder = onCall({ region: REGION }, async (request)
 });
 // Admin-only role provisioning. Public registration can only create role=user.
 exports.belanjakuAdminSetCourierRole = onCall({ region: REGION }, async (request) => {
-  if (!request.auth || !(await checkAdmin(request.auth.uid))) {
+  if (!request.auth || !(await checkAdmin(request.auth.uid, ["ops","super_admin"], request.auth.token))) {
     throw new HttpsError("permission-denied", "Hanya admin yang dapat mengatur role kurir.");
   }
   const data = request.data || {};
@@ -5301,7 +5291,7 @@ exports.belanjakuAdminSetCourierRole = onCall({ region: REGION }, async (request
 });
 
 exports.belanjakuSetRelease = onCall({ region: REGION }, async (request) => {
-  if (!request.auth || !(await checkAdmin(request.auth.uid))) {
+  if (!request.auth || !(await checkAdmin(request.auth.uid, ["ops","super_admin"], request.auth.token))) {
     throw new HttpsError("permission-denied", "Hanya admin yang dapat merilis Belanjaku.");
   }
   const enabled = request.data && request.data.enabled;
