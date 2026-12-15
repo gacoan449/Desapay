@@ -1,0 +1,83 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  initializeTestEnvironment,
+  assertSucceeds,
+  assertFails,
+} = require("@firebase/rules-unit-testing");
+const {doc, setDoc, updateDoc, getDoc} = require("firebase/firestore");
+
+const projectId = "demo-desapay-rules";
+let env;
+
+test.before(async () => {
+  const rules = fs.readFileSync(
+      path.join(__dirname, "../../firestore.rules"),
+      "utf8",
+  );
+  env = await initializeTestEnvironment({
+    projectId,
+    firestore: {rules},
+  });
+});
+
+test.after(async () => {
+  if (env) await env.cleanup();
+});
+
+test("legacy users.role=admin cannot write admin collections", async () => {
+  const legacy = env.authenticatedContext("legacy-admin", {role: "admin"});
+  await assertFails(setDoc(
+      doc(legacy.firestore(), "products/legacy-write"),
+      {name: "blocked"},
+  ));
+});
+
+test("custom Super Admin claim without MFA cannot write admin collections", async () => {
+  const noMfa = env.authenticatedContext("admin-no-mfa", {
+    adminRole: "super_admin",
+  });
+  await assertFails(setDoc(
+      doc(noMfa.firestore(), "products/no-mfa"),
+      {name: "blocked"},
+  ));
+});
+
+test("Super Admin claim with second factor can write admin collections", async () => {
+  const admin = env.authenticatedContext("admin-mfa", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "phone"},
+  });
+  await assertSucceeds(setDoc(
+      doc(admin.firestore(), "products/allowed"),
+      {name: "allowed"},
+  ));
+});
+
+test("Super Admin cannot directly change user balance or role", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "users/customer-1"), {
+      uid: "customer-1",
+      role: "user",
+      balance: 1000,
+      nama: "Pelanggan",
+    });
+  });
+  const admin = env.authenticatedContext("admin-mfa", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "phone"},
+  });
+  const userRef = doc(admin.firestore(), "users/customer-1");
+  await assertFails(updateDoc(userRef, {balance: 999999}));
+  await assertFails(updateDoc(userRef, {role: "admin"}));
+  await assertSucceeds(updateDoc(userRef, {nama: "Nama Baru"}));
+});
+
+test("ordinary signed-in user cannot read admin-only bank mutations", async () => {
+  const user = env.authenticatedContext("ordinary-user", {role: "user"});
+  await assertFails(getDoc(doc(user.firestore(), "bank_mutations/private")));
+});
