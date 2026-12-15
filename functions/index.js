@@ -5226,13 +5226,27 @@ exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) 
     candidates.sort((a, b) => a.areaMatch - b.areaMatch || a.workload - b.workload || a.uid.localeCompare(b.uid));
     if (!candidates.length) throw new HttpsError("failed-precondition", "Belum ada kurir aktif yang melayani wilayah ini.");
     const chosen = candidates[0];
+    const assignmentAuditRef = db.collection("audit_logs").doc();
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(orderRef);
       if (!snap.exists || snap.data().status !== "CONFIRMED") throw new HttpsError("aborted", "Status pesanan berubah; muat ulang.");
-      tx.update(orderRef, { courierUid: chosen.uid, assignedBy: request.auth.uid, assignedAt: admin.firestore.FieldValue.serverTimestamp(), status: "ASSIGNED", updatedAt: admin.firestore.FieldValue.serverTimestamp(), assignmentAlgorithm: "AREA_THEN_LOWEST_ACTIVE_WORKLOAD_V1" });
+      const previousStatus = snap.data().status;
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      tx.update(orderRef, { courierUid: chosen.uid, assignedBy: request.auth.uid, assignedAt: now, status: "ASSIGNED", updatedAt: now, assignmentAlgorithm: "AREA_THEN_LOWEST_ACTIVE_WORKLOAD_V1" });
+      tx.create(assignmentAuditRef, {
+        action: "BELANJAKU_COURIER_ASSIGNED",
+        actorUid: request.auth.uid,
+        actorRole: request.auth.token.adminRole,
+        resourceId: orderId,
+        targetUid: chosen.uid,
+        before: {status: previousStatus},
+        after: {status: "ASSIGNED", courierUid: chosen.uid},
+        createdAt: now,
+      });
       return { success: true, orderId, courierUid: chosen.uid, workloadBeforeAssignment: chosen.workload };
     });
   }
+  const orderAuditRef = db.collection("audit_logs").doc();
   return db.runTransaction(async (tx) => {
     const os = await tx.get(orderRef);
     if (!os.exists) throw new HttpsError("not-found", "Pesanan tidak ditemukan.");
@@ -5241,6 +5255,16 @@ exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) 
       if (order.status === "CONFIRMED") return { success: true, reused: true, status: order.status };
       if (order.status !== "NEW") throw new HttpsError("failed-precondition", "Hanya pesanan baru yang dapat dikonfirmasi.");
       tx.update(orderRef, { status: "CONFIRMED", confirmedBy: request.auth.uid, confirmedAt: now, updatedAt: now });
+      tx.create(orderAuditRef, {
+        action: "BELANJAKU_ORDER_CONFIRMED",
+        actorUid: request.auth.uid,
+        actorRole: request.auth.token.adminRole,
+        resourceId: orderId,
+        targetUid: normalizeString(order.uid),
+        before: {status: order.status},
+        after: {status: "CONFIRMED"},
+        createdAt: now,
+      });
       return { success: true, status: "CONFIRMED" };
     }
     if (["PICKED_UP", "ON_DELIVERY", "DELIVERED", "COMPLETED", "CANCELLED"].includes(order.status)) throw new HttpsError("failed-precondition", "Pesanan sudah terlalu jauh diproses untuk dibatalkan.");
@@ -5267,6 +5291,18 @@ exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) 
       tx.create(mutation, { uid: order.uid, tipe: "MASUK", nominal: amount, saldoAwal: before, saldoAkhir: after, keterangan: "Refund pembatalan Belanjaku #" + orderId, sumber: "BELANJAKU_REFUND", transactionId: orderId, waktu: now });
     }
     tx.update(orderRef, { status: "CANCELLED", paymentStatus: userRef ? "REFUNDED" : order.paymentStatus, refunded: Boolean(userRef), cancelledBy: request.auth.uid, cancelledAt: now, cancelReason: normalizeString(data.reason).slice(0, 300) || "Dibatalkan admin", updatedAt: now });
+    tx.create(orderAuditRef, {
+      action: "BELANJAKU_ORDER_CANCELLED",
+      actorUid: request.auth.uid,
+      actorRole: request.auth.token.adminRole,
+      resourceId: orderId,
+      targetUid: normalizeString(order.uid),
+      before: {status: order.status, balance: before},
+      after: {status: "CANCELLED", balance: after},
+      amount,
+      reason: normalizeString(data.reason).slice(0, 300),
+      createdAt: now,
+    });
     return { success: true, status: "CANCELLED", refunded: Boolean(userRef) };
   });
 });
@@ -5312,6 +5348,7 @@ exports.belanjakuAdminSetCourierRole = onCall({ region: REGION }, async (request
     throw new HttpsError("invalid-argument", "UID target tidak valid.");
   }
   const userRef = db.collection("users").doc(uid);
+  const courierAuditRef = db.collection("audit_logs").doc();
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(userRef);
     if (!snap.exists) throw new HttpsError("not-found", "Akun pengguna tidak ditemukan.");
@@ -5321,9 +5358,27 @@ exports.belanjakuAdminSetCourierRole = onCall({ region: REGION }, async (request
     if (makeCourier) {
       if (!areaIds.length) throw new HttpsError("invalid-argument", "Pilih minimal satu wilayah layanan untuk kurir.");
       tx.update(userRef, { role: "courier", serviceAreaIds: areaIds, courierApproved: true, courierApprovedBy: request.auth.uid, courierApprovedAt: now, isActive: true, updatedAt: now });
+      tx.create(courierAuditRef, {
+        action: "BELANJAKU_COURIER_ROLE_GRANTED",
+        actorUid: request.auth.uid,
+        actorRole: request.auth.token.adminRole,
+        targetUid: uid,
+        before: {role: user.role || "user"},
+        after: {role: "courier", serviceAreaIds: areaIds},
+        createdAt: now,
+      });
       return { success: true, uid, role: "courier", serviceAreaIds: areaIds };
     }
     tx.update(userRef, { role: "user", serviceAreaIds: admin.firestore.FieldValue.delete(), courierApproved: false, courierRevokedBy: request.auth.uid, courierRevokedAt: now, updatedAt: now });
+    tx.create(courierAuditRef, {
+      action: "BELANJAKU_COURIER_ROLE_REVOKED",
+      actorUid: request.auth.uid,
+      actorRole: request.auth.token.adminRole,
+      targetUid: uid,
+      before: {role: user.role || "courier"},
+      after: {role: "user"},
+      createdAt: now,
+    });
     return { success: true, uid, role: "user" };
   });
 });
@@ -5334,10 +5389,23 @@ exports.belanjakuSetRelease = onCall({ region: REGION }, async (request) => {
   }
   const enabled = request.data && request.data.enabled;
   if (typeof enabled !== "boolean") throw new HttpsError("invalid-argument", "Status rilis tidak valid.");
-  await db.collection("settings").doc("belanjaku").set({
+  const batch = db.batch();
+  const now = admin.firestore.FieldValue.serverTimestamp();
+  const settingRef = db.collection("settings").doc("belanjaku");
+  const auditRef = db.collection("audit_logs").doc();
+  batch.set(settingRef, {
     releaseEnabled: enabled,
-    releaseUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    releaseUpdatedAt: now,
     releaseUpdatedBy: request.auth.uid,
   }, { merge: true });
+  batch.set(auditRef, {
+    action: "BELANJAKU_RELEASE_TOGGLED",
+    actorUid: request.auth.uid,
+    actorRole: request.auth.token.adminRole,
+    resourceId: "settings/belanjaku",
+    after: {releaseEnabled: enabled},
+    createdAt: now,
+  });
+  await batch.commit();
   return { success: true, releaseEnabled: enabled };
 });
