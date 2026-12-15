@@ -5409,3 +5409,99 @@ exports.belanjakuSetRelease = onCall({ region: REGION }, async (request) => {
   await batch.commit();
   return { success: true, releaseEnabled: enabled };
 });
+
+
+// ---------------------------------------------------------------------------
+// F3 — Role-scoped daily admin KPIs. Aggregate queries avoid downloading rows.
+// ---------------------------------------------------------------------------
+exports.adminGetDailyKpis = onCall(
+  {region: REGION, timeoutSeconds: 30},
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Admin harus login.");
+    }
+    const allowed = ["super_admin", "finance", "cs", "marketing", "ops"];
+    const isAllowed = await checkAdmin(
+      request.auth.uid,
+      allowed,
+      request.auth.token
+    );
+    if (!isAllowed) {
+      throw new HttpsError("permission-denied", "Role tidak diizinkan membaca KPI.");
+    }
+
+    const startMs = Number(request.data && request.data.startAtMs);
+    const endMs = Number(request.data && request.data.endAtMs);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) ||
+        endMs <= startMs || endMs - startMs > 26 * 60 * 60 * 1000 ||
+        endMs > Date.now() + 5 * 60 * 1000) {
+      throw new HttpsError("invalid-argument", "Rentang tanggal KPI tidak valid.");
+    }
+
+    const role = request.auth.token.adminRole;
+    const start = admin.firestore.Timestamp.fromMillis(startMs);
+    const end = admin.firestore.Timestamp.fromMillis(endMs);
+    const result = {role};
+
+    const financeAccess = role === "finance" || role === "super_admin";
+    const csAccess = role === "cs" || role === "super_admin";
+    const marketingAccess = role === "marketing" || role === "super_admin";
+    const opsAccess = role === "ops" || role === "super_admin";
+
+    if (financeAccess) {
+      const dayTransactions = db.collection("transactions")
+        .where("createdAt", ">=", start)
+        .where("createdAt", "<", end);
+      const [allCount, failedCount, successfulTotals, pendingWithdrawals] =
+        await Promise.all([
+          dayTransactions.count().get(),
+          dayTransactions.where("status", "==", "FAILED").count().get(),
+          dayTransactions.where("status", "==", "SUCCESS").aggregate({
+            omzet: admin.firestore.AggregateField.sum("amount"),
+            margin: admin.firestore.AggregateField.sum("margin"),
+            fee: admin.firestore.AggregateField.sum("fee"),
+          }).get(),
+          db.collection("withdrawal_requests")
+            .where("status", "==", "PENDING").count().get(),
+        ]);
+      const totals = successfulTotals.data() || {};
+      const omzet = Number(totals.omzet || 0);
+      const margin = Number(totals.margin || 0);
+      const fee = Number(totals.fee || 0);
+      result.transactionCount = allCount.data().count || 0;
+      result.failedCount = failedCount.data().count || 0;
+      result.omzet = Number.isFinite(omzet) ? omzet : 0;
+      result.marginNet = Number.isFinite(margin - fee) ? margin - fee : 0;
+      result.withdrawalsPending = pendingWithdrawals.data().count || 0;
+    }
+
+    if (csAccess) {
+      const [complaints, kyc] = await Promise.all([
+        db.collection("keluhan_pelanggan")
+          .where("status", "==", "Pending").count().get(),
+        db.collection("users")
+          .where("kycStatus", "==", "Pending").count().get(),
+      ]);
+      result.complaintsNew = complaints.data().count || 0;
+      result.kycPending = kyc.data().count || 0;
+    }
+
+    if (marketingAccess) {
+      const [promos, banners] = await Promise.all([
+        db.collection("promos").count().get(),
+        db.collection("banners").count().get(),
+      ]);
+      result.promosTotal = promos.data().count || 0;
+      result.bannersTotal = banners.data().count || 0;
+    }
+
+    if (opsAccess) {
+      const pendingOrders = await db.collection("belanjaku_orders")
+        .where("status", "in", ["CONFIRMED", "ASSIGNED", "PREPARING"])
+        .count().get();
+      result.belanjakuOrdersPending = pendingOrders.data().count || 0;
+    }
+
+    return result;
+  }
+);
