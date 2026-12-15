@@ -35,9 +35,29 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
   bool _loading = false;
   bool _hasMore = false;
   String _filterValue = '';
+  String _pageSearch = '';
+  final TextEditingController _pageSearchController = TextEditingController();
   String? _error;
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _rows = [];
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> _cursors = [];
+
+  @override
+  void dispose() {
+    _pageSearchController.dispose();
+    super.dispose();
+  }
+
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> get _visibleRows {
+    final term = _pageSearch.trim().toLowerCase();
+    if (term.isEmpty) return _rows;
+    return _rows.where((doc) => widget.columns.keys.any((field) {
+      final value = doc.data()[field];
+      final text = value is Timestamp
+          ? value.toDate().toLocal().toString()
+          : value?.toString() ?? '';
+      return text.toLowerCase().contains(term);
+    })).toList();
+  }
 
   @override
   void initState() {
@@ -83,7 +103,7 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
   Future<void> _exportCurrentPage() async {
     final headers = widget.columns.values.map(_csv).join(',');
     final lines = <String>[headers];
-    for (final row in _rows) {
+    for (final row in _visibleRows) {
       lines.add(widget.columns.keys.map((field) {
         final value = row.data()[field];
         if (value is Timestamp) return _csv(value.toDate().toIso8601String());
@@ -111,6 +131,7 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
 
   @override
   Widget build(BuildContext context) {
+    final visibleRows = _visibleRows;
     return Column(
       children: [
         Padding(
@@ -120,6 +141,19 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
             runSpacing: 10,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              SizedBox(
+                width: 240,
+                child: TextField(
+                  controller: _pageSearchController,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Cari di halaman ini',
+                    prefixIcon: Icon(Icons.search),
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (value) => setState(() => _pageSearch = value),
+                ),
+              ),
               DropdownButton<String>(
                 value: _sortField,
                 items: widget.columns.keys.map((field) => DropdownMenuItem(
@@ -171,12 +205,14 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
         Expanded(
           child: _rows.isEmpty && !_loading
               ? const Center(child: Text('Tidak ada data pada halaman ini.'))
+              : visibleRows.isEmpty && !_loading
+                  ? const Center(child: Text('Tidak ada baris yang cocok dengan pencarian halaman ini.'))
               : SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: SingleChildScrollView(
                     child: DataTable(
                       columns: widget.columns.values.map((label) => DataColumn(label: Text(label))).toList(),
-                      rows: _rows.map((doc) => DataRow(
+                      rows: visibleRows.map((doc) => DataRow(
                         cells: widget.columns.keys.map((field) {
                           final value = doc.data()[field];
                           final text = value is Timestamp
@@ -193,7 +229,7 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              Text('Halaman ${_cursors.length + 1} • ${_rows.length} baris'),
+              Text('Halaman ${_cursors.length + 1} • ${visibleRows.length}/${_rows.length} baris'),
               const Spacer(),
               IconButton(onPressed: _cursors.isEmpty || _loading ? null : _previous, icon: const Icon(Icons.chevron_left)),
               IconButton(onPressed: !_hasMore || _loading ? null : _next, icon: const Icon(Icons.chevron_right)),
