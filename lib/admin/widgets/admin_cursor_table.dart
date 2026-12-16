@@ -74,7 +74,7 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
         query = query.where(widget.filterField!, isEqualTo: _filterValue.trim());
       }
       query = query.orderBy(
-        _sortField == '__name__' ? FieldPath.documentId() : _sortField,
+        _sortField == '__name__' ? FieldPath.documentId : _sortField,
         descending: _descending,
       ).limit(widget.pageSize);
       if (_cursors.isNotEmpty) query = query.startAfterDocument(_cursors.last);
