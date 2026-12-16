@@ -834,7 +834,7 @@ class _AdminShellState extends State<AdminShell> {
       'overview' => AdminOverviewPage(role: widget.role),
       'legacy' => const AdminDashboardScreen(),
       'belanjaku' => const BelanjakuAdminDashboardScreen(),
-      'finance' => AdminModulePendingPage(title: item.label, role: widget.role),
+      'finance' => const AdminProductsReadOnlyPage(),
       'cs' => AdminModulePendingPage(title: item.label, role: widget.role),
       'marketing' => AdminModulePendingPage(title: item.label, role: widget.role),
       'ops' => AdminModulePendingPage(title: item.label, role: widget.role),
@@ -1563,6 +1563,128 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
   );
 }
 
+
+class AdminProductsReadOnlyPage extends StatefulWidget {
+  const AdminProductsReadOnlyPage({super.key});
+
+  @override
+  State<AdminProductsReadOnlyPage> createState() => _AdminProductsReadOnlyPageState();
+}
+
+class _AdminProductsReadOnlyPageState extends State<AdminProductsReadOnlyPage> {
+  final List<String?> _cursorStack = [null];
+  List<Map<String, dynamic>> _items = [];
+  String? _nextCursor;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('adminListProducts');
+      final response = await callable.call({
+        'cursor': _cursorStack.last,
+        'pageSize': 25,
+      });
+      final data = response.data;
+      final rawItems = data is Map ? data['items'] : null;
+      final rawCursor = data is Map ? data['nextCursor'] : null;
+      if (!mounted) return;
+      setState(() {
+        _items = rawItems is List
+            ? rawItems.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
+            : <Map<String, dynamic>>[];
+        _nextCursor = rawCursor is String && rawCursor.isNotEmpty ? rawCursor : null;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() { _error = 'Gagal memuat produk: $error'; _loading = false; });
+    }
+  }
+
+  String _price(dynamic value) {
+    if (value is! num) return '-';
+    return NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0).format(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, 8),
+          child: Text('Harga & Produk', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Text('Mode baca-saja. Pengelolaan harga dan sinkronisasi produk dilakukan pada fase F4.'),
+        ),
+        if (_error != null) Padding(padding: const EdgeInsets.all(16), child: Text(_error!, style: const TextStyle(color: Colors.red))),
+        if (_loading) const LinearProgressIndicator(),
+        Expanded(
+          child: _items.isEmpty && !_loading
+              ? const Center(child: Text('Belum ada data produk.'))
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SingleChildScrollView(
+                    child: DataTable(
+                      columns: const [
+                        DataColumn(label: Text('SKU')),
+                        DataColumn(label: Text('Produk')),
+                        DataColumn(label: Text('Kategori')),
+                        DataColumn(label: Text('Brand')),
+                        DataColumn(label: Text('Harga')),
+                        DataColumn(label: Text('Status')),
+                      ],
+                      rows: _items.map((item) => DataRow(cells: [
+                        DataCell(SelectableText((item['sku'] ?? '-').toString())),
+                        DataCell(SelectableText((item['name'] ?? '-').toString())),
+                        DataCell(SelectableText((item['category'] ?? '-').toString())),
+                        DataCell(SelectableText((item['brand'] ?? '-').toString())),
+                        DataCell(SelectableText(_price(item['price']))),
+                        DataCell(SelectableText((item['status'] ?? '-').toString())),
+                      ])).toList(),
+                    ),
+                  ),
+                ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(children: [
+            Text('Halaman ${_cursorStack.length} • ${_items.length} produk'),
+            const Spacer(),
+            IconButton(
+              tooltip: 'Sebelumnya',
+              onPressed: _cursorStack.length <= 1 || _loading ? null : () {
+                setState(() { _cursorStack.removeLast(); });
+                _load();
+              },
+              icon: const Icon(Icons.chevron_left),
+            ),
+            IconButton(
+              tooltip: 'Berikutnya',
+              onPressed: _nextCursor == null || _loading ? null : () {
+                setState(() { _cursorStack.add(_nextCursor); });
+                _load();
+              },
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ]),
+        ),
+      ],
+    );
+  }
+}
+
 class AdminModulePendingPage extends StatelessWidget {
   final String title;
   final String role;
@@ -1581,7 +1703,7 @@ class AdminModulePendingPage extends StatelessWidget {
               const SizedBox(height: 14),
               Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
-              Text('Akses peran ${AdminRole.label(role)} sudah dikenali. Layar operasional khusus modul ini masih dalam tahap migrasi; belum ada aksi tulis yang dibuka dari halaman ini.', textAlign: TextAlign.center),
+              Text('Akses peran ${AdminRole.label(role)} sudah dikenali. Modul ini dijadwalkan untuk F${role == AdminRole.cs ? '6' : role == AdminRole.marketing ? '7' : '8'}. Belum ada aksi tulis yang dibuka dari halaman ini.', textAlign: TextAlign.center),
             ]),
           ),
         ),
