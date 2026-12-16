@@ -133,3 +133,41 @@ TOTP native Firebase memerlukan Firebase Authentication with Identity Platform d
 | `promos` | `status` | `__name__` | Descending | Tabel promo; ID dokumen selalu tersedia |
 
 Banner dan `home_menus` tidak memakai filter exact-match; keduanya diurutkan dengan field `order` yang disediakan model F2. Promo memakai ID dokumen sebagai urutan stabil agar tidak bergantung pada `createdAt`. Sumber indeks kanonis adalah `firestore.indexes.json`; perubahan ini belum dideploy.
+
+
+## Status penutupan F3 (audit branch feature/f3-closeout)
+
+Status berikut membedakan komponen yang tersedia dari pekerjaan yang sudah diuji end-to-end. "Selesai" berarti ruang lingkup tugas tersebut sudah diterapkan pada kode; bukan berarti sudah dideploy ke Firebase.
+
+| ID | Area | Status | Catatan |
+|---|---|---|---|
+| F3-1 | Portal Admin Web dan shell role-aware | Selesai | Portal web terpisah, sidebar menampilkan menu sesuai custom role. |
+| F3-2 | Login admin dan MFA | Selesai (kode) | Alur autentikasi yang ada dipertahankan tanpa perubahan pada tugas penutupan ini. Uji login nyata tetap menjadi gate rilis. |
+| F3-3 | RBAC dan pembatasan akses | Sebagian | Rules membatasi akses langsung; Finance menggunakan callable role-gated untuk katalog read-only. Uji isolasi semua role masih diperlukan. |
+| F3-4 | Ringkasan/KPI admin | Sebagian | Callable KPI tersedia; rekonsiliasi angka dengan data produksi belum dilakukan. |
+| F3-5 | Modul operasional per role | Sebagian | Finance memiliki Harga & Produk read-only. CS, Marketing, dan Ops tetap placeholder dan diberi target fase F6/F7/F8. |
+| F3-6 | Tabel cursor dan ekspor | Sebagian | Widget cursor/CSV tersedia; Banner, Menu, Promo diselaraskan ke field F2 dan beberapa query memiliki indeks. Migrasi seluruh tabel legacy belum selesai. |
+| F3-7 | Audit log | Sebagian | Audit log cursor dan sejumlah trigger/callable tersedia; cakupan seluruh mutasi admin belum terbukti lengkap. |
+| F3-8 | Hardening portal web | Selesai (konfigurasi) | Header CSP, frame denial, HSTS, referrer, nosniff, dan no-cache ditambahkan di Hosting config. Belum dipublikasikan ke Hosting. |
+| F3-9 | Pengujian, staging, dan kesiapan rilis | Belum | Wajib menunggu seluruh CI hijau, emulator/role isolation, dan verifikasi staging. Tidak ada deploy pada pekerjaan ini. |
+
+### Daftar yang sengaja ditunda
+
+- **F4:** sinkronisasi Digiflazz, pengaturan margin/harga, bulk update, riwayat harga, rollback, dan aktivasi harga terjadwal.
+- **F6:** layar kerja dan aksi Customer Service.
+- **F7:** kampanye Marketing, broadcast, dan pengelolaan konten operasional.
+- **F8:** alur Operasional/Belanjaku yang belum dimigrasikan ke callable role-scoped.
+- Migrasi seluruh tabel legacy ke cursor pagination, ekspor Excel, dan pencarian lintas seluruh koleksi.
+- Instrumentasi audit untuk seluruh callable lama dan verifikasi lengkap auth-context trigger.
+- Rekonsiliasi KPI dan pengujian staging end-to-end untuk semua role.
+
+### Perubahan penutupan F3 pada branch ini
+
+- T1: tabel Banner/Menu mengikuti field F2; Promo dan Banner memakai urutan stabil; ID dokumen ditampilkan sebagai kolom.
+- T2: indeks komposit ditambahkan untuk query cursor yang memakai filter exact-match dan sort.
+- T3: header keamanan Hosting dan no-cache untuk entrypoint/service worker ditambahkan ke konfigurasi.
+- T4: Finance mendapat katalog produk read-only dengan cursor melalui callable `adminListProducts`, dibatasi `checkAdmin(["finance", "super_admin"])`. CS/Marketing/Ops tetap placeholder sesuai fase lanjut.
+- T5: komentar splash usang dan log routing admin dihapus.
+- T6: status fase dan daftar penundaan dicatat di dokumen ini.
+
+Tidak ada perubahan pada alur login, MFA, AdminAuthGate, custom claims, atau script bootstrap dalam commit penutupan F3. Tidak ada deploy Firebase dan tidak ada merge PR.
