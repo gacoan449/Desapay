@@ -123,3 +123,13 @@ node functions/scripts/enable-totp-mfa.js
 ```
 
 TOTP native Firebase memerlukan Firebase Authentication with Identity Platform dan email pengguna yang terverifikasi. Dokumentasi Firebase menyatakan proyek Spark yang di-upgrade memiliki batas 3.000 DAU untuk sebagian besar provider. Tinjau ketentuan pricing dan status proyek sebelum mengaktifkan fitur ini; jangan menautkan billing/Blaze hanya untuk langkah ini.
+
+## Composite indexes untuk AdminCursorTable
+
+| Koleksi | Filter exact-match | Urutan | Arah | Tujuan |
+|---|---|---|---|---|
+| `users` | `email` | `createdAt` | Descending | Tabel pengguna |
+| `keluhan_pelanggan` | `status` | `waktuMasuk` | Descending | Tabel keluhan |
+| `promos` | `status` | `__name__` | Descending | Tabel promo; ID dokumen selalu tersedia |
+
+Banner dan `home_menus` tidak memakai filter exact-match; keduanya diurutkan dengan field `order` yang disediakan model F2. Promo memakai ID dokumen sebagai urutan stabil agar tidak bergantung pada `createdAt`. Sumber indeks kanonis adalah `firestore.indexes.json`; perubahan ini belum dideploy.
