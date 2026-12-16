@@ -144,12 +144,15 @@ class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
   bool _busy = false;
   bool _alreadyEnrolled = false;
   bool _checkingFactors = true;
+  bool _emailVerified = false;
+  bool _emailBusy = false;
   String? _error;
   String? _success;
 
   @override
   void initState() {
     super.initState();
+    _emailVerified = widget.user.emailVerified;
     _loadEnrolledFactors();
   }
 
@@ -172,8 +175,61 @@ class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
     }
   }
 
+  Future<void> _sendVerificationEmail() async {
+    setState(() { _emailBusy = true; _error = null; _success = null; });
+    try {
+      await widget.user.reload();
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser == null) {
+        throw StateError('Sesi login berakhir. Silakan login kembali.');
+      }
+      if (currentUser.emailVerified) {
+        if (mounted) setState(() {
+          _emailVerified = true;
+          _success = 'Email sudah terverifikasi. Kamu bisa melanjutkan aktivasi TOTP.';
+        });
+        return;
+      }
+      await currentUser.sendEmailVerification();
+      if (mounted) setState(() {
+        _success = 'Email verifikasi berhasil diminta untuk ${currentUser.email ?? 'akun admin'}. Periksa Kotak Masuk, Spam, dan Promosi.';
+      });
+    } on FirebaseAuthException catch (error) {
+      if (mounted) setState(() {
+        _error = switch (error.code) {
+          'too-many-requests' => 'Terlalu banyak permintaan. Tunggu sebentar sebelum mengirim ulang.',
+          'network-request-failed' => 'Koneksi internet bermasalah. Periksa jaringan lalu coba lagi.',
+          _ => 'Gagal mengirim email verifikasi (${error.code}). Coba lagi beberapa saat.',
+        };
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Gagal mengirim email verifikasi: $error');
+    } finally {
+      if (mounted) setState(() => _emailBusy = false);
+    }
+  }
+
+  Future<void> _refreshEmailVerification() async {
+    setState(() { _emailBusy = true; _error = null; _success = null; });
+    try {
+      await widget.user.reload();
+      final currentUser = FirebaseAuth.instance.currentUser;
+      final verified = currentUser?.emailVerified ?? false;
+      if (mounted) setState(() {
+        _emailVerified = verified;
+        _success = verified
+            ? 'Email berhasil diverifikasi. Silakan lanjutkan aktivasi TOTP.'
+            : 'Status belum terverifikasi. Buka tautan di email terlebih dahulu, lalu periksa lagi.';
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Gagal memeriksa status email: $error');
+    } finally {
+      if (mounted) setState(() => _emailBusy = false);
+    }
+  }
+
   Future<void> _beginEnrollment() async {
-    if (!widget.user.emailVerified) {
+    if (!_emailVerified) {
       setState(() => _error =
           'Verifikasi email akun admin terlebih dahulu sebelum mendaftarkan TOTP.');
       return;
@@ -291,7 +347,33 @@ class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
                           : 'Gunakan Google Authenticator, Microsoft Authenticator, atau aplikasi TOTP kompatibel. Tidak membutuhkan nomor HP atau SMS.',
                       textAlign: TextAlign.center,
                     ),
-                    if (!_alreadyEnrolled && _secret == null) ...[
+                    if (!_emailVerified) ...[
+                      const SizedBox(height: 20),
+                      const Text(
+                        'Verifikasi email diperlukan sebelum TOTP dapat diaktifkan.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.user.email ?? 'Email akun admin',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.black54),
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton.icon(
+                        onPressed: _emailBusy ? null : _sendVerificationEmail,
+                        icon: const Icon(Icons.mark_email_unread_outlined),
+                        label: Text(_emailBusy ? 'Memproses...' : 'Kirim Ulang Email Verifikasi'),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _emailBusy ? null : _refreshEmailVerification,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Saya Sudah Verifikasi, Periksa Lagi'),
+                      ),
+                    ],
+                    if (_emailVerified && !_alreadyEnrolled && _secret == null) ...[
                       const SizedBox(height: 20),
                       FilledButton.icon(
                         onPressed: _busy ? null : _beginEnrollment,
@@ -299,7 +381,7 @@ class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
                         label: Text(_busy ? 'Membuat kunci...' : 'Buat kunci Authenticator'),
                       ),
                     ],
-                    if (!_alreadyEnrolled && _secret != null) ...[
+                    if (_emailVerified && !_alreadyEnrolled && _secret != null) ...[
                       const SizedBox(height: 18),
                       const Text(
                         'Tambahkan akun secara manual di aplikasi Authenticator. Pilih jenis kunci Time-based (TOTP).',
