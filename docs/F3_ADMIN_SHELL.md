@@ -32,8 +32,9 @@ Jangan mengubah custom claims dari browser atau menyimpan service-account JSON d
    GOOGLE_APPLICATION_CREDENTIALS=/path/aman/service-account.json \
      node functions/scripts/bootstrap-super-admin.js FIREBASE_AUTH_UID
    ```
-3. Saat login portal pertama, Super Admin yang belum memiliki faktor kedua akan diarahkan ke layar pendaftaran MFA SMS. Daftarkan nomor berformat E.164, lalu masukkan kode SMS.
-4. Logout/login kembali agar token baru memuat `adminRole=super_admin` dan bukti faktor kedua.
+3. Aktifkan TOTP MFA pada Firebase Authentication with Identity Platform menggunakan script functions/scripts/enable-totp-mfa.js dari lingkungan Admin SDK tepercaya.
+4. Saat login portal pertama, Super Admin diarahkan ke pendaftaran TOTP. Tambahkan kunci rahasia yang ditampilkan ke Google Authenticator, Microsoft Authenticator, atau aplikasi TOTP kompatibel sebagai jenis Time-based, lalu masukkan kode enam digit. Email akun harus sudah terverifikasi.
+5. Logout/login kembali dan masukkan kode TOTP agar token baru memuat adminRole=super_admin serta firebase.sign_in_second_factor=totp.
 5. Gunakan menu **Peran Admin** untuk menetapkan role lain. Pengguna sasaran harus login ulang setelah role berubah.
 
 **Penting:** `firestore.rules` pada branch ini mensyaratkan custom claim Super Admin dan MFA. Jangan deploy sebelum UID Super Admin diprovision melalui bootstrap tepercaya, MFA didaftarkan, dan pengujian Emulator lulus.
@@ -67,7 +68,7 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 ## Fitur yang sudah dibuat
 
 - Shell responsif dengan sidebar bergrup, topbar, breadcrumb, pencarian menu, profil, dan timeout idle 30 menit.
-- Login email/password, pendaftaran faktor SMS pertama kali, challenge MFA SMS untuk Super Admin, pemeriksaan custom claim, dan logout otomatis setelah 30 menit tanpa aktivitas.
+- Login email/password, pendaftaran faktor TOTP pertama kali, challenge Authenticator TOTP untuk Super Admin, pemeriksaan custom claim, dan logout otomatis setelah 30 menit tanpa aktivitas.
 - Tabel generik `AdminCursorTable`: query per halaman (default 25), cursor next/previous, sorting, filter exact-match, dan ekspor CSV halaman aktif.
 - Audit log dibaca melalui callable Super Admin dengan cursor pagination; browser tidak membaca koleksi `audit_logs` langsung. Event server-side yang sudah tercatat: perubahan role, penyesuaian saldo, review penarikan/refund, perubahan status pesanan Belanjaku, penugasan kurir, perubahan role kurir, dan toggle rilis Belanjaku.
 - Cloud Function `adminSetRole` mencatat perubahan role (PENDING/SUCCESS/FAILED/MANUAL_REVIEW), mengatur custom claims, dan mencoba rollback claims jika update profil gagal.
@@ -76,7 +77,7 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 
 ## Batas yang belum selesai
 
-- UI mendukung pendaftaran dan challenge MFA SMS; faktor TOTP belum didukung. Aktifkan provider MFA SMS di Firebase Authentication. Portal mewajibkan faktor kedua bagi Super Admin; Rules dan callable menolak token Super Admin tanpa klaim faktor kedua. Uji end-to-end sebelum produksi. Gate memeriksa bukti faktor kedua di ID token.
+- UI mendukung pendaftaran dan challenge MFA TOTP melalui aplikasi Authenticator; SMS tidak digunakan sebagai faktor kedua admin. Aktifkan provider TOTP pada Firebase Authentication with Identity Platform menggunakan script terjaga. Portal, Firestore Rules, Storage Rules, dan callable hanya menerima token Super Admin dengan firebase.sign_in_second_factor == totp. Email akun harus terverifikasi. Uji end-to-end pada project nyata sebelum produksi; Firebase Auth Emulator belum mendukung TOTP.
 - Audit log menangkap direct writes admin pada koleksi yang didaftarkan ke auth-context triggers dan aksi callable penting. Tetap perlu uji staging bahwa `authId` tersedia pada trigger untuk semua jenis write dan instrumentasi tambahan untuk callable mutasi lama yang belum mencatat event eksplisit.
 - Komponen tabel cursor/CSV tersedia untuk koleksi Firestore yang kelak dimigrasikan; audit log sudah memakai cursor callable dan ekspor CSV per halaman. Pencarian bebas lintas seluruh koleksi dan ekspor Excel belum dibuat.
 - Konsol operasional lama kini hanya memuat data modul yang sedang dibuka, bukan `loadAll` lintas-menu. Beberapa layar lama masih mengambil seluruh dokumen dalam modulnya; migrasi semua tabel ke cursor pagination masih diperlukan. Ringkasan memakai agregasi server untuk transaksi, omzet, margin netto, gagal, penarikan, keluhan, KYC, promo/banner, pesanan Belanjaku, dan saldo Digiflazz; angka tetap perlu dicocokkan dengan skema produksi.
@@ -99,13 +100,26 @@ Build Web tanpa secret tetap bisa dikompilasi CI, tetapi portal menampilkan hala
 
 ## Security follow-up (F3 hardening)
 - APK splash no longer imports or routes to the legacy AdminDashboardScreen. Mobile account routing remains separate from the web-only admin entrypoint.
-- Firestore `isAdmin()` now requires both custom claim `adminRole=super_admin` and a Firebase Auth second-factor claim (`firebase.sign_in_second_factor`). Legacy `users.role=admin` by itself is no longer sufficient for direct Firestore admin access.
+- Firestore `isAdmin()` now requires custom claim `adminRole=super_admin` and exact Firebase Auth TOTP factor claim (`firebase.sign_in_second_factor=totp`). SMS and legacy `users.role=admin` alone are not accepted.
 - Existing Super Admin accounts must be provisioned with the custom claim through a trusted Admin SDK environment and must enroll/use MFA before direct Firestore access works. Bootstrap now requires the approved UID, expected Firebase project, and an explicit confirmation environment value. Do not deploy these Rules until the intended Super Admin UID has been provisioned and tested in Firebase Emulator/staging; deploying early will intentionally deny old role-only admins.
 - External home `url:` deep links now require HTTPS plus an exact host allowlist supplied at build time with `--dart-define=DESAPAY_ALLOWED_LINK_HOSTS=host1.example,host2.example`. The default allowlist is empty (fail closed); configure only domains owned/approved by DesaPay.
 - Automated unit tests cover HTTPS-only behavior, exact host matching, suffix spoofing, credentials, and empty allowlist. Firestore Rules still require emulator tests before production publication.
 
 
 ## Storage and build-time allowlist follow-up
-- Storage privileged Belanjaku product writes/deletes and admin KYC reads now use the same custom claim gate as Firestore: `adminRole=super_admin` plus a non-empty `firebase.sign_in_second_factor`. Legacy `users.role=admin` is no longer an authorization source.
+- Storage privileged Belanjaku product writes/deletes and admin KYC reads use the same custom claim gate as Firestore: `adminRole=super_admin` plus exact `firebase.sign_in_second_factor=totp`. SMS and legacy `users.role=admin` are not accepted.
 - Set GitHub Actions repository secret `DESAPAY_ALLOWED_LINK_HOSTS` to a comma-separated list of exact approved hostnames (no scheme, path, wildcard, or trailing dot). The same value is passed to Admin Web and Release APK builds. If unset, external `url:` deep links remain blocked by design.
 - Storage rules must be emulator-tested and deployed together with Firestore rules only after trusted Super Admin bootstrap and MFA verification. No rules deployment is performed by this PR.
+
+
+## Mengaktifkan TOTP MFA
+
+Script functions/scripts/enable-totp-mfa.js mengaktifkan provider TOTP pada Identity Platform menggunakan Admin SDK ADC. Jalankan hanya setelah memahami perubahan konfigurasi Authentication. Script tidak mengubah role pengguna, dokumen Firestore, paket billing, atau men-deploy Cloud Functions.
+
+```bash
+DESAPAY_FIREBASE_PROJECT_ID=desapay-9918f
+DESAPAY_CONFIRM_TOTP_MFA_ENABLE=I_CONFIRM_ENABLE_TOTP_MFA
+node functions/scripts/enable-totp-mfa.js
+```
+
+TOTP native Firebase memerlukan Firebase Authentication with Identity Platform dan email pengguna yang terverifikasi. Dokumentasi Firebase menyatakan proyek Spark yang di-upgrade memiliki batas 3.000 DAU untuk sebagian besar provider. Tinjau ketentuan pricing dan status proyek sebelum mengaktifkan fitur ini; jangan menautkan billing/Blaze hanya untuk langkah ini.

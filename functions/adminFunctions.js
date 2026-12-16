@@ -15,8 +15,7 @@ function requireSuperAdmin(request) {
   const token = request.auth.token || {};
   const firebase = token.firebase || {};
   if (token.adminRole !== "super_admin" ||
-      typeof firebase.sign_in_second_factor !== "string" ||
-      !firebase.sign_in_second_factor) {
+      firebase.sign_in_second_factor !== "totp") {
     throw new HttpsError(
       "permission-denied",
       "Aksi ini hanya untuk Super Admin dengan MFA aktif.",

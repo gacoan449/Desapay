@@ -74,7 +74,7 @@ class AdminAuthGate extends StatelessWidget {
     final secondFactor = firebaseClaims is Map
         ? firebaseClaims['sign_in_second_factor']
         : null;
-    final mfaVerified = secondFactor is String && secondFactor.isNotEmpty;
+    final mfaVerified = secondFactor == 'totp';
     if (!AdminRole.all.contains(role)) {
       return const _AdminIdentity.denied(
         'Akun ini belum memiliki custom claim adminRole yang sah.',
@@ -140,7 +140,7 @@ class AdminMfaEnrollmentPage extends StatefulWidget {
 }
 
 class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
-  final _phone = TextEditingController();
+  TotpSecret? _secret;
   bool _busy = false;
   bool _alreadyEnrolled = false;
   bool _checkingFactors = true;
@@ -156,39 +156,59 @@ class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
   Future<void> _loadEnrolledFactors() async {
     try {
       final factors = await widget.user.multiFactor.getEnrolledFactors();
-      if (mounted) setState(() {
-        _alreadyEnrolled = factors.isNotEmpty;
-        _checkingFactors = false;
-      });
+      if (mounted) {
+        setState(() {
+          _alreadyEnrolled = factors.any((factor) => factor.factorId == 'totp');
+          _checkingFactors = false;
+        });
+      }
     } catch (error) {
-      if (mounted) setState(() {
-        _error = 'Gagal memeriksa faktor keamanan: $error';
-        _checkingFactors = false;
-      });
+      if (mounted) {
+        setState(() {
+          _error = 'Gagal memeriksa faktor keamanan: $error';
+          _checkingFactors = false;
+        });
+      }
     }
   }
 
-  @override
-  void dispose() {
-    _phone.dispose();
-    super.dispose();
+  Future<void> _beginEnrollment() async {
+    if (!widget.user.emailVerified) {
+      setState(() => _error =
+          'Verifikasi email akun admin terlebih dahulu sebelum mendaftarkan TOTP.');
+      return;
+    }
+    setState(() { _busy = true; _error = null; _success = null; });
+    try {
+      final session = await widget.user.multiFactor.getSession();
+      final secret = await TotpMultiFactorGenerator.generateSecret(session);
+      if (mounted) setState(() => _secret = secret);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error =
+            'Gagal membuat kunci TOTP. Pastikan Identity Platform dan TOTP sudah diaktifkan: $error');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
-  Future<String?> _askCode() async {
+  Future<String?> _askTotpCode() async {
     final controller = TextEditingController();
     try {
       return await showDialog<String>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Kode verifikasi Super Admin'),
+          title: const Text('Verifikasi Authenticator'),
           content: TextField(
             controller: controller,
             autofocus: true,
             keyboardType: TextInputType.number,
-            maxLength: 8,
+            maxLength: 6,
             decoration: const InputDecoration(
-              labelText: 'Kode SMS',
+              labelText: 'Kode 6 digit',
+              helperText: 'Masukkan kode terbaru dari aplikasi Authenticator.',
               border: OutlineInputBorder(),
             ),
           ),
@@ -209,61 +229,36 @@ class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
     }
   }
 
-  Future<void> _enroll() async {
-    final phone = _phone.text.trim();
-    if (!phone.startsWith('+') || phone.length < 9) {
-      setState(() => _error = 'Gunakan format internasional E.164, contoh +628xxxxxxxxxx.');
+  Future<void> _finishEnrollment() async {
+    final secret = _secret;
+    if (secret == null) return;
+    final code = await _askTotpCode();
+    if (code == null) return;
+    if (!RegExp(r'^\d{6}$').hasMatch(code.trim())) {
+      setState(() => _error = 'Kode Authenticator harus terdiri dari 6 angka.');
       return;
     }
     setState(() { _busy = true; _error = null; _success = null; });
-    final completer = Completer<void>();
-
-    Future<void> finish(PhoneAuthCredential credential) async {
-      if (completer.isCompleted) return;
-      try {
-        await widget.user.multiFactor.enroll(
-          PhoneMultiFactorGenerator.getAssertion(credential),
-          displayName: 'DesaPay Admin SMS',
-        );
-        if (!completer.isCompleted) completer.complete();
-      } catch (error) {
-        if (!completer.isCompleted) completer.completeError(error);
-      }
-    }
-
     try {
-      final session = await widget.user.multiFactor.getSession();
-      await FirebaseAuth.instance.verifyPhoneNumber(
-        multiFactorSession: session,
-        phoneNumber: phone,
-        verificationCompleted: finish,
-        verificationFailed: (error) {
-          if (!completer.isCompleted) completer.completeError(error);
-        },
-        codeSent: (verificationId, resendToken) async {
-          if (completer.isCompleted) return;
-          try {
-            final code = await _askCode();
-            if (code == null || code.trim().isEmpty) {
-              throw StateError('Pendaftaran MFA dibatalkan.');
-            }
-            final credential = PhoneAuthProvider.credential(
-              verificationId: verificationId,
-              smsCode: code.trim(),
-            );
-            await finish(credential);
-          } catch (error) {
-            if (!completer.isCompleted) completer.completeError(error);
-          }
-        },
-        codeAutoRetrievalTimeout: (_) {},
+      final assertion = await TotpMultiFactorGenerator.getAssertionForEnrollment(
+        secret,
+        code.trim(),
       );
-      await completer.future.timeout(const Duration(minutes: 3));
+      await widget.user.multiFactor.enroll(
+        assertion,
+        displayName: 'DesaPay Admin Authenticator',
+      );
+      await widget.user.getIdToken(true);
       if (mounted) {
-        setState(() => _success = 'Faktor SMS berhasil didaftarkan. Keluar, lalu login kembali untuk menyelesaikan verifikasi dua langkah.');
+        setState(() {
+          _secret = null;
+          _alreadyEnrolled = true;
+          _success =
+              'TOTP berhasil didaftarkan. Keluar lalu login kembali dan masukkan kode Authenticator.';
+        });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = 'Pendaftaran MFA gagal: $error');
+      if (mounted) setState(() => _error = 'Pendaftaran TOTP gagal: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -271,7 +266,6 @@ class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
 
   @override
   Widget build(BuildContext context) {
-    final alreadyEnrolled = _alreadyEnrolled;
     if (_checkingFactors) return const _LoadingPage();
     return Scaffold(
       body: Center(
@@ -287,31 +281,49 @@ class _AdminMfaEnrollmentPageState extends State<AdminMfaEnrollmentPage> {
                   children: [
                     const Icon(Icons.phonelink_lock_rounded, size: 52, color: _brand),
                     const SizedBox(height: 14),
-                    const Text('Aktifkan MFA Super Admin',
+                    const Text('Aktifkan TOTP Authenticator',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 10),
                     Text(
-                      alreadyEnrolled
-                          ? 'Faktor kedua sudah terdaftar. Pastikan MFA SMS diaktifkan dan enforcement diwajibkan pada Firebase Authentication, lalu keluar dan login ulang.'
-                          : 'Daftarkan nomor pemulihan Super Admin. Kode SMS digunakan sebagai faktor kedua setelah kata sandi.',
+                      _alreadyEnrolled
+                          ? 'Authenticator TOTP sudah terdaftar. Keluar lalu login kembali untuk menguji kode enam digit.'
+                          : 'Gunakan Google Authenticator, Microsoft Authenticator, atau aplikasi TOTP kompatibel. Tidak membutuhkan nomor HP atau SMS.',
                       textAlign: TextAlign.center,
                     ),
-                    if (!alreadyEnrolled) ...[
+                    if (!_alreadyEnrolled && _secret == null) ...[
                       const SizedBox(height: 20),
-                      TextField(
-                        controller: _phone,
-                        keyboardType: TextInputType.phone,
-                        decoration: const InputDecoration(
-                          labelText: 'Nomor telepon internasional',
-                          hintText: '+628xxxxxxxxxx',
-                          border: OutlineInputBorder(),
+                      FilledButton.icon(
+                        onPressed: _busy ? null : _beginEnrollment,
+                        icon: const Icon(Icons.key_rounded),
+                        label: Text(_busy ? 'Membuat kunci...' : 'Buat kunci Authenticator'),
+                      ),
+                    ],
+                    if (!_alreadyEnrolled && _secret != null) ...[
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Tambahkan akun secara manual di aplikasi Authenticator. Pilih jenis kunci Time-based (TOTP).',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Kunci rahasia — jangan bagikan kepada siapa pun',
+                          style: TextStyle(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        _secret!.secretKey,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          letterSpacing: 1.2,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 16),
                       FilledButton(
-                        onPressed: _busy ? null : _enroll,
-                        child: Text(_busy ? 'Mengirim kode...' : 'Kirim kode & daftarkan MFA'),
+                        onPressed: _busy ? null : _finishEnrollment,
+                        child: Text(_busy
+                            ? 'Memverifikasi...'
+                            : 'Verifikasi & aktifkan TOTP'),
                       ),
                     ],
                     if (_error != null) ...[
@@ -374,7 +386,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
       await credential.user?.getIdToken(true);
     } on FirebaseAuthMultiFactorException catch (error) {
       try {
-        await _resolvePhoneMfa(error.resolver);
+        await _resolveTotpMfa(error.resolver);
       } catch (mfaError) {
         setState(() => _error = mfaError.toString());
       }
@@ -387,51 +399,29 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     }
   }
 
-  Future<void> _resolvePhoneMfa(MultiFactorResolver resolver) async {
-    final phoneHints = resolver.hints.whereType<PhoneMultiFactorInfo>().toList();
-    if (phoneHints.isEmpty) {
-      throw StateError('Akun Super Admin harus memiliki faktor MFA SMS. Daftarkan nomor pemulihan pada Firebase Authentication.');
+  Future<void> _resolveTotpMfa(MultiFactorResolver resolver) async {
+    final totpHints = resolver.hints
+        .where((hint) => hint.factorId == 'totp')
+        .toList();
+    if (totpHints.isEmpty) {
+      throw StateError(
+        'Akun Super Admin belum memiliki faktor TOTP. Selesaikan pendaftaran Authenticator terlebih dahulu.',
+      );
     }
 
-    final completer = Completer<void>();
-    await FirebaseAuth.instance.verifyPhoneNumber(
-      multiFactorSession: resolver.session,
-      multiFactorInfo: phoneHints.first,
-      verificationCompleted: (credential) async {
-        if (completer.isCompleted) return;
-        try {
-          await resolver.resolveSignIn(PhoneMultiFactorGenerator.getAssertion(credential));
-          completer.complete();
-        } catch (error) {
-          if (!completer.isCompleted) completer.completeError(error);
-        }
-      },
-      verificationFailed: (error) {
-        if (!completer.isCompleted) completer.completeError(error);
-      },
-      codeSent: (verificationId, resendToken) async {
-        if (completer.isCompleted) return;
-        try {
-          final code = await _promptSmsCode();
-          if (code == null || code.trim().isEmpty) {
-            throw StateError('Verifikasi dua langkah dibatalkan.');
-          }
-          final credential = PhoneAuthProvider.credential(
-            verificationId: verificationId,
-            smsCode: code.trim(),
-          );
-          await resolver.resolveSignIn(PhoneMultiFactorGenerator.getAssertion(credential));
-          if (!completer.isCompleted) completer.complete();
-        } catch (error) {
-          if (!completer.isCompleted) completer.completeError(error);
-        }
-      },
-      codeAutoRetrievalTimeout: (_) {},
+    final code = await _promptTotpCode();
+    if (code == null || !RegExp(r'^\d{6}$').hasMatch(code.trim())) {
+      throw StateError('Kode Authenticator harus terdiri dari 6 angka.');
+    }
+
+    final assertion = await TotpMultiFactorGenerator.getAssertionForSignIn(
+      totpHints.first.uid,
+      code.trim(),
     );
-    await completer.future.timeout(const Duration(minutes: 3));
+    await resolver.resolveSignIn(assertion);
   }
 
-  Future<String?> _promptSmsCode() async {
+  Future<String?> _promptTotpCode() async {
     final controller = TextEditingController();
     try {
       return await showDialog<String>(
@@ -443,9 +433,10 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
             controller: controller,
             autofocus: true,
             keyboardType: TextInputType.number,
-            maxLength: 8,
+            maxLength: 6,
             decoration: const InputDecoration(
-              labelText: 'Kode SMS',
+              labelText: 'Kode Authenticator',
+              helperText: 'Masukkan kode TOTP 6 digit.',
               border: OutlineInputBorder(),
             ),
           ),
