@@ -164,6 +164,8 @@ class HomeLayout {
           HomeBlock(id: 'member', type: 'member_badge', enabled: true, order: 80, config: {}),
           HomeBlock(id: 'cs', type: 'cs_button', enabled: true, order: 90, config: {}),
           HomeBlock(id: 'promo-strip', type: 'promo_strip', enabled: true, order: 100, config: {}),
+          HomeBlock(id: 'flash-promo', type: 'flash_promo', enabled: true, order: 110, config: {}),
+          HomeBlock(id: 'voucher-strip', type: 'voucher_strip', enabled: true, order: 120, config: {}),
         ],
       );
 
