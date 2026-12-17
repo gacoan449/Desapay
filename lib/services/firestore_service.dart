@@ -32,6 +32,56 @@ class FirestoreService {
     }
   }
 
+  static Future<List<Map<String, dynamic>>> terapkanHargaKatalog(
+    List<Map<String, dynamic>> products,
+    String memberLevel,
+  ) async {
+    final skus = products
+        .map((product) => (product['sku'] ?? '').toString())
+        .where((sku) => sku.isNotEmpty)
+        .toList();
+    final resolved = <String, Map<String, dynamic>>{};
+    try {
+      for (var offset = 0; offset < skus.length; offset += 150) {
+        final chunk = skus.skip(offset).take(150).toList();
+        final response = await functions.httpsCallable('getCatalogPrices').call({
+          'skus': chunk,
+        });
+        final data = response.data;
+        final rows = data is Map ? data['items'] : null;
+        if (rows is List) {
+          for (final row in rows.whereType<Map>()) {
+            final item = Map<String, dynamic>.from(row);
+            final sku = (item['sku'] ?? '').toString();
+            if (sku.isNotEmpty) resolved[sku] = item;
+          }
+        }
+      }
+    } catch (_) {
+      // Keep last-known Firestore prices if the live catalog-price call is unavailable.
+    }
+    for (final product in products) {
+      final sku = (product['sku'] ?? '').toString();
+      final item = resolved[sku];
+      if (item == null) {
+        terapkanHargaMember(product, memberLevel);
+        continue;
+      }
+      final prices = item['memberPrices'];
+      if (prices is Map) {
+        final selected = prices[memberLevel];
+        if (selected is num && selected > 0) {
+          product['sellingPrice'] = selected;
+          product['selling_price'] = selected;
+        }
+        product['memberPrices'] = prices;
+      }
+      product['providerAvailable'] = item['providerAvailable'] == true;
+      product['active'] = item['active'] == true;
+    }
+    return products;
+  }
+
   static Map<String, dynamic> terapkanHargaMember(
     Map<String, dynamic> product,
     String memberLevel,
@@ -171,6 +221,7 @@ class FirestoreService {
           ),
     );
 
+    await terapkanHargaKatalog(result, memberLevel);
     return result;
   }
 
@@ -232,6 +283,7 @@ class FirestoreService {
           );
     });
 
+    await terapkanHargaKatalog(result, memberLevel);
     return result;
   }
 
