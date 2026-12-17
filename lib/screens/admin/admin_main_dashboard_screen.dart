@@ -542,8 +542,9 @@ class _AdminDashboardScreenState
                                 ? p['margin'] as num
                                 : 0;
 
-                        final jual =
-                            cost + margin;
+                        final jual = p['sellingPrice'] is num
+                            ? p['sellingPrice'] as num
+                            : cost + margin;
 
                         return DataRow(
                           cells: [
@@ -600,11 +601,12 @@ class _AdminDashboardScreenState
                                   }
 
                                   try {
-                                    await FirestoreService
-                                        .updateProductActive(
-                                      sku,
-                                      value,
-                                    );
+                                    await FirebaseFunctions.instanceFor(
+                                      region: 'asia-southeast2',
+                                    ).httpsCallable('adminSetProductActive').call({
+                                      'sku': sku,
+                                      'active': value,
+                                    });
 
                                     await loadProducts();
                                   } catch (e) {

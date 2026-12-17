@@ -443,7 +443,9 @@ async function processRequest(requestRef) {
     return;
   }
   const trusted = await trustedPrice(product, (userSnap.data() || {}).member || "Silver");
-  if (trusted && trusted.reason === "BELOW_COST") await markBelowCostProduct(product);
+  if (trusted && trusted.reason === "BELOW_COST" && trusted.disableLossProducts === true) {
+    await markBelowCostProduct(product);
+  }
   const productData = trusted ? trusted.data : {};
   if (!trusted || trusted.price === null || productData.active !== true || productData.isTest === true || productData.providerAvailable === false) {
     await finalize(requestRef, "FAILED", {status: "Gagal", rc: "PRODUCT", message: "Produk tidak tersedia"}, "Produk tidak tersedia");

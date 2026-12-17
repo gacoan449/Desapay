@@ -465,6 +465,7 @@ function normalizeImportItems(items) {
 
 function trustedPriceResult(product, memberLevel, resolvedRule) {
   if (!product || product.providerAvailable === false) return {price: null, reason: "PROVIDER_UNAVAILABLE"};
+  const disableLossProducts = Boolean(resolvedRule && resolvedRule.rule.disableLossProducts === true);
   const cost = safeInteger(product.cost ?? product.price);
   if (cost === null || cost < 0) return null;
   const prices = resolvedRule
@@ -478,11 +479,10 @@ function trustedPriceResult(product, memberLevel, resolvedRule) {
     ? prices[normalizeMemberLevel(memberLevel)]
     : (legacyPrice !== null && legacyPrice > 0 ? legacyPrice : cost + legacyMargin);
   if (!Number.isSafeInteger(selectedPrice) || selectedPrice <= 0 || selectedPrice < cost) {
-    return {price: null, reason: "BELOW_COST", data: product, cost};
+    return {price: null, reason: "BELOW_COST", data: product, cost, disableLossProducts};
   }
-  if (resolvedRule && resolvedRule.rule.disableLossProducts === true &&
-      prices && Object.values(prices).some((price) => price <= cost)) {
-    return {price: null, reason: "BELOW_COST", data: product, cost};
+  if (disableLossProducts && prices && Object.values(prices).some((price) => price <= cost)) {
+    return {price: null, reason: "BELOW_COST", data: product, cost, disableLossProducts: true};
   }
   return {price: selectedPrice, data: product, cost, margin: selectedPrice - cost};
 }
@@ -543,8 +543,9 @@ exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (r
     const memberPrices = await computeMemberPriceMap(product, snap.id, null, resolved);
     if (!memberPrices) continue;
     const cost = safeInteger(product.cost ?? product.price);
-    const belowCost = Boolean(resolved && resolved.rule.disableLossProducts === true &&
-      cost !== null && Object.values(memberPrices).some((price) => price <= cost));
+    const disableLossProducts = Boolean(resolved && resolved.rule.disableLossProducts === true);
+    const belowCost = Boolean(cost !== null && Object.values(memberPrices).some((price) =>
+      price < cost || (disableLossProducts && price <= cost)));
     items.push({
       sku: snap.id,
       sellingPrice: memberPrices.Silver,
