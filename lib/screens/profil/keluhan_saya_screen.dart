@@ -50,7 +50,7 @@ class _BantuanCsScreenState extends State<BuatKeluhanScreen> {
     setState(() => _busy = true);
     try {
       final ref = FirebaseFirestore.instance.collection('keluhan_pelanggan').doc();
-      final urls = <String>[];
+      final attachmentPaths = <String>[];
       for (var i = 0; i < _images.length; i++) {
         final name = '${DateTime.now().microsecondsSinceEpoch}_$i.jpg';
         final storageRef = FirebaseStorage.instance
@@ -59,7 +59,7 @@ class _BantuanCsScreenState extends State<BuatKeluhanScreen> {
           await _images[i].readAsBytes(),
           SettableMetadata(contentType: 'image/jpeg'),
         );
-        urls.add(await task.ref.getDownloadURL());
+        attachmentPaths.add(task.ref.fullPath);
       }
       await ref.set({
         'uid': user.uid,
@@ -70,7 +70,7 @@ class _BantuanCsScreenState extends State<BuatKeluhanScreen> {
         'status': 'Pending',
         'waktuMasuk': FieldValue.serverTimestamp(),
         if (_transactionId != null) 'transactionId': _transactionId,
-        if (urls.isNotEmpty) 'attachmentUrls': urls,
+        if (attachmentPaths.isNotEmpty) 'attachmentPaths': attachmentPaths,
       });
       if (!mounted) return;
       _message.clear();
@@ -251,11 +251,15 @@ class KeluhanDetailScreen extends StatelessWidget {
         ListTile(title: const Text('Keluhan'), subtitle: Text((data['pesan'] ?? '').toString())),
         if (data['transactionId'] is String)
           ListTile(title: const Text('ID Transaksi'), subtitle: Text(data['transactionId'].toString())),
-        if (data['attachmentUrls'] is List)
-          for (final url in (data['attachmentUrls'] as List).whereType<String>())
-            Padding(padding: const EdgeInsets.only(bottom: 12), child: Image.network(
-              url, height: 180, width: double.infinity, fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const Text('Lampiran tidak dapat ditampilkan.'),
+        if (data['attachmentPaths'] is List)
+          for (final path in (data['attachmentPaths'] as List).whereType<String>())
+            Padding(padding: const EdgeInsets.only(bottom: 12), child: FutureBuilder(
+              future: FirebaseStorage.instance.ref(path).getData(5 * 1024 * 1024),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) return const Text('Lampiran tidak dapat ditampilkan.');
+                if (!snapshot.hasData) return const LinearProgressIndicator();
+                return Image.memory(snapshot.data!, height: 180, width: double.infinity, fit: BoxFit.contain);
+              },
             )),
         const Divider(),
         const Text('Percakapan', style: TextStyle(fontWeight: FontWeight.bold)),
