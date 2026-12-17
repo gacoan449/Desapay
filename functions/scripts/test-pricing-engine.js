@@ -13,6 +13,7 @@ test("pricing rule IDs are stable and separated by scope", () => {
   assert.equal(helpers.ruleDocId("global"), "global");
   assert.equal(helpers.ruleDocId("sku", "SKU-1"), helpers.ruleDocId("sku", "SKU-1"));
   assert.notEqual(helpers.ruleDocId("sku", "SKU-1"), helpers.ruleDocId("brand", "SKU-1"));
+  assert.notEqual(helpers.ruleDocId("sku", "Sku-1"), helpers.ruleDocId("sku", "SKU-1"));
 });
 
 test("safe integer rejects decimals, unsafe values and non-numbers", () => {
@@ -21,6 +22,8 @@ test("safe integer rejects decimals, unsafe values and non-numbers", () => {
   assert.equal(helpers.safeInteger(12.5), null);
   assert.equal(helpers.safeInteger(Number.MAX_SAFE_INTEGER + 1), null);
   assert.equal(helpers.safeInteger("not-a-price"), null);
+  assert.equal(helpers.safeInteger(null), null);
+  assert.equal(helpers.safeInteger(""), null);
 });
 
 test("fixed and percentage margins calculate with upward rounding", () => {
