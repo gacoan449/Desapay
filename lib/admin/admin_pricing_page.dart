@@ -284,7 +284,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       final affectedCountController = TextEditingController();
       final confirm = await showDialog<bool>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, refreshDialog) => AlertDialog(
           title: Text('Pratinjau harga (${rows.length} SKU)'),
           content: SizedBox(
             width: 650,
@@ -310,6 +311,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                             children: [
                               Text('Cakupan ini berdampak pada $affectedCount SKU. Ketik angka tersebut untuk konfirmasi.'),
                               TextField(controller: affectedCountController, keyboardType: TextInputType.number,
+                                onChanged: (_) => refreshDialog(() {}),
                                 decoration: const InputDecoration(labelText: 'Jumlah SKU terdampak')),
                             ],
                           ),
@@ -358,6 +360,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
               child: const Text('Konfirmasi & simpan'),
             ),
           ],
+          ),
         ),
       );
       if (confirm == true) {
