@@ -171,6 +171,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                         DropdownMenuItem(value: 'SCHEDULED', child: Text('Terjadwal')),
                         DropdownMenuItem(value: 'ACTIVE', child: Text('Aktif')),
                         DropdownMenuItem(value: 'PAUSED', child: Text('Dijeda')),
+                        DropdownMenuItem(value: 'COMPLETED', child: Text('Selesai')),
                         DropdownMenuItem(value: 'ARCHIVED', child: Text('Arsip')),
                       ],
                       onChanged: (n) { if (n != null) status.value = n; },

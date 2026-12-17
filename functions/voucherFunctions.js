@@ -252,7 +252,7 @@ exports.refreshVoucherLifecycle = onSchedule(
       const quota = Number.isSafeInteger(voucher.totalQuota) ? voucher.totalQuota : 0;
       let nextStatus = status;
       if (["ACTIVE", "SCHEDULED"].includes(status) && endsAt && now >= endsAt) {
-        nextStatus = "EXPIRED";
+        nextStatus = "COMPLETED";
       } else if (["ACTIVE", "SCHEDULED"].includes(status) && quota > 0 && claimed >= quota) {
         nextStatus = "EXHAUSTED";
       } else if (status === "SCHEDULED" && (!startsAt || now >= startsAt)) {

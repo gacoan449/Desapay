@@ -1,7 +1,7 @@
 "use strict";
 
 const DISCOUNT_TYPES = new Set(["AMOUNT", "PERCENT", "CASHBACK", "FREE_ADMIN_FEE"]);
-const STATUSES = new Set(["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED", "EXPIRED", "EXHAUSTED", "ARCHIVED"]);
+const STATUSES = new Set(["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED", "COMPLETED", "EXPIRED", "EXHAUSTED", "ARCHIVED"]);
 
 function safeInteger(value, fallback = null) {
   const number = Number(value);

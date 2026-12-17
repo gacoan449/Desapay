@@ -28,6 +28,7 @@ import '../saldo/topup_saldo_screen.dart';
 import '../notifikasi/notifikasi_screen.dart' hide CustomBounce;
 import '../ppob/semua_layanan_screen.dart';
 import '../voucher/voucher_saya_screen.dart';
+import '../../services/voucher_device_identity.dart';
 
 
 class HomeScreen extends StatefulWidget {
@@ -1076,14 +1077,32 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 5),
                 Text(benefit, style: TextStyle(fontWeight: FontWeight.w800,
                     color: flash ? Colors.white : _tokens.primary)),
+                if (flash && data['endsAtMs'] is num && (data['endsAtMs'] as num) > now)
+                  StreamBuilder<int>(
+                    stream: Stream<int>.periodic(const Duration(seconds: 1),
+                        (_) => DateTime.now().millisecondsSinceEpoch),
+                    initialData: now,
+                    builder: (context, tick) {
+                      final remaining = Duration(milliseconds:
+                          (((data['endsAtMs'] as num).toInt()) - (tick.data ?? now)).clamp(0, 864000000));
+                      final countdown = '${remaining.inDays}d ${remaining.inHours.remainder(24).toString().padLeft(2, '0')}:${remaining.inMinutes.remainder(60).toString().padLeft(2, '0')}:${remaining.inSeconds.remainder(60).toString().padLeft(2, '0')}';
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Text('Berakhir dalam $countdown',
+                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                                color: flash ? Colors.white70 : _tokens.textSub)),
+                      );
+                    },
+                  ),
                 const Spacer(),
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
                     onPressed: () async {
                       try {
+                        final deviceKey = await VoucherDeviceIdentity.getKey();
                         await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-                            .httpsCallable('claimVoucher').call({'code': doc.id});
+                            .httpsCallable('claimVoucher').call({'code': doc.id, 'deviceKey': deviceKey});
                         if (mounted) ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('Voucher berhasil diklaim. Cek Voucher Saya saat transaksi.')),
                         );
