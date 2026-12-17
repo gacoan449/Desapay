@@ -6,6 +6,7 @@ service cloud.firestore {
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
     // Direct Firestore admin access is restricted to Super Admin sessions
     // authenticated with a second factor. Custom claims are set only by Admin SDK.
+    function isCs() { return signedIn() && request.auth.token.adminRole == "cs"; }
     function isAdmin() {
       return signedIn()
         && request.auth.token.adminRole == "super_admin"
@@ -68,11 +69,24 @@ service cloud.firestore {
         && request.resource.data.pesan is string
         && request.resource.data.pesan.size() > 0
         && request.resource.data.pesan.size() <= 2000
+        && request.resource.data.kategori in ["transaksi_gagal", "saldo", "akun", "lainnya"]
         && request.resource.data.keys().hasOnly([
-          "uid", "namaUser", "phoneUser", "pesan", "status", "waktuMasuk"
-        ]);
-      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
-      allow update, delete: if isAdmin();
+          "uid", "namaUser", "phoneUser", "pesan", "status", "waktuMasuk",
+          "kategori", "transactionId", "attachmentUrls"
+        ])
+        && (!("transactionId" in request.resource.data) || request.resource.data.transactionId is string)
+        && (!("attachmentUrls" in request.resource.data)
+          || (request.resource.data.attachmentUrls is list
+            && request.resource.data.attachmentUrls.size() <= 3));
+      allow read: if isAdmin() || isCs() || (signedIn() && resource.data.uid == request.auth.uid);
+      // All staff mutations go through authenticated callable functions.
+      allow update, delete: if false;
+
+      match /percakapan/{messageId} {
+        allow read: if isAdmin() || isCs()
+          || (signedIn() && get(/databases/$(database)/documents/keluhan_pelanggan/$(ticketId)).data.uid == request.auth.uid);
+        allow create, update, delete: if false;
+      }
     }
 
     match /transaction_requests/{requestId} {
