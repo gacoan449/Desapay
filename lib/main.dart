@@ -361,7 +361,6 @@ class _DesaPayHomeState extends State<DesaPayHome> {
             }
 
             if (destination.isAdmin) {
-              debugPrint('Routing ke AdminDashboardScreen');
               return const AdminWebOnlyScreen();
             }
             if (destination.isCourier) {

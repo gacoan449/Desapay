@@ -51,7 +51,7 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
     final term = _pageSearch.trim().toLowerCase();
     if (term.isEmpty) return _rows;
     return _rows.where((doc) => widget.columns.keys.any((field) {
-      final value = doc.data()[field];
+      final value = field == '__name__' ? doc.id : doc.data()[field];
       final text = value is Timestamp
           ? value.toDate().toLocal().toString()
           : value?.toString() ?? '';
@@ -73,7 +73,10 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
       if (widget.filterField != null && _filterValue.trim().isNotEmpty) {
         query = query.where(widget.filterField!, isEqualTo: _filterValue.trim());
       }
-      query = query.orderBy(_sortField, descending: _descending).limit(widget.pageSize);
+      query = query.orderBy(
+        _sortField == '__name__' ? FieldPath.documentId : _sortField,
+        descending: _descending,
+      ).limit(widget.pageSize);
       if (_cursors.isNotEmpty) query = query.startAfterDocument(_cursors.last);
       final snapshot = await query.get();
       if (!mounted) return;
@@ -105,7 +108,7 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
     final lines = <String>[headers];
     for (final row in _visibleRows) {
       lines.add(widget.columns.keys.map((field) {
-        final value = row.data()[field];
+        final value = field == '__name__' ? row.id : row.data()[field];
         if (value is Timestamp) return _csv(value.toDate().toIso8601String());
         return _csv(value?.toString() ?? '');
       }).join(','));
@@ -214,7 +217,7 @@ class _AdminCursorTableState extends State<AdminCursorTable> {
                       columns: widget.columns.values.map((label) => DataColumn(label: Text(label))).toList(),
                       rows: visibleRows.map((doc) => DataRow(
                         cells: widget.columns.keys.map((field) {
-                          final value = doc.data()[field];
+                          final value = field == '__name__' ? doc.id : doc.data()[field];
                           final text = value is Timestamp
                               ? value.toDate().toLocal().toString()
                               : value?.toString() ?? '-';

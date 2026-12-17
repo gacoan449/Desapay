@@ -5504,3 +5504,43 @@ exports.adminGetDailyKpis = onCall(
     return result;
   }
 );
+
+
+/* F3 Finance: read-only cursor-paginated product catalogue. */
+exports.adminListProducts = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
+  if (!request.auth ||
+      !(await checkAdmin(request.auth.uid, ["finance", "super_admin"], request.auth.token))) {
+    throw new HttpsError("permission-denied", "Akses Harga & Produk hanya untuk Finance atau Super Admin.");
+  }
+  const data = request.data || {};
+  const pageSize = Number(data.pageSize || 25);
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 50) {
+    throw new HttpsError("invalid-argument", "Ukuran halaman produk tidak valid.");
+  }
+  const cursor = data.cursor == null ? null : String(data.cursor);
+  if (cursor !== null && (!cursor || cursor.length > 1500)) {
+    throw new HttpsError("invalid-argument", "Cursor produk tidak valid.");
+  }
+  let query = db.collection("products")
+    .orderBy(admin.firestore.FieldPath.documentId(), "asc");
+  if (cursor !== null) query = query.startAfter(cursor);
+  const snapshot = await query.limit(pageSize + 1).get();
+  const page = snapshot.docs.slice(0, pageSize);
+  const items = page.map((doc) => {
+    const product = doc.data() || {};
+    return {
+      sku: doc.id,
+      name: String(product.product_name || product.productName || product.name || ""),
+      category: String(product.category || ""),
+      brand: String(product.brand || ""),
+      price: Number.isSafeInteger(product.price) ? product.price : null,
+      status: String(product.seller_product_status || product.buyer_product_status || product.status || ""),
+    };
+  });
+  return {
+    items,
+    nextCursor: snapshot.docs.length > pageSize && page.length
+      ? page[page.length - 1].id
+      : null,
+  };
+});
