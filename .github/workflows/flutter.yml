@@ -91,6 +91,7 @@ jobs:
           node --check scripts/test-firestore-rules.js
           node --check bootstrap.js
           node --check transactionFlow.js
+          node --check voucherFunctions.js
           node --check transactionPrice.js
           node --check voucherEngine.js
           node --check scripts/test-voucher-engine.js

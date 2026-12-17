@@ -154,3 +154,30 @@ test("Super Admin TOTP cannot create, update, or delete products/pricing rules",
   await assertFails(updateDoc(ruleRef, {value: 200}));
   await assertFails(deleteDoc(ruleRef));
 });
+
+
+test("voucher catalog is readable but client writes are denied", async () => {
+  const user = env.authenticatedContext("voucher-user", {role: "user"});
+  const voucherRef = doc(user.firestore(), "vouchers/HEMAT10");
+  await assertFails(setDoc(voucherRef, {title: "Voucher"}));
+  await assertFails(updateDoc(voucherRef, {status: "ACTIVE"}));
+  await assertFails(deleteDoc(voucherRef));
+  await assertSucceeds(getDoc(voucherRef));
+});
+
+test("voucher claims are private to owner and never client-writable", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "voucher_claims/claim-private"), {
+      uid: "voucher-owner", voucherCode: "HEMAT10", status: "CLAIMED",
+    });
+  });
+  const owner = env.authenticatedContext("voucher-owner", {role: "user"});
+  const other = env.authenticatedContext("voucher-other", {role: "user"});
+  const ownerRef = doc(owner.firestore(), "voucher_claims/claim-private");
+  await assertSucceeds(getDoc(ownerRef));
+  await assertFails(getDoc(doc(other.firestore(), "voucher_claims/claim-private")));
+  await assertFails(setDoc(doc(owner.firestore(), "voucher_claims/claim-new"), {
+    uid: "voucher-owner", voucherCode: "HEMAT10", status: "CLAIMED",
+  }));
+  await assertFails(updateDoc(ownerRef, {status: "REDEEMED"}));
+});
