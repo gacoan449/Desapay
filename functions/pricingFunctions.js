@@ -1189,8 +1189,10 @@ async function trustedPrice(product, memberLevel = "Silver") {
   const cost = safeInteger(data.cost ?? data.price);
   if (resolvedRule && resolvedRule.rule.disableLossProducts === true && cost !== null &&
       memberPrices && Object.values(memberPrices).some((price) => price <= cost)) {
-    await productSnap.ref.set({active: false, priceDisabledReason: "BELOW_COST",
-      priceDisabledAt: admin.firestore.FieldValue.serverTimestamp()}, {merge: true});
+    if (product && product.ref && typeof product.ref.set === "function") {
+      await product.ref.set({active: false, priceDisabledReason: "BELOW_COST",
+        priceDisabledAt: admin.firestore.FieldValue.serverTimestamp()}, {merge: true});
+    }
     return null;
   }
   const computed = await computeProductPrice(data, sku, normalizeMemberLevel(memberLevel));
