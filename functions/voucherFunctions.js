@@ -39,7 +39,7 @@ function toPublicVoucher(doc) {
     discountType: data.discountType || "",
     value: Number.isSafeInteger(data.value) ? data.value : 0,
     maxDiscount: Number.isSafeInteger(data.maxDiscount) ? data.maxDiscount : null,
-    minSubtotal: Number.isSafeInteger(data.minSubtotal) ? data.minSubtotal : 0,
+    minSubtotal: Number.isSafeInteger(data.minSubtotal) ? data.minSubtotal : 0,\n    budget: Number.isSafeInteger(data.budget) ? data.budget : 0,
     startsAtMs: Number.isSafeInteger(data.startsAtMs) ? data.startsAtMs : 0,
     endsAtMs: Number.isSafeInteger(data.endsAtMs) ? data.endsAtMs : 0,
     status: data.status || "DRAFT",
@@ -130,7 +130,7 @@ exports.adminGetVoucherReport = onCall({region: REGION, timeoutSeconds: 30}, asy
     sum.claimed += Number.isSafeInteger(data.claimedCount) ? data.claimedCount : 0;
     sum.redeemed += Number.isSafeInteger(data.redeemedCount) ? data.redeemedCount : 0;
     sum.cashbackIssued += Number.isSafeInteger(data.cashbackIssued) ? data.cashbackIssued : 0;
-    sum.discountIssued += Number.isSafeInteger(data.discountIssued) ? data.discountIssued : 0;
+    sum.discountIssued += Number.isSafeInteger(data.discountIssued) ? data.discountIssued : 0;\n    sum.budget += Number.isSafeInteger(data.budget) ? data.budget : 0;
     return sum;
   }, {vouchers: 0, claimed: 0, redeemed: 0, cashbackIssued: 0, discountIssued: 0});
   report.totalPromoCost = report.cashbackIssued + report.discountIssued;

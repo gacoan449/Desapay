@@ -19,7 +19,7 @@ function validateVoucher(voucher, {allowStoredFields = false} = {}) {
     throw new Error("INVALID_VOUCHER");
   }
   const allowedFields = new Set([
-    "code", "title", "description", "discountType", "value", "maxDiscount",
+    "code", "title", "description", "discountType", "value", "maxDiscount", "budget",
     "cashbackCap", "minSubtotal", "startsAtMs", "endsAtMs", "totalQuota",
     "perUserQuota", "status", "isActive", "skus", "categories", "brands", "memberLevels", "kycRequirement",
     "requireKyc", "newUsersOnly", "daysOfWeek", "startMinute", "endMinute",
@@ -61,6 +61,8 @@ function validateVoucher(voucher, {allowStoredFields = false} = {}) {
   }
   const minSubtotal = safeInteger(voucher.minSubtotal, 0);
   if (minSubtotal === null || minSubtotal < 0) throw new Error("INVALID_MIN_SUBTOTAL");
+  const budget = safeInteger(voucher.budget, 0);
+  if (budget === null || budget < 0) throw new Error("INVALID_BUDGET");
   for (const field of ["skus", "categories", "brands", "memberLevels"]) {
     if (voucher[field] !== undefined &&
         (!Array.isArray(voucher[field]) || voucher[field].length > 100 ||

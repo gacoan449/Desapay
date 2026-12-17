@@ -53,7 +53,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     final value = TextEditingController(text: (existing?['value'] ?? 1000).toString());
     final maxDiscount = TextEditingController(text: (existing?['maxDiscount'] ?? 5000).toString());
     final cashbackCap = TextEditingController(text: (existing?['cashbackCap'] ?? existing?['value'] ?? 1000).toString());
-    final minSubtotal = TextEditingController(text: (existing?['minSubtotal'] ?? 0).toString());
+    final minSubtotal = TextEditingController(text: (existing?['minSubtotal'] ?? 0).toString());\n    final budget = TextEditingController(text: (existing?['budget'] ?? 0).toString());
     final totalQuota = TextEditingController(text: (existing?['totalQuota'] ?? 100).toString());
     final perUserQuota = TextEditingController(text: (existing?['perUserQuota'] ?? 1).toString());
     final skus = TextEditingController(text: ((existing?['skus'] as List?) ?? []).join(','));
@@ -104,7 +104,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                     TextField(controller: value, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nilai (Rp atau persen; 0 untuk gratis admin)')),
                     TextField(controller: maxDiscount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Maksimum potongan persen')),
                     TextField(controller: cashbackCap, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Batas cashback')),
-                    TextField(controller: minSubtotal, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minimum transaksi')),
+                    TextField(controller: minSubtotal, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minimum transaksi')),\n                    TextField(controller: budget, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Anggaran promo (Rp)')),
                     Row(children: [
                       Expanded(child: TextField(controller: totalQuota, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Kuota total'))),
                       const SizedBox(width: 12),
@@ -206,7 +206,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
           'value': numericValue,
           'maxDiscount': _intValue(maxDiscount.text, fallback: 5000),
           'cashbackCap': _intValue(cashbackCap.text, fallback: numericValue),
-          'minSubtotal': _intValue(minSubtotal.text),
+          'minSubtotal': _intValue(minSubtotal.text),\n          'budget': _intValue(budget.text),
           'startsAtMs': startAtMs.value,
           'endsAtMs': endAtMs.value,
           'totalQuota': _intValue(totalQuota.text),
@@ -232,7 +232,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     }
     } finally {
       code.dispose(); title.dispose(); description.dispose(); type.dispose(); value.dispose();
-      maxDiscount.dispose(); cashbackCap.dispose(); minSubtotal.dispose(); totalQuota.dispose();
+      maxDiscount.dispose(); cashbackCap.dispose(); minSubtotal.dispose(); budget.dispose(); totalQuota.dispose();
       perUserQuota.dispose(); skus.dispose(); categories.dispose(); brands.dispose(); levels.dispose(); days.dispose();
       startMinute.dispose(); endMinute.dispose(); startAtMs.dispose(); endAtMs.dispose(); status.dispose(); requireKyc.dispose(); kycRequirement.dispose(); newUsersOnly.dispose();
     }
@@ -282,7 +282,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
               _metric('Terpakai', _report['redeemed']),
               _metric('Cashback (Rp)', _report['cashbackIssued']),
               _metric('Diskon (Rp)', _report['discountIssued']),
-              _metric('Total biaya promo (Rp)', _report['totalPromoCost']),
+              _metric('Total biaya promo (Rp)', _report['totalPromoCost']),\n              _metric('Anggaran (Rp)', _report['budget']),\n              _metric('Sisa anggaran (Rp)', _report['budgetRemaining']),
             ]),
             const SizedBox(height: 16),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
