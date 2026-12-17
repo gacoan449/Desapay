@@ -331,15 +331,15 @@ class _AdminCsPageState extends State<AdminCsPage> {
             Text('Status: ${(d['lastProviderCheck'] as Map)['status'] ?? '-'}'),
             Text('Pesan: ${(d['lastProviderCheck'] as Map)['message'] ?? '-'}'),
           ]))),
-        if (d['attachmentUrls'] is List)
-          for (final url in (d['attachmentUrls'] as List).whereType<String>())
-            Card(child: Padding(padding: const EdgeInsets.all(8), child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Image.network(url, height: 180, width: double.infinity, fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const Text('Lampiran tidak dapat ditampilkan.')),
-                SelectableText(url),
-              ],
+        if (d['attachmentPaths'] is List)
+          for (final path in (d['attachmentPaths'] as List).whereType<String>())
+            Card(child: Padding(padding: const EdgeInsets.all(8), child: FutureBuilder(
+              future: FirebaseStorage.instance.ref(path).getData(5 * 1024 * 1024),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) return const Text('Lampiran tidak dapat ditampilkan.');
+                if (!snapshot.hasData) return const LinearProgressIndicator();
+                return Image.memory(snapshot.data!, height: 180, width: double.infinity, fit: BoxFit.contain);
+              },
             ))),
         const SizedBox(height: 12),
         const Text('Riwayat percakapan', style: TextStyle(fontWeight: FontWeight.bold)),
