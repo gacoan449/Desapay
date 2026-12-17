@@ -283,6 +283,14 @@ class _PulsaScreenState extends State<PulsaScreen> {
         hasil.add(data);
       }
 
+      final hargaTerbaru = await FirestoreService.terapkanHargaKatalog(
+        hasil,
+        memberLevel,
+      );
+      hasil
+        ..clear()
+        ..addAll(hargaTerbaru);
+
       hasil.sort((a, b) {
         final order = ((a['displayOrder'] as num?) ?? 0).toInt()
             .compareTo(((b['displayOrder'] as num?) ?? 0).toInt());
