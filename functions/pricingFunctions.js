@@ -379,18 +379,21 @@ async function getActiveRule(scope, key) {
   const cacheKey = ref.id;
   const cached = pricingRuleCache.get(cacheKey);
   const now = Date.now();
-  if (cached && cached.expiresAt > now) return cached.value;
+  if (cached && cached.expiresAt > now) {
+    const active = effectiveRule(cached.raw, now);
+    return active ? {...active, _id: cacheKey, _ref: ref} : null;
+  }
   const snap = await ref.get();
   if (!snap.exists) {
-    pricingRuleCache.set(cacheKey, {version: null, value: null, expiresAt: now + PRICING_RULE_CACHE_TTL_MS});
+    pricingRuleCache.set(cacheKey, {version: null, raw: null, expiresAt: now + PRICING_RULE_CACHE_TTL_MS});
     return null;
   }
   const raw = snap.data() || {};
-  const rule = effectiveRule(raw);
+  const rule = effectiveRule(raw, now);
   const value = rule ? {...rule, _id: snap.id, _ref: ref} : null;
   pricingRuleCache.set(cacheKey, {
     version: safeInteger(raw.version),
-    value,
+    raw,
     expiresAt: now + PRICING_RULE_CACHE_TTL_MS,
   });
   return value;
