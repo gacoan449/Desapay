@@ -208,7 +208,8 @@ exports.adminGetVoucherReport = onCall({region: REGION, timeoutSeconds: 30}, asy
     sum.budget += Number.isSafeInteger(data.budget) ? data.budget : 0;
     return sum;
   }, {vouchers: 0, claimed: 0, redeemed: 0, cashbackIssued: 0, discountIssued: 0, budget: 0});
-  report.totalPromoCost = report.cashbackIssued + report.discountIssued;\n  report.budgetRemaining = report.budget - report.totalPromoCost;
+  report.totalPromoCost = report.cashbackIssued + report.discountIssued;
+  report.budgetRemaining = report.budget - report.totalPromoCost;
   return report;
 });
 
