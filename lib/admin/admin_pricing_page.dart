@@ -315,7 +315,10 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                               dense: true,
                               title: Text('${row['sku']} • ${row['name'] ?? ''}'),
                               subtitle: Text(
-                    subtitle: Text('${_money(row['oldPrice'])} → ${_money(row['newPrice'])}'),
+                                '${_money(row['oldPrice'])} → ${_money(row['newPrice'])}'
+                                '${tierSummary.isEmpty ? '' : '\n$tierSummary'}'
+                                '${(row['warning'] ?? '').toString().isEmpty ? '' : '\n⚠ ${row['warning']}'}',
+                              ),
                             );
                           },
                         ),
@@ -514,7 +517,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       }
       final bytes = excel.encode();
       if (bytes == null) throw StateError('Gagal membuat file Excel.');
-      await FilePicker.platform.saveFile(
+      await FilePicker.saveFile(
         fileName: 'desapay-produk.xlsx',
         type: FileType.custom,
         allowedExtensions: ['xlsx'],
@@ -529,7 +532,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
   }
 
   Future<void> _importExcel() async {
-    final picked = await FilePicker.platform.pickFiles(
+    final picked = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['xlsx'],
       withData: true,
