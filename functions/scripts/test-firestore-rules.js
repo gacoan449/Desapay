@@ -247,8 +247,8 @@ test("complaint attachments are owner-only and restricted to small images", asyn
 
 test("complaint may only link a transaction owned by the same user", async () => {
   await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), "transactions/owned-tx"), {uid: "tx-owner"});
-    await setDoc(doc(context.firestore(), "transactions/other-tx"), {uid: "someone-else"});
+    await setDoc(doc(context.firestore(), "transaction_requests/owned-tx"), {uid: "tx-owner"});
+    await setDoc(doc(context.firestore(), "transaction_requests/other-tx"), {uid: "someone-else"});
   });
   const owner = env.authenticatedContext("tx-owner", {role: "user"});
   const db = owner.firestore();
