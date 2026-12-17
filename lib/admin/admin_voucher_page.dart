@@ -14,6 +14,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
   bool _saving = false;
   String? _error;
   List<Map<String, dynamic>> _items = [];
+  Map<String, dynamic> _report = const {};
 
   @override
   void initState() {
@@ -26,6 +27,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     try {
       final response = await _functions.httpsCallable('adminListVouchers').call();
       final data = Map<String, dynamic>.from(response.data as Map);
+      final reportResponse = await _functions.httpsCallable('adminGetVoucherReport').call();
+      _report = Map<String, dynamic>.from(reportResponse.data as Map);
       final raw = data['items'];
       _items = raw is List
           ? raw.map((item) => Map<String, dynamic>.from(item as Map)).toList()
@@ -59,6 +62,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     final days = TextEditingController(text: ((existing?['daysOfWeek'] as List?) ?? []).join(','));
     final startMinute = TextEditingController(text: (existing?['startMinute'] ?? '').toString());
     final endMinute = TextEditingController(text: (existing?['endMinute'] ?? '').toString());
+    final startAtMs = ValueNotifier<int>((existing?['startsAtMs'] as num?)?.toInt() ?? 0);
+    final endAtMs = ValueNotifier<int>((existing?['endsAtMs'] as num?)?.toInt() ?? 0);
     final status = ValueNotifier<String>((existing?['status'] ?? 'DRAFT').toString());
     final requireKyc = ValueNotifier<bool>(existing?['requireKyc'] == true);
     final newUsersOnly = ValueNotifier<bool>(existing?['newUsersOnly'] == true);
@@ -112,6 +117,38 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                       const SizedBox(width: 12),
                       Expanded(child: TextField(controller: endMinute, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Akhir menit 1-1440'))),
                     ]),
+                    ValueListenableBuilder<int>(valueListenable: startAtMs, builder: (_, ms, __) => ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Mulai promo'),
+                      subtitle: Text(ms == 0 ? 'Tanpa batas mulai' : DateTime.fromMillisecondsSinceEpoch(ms).toLocal().toString().split('.').first),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.calendar_month_outlined),
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: ms == 0 ? DateTime.now() : DateTime.fromMillisecondsSinceEpoch(ms).toLocal(),
+                            firstDate: DateTime(2020), lastDate: DateTime(2100),
+                          );
+                          if (picked != null) startAtMs.value = DateTime(picked.year, picked.month, picked.day).millisecondsSinceEpoch;
+                        },
+                      ),
+                    )),
+                    ValueListenableBuilder<int>(valueListenable: endAtMs, builder: (_, ms, __) => ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Akhir promo'),
+                      subtitle: Text(ms == 0 ? 'Tanpa batas akhir' : DateTime.fromMillisecondsSinceEpoch(ms).toLocal().toString().split('.').first),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.event_available_outlined),
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: ms == 0 ? DateTime.now().add(const Duration(days: 7)) : DateTime.fromMillisecondsSinceEpoch(ms).toLocal(),
+                            firstDate: DateTime(2020), lastDate: DateTime(2100),
+                          );
+                          if (picked != null) endAtMs.value = DateTime(picked.year, picked.month, picked.day, 23, 59, 59).millisecondsSinceEpoch;
+                        },
+                      ),
+                    )),
                     ValueListenableBuilder<bool>(valueListenable: requireKyc, builder: (_, v, __) => CheckboxListTile(contentPadding: EdgeInsets.zero, value: v, onChanged: (n) => requireKyc.value = n ?? false, title: const Text('Wajib KYC terverifikasi'))),
                     ValueListenableBuilder<bool>(valueListenable: newUsersOnly, builder: (_, v, __) => CheckboxListTile(contentPadding: EdgeInsets.zero, value: v, onChanged: (n) => newUsersOnly.value = n ?? false, title: const Text('Khusus pengguna baru'))),
                     ValueListenableBuilder<String>(valueListenable: status, builder: (_, v, __) => DropdownButtonFormField<String>(
@@ -157,8 +194,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
           'maxDiscount': _intValue(maxDiscount.text, fallback: 5000),
           'cashbackCap': _intValue(cashbackCap.text, fallback: numericValue),
           'minSubtotal': _intValue(minSubtotal.text),
-          'startsAtMs': existing?['startsAtMs'] ?? 0,
-          'endsAtMs': existing?['endsAtMs'] ?? 0,
+          'startsAtMs': startAtMs.value,
+          'endsAtMs': endAtMs.value,
           'totalQuota': _intValue(totalQuota.text),
           'perUserQuota': _intValue(perUserQuota.text),
           'skus': csv(skus.text),
@@ -184,9 +221,19 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
       code.dispose(); title.dispose(); description.dispose(); type.dispose(); value.dispose();
       maxDiscount.dispose(); cashbackCap.dispose(); minSubtotal.dispose(); totalQuota.dispose();
       perUserQuota.dispose(); skus.dispose(); categories.dispose(); levels.dispose(); days.dispose();
-      startMinute.dispose(); endMinute.dispose(); status.dispose(); requireKyc.dispose(); newUsersOnly.dispose();
+      startMinute.dispose(); endMinute.dispose(); startAtMs.dispose(); endAtMs.dispose(); status.dispose(); requireKyc.dispose(); newUsersOnly.dispose();
     }
   }
+
+  Widget _metric(String label, dynamic value) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+          const SizedBox(height: 3),
+          Text((value ?? 0).toString(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        ]),
+      );
 
   String _formatBenefit(Map<String, dynamic> item) {
     final type = (item['discountType'] ?? '').toString();
@@ -214,6 +261,13 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
               ])),
               IconButton(onPressed: _loading || _saving ? null : _load, icon: const Icon(Icons.refresh)),
               FilledButton.icon(onPressed: _saving ? null : () => _editVoucher(), icon: const Icon(Icons.add), label: const Text('Buat voucher')),
+            ]),
+            const SizedBox(height: 16),
+            Wrap(spacing: 10, runSpacing: 10, children: [
+              _metric('Voucher', _report['vouchers']),
+              _metric('Klaim', _report['claimed']),
+              _metric('Terpakai', _report['redeemed']),
+              _metric('Cashback (Rp)', _report['cashbackIssued']),
             ]),
             const SizedBox(height: 16),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
