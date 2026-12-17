@@ -192,7 +192,7 @@ exports.adminGenerateVoucherCodes = onCall({region: REGION, timeoutSeconds: 120}
 
 exports.adminListVouchers = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
   requireMarketing(request);
-  const snapshot = await db.collection("vouchers").orderBy("updatedAt", "desc").limit(100).get();
+  const snapshot = await db.collection("vouchers").orderBy("updatedAt", "desc").limit(500).get();
   return {items: snapshot.docs.map(toPublicVoucher)};
 });
 

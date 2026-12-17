@@ -25,7 +25,7 @@ function validateVoucher(voucher, {allowStoredFields = false} = {}) {
     "requireKyc", "newUsersOnly", "daysOfWeek", "startMinute", "endMinute",
   ]);
   const storedFields = new Set([
-    "claimedCount", "usedCount", "redeemedCount", "cashbackIssued",
+    "claimedCount", "usedCount", "redeemedCount", "cashbackIssued", "discountIssued", "lifecycleUpdatedAt",
     "createdAt", "createdBy", "updatedAt", "updatedBy",
   ]);
   if (Object.keys(voucher).some((key) =>
