@@ -305,13 +305,9 @@ class FirestoreService {
     String sku,
     bool active,
   ) async {
-    await db
-        .collection('products')
-        .doc(sku)
-        .update({
+    await functions.httpsCallable('adminSetProductActive').call({
+      'sku': sku,
       'active': active,
-      'updatedAt':
-          FieldValue.serverTimestamp(),
     });
   }
 
