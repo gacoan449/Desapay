@@ -21,7 +21,11 @@ Future<Map<String, String>?> showVoucherPicker(BuildContext context) async {
       final raw = data['items'];
       items = raw is List
           ? raw.map((item) => Map<String, dynamic>.from(item as Map))
-              .where((item) => item['status'] == 'CLAIMED')
+              .where((item) {
+                if (item['status'] != 'CLAIMED') return false;
+                final voucher = Map<String, dynamic>.from(item['voucher'] as Map);
+                return voucher['status'] == 'ACTIVE';
+              })
               .toList()
           : <Map<String, dynamic>>[];
       error = null;

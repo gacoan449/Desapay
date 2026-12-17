@@ -246,6 +246,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     final voucher = Map<String, dynamic>.from(item)
       ..remove('claimedCount')
       ..remove('usedCount')
+
+      ..remove('reservedCount')
       ..remove('redeemedCount')
       ..remove('cashbackIssued')
       ..remove('discountIssued')
@@ -287,6 +289,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
         ..remove('code')
         ..remove('claimedCount')
         ..remove('usedCount')
+
+        ..remove('reservedCount')
         ..remove('redeemedCount')
         ..remove('cashbackIssued')
         ..remove('discountIssued')
