@@ -784,16 +784,18 @@ exports.processTransactionRequest = onDocumentCreated(
           latest.balanceRefunded !== true;
         const providerMayHaveReceived = Boolean(latest.providerSubmissionStartedAt);
 
-        if (balanceWasDebited && !providerMayHaveReceived) {
+        if (!providerMayHaveReceived) {
           try {
             await finalize(requestRef, "FAILED", {
               status: "Gagal", rc: "NOT_SENT",
-              message: "Transaksi gagal sebelum dikirim ke provider; saldo dikembalikan.",
+              message: balanceWasDebited
+                ? "Transaksi gagal sebelum dikirim ke provider; saldo dikembalikan."
+                : "Transaksi gagal sebelum dikirim ke provider.",
             }, "Gagal sebelum pengiriman ke provider");
             return;
           } catch (refundError) {
             await requestRef.update({
-              status: "REFUND_PENDING",
+              status: balanceWasDebited ? "REFUND_PENDING" : "FAILED",
               refundError: refundError.message,
               providerStatus: "NOT_SENT",
               updatedAt: admin.firestore.FieldValue.serverTimestamp(),
