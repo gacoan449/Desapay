@@ -292,13 +292,12 @@ class FirestoreService {
     String sku,
     num margin,
   ) async {
-    await db
-        .collection('products')
-        .doc(sku)
-        .update({
-      'margin': margin,
-      'updatedAt':
-          FieldValue.serverTimestamp(),
+    if (!margin.isFinite || margin < 0 || margin.roundToDouble() != margin) {
+      throw ArgumentError('Margin harus berupa rupiah bulat dan tidak negatif.');
+    }
+    await functions.httpsCallable('adminSetSkuMargin').call({
+      'sku': sku,
+      'margin': margin.toInt(),
     });
   }
 
