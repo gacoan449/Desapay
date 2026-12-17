@@ -338,7 +338,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
               onChanged: (v) => labelController.text = v ?? '',
             ),
             TextField(controller: orderController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Urutan tampil')),
-            TextField(controller: promoController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga coret/promo (kosong = tidak ada)')),
+            TextField(controller: promoController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga coret (harus di atas harga jual)')),
           ],
         ),
         actions: [
