@@ -185,7 +185,7 @@ exports.adminCsGetComplaintContext = onCall(
       const transactionId = typeof data.transactionId === "string" ? data.transactionId : "";
       const [userSnap, transactionSnap] = await Promise.all([
         uid ? db.collection("users").doc(uid).get() : Promise.resolve(null),
-        transactionId ? db.collection("transactions").doc(transactionId).get() : Promise.resolve(null),
+        transactionId ? db.collection("transaction_requests").doc(transactionId).get() : Promise.resolve(null),
       ]);
       const user = userSnap && userSnap.exists ? userSnap.data() || {} : {};
       const transaction = transactionSnap && transactionSnap.exists
@@ -204,10 +204,10 @@ exports.adminCsGetComplaintContext = onCall(
         },
         transaction: safeTransaction ? {
           id: transactionId,
-          productName: String(safeTransaction.productName || safeTransaction.sku || ""),
+          productName: String(safeTransaction.productName || safeTransaction.buyer_sku_code || safeTransaction.sku || ""),
           category: String(safeTransaction.category || ""),
           status: String(safeTransaction.status || ""),
-          amount: Number.isSafeInteger(safeTransaction.amount) ? safeTransaction.amount : null,
+          amount: Number.isSafeInteger(safeTransaction.trustedPrice) ? safeTransaction.trustedPrice : (Number.isSafeInteger(safeTransaction.amount) ? safeTransaction.amount : null),
           createdAt: safeTransaction.createdAt && safeTransaction.createdAt.toMillis
             ? safeTransaction.createdAt.toMillis() : null,
         } : null,
@@ -228,7 +228,7 @@ exports.adminCsRequestRefund = onCall(
         if (!ticket.exists) throw new HttpsError("not-found", "Keluhan tidak ditemukan.");
         const data = ticket.data() || {};
         const transactionId = cleanText(data.transactionId, 150, true);
-        const transaction = await tx.get(db.collection("transactions").doc(transactionId));
+        const transaction = await tx.get(db.collection("transaction_requests").doc(transactionId));
         if (!transaction.exists || (transaction.data() || {}).uid !== data.uid) {
           throw new HttpsError("not-found", "Transaksi terkait tidak ditemukan untuk pengguna ini.");
         }
