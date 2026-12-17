@@ -141,10 +141,12 @@ function mapProviderProduct(row) {
   };
 }
 
-async function computeMemberPriceMap(product, sku, override = null) {
+async function computeMemberPriceMap(product, sku, override = null, resolvedOverride = undefined) {
   const cost = safeInteger(product.cost ?? product.price);
   if (cost === null || cost < 0) return null;
-  const resolved = await resolveRule(product, sku, override);
+  const resolved = resolvedOverride === undefined
+    ? await resolveRule(product, sku, override)
+    : resolvedOverride;
   const levels = ["Silver", "Gold", "Platinum", "Diamond"];
   const prices = {};
   if (resolved) {
@@ -204,7 +206,7 @@ async function syncProducts(source = "manual") {
       next.legacySellingPrice = activeRule
         ? (safeInteger(old.legacySellingPrice) ?? (oldSellingPrice ?? baselinePrice))
         : baselinePrice;
-      const memberPrices = await computeMemberPriceMap(next, item.sku);
+      const memberPrices = await computeMemberPriceMap(next, item.sku, null, activeRule);
       if (memberPrices) {
         next.memberPrices = memberPrices;
         next.sellingPrice = memberPrices.Silver;
@@ -390,10 +392,12 @@ function calculatePrice(cost, rule, memberLevel = "Silver") {
   return price;
 }
 
-async function computeProductPrice(product, sku, memberLevel = "Silver", override = null) {
+async function computeProductPrice(product, sku, memberLevel = "Silver", override = null, resolvedOverride = undefined) {
   const cost = safeInteger(product.cost ?? product.price);
   if (cost === null || cost < 0) return null;
-  const resolved = await resolveRule(product, sku, override);
+  const resolved = resolvedOverride === undefined
+    ? await resolveRule(product, sku, override)
+    : resolvedOverride;
   if (resolved) {
     const price = calculatePrice(cost, resolved.rule, memberLevel);
     return price === null ? null : {price, cost, margin: price - cost, rule: resolved};
@@ -419,13 +423,13 @@ exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (r
   for (const snap of snaps) {
     if (!snap.exists) continue;
     const product = snap.data() || {};
-    const memberPrices = await computeMemberPriceMap(product, snap.id);
+    const resolved = await resolveRule(product, snap.id);
+    const memberPrices = await computeMemberPriceMap(product, snap.id, null, resolved);
     if (!memberPrices) continue;
     const oldPrice = safeInteger(product.sellingPrice ?? product.selling_price);
     const oldMemberPrices = product.memberPrices || null;
     const changed = oldPrice !== memberPrices.Silver ||
       JSON.stringify(oldMemberPrices || {}) !== JSON.stringify(memberPrices);
-    const resolved = await resolveRule(product, snap.id);
     let effectiveActive = product.active !== false;
     if (changed) {
       const patch = {
@@ -982,7 +986,7 @@ async function trustedPrice(product, memberLevel = "Silver") {
   const sku = cleanText(product && product.id, 120);
   if (!sku) return null;
   const resolvedRule = await resolveRule(data, sku);
-  const memberPrices = await computeMemberPriceMap(data, sku);
+  const memberPrices = await computeMemberPriceMap(data, sku, null, resolvedRule);
   const cost = safeInteger(data.cost ?? data.price);
   if (resolvedRule && resolvedRule.rule.disableLossProducts === true && cost !== null &&
       memberPrices && Object.values(memberPrices).some((price) => price <= cost)) {
@@ -992,7 +996,7 @@ async function trustedPrice(product, memberLevel = "Silver") {
     }
     return null;
   }
-  const computed = await computeProductPrice(data, sku, normalizeMemberLevel(memberLevel));
+  const computed = await computeProductPrice(data, sku, normalizeMemberLevel(memberLevel), null, resolvedRule);
   if (!computed || computed.price <= 0) return null;
   return {price: computed.price, data, cost: computed.cost, margin: computed.margin};
 }
