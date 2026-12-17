@@ -107,7 +107,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                     TextField(controller: maxDiscount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Maksimum potongan persen')),
                     TextField(controller: cashbackCap, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Batas cashback')),
                     TextField(controller: minSubtotal, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minimum transaksi')),
-                    TextField(controller: budget, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Anggaran promo (Rp)')),
+                    TextField(controller: budget, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Anggaran promo (Rp, 0 = tanpa batas)')),
                     Row(children: [
                       Expanded(child: TextField(controller: totalQuota, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Kuota total'))),
                       const SizedBox(width: 12),
