@@ -846,27 +846,7 @@ exports.adminRollbackPricing = onCall({region: REGION, timeoutSeconds: 60}, asyn
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   await batch.commit();
-  if (!history.previousRule && history.groupId) {
-    const group = history.scope === "sku"
-      ? {docs: [historySnap]}
-      : await db.collection("price_history").where("groupId", "==", history.groupId).get();
-    for (let offset = 0; offset < group.docs.length; offset += 200) {
-      const restoreBatch = db.batch();
-      for (const item of group.docs.slice(offset, offset + 200)) {
-        const entry = item.data() || {};
-        const oldPrice = safeInteger(entry.oldPrice);
-        if (!entry.sku || oldPrice === null) continue;
-        restoreBatch.set(db.collection("products").doc(entry.sku), {
-          sellingPrice: oldPrice, selling_price: oldPrice,
-          memberPrices: entry.oldMemberPrices || admin.firestore.FieldValue.delete(),
-          priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        }, {merge: true});
-      }
-      await restoreBatch.commit();
-    }
-  } else {
-    await refreshProductPricesForScope(cleanText(history.scope, 20), cleanText(history.key, 120), actor.uid);
-  }
+  await refreshProductPricesForScope(cleanText(history.scope, 20), cleanText(history.key, 120), actor.uid);
   return {success: true, rollbackHistoryId: rollbackRef.id};
 });
 
