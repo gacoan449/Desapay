@@ -414,39 +414,66 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
   }
 
   Future<void> _exportExcel() async {
-    final excel = xls.Excel.createExcel();
-    final sheet = excel['Produk'];
-    sheet.appendRow([
-      xls.TextCellValue('SKU'), xls.TextCellValue('Nama'), xls.TextCellValue('Kategori'),
-      xls.TextCellValue('Brand'), xls.TextCellValue('Modal'), xls.TextCellValue('Status'),
-      xls.TextCellValue('Label'), xls.TextCellValue('Urutan'), xls.TextCellValue('Harga Promo'),
-      xls.TextCellValue('Harga Jual (read-only)'),
-    ]);
-    for (final item in _items) {
+    setState(() { _busy = true; _error = null; });
+    try {
+      final allItems = <Map<String, dynamic>>[];
+      String? cursor;
+      do {
+        final data = await _call('adminListPricingProducts', {
+          'cursor': cursor,
+          'pageSize': 50,
+          'skuPrefix': _skuFilter.text.trim(),
+          'category': _categoryFilter.text.trim(),
+          'brand': _brandFilter.text.trim(),
+          'status': _statusFilter.text.trim(),
+        });
+        final rawItems = data is Map ? data['items'] : null;
+        if (rawItems is List) {
+          allItems.addAll(rawItems.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
+        }
+        final next = data is Map ? data['nextCursor'] : null;
+        cursor = next is String && next.isNotEmpty ? next : null;
+        if (allItems.length > 5000) {
+          throw StateError('Ekspor dibatasi 5.000 produk per file. Persempit filter kategori/brand.');
+        }
+      } while (cursor != null);
+
+      final excel = xls.Excel.createExcel();
+      final sheet = excel['Produk'];
       sheet.appendRow([
-        xls.TextCellValue(item['sku'].toString()),
-        xls.TextCellValue((item['name'] ?? '').toString()),
-        xls.TextCellValue((item['category'] ?? '').toString()),
-        xls.TextCellValue((item['brand'] ?? '').toString()),
-        xls.IntCellValue((item['cost'] as num?)?.toInt() ?? 0),
-        xls.TextCellValue((item['status'] ?? '').toString()),
-        xls.TextCellValue((item['label'] ?? '').toString()),
-        xls.IntCellValue((item['displayOrder'] as num?)?.toInt() ?? 0),
-        xls.IntCellValue((item['promoPrice'] as num?)?.toInt() ?? 0),
-        xls.IntCellValue((item['sellingPrice'] as num?)?.toInt() ?? 0),
+        xls.TextCellValue('SKU'), xls.TextCellValue('Nama'), xls.TextCellValue('Kategori'),
+        xls.TextCellValue('Brand'), xls.TextCellValue('Modal'), xls.TextCellValue('Status'),
+        xls.TextCellValue('Label'), xls.TextCellValue('Urutan'), xls.TextCellValue('Harga Coret'),
+        xls.TextCellValue('Harga Jual (read-only)'),
       ]);
+      for (final item in allItems) {
+        sheet.appendRow([
+          xls.TextCellValue(item['sku'].toString()),
+          xls.TextCellValue((item['name'] ?? '').toString()),
+          xls.TextCellValue((item['category'] ?? '').toString()),
+          xls.TextCellValue((item['brand'] ?? '').toString()),
+          xls.IntCellValue((item['cost'] as num?)?.toInt() ?? 0),
+          xls.TextCellValue((item['status'] ?? '').toString()),
+          xls.TextCellValue((item['label'] ?? '').toString()),
+          xls.IntCellValue((item['displayOrder'] as num?)?.toInt() ?? 0),
+          xls.IntCellValue((item['promoPrice'] as num?)?.toInt() ?? 0),
+          xls.IntCellValue((item['sellingPrice'] as num?)?.toInt() ?? 0),
+        ]);
+      }
+      final bytes = excel.encode();
+      if (bytes == null) throw StateError('Gagal membuat file Excel.');
+      await FilePicker.platform.saveFile(
+        fileName: 'desapay-produk.xlsx',
+        type: FileType.custom,
+        allowedExtensions: ['xlsx'],
+        bytes: Uint8List.fromList(bytes),
+      );
+      if (mounted) setState(() => _message = 'Ekspor selesai: ${allItems.length} produk.');
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Ekspor Excel gagal: $error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    final bytes = excel.encode();
-    if (bytes == null) {
-      setState(() => _error = 'Gagal membuat file Excel.');
-      return;
-    }
-    await FilePicker.platform.saveFile(
-      fileName: 'desapay-produk.xlsx',
-      type: FileType.custom,
-      allowedExtensions: ['xlsx'],
-      bytes: Uint8List.fromList(bytes),
-    );
   }
 
   Future<void> _importExcel() async {
