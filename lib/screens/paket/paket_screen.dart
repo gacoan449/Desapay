@@ -140,8 +140,11 @@ class _PaketScreenState extends State<PaketScreen> {
 
       // Urutkan berdasarkan harga jual (cost + margin)
       daftarPaket.sort((a, b) {
-        int hargaA = ((a["sellingPrice"] as num?) ?? ((a["cost"] as num? ?? 0) + (a["margin"] as num? ?? 0))).toInt();
-        int hargaB = ((b["sellingPrice"] as num?) ?? ((b["cost"] as num? ?? 0) + (b["margin"] as num? ?? 0))).toInt();
+        final orderA = ((a["displayOrder"] as num?) ?? 0).toInt();
+        final orderB = ((b["displayOrder"] as num?) ?? 0).toInt();
+        if (orderA != orderB) return orderA.compareTo(orderB);
+        final hargaA = ((a["sellingPrice"] as num?) ?? ((a["cost"] as num? ?? 0) + (a["margin"] as num? ?? 0))).toInt();
+        final hargaB = ((b["sellingPrice"] as num?) ?? ((b["cost"] as num? ?? 0) + (b["margin"] as num? ?? 0))).toInt();
         return hargaA.compareTo(hargaB);
       });
     } catch (e) {
