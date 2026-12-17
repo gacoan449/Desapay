@@ -138,7 +138,13 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                     ],
                     onChanged: (v) => refresh(() {
                       scopeController.text = v ?? 'category';
-                      if (v == 'global') keyController.clear();
+                      if (v == 'global' || v == 'selection') {
+                        keyController.clear();
+                      } else if (v == 'brand') {
+                        keyController.text = _brandFilter.text.trim();
+                      } else if (v == 'category') {
+                        keyController.text = _categoryFilter.text.trim();
+                      }
                     }),
                   ),
                   const SizedBox(height: 8),
@@ -512,7 +518,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Konfirmasi impor Excel'),
-          content: Text('${changes.length} baris akan memperbarui label, urutan, dan harga promo. Modal dan harga transaksi tidak dapat diubah dari Excel.'),
+          content: Text('${changes.length} baris akan memperbarui label, urutan, dan harga coret. Modal dan harga transaksi tidak dapat diubah dari Excel.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
             FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Impor')),
@@ -521,10 +527,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       );
       if (confirm != true) return;
       setState(() { _busy = true; _error = null; });
-      for (final change in changes) {
-        await _call('adminUpdateProductDisplay', change);
-      }
-      if (mounted) setState(() => _message = '${changes.length} baris Excel berhasil diimpor.');
+      final result = await _call('adminImportProductDisplay', {'items': changes});
+      if (mounted) setState(() => _message = '${result is Map ? result['imported'] ?? 0 : 0} baris Excel berhasil diimpor secara atomik.');
       await _load(reset: true);
     } catch (error) {
       if (mounted) setState(() => _error = 'Impor Excel gagal: $error');
