@@ -764,6 +764,46 @@ exports.adminRollbackPricing = onCall({region: REGION, timeoutSeconds: 60}, asyn
   return {success: true, rollbackHistoryId: rollbackRef.id};
 });
 
+exports.adminSetProductActive = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
+  const actor = await requireFinance(request);
+  const sku = cleanText(request.data && request.data.sku, 120);
+  const active = request.data && request.data.active;
+  if (!sku || sku.includes("/") || typeof active !== "boolean") {
+    throw new HttpsError("invalid-argument", "SKU atau status produk tidak valid.");
+  }
+  const ref = db.collection("products").doc(sku);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError("not-found", "Produk tidak ditemukan.");
+  const product = snap.data() || {};
+  if (active === true) {
+    if (product.providerAvailable !== true) {
+      throw new HttpsError("failed-precondition", "SKU belum tersedia dari provider.");
+    }
+    const price = await computeProductPrice(product, sku);
+    if (!price || price.price <= price.cost) {
+      throw new HttpsError("failed-precondition", "Harga jual belum menutup modal; atur margin terlebih dahulu.");
+    }
+  }
+  const batch = db.batch();
+  batch.set(ref, {
+    active,
+    ...(active ? {priceDisabledReason: admin.firestore.FieldValue.delete()} : {}),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  }, {merge: true});
+  batch.set(db.collection("price_history").doc(), {
+    sku, action: "PRODUCT_ACTIVE_CHANGED", before: {active: product.active === true},
+    after: {active}, actorUid: actor.uid,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  batch.set(db.collection("audit_logs").doc(), {
+    action: "PRODUCT_ACTIVE_CHANGED", actorUid: actor.uid, actorRole: actor.role,
+    resourcePath: ref.path, before: {active: product.active === true}, after: {active},
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
+  return {success: true, active};
+});
+
 exports.adminUpdateProductDisplay = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
   const actor = await requireFinance(request);
   const data = request.data || {};
