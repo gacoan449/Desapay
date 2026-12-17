@@ -750,44 +750,6 @@ class FirestoreService {
   // =========================================================
 
   static Future<void>
-      hapusSemuaProdukTest() async {
-    final snap = await db
-        .collection('products')
-        .where(
-          'isTest',
-          isEqualTo: true,
-        )
-        .get();
-
-    const limit = 450;
-
-    for (
-      int start = 0;
-      start < snap.docs.length;
-      start += limit
-    ) {
-      final batch = db.batch();
-
-      final end =
-          start + limit > snap.docs.length
-              ? snap.docs.length
-              : start + limit;
-
-      for (
-        final doc
-            in snap.docs.sublist(
-              start,
-              end,
-            )
-      ) {
-        batch.delete(doc.reference);
-      }
-
-      await batch.commit();
-    }
-  }
-
-  static Future<void>
       hapusSemuaTransaksiTest() async {
     final snap = await db
         .collection('transactions')
