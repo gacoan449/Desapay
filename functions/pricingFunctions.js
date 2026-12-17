@@ -37,7 +37,7 @@ function normalizeRule(input) {
   const value = safeInteger(input && input.value);
   const rounding = safeInteger(input && input.rounding) ?? 0;
   if (!["fixed", "percent"].includes(mode) || value === null || value < 0 ||
-      (mode === "percent" && value > 10000) ||
+      (mode === "percent" && value > 10000) || (mode === "fixed" && value > 1000000000) ||
       ![0, 100, 500].includes(rounding)) {
     throw new HttpsError("invalid-argument", "Aturan margin tidak valid.");
   }
@@ -50,7 +50,8 @@ function normalizeRule(input) {
     const memberMode = entry.mode;
     const memberValue = safeInteger(entry.value);
     if (!["fixed", "percent"].includes(memberMode) || memberValue === null ||
-        memberValue < 0 || (memberMode === "percent" && memberValue > 10000)) {
+        memberValue < 0 || (memberMode === "percent" && memberValue > 10000) ||
+        (memberMode === "fixed" && memberValue > 1000000000)) {
       throw new HttpsError("invalid-argument", `Margin member ${level} tidak valid.`);
     }
     memberMargins[level] = {mode: memberMode, value: memberValue};
@@ -694,6 +695,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
         scope: "sku", key: snap.id, rule: nextRule,
       });
       const nextPrice = nextMemberPrices ? {price: nextMemberPrices.Silver} : null;
+      if (!nextPrice) throw new HttpsError("failed-precondition", `Harga hasil aturan untuk SKU ${snap.id} tidak valid.`);
       const historyRef = db.collection("price_history").doc();
       batch.set(ruleRef, nextRule);
       batch.set(historyRef, {
@@ -761,6 +763,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     const oldMemberPrices = await computeMemberPriceMap(product, snap.id);
     const nextMemberPrices = await computeMemberPriceMap(product, snap.id, {scope, key, rule: nextRule});
     const nextPrice = nextMemberPrices ? {price: nextMemberPrices.Silver} : null;
+    if (!nextPrice) throw new HttpsError("failed-precondition", `Harga hasil aturan untuk SKU ${snap.id} tidak valid.`);
     const historyRef = db.collection("price_history").doc();
     historyRefs.push(historyRef.id);
     batch.set(historyRef, {
