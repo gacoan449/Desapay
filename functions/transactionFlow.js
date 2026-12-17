@@ -461,11 +461,23 @@ async function reserveVoucherForRequest(requestRef, requestData, userData, produ
       throw new Error("VOUCHER_NOT_ELIGIBLE_QUOTA_EXHAUSTED");
     }
     const benefit = calculateVoucherBenefit(voucher, {subtotal, adminFee});
-    if (!Number.isSafeInteger(benefit.payable) || benefit.payable <= 0) {
+    if (!Number.isSafeInteger(benefit.payable) || benefit.payable <= 0 ||
+        !Number.isSafeInteger(benefit.totalBenefit) || benefit.totalBenefit < 0) {
       throw new Error("VOUCHER_INVALID_PAYABLE");
     }
+    const reservedBudget = integer(voucher.reservedBudget) ?? 0;
+    const alreadySpent = (integer(voucher.discountIssued) ?? 0) +
+      (integer(voucher.cashbackIssued) ?? 0);
+    if (voucher.budget > 0 &&
+        alreadySpent + reservedBudget + benefit.totalBenefit > voucher.budget) {
+      throw new Error("VOUCHER_BUDGET_EXHAUSTED");
+    }
     const now = admin.firestore.FieldValue.serverTimestamp();
-    tx.update(voucherRef, {reservedCount: reservedCount + 1, updatedAt: now});
+    tx.update(voucherRef, {
+      reservedCount: reservedCount + 1,
+      reservedBudget: reservedBudget + benefit.totalBenefit,
+      updatedAt: now,
+    });
     tx.update(claimRef, {
       status: "RESERVED",
       transactionId: requestRef.id,
@@ -482,6 +494,7 @@ async function reserveVoucherForRequest(requestRef, requestData, userData, produ
       voucherDiscount: benefit.discount,
       voucherCashback: benefit.cashback,
       voucherAdminFeeDiscount: benefit.adminFeeDiscount,
+      voucherBudgetReservation: benefit.totalBenefit,
       voucherSettlementStatus: "RESERVED",
       updatedAt: now,
     });
@@ -500,8 +513,15 @@ async function settleVoucherFailure(tx, current, requestId, now) {
     const voucherRef = db.collection("vouchers").doc(String(claim.voucherCode || current.voucherCode || ""));
     const voucherSnap = await tx.get(voucherRef);
     if (voucherSnap.exists) {
-      const reservedCount = integer((voucherSnap.data() || {}).reservedCount) ?? 0;
-      tx.update(voucherRef, {reservedCount: Math.max(0, reservedCount - 1), updatedAt: now});
+      const voucher = voucherSnap.data() || {};
+      const reservedCount = integer(voucher.reservedCount) ?? 0;
+      const reservedBudget = integer(voucher.reservedBudget) ?? 0;
+      const budgetReservation = integer(current.voucherBudgetReservation) ?? 0;
+      tx.update(voucherRef, {
+        reservedCount: Math.max(0, reservedCount - 1),
+        reservedBudget: Math.max(0, reservedBudget - budgetReservation),
+        updatedAt: now,
+      });
     }
     tx.update(claimRef, {
       status: "CLAIMED",
@@ -558,6 +578,8 @@ async function settleVoucherSuccess(tx, current, requestId, now) {
   tx.update(voucherRef, {
     usedCount: nextUsedCount,
     reservedCount: Math.max(0, reservedCount - 1),
+    reservedBudget: Math.max(0, (integer(voucher.reservedBudget) ?? 0) -
+      (integer(current.voucherBudgetReservation) ?? 0)),
     redeemedCount: (integer(voucher.redeemedCount) ?? 0) + 1,
     cashbackIssued: (integer(voucher.cashbackIssued) ?? 0) + cashback,
     discountIssued: (integer(voucher.discountIssued) ?? 0) + discountIssued,
