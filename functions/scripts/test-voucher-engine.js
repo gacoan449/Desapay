@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {normalizeVoucherCode, validateVoucher, isEligible, calculateVoucherBenefit} = require("../voucherEngine");
+const {normalizeVoucherCode, validateVoucher, isEligible, calculateVoucherBenefit, canReserveBudget} = require("../voucherEngine");
 
 const active = {
   code: "HEMAT10", discountType: "PERCENT", value: 10, maxDiscount: 5000,
@@ -24,6 +24,14 @@ test("rejects malformed voucher definitions and unsafe quota/value", () => {
   assert.throws(() => validateVoucher({...active, adminOnlyBypass: true}), /INVALID_VOUCHER_FIELD/);
   assert.throws(() => validateVoucher({...active, usedCount: 1}), /INVALID_VOUCHER_FIELD/);
   assert.equal(validateVoucher({...active, usedCount: 1}, {allowStoredFields: true}).usedCount, 1);
+});
+
+test("reserves promo budget atomically and treats zero as unlimited", () => {
+  assert.equal(canReserveBudget({budget: 10000, spent: 3000, reserved: 2000, benefit: 5000}), true);
+  assert.equal(canReserveBudget({budget: 10000, spent: 3000, reserved: 2000, benefit: 5001}), false);
+  assert.equal(canReserveBudget({budget: 0, spent: 3000, reserved: 2000, benefit: 5001}), true);
+  assert.equal(canReserveBudget({budget: 10000, spent: Number.MAX_SAFE_INTEGER, reserved: 1, benefit: 1}), false);
+  assert.equal(canReserveBudget({budget: -1, spent: 0, reserved: 0, benefit: 1}), false);
 });
 
 test("calculates percentage discount with integer rupiah rounding and cap", () => {
