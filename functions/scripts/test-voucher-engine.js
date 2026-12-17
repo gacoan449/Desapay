@@ -19,6 +19,9 @@ test("rejects malformed voucher definitions and unsafe quota/value", () => {
   assert.throws(() => validateVoucher({...active, value: 101}), /INVALID_PERCENT/);
   assert.throws(() => validateVoucher({...active, totalQuota: 0}), /INVALID_VOUCHER_QUOTA/);
   assert.throws(() => validateVoucher({...active, maxDiscount: 0}), /INVALID_MAX_DISCOUNT/);
+  assert.throws(() => validateVoucher({...active, daysOfWeek: [7]}), /INVALID_DAYS_OF_WEEK/);
+  assert.throws(() => validateVoucher({...active, startMinute: 900, endMinute: 800}), /INVALID_TIME_WINDOW/);
+  assert.throws(() => validateVoucher({...active, adminOnlyBypass: true}), /INVALID_VOUCHER_FIELD/);
 });
 
 test("calculates percentage discount with integer rupiah rounding and cap", () => {

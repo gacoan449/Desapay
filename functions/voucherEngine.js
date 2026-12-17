@@ -18,6 +18,15 @@ function validateVoucher(voucher) {
   if (!voucher || typeof voucher !== "object" || Array.isArray(voucher)) {
     throw new Error("INVALID_VOUCHER");
   }
+  const allowedFields = new Set([
+    "code", "title", "description", "discountType", "value", "maxDiscount",
+    "cashbackCap", "minSubtotal", "startsAtMs", "endsAtMs", "totalQuota",
+    "perUserQuota", "status", "isActive", "skus", "categories", "memberLevels",
+    "requireKyc", "newUsersOnly", "daysOfWeek", "startMinute", "endMinute",
+  ]);
+  if (Object.keys(voucher).some((key) => !allowedFields.has(key))) {
+    throw new Error("INVALID_VOUCHER_FIELD");
+  }
   const code = normalizeVoucherCode(voucher.code);
   const discountType = String(voucher.discountType || "").trim().toUpperCase();
   if (!DISCOUNT_TYPES.has(discountType)) throw new Error("INVALID_DISCOUNT_TYPE");
@@ -45,6 +54,35 @@ function validateVoucher(voucher) {
     const cashbackCap = safeInteger(voucher.cashbackCap, value);
     if (cashbackCap === null || cashbackCap < 1) throw new Error("INVALID_CASHBACK_CAP");
   }
+  const minSubtotal = safeInteger(voucher.minSubtotal, 0);
+  if (minSubtotal === null || minSubtotal < 0) throw new Error("INVALID_MIN_SUBTOTAL");
+  for (const field of ["skus", "categories", "memberLevels"]) {
+    if (voucher[field] !== undefined &&
+        (!Array.isArray(voucher[field]) || voucher[field].length > 100 ||
+         voucher[field].some((item) => typeof item !== "string" || !item.trim() || item.length > 100))) {
+      throw new Error("INVALID_" + field.toUpperCase());
+    }
+  }
+  if (voucher.daysOfWeek !== undefined &&
+      (!Array.isArray(voucher.daysOfWeek) ||
+       voucher.daysOfWeek.some((day) => !Number.isInteger(day) || day < 0 || day > 6))) {
+    throw new Error("INVALID_DAYS_OF_WEEK");
+  }
+  const startMinute = voucher.startMinute === undefined ? null : safeInteger(voucher.startMinute);
+  const endMinute = voucher.endMinute === undefined ? null : safeInteger(voucher.endMinute);
+  if ((voucher.startMinute !== undefined && (startMinute === null || startMinute < 0 || startMinute > 1439)) ||
+      (voucher.endMinute !== undefined && (endMinute === null || endMinute < 1 || endMinute > 1440)) ||
+      (startMinute !== null && endMinute !== null && endMinute <= startMinute)) {
+    throw new Error("INVALID_TIME_WINDOW");
+  }
+  if (voucher.requireKyc !== undefined && typeof voucher.requireKyc !== "boolean") {
+    throw new Error("INVALID_KYC_REQUIREMENT");
+  }
+  if (voucher.newUsersOnly !== undefined && typeof voucher.newUsersOnly !== "boolean") {
+    throw new Error("INVALID_NEW_USER_REQUIREMENT");
+  }
+  const status = String(voucher.status || "DRAFT").toUpperCase();
+  if (!STATUSES.has(status)) throw new Error("INVALID_VOUCHER_STATUS");
   return {
     ...voucher,
     code,
@@ -54,7 +92,7 @@ function validateVoucher(voucher) {
     endsAtMs: endsAt,
     totalQuota,
     perUserQuota,
-    status: String(voucher.status || "DRAFT").toUpperCase(),
+    status,
   };
 }
 
