@@ -576,6 +576,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       final previewRows = preview is Map && preview['items'] is List
           ? (preview['items'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
           : <Map<String, dynamic>>[];
+      final importUnsafe = previewRows.any((row) =>
+          row['newPrice'] == null || (row['warning'] ?? '').toString().contains('tidak melebihi modal'));
       final confirm = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -585,7 +587,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
             height: 420,
             child: Column(
               children: [
-                const Text('Margin yang diisi akan menjadi aturan margin khusus SKU. Kosongkan kolom margin bila tidak ingin mengubah harga.'),
+                const Text('Margin yang diisi menjadi aturan khusus SKU. Ini menggantikan override margin tier untuk SKU tersebut. Kosongkan kolom margin bila tidak ingin mengubah harga.'),
                 const SizedBox(height: 8),
                 Expanded(
                   child: ListView.builder(
@@ -606,7 +608,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
-            FilledButton(onPressed: previewRows.isEmpty ? null : () => Navigator.pop(context, true), child: const Text('Konfirmasi impor')),
+            FilledButton(onPressed: previewRows.isEmpty || importUnsafe ? null : () => Navigator.pop(context, true), child: const Text('Konfirmasi impor')),
           ],
         ),
       );
