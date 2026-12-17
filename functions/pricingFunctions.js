@@ -409,6 +409,8 @@ async function computeProductPrice(product, sku, memberLevel = "Silver", overrid
 }
 
 async function refreshProductPricesForScope(scope, key, actorUid = "system") {
+  const ruleSnap = await db.collection("pricing_rules").doc(ruleDocId(scope, key)).get();
+  const disableLossProducts = ruleSnap.exists && ruleSnap.data().disableLossProducts === true;
   let baseQuery = db.collection("products");
   if (scope === "sku") {
     const snap = await db.collection("products").doc(key).get();
@@ -417,10 +419,16 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
     const memberPrices = await computeMemberPriceMap(product, snap.id);
     if (!memberPrices) return 0;
     const oldPrice = safeInteger(product.sellingPrice ?? product.selling_price);
-    await snap.ref.set({
+    const patch = {
       sellingPrice: memberPrices.Silver, selling_price: memberPrices.Silver, memberPrices,
       priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    }, {merge: true});
+    };
+    if (disableLossProducts && Object.values(memberPrices).some((price) => price <= (safeInteger(product.cost ?? product.price) ?? 0))) {
+      patch.active = false;
+      patch.priceDisabledReason = "BELOW_COST";
+      patch.priceDisabledAt = admin.firestore.FieldValue.serverTimestamp();
+    }
+    await snap.ref.set(patch, {merge: true});
     if (oldPrice !== memberPrices.Silver) {
       await db.collection("price_history").add({
         sku: snap.id, action: "PRICE_REFRESH",
@@ -449,12 +457,18 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
       const oldPrice = safeInteger(product.sellingPrice ?? product.selling_price);
       if (oldPrice === memberPrices.Silver &&
           JSON.stringify(product.memberPrices || {}) === JSON.stringify(memberPrices)) continue;
-      batch.set(doc.ref, {
+      const productPatch = {
         sellingPrice: memberPrices.Silver,
         selling_price: memberPrices.Silver,
         memberPrices,
         priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, {merge: true});
+      };
+      if (disableLossProducts && Object.values(memberPrices).some((price) => price <= (safeInteger(product.cost ?? product.price) ?? 0))) {
+        productPatch.active = false;
+        productPatch.priceDisabledReason = "BELOW_COST";
+        productPatch.priceDisabledAt = admin.firestore.FieldValue.serverTimestamp();
+      }
+      batch.set(doc.ref, productPatch, {merge: true});
       batch.set(db.collection("price_history").doc(), {
         sku: doc.id,
         action: "SCHEDULED_PRICE_ACTIVATED",
@@ -634,6 +648,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
         key: snap.id,
         version,
         activatedAt: null,
+        disableLossProducts: data.disableLossProducts === true,
         updatedBy: actor.uid,
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       };
@@ -690,6 +705,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     key,
     version,
     activatedAt: null,
+    disableLossProducts: data.disableLossProducts === true,
     updatedBy: actor.uid,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   };
