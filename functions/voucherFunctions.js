@@ -220,13 +220,23 @@ exports.adminGetVoucherReport = onCall({region: REGION, timeoutSeconds: 30}, asy
     sum.redeemed += Number.isSafeInteger(data.redeemedCount) ? data.redeemedCount : 0;
     sum.cashbackIssued += Number.isSafeInteger(data.cashbackIssued) ? data.cashbackIssued : 0;
     sum.discountIssued += Number.isSafeInteger(data.discountIssued) ? data.discountIssued : 0;
-    sum.budget += Number.isSafeInteger(data.budget) ? data.budget : 0;
-    sum.reservedBudget += Number.isSafeInteger(data.reservedBudget) ? data.reservedBudget : 0;
+    const budget = Number.isSafeInteger(data.budget) ? data.budget : 0;
+    const reserved = Number.isSafeInteger(data.reservedBudget) ? data.reservedBudget : 0;
+    const spent = (Number.isSafeInteger(data.discountIssued) ? data.discountIssued : 0) +
+      (Number.isSafeInteger(data.cashbackIssued) ? data.cashbackIssued : 0);
+    if (budget > 0) {
+      sum.budget += budget;
+      sum.budgetRemaining += Math.max(0, budget - spent - reserved);
+      sum.budgetOverrun += Math.max(0, spent + reserved - budget);
+    } else {
+      sum.unlimitedBudgetVouchers += 1;
+    }
+    sum.reservedBudget += reserved;
     return sum;
-  }, {vouchers: 0, claimed: 0, redeemed: 0, cashbackIssued: 0, discountIssued: 0, budget: 0, reservedBudget: 0});
+  }, {vouchers: 0, claimed: 0, redeemed: 0, cashbackIssued: 0, discountIssued: 0,
+    budget: 0, budgetRemaining: 0, budgetOverrun: 0, unlimitedBudgetVouchers: 0, reservedBudget: 0});
   report.totalPromoCost = report.cashbackIssued + report.discountIssued;
   report.budgetReserved = report.reservedBudget;
-  report.budgetRemaining = report.budget - report.totalPromoCost - report.budgetReserved;
   return report;
 });
 
