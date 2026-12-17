@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../config/warna.dart';
 import '../../services/pin_service.dart';
 import '../../services/firestore_service.dart';
+import '../../services/transaction_request_service.dart';
 
 class CustomBounce extends StatefulWidget {
   final Widget child;
@@ -662,7 +663,7 @@ class _PulsaScreenState extends State<PulsaScreen> {
         if (mounted) setState(() => _sedangTransaksi = false);
         return;
       }
-      final pinAuthorizationId = await PinService().authorizePurchase(
+      final pinAuthorizationId = await TransactionRequestService.authorizePurchase(
         pin: pin,
         requestId: transaksiRef.id,
         sku: sku,

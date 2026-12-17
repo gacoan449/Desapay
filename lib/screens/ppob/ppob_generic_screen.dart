@@ -9,6 +9,7 @@ import '../../config/app_tokens.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/firestore_service.dart';
+import '../../services/transaction_request_service.dart';
 import '../../services/pin_service.dart';
 
 class PpobGenericScreen extends StatefulWidget {
@@ -802,7 +803,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
         if (mounted) setState(() => _isProcessingTransaction = false);
         return;
       }
-      final pinAuthorizationId = await PinService().authorizePurchase(
+      final pinAuthorizationId = await TransactionRequestService.authorizePurchase(
         pin: pin,
         requestId: requestId,
         sku: _selectedSku!,
