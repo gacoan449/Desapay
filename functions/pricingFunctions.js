@@ -745,8 +745,9 @@ exports.adminUpdateProductDisplay = onCall({region: REGION, timeoutSeconds: 30},
   const before = snap.data() || {};
   const after = {priceLabel: label, displayOrder, promoPrice,
     updatedAt: admin.firestore.FieldValue.serverTimestamp()};
-  await ref.set(after, {merge: true});
-  await db.collection("price_history").add({
+  const batch = db.batch();
+  batch.set(ref, after, {merge: true});
+  batch.set(db.collection("price_history").doc(), {
     sku, action: "DISPLAY_UPDATED", before: {
       priceLabel: before.priceLabel || "",
       displayOrder: safeInteger(before.displayOrder) ?? 0,
@@ -756,7 +757,17 @@ exports.adminUpdateProductDisplay = onCall({region: REGION, timeoutSeconds: 30},
     actorUid: actor.uid,
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
-  await auditWrite(actor, "PRODUCT_DISPLAY_UPDATED", ref.path, before, after);
+  batch.set(db.collection("audit_logs").doc(), {
+    action: "PRODUCT_DISPLAY_UPDATED", actorUid: actor.uid, actorRole: actor.role,
+    resourcePath: ref.path, before: {
+      priceLabel: before.priceLabel || "",
+      displayOrder: safeInteger(before.displayOrder) ?? 0,
+      promoPrice: safeInteger(before.promoPrice),
+    },
+    after: {priceLabel: label, displayOrder, promoPrice},
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
   return {success: true};
 });
 
