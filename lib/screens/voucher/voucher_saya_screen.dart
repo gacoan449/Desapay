@@ -1,6 +1,8 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import '../../services/voucher_device_identity.dart';
+
 class VoucherSayaScreen extends StatefulWidget {
   const VoucherSayaScreen({super.key});
 
@@ -54,7 +56,8 @@ class _VoucherSayaScreenState extends State<VoucherSayaScreen> {
     }
     setState(() { _claiming = true; });
     try {
-      await _functions.httpsCallable('claimVoucher').call({'code': code});
+      final deviceKey = await VoucherDeviceIdentity.getKey();
+      await _functions.httpsCallable('claimVoucher').call({'code': code, 'deviceKey': deviceKey});
       _codeController.clear();
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Voucher berhasil diklaim.')));

@@ -1,6 +1,8 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import '../services/voucher_device_identity.dart';
+
 /// Optional picker for a claimed voucher. Eligibility and pricing remain
 /// authoritative in the server-side transaction processor.
 Future<Map<String, String>?> showVoucherPicker(BuildContext context) async {
@@ -122,7 +124,8 @@ Future<Map<String, String>?> showVoucherPicker(BuildContext context) async {
                     }
                     setState(() { claiming = true; error = null; });
                     try {
-                      await functions.httpsCallable('claimVoucher').call({'code': code});
+                      final deviceKey = await VoucherDeviceIdentity.getKey();
+                      await functions.httpsCallable('claimVoucher').call({'code': code, 'deviceKey': deviceKey});
                       await load();
                       setState(() {});
                     } on FirebaseFunctionsException catch (e) {

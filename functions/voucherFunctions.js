@@ -153,9 +153,16 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
   const dayKey = new Intl.DateTimeFormat("en-CA", {timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit"}).format(new Date());
   const limitId = crypto.createHash("sha256").update(uid + "\\n" + dayKey, "utf8").digest("hex");
   const limitRef = db.collection("voucher_claim_limits").doc(limitId);
+  const deviceKey = cleanText(request.data && request.data.deviceKey, 64).toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(deviceKey)) {
+    throw new HttpsError("invalid-argument", "Identitas instalasi aplikasi tidak valid. Perbarui aplikasi lalu coba lagi.");
+  }
+  const deviceLimitId = crypto.createHash("sha256")
+    .update(deviceKey + "\\n" + dayKey, "utf8").digest("hex");
+  const deviceLimitRef = db.collection("voucher_device_claim_limits").doc(deviceLimitId);
   return db.runTransaction(async (tx) => {
-    const [voucherSnap, userSnap, claimsSnap, limitSnap] = await Promise.all([
-      tx.get(voucherRef), tx.get(userRef), tx.get(userClaimsQuery), tx.get(limitRef),
+    const [voucherSnap, userSnap, claimsSnap, limitSnap, deviceLimitSnap] = await Promise.all([
+      tx.get(voucherRef), tx.get(userRef), tx.get(userClaimsQuery), tx.get(limitRef), tx.get(deviceLimitRef),
     ]);
     if (!voucherSnap.exists || !userSnap.exists) throw new HttpsError("not-found", "Voucher atau akun tidak ditemukan.");
     const voucher = voucherSnap.data() || {};
@@ -191,8 +198,14 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
     }
     const claimRef = db.collection("voucher_claims")
       .doc(claimDocumentId(code, uid, claims.length));
+    const deviceLimit = deviceLimitSnap.exists ? (deviceLimitSnap.data() || {}) : {};
+    const deviceAttempts = Number.isSafeInteger(deviceLimit.claims) ? deviceLimit.claims : 0;
+    if (deviceAttempts >= 30) {
+      throw new HttpsError("resource-exhausted", "Batas klaim voucher harian perangkat tercapai.");
+    }
     const now = admin.firestore.FieldValue.serverTimestamp();
     tx.set(limitRef, {uid, dayKey, claims: attempts + 1, updatedAt: now}, {merge: true});
+    tx.set(deviceLimitRef, {deviceHash: deviceLimitId, dayKey, claims: deviceAttempts + 1, updatedAt: now}, {merge: true});
     tx.update(voucherRef, {claimedCount: claimedCount + 1, updatedAt: now});
     tx.create(claimRef, {
       claimId: claimRef.id, voucherCode: code, uid, status: "CLAIMED",
