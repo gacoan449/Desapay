@@ -264,10 +264,14 @@ class _PulsaScreenState extends State<PulsaScreen> {
 
         data['sku'] ??= doc.id;
 
-        final num cost = _toNum(data['cost']);
-        final num margin = _toNum(data['margin']);
-
-        data['sellingPrice'] = cost + margin;
+        final num serverPrice = _toNum(data['sellingPrice'] ?? data['selling_price']);
+        if (serverPrice > 0) {
+          data['sellingPrice'] = serverPrice;
+        } else {
+          final num cost = _toNum(data['cost']);
+          final num margin = _toNum(data['margin']);
+          data['sellingPrice'] = cost + margin;
+        }
 
         hasil.add(data);
       }
