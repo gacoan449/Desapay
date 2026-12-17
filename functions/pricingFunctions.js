@@ -399,6 +399,66 @@ async function computeProductPrice(product, sku, memberLevel = "Silver", overrid
   return {price, cost, margin: price - cost, rule: null};
 }
 
+exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Login diperlukan untuk memuat harga katalog.");
+  const rawSkus = Array.isArray(request.data && request.data.skus) ? request.data.skus : [];
+  const skus = [...new Set(rawSkus.map((value) => cleanText(value, 120)).filter((value) => value && !value.includes("/")))];
+  if (!skus.length || skus.length > MAX_BULK_SKUS) {
+    throw new HttpsError("invalid-argument", "Permintaan harga katalog dibatasi 1–150 SKU.");
+  }
+  const snaps = await db.getAll(...skus.map((sku) => db.collection("products").doc(sku)));
+  const batch = db.batch();
+  const items = [];
+  for (const snap of snaps) {
+    if (!snap.exists) continue;
+    const product = snap.data() || {};
+    const memberPrices = await computeMemberPriceMap(product, snap.id);
+    if (!memberPrices) continue;
+    const oldPrice = safeInteger(product.sellingPrice ?? product.selling_price);
+    const oldMemberPrices = product.memberPrices || null;
+    const changed = oldPrice !== memberPrices.Silver ||
+      JSON.stringify(oldMemberPrices || {}) !== JSON.stringify(memberPrices);
+    const resolved = await resolveRule(product, snap.id);
+    if (changed) {
+      const patch = {
+        sellingPrice: memberPrices.Silver,
+        selling_price: memberPrices.Silver,
+        memberPrices,
+        priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      };
+      const cost = safeInteger(product.cost ?? product.price);
+      if (resolved && resolved.rule.disableLossProducts === true && cost !== null &&
+          Object.values(memberPrices).some((price) => price <= cost)) {
+        patch.active = false;
+        patch.priceDisabledReason = "BELOW_COST";
+        patch.priceDisabledAt = admin.firestore.FieldValue.serverTimestamp();
+      }
+      batch.set(snap.ref, patch, {merge: true});
+      const scheduledEffective = resolved && (safeInteger(resolved.rule.startsAtMs) ?? 0) > 0 &&
+        (safeInteger(resolved.rule.startsAtMs) ?? 0) <= Date.now();
+      batch.set(db.collection("price_history").doc(), {
+        sku: snap.id,
+        action: scheduledEffective ? "SCHEDULED_PRICE_ACTIVATED" : "SERVER_PRICE_REFRESHED",
+        oldPrice,
+        newPrice: memberPrices.Silver,
+        oldMemberPrices,
+        newMemberPrices: memberPrices,
+        actorUid: "system:catalog_price_read",
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    }
+    items.push({
+      sku: snap.id,
+      sellingPrice: memberPrices.Silver,
+      memberPrices,
+      providerAvailable: product.providerAvailable !== false,
+      active: product.active !== false,
+    });
+  }
+  await batch.commit();
+  return {items};
+});
+
 async function refreshProductPricesForScope(scope, key, actorUid = "system") {
   const ruleSnap = await db.collection("pricing_rules").doc(ruleDocId(scope, key)).get();
   const disableLossProducts = ruleSnap.exists && ruleSnap.data().disableLossProducts === true;
