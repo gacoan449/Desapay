@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 import '../screens/admin/admin_main_dashboard_screen.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
 import 'widgets/admin_cursor_table.dart';
+import 'admin_pricing_page.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -834,7 +835,7 @@ class _AdminShellState extends State<AdminShell> {
       'overview' => AdminOverviewPage(role: widget.role),
       'legacy' => const AdminDashboardScreen(),
       'belanjaku' => const BelanjakuAdminDashboardScreen(),
-      'finance' => const AdminProductsReadOnlyPage(),
+      'finance' => const AdminPricingPage(),
       'cs' => AdminModulePendingPage(title: item.label, role: widget.role),
       'marketing' => AdminModulePendingPage(title: item.label, role: widget.role),
       'ops' => AdminModulePendingPage(title: item.label, role: widget.role),

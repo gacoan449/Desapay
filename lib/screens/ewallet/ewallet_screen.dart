@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../config/app_tokens.dart';
-import 'package:firebase_auth/firebase_auth.dart'; // Tambahkan ini untuk UID Transaksi
-import '../../services/firestore_service.dart'; // Ganti ke Firestore Service
+import '../../services/firestore_service.dart';
+import '../../services/transaction_request_service.dart';
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium untuk Komponen List & Tombol
 class CustomBounce extends StatefulWidget {
@@ -100,6 +100,9 @@ class _EwalletScreenState extends State<EwalletScreen> {
     try {
       // Ambil data produk aktif dari Firestore
       List<Map<String, dynamic>> semuaProduk = await FirestoreService.ambilProdukAktif();
+      semuaProduk = await FirestoreService.terapkanHargaKatalog(
+        semuaProduk, await FirestoreService.ambilLevelMember(),
+      );
 
       String kataKunciBrand = brand.toUpperCase().trim();
       
@@ -130,8 +133,11 @@ class _EwalletScreenState extends State<EwalletScreen> {
 
       // Urutkan dari harga paling murah (Modal + Margin)
       produkDisaring.sort((a, b) {
-        int hargaA = (a['cost'] as num? ?? 0).toInt() + (a['margin'] as num? ?? 0).toInt();
-        int hargaB = (b['cost'] as num? ?? 0).toInt() + (b['margin'] as num? ?? 0).toInt();
+        final orderA = ((a['displayOrder'] as num?) ?? 0).toInt();
+        final orderB = ((b['displayOrder'] as num?) ?? 0).toInt();
+        if (orderA != orderB) return orderA.compareTo(orderB);
+        final hargaA = ((a['sellingPrice'] as num?) ?? ((a['cost'] as num? ?? 0) + (a['margin'] as num? ?? 0))).toInt();
+        final hargaB = ((b['sellingPrice'] as num?) ?? ((b['cost'] as num? ?? 0) + (b['margin'] as num? ?? 0))).toInt();
         return hargaA.compareTo(hargaB);
       });
 
@@ -409,7 +415,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
                         // Kalkulasi harga jual
                         final int modal = (produk['cost'] as num? ?? 0).toInt();
                         final int margin = (produk['margin'] as num? ?? 0).toInt();
-                        final int jual = modal + margin;
+                        final int jual = (produk['sellingPrice'] as num? ?? (modal + margin)).toInt();
 
                         return CustomBounce(
                           onTap: () {
@@ -445,14 +451,26 @@ class _EwalletScreenState extends State<EwalletScreen> {
                               ),
                               subtitle: Padding(
                                 padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  "Kode SKU: ${produk['sku']}",
-                                  style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
+                                child: Wrap(
+                                  spacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text("Kode SKU: ${produk['sku']}", style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
+                                    if ((produk['priceLabel'] ?? '').toString().isNotEmpty)
+                                      Text(produk['priceLabel'].toString(), style: TextStyle(color: _tokens.primary, fontSize: 11, fontWeight: FontWeight.bold)),
+                                  ],
                                 ),
                               ),
-                              trailing: Text(
-                                "Rp ${_formatCurrency(jual)}",
-                                style: TextStyle(color: _tokens.primary, fontWeight: FontWeight.bold, fontSize: 16),
+                              trailing: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if ((produk['promoPrice'] as num?) != null && (produk['promoPrice'] as num) > jual)
+                                    Text("Rp ${_formatCurrency((produk['promoPrice'] as num).toInt())}",
+                                        style: const TextStyle(fontSize: 11, color: Colors.grey, decoration: TextDecoration.lineThrough)),
+                                  Text("Rp ${_formatCurrency(jual)}",
+                                      style: TextStyle(color: _tokens.primary, fontWeight: FontWeight.bold, fontSize: 16)),
+                                ],
                               ),
                             ),
                           ),
@@ -540,56 +558,37 @@ class _EwalletScreenState extends State<EwalletScreen> {
   //==========================================
   // EKSEKUSI TRANSAKSI KE FIRESTORE
   //==========================================
-  void _eksekusiKirimPusat(Map<String, dynamic> produk, int jual) async {
+  Future<void> _eksekusiKirimPusat(Map<String, dynamic> produk, int jual) async {
     showDialog(
-      context: context, barrierDismissible: false,
-      builder: (context) => Center(child: CircularProgressIndicator()),
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(child: CircularProgressIndicator()),
     );
-
     try {
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? 'USER_UNKNOWN';
-      final refId = 'DPAY-EWL-${DateTime.now().millisecondsSinceEpoch}';
-
-      final int modal = (produk['cost'] as num? ?? 0).toInt();
-      final int margin = (produk['margin'] as num? ?? 0).toInt();
-
-      final trxData = {
-        'ref_id': refId,
-        'uid': uid,
-        'sku': produk['sku'],
-        'productName': produk['name'],
-        'category': produk['category'],
-        'brand': produk['brand'],
-        'customerNo': _nomorController.text,
-        'amount': jual,
-        'cost': modal,
-        'margin': margin,
-        'status': 'PENDING',
-        'isTest': false,
-      };
-
-      // Simpan riwayat PENDING ke Firestore
-      await FirestoreService.simpanTransaksi(trxData);
-
-      if (mounted) Navigator.pop(context); // Tutup Loading
-
-      // Tampilkan Receipt PENDING
-      _tampilkanResiStatus(
-        isGagal: false, 
-        produkName: produk['name'] ?? '-', 
-        statusTransaksi: "PENDING", 
-        pesanServer: "Sedang diproses sistem. Silakan periksa riwayat."
+      final requestId = await TransactionRequestService.submit(
+        context: context,
+        product: produk,
+        customerNo: _nomorController.text,
+        expectedPrice: jual,
+        source: 'EWALLET',
       );
-    } catch (e) {
-      if (mounted) {
-        Navigator.pop(context);
-        _tampilkanResiStatus(
-          isGagal: true, 
-          produkName: produk['name'] ?? '-', 
-          statusTransaksi: "Gagal", 
-          pesanServer: "Gagal mencatat transaksi: $e"
-        );
-      }
+      if (mounted) Navigator.pop(context);
+      if (requestId == null || !mounted) return;
+      await TransactionRequestService.showStatusDialog(
+        context: context,
+        requestId: requestId,
+        productName: (produk['name'] ?? '-').toString(),
+        customerNo: _nomorController.text,
+        onPriceChanged: () => _panggilProdukEwallet(_ewalletTerpilih),
+      );
+    } catch (error) {
+      if (mounted) Navigator.pop(context);
+      if (mounted) _tampilkanResiStatus(
+        isGagal: true,
+        produkName: (produk['name'] ?? '-').toString(),
+        statusTransaksi: 'Gagal',
+        pesanServer: error.toString(),
+      );
     }
   }
 

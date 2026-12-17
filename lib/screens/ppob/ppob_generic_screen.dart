@@ -9,7 +9,7 @@ import '../../config/app_tokens.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/firestore_service.dart';
-import '../../services/pin_service.dart';
+import '../../services/transaction_request_service.dart';
 
 class PpobGenericScreen extends StatefulWidget {
   final String kategori;
@@ -447,8 +447,12 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
     });
 
     try {
-      final allProducts =
+      var allProducts =
           await FirestoreService.ambilProdukAktif();
+      allProducts = await FirestoreService.terapkanHargaKatalog(
+        allProducts,
+        await FirestoreService.ambilLevelMember(),
+      );
 
       final requestedCategory =
           _resolveRequestedCategory();
@@ -459,11 +463,12 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
               _matchesBrandFilter(product))
           .toList();
 
-      filteredProducts.sort(
-        (a, b) => _hargaJual(a).compareTo(
-          _hargaJual(b),
-        ),
-      );
+      filteredProducts.sort((a, b) {
+        final orderA = _parseDouble(a['displayOrder']).toInt();
+        final orderB = _parseDouble(b['displayOrder']).toInt();
+        if (orderA != orderB) return orderA.compareTo(orderB);
+        return _hargaJual(a).compareTo(_hargaJual(b));
+      });
 
       final brandSet = <String>{};
 
@@ -797,7 +802,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
         if (mounted) setState(() => _isProcessingTransaction = false);
         return;
       }
-      final pinAuthorizationId = await PinService().authorizePurchase(
+      final pinAuthorizationId = await TransactionRequestService.authorizePurchase(
         pin: pin,
         requestId: requestId,
         sku: _selectedSku!,
@@ -828,6 +833,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
 
         // HARGA
         'amount': harga.round(),
+        'expectedPrice': harga.round(),
         'sellingPrice': harga.round(),
         'cost': cost.round(),
         'margin': margin.round(),
@@ -931,8 +937,10 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       final status =
           result['status']?.toString().toUpperCase() ?? '';
 
-      final message =
-          result['providerMessage']?.toString() ??
+      final rc = result['providerRc']?.toString() ?? result['rc']?.toString() ?? '';
+      final message = rc == 'PRICE_CHANGED'
+          ? 'Harga berubah, muat ulang'
+          : result['providerMessage']?.toString() ??
               result['failureReason']?.toString() ??
               result['message']?.toString() ??
               result['msg']?.toString() ??
@@ -967,11 +975,16 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
           status == 'CANCELLED' ||
           status == 'CANCELED') {
         _showMessage(
-          message.isEmpty
-              ? 'Transaksi gagal diproses.'
-              : message,
+          rc == 'PRICE_CHANGED'
+              ? 'Harga berubah, muat ulang'
+              : (message.isEmpty ? 'Transaksi gagal diproses.' : message),
           danger: true,
         );
+        if (rc == 'PRICE_CHANGED') {
+          _selectedSku = null;
+          _selectedProductData = null;
+          await _fetchProdukDariFirestore();
+        }
 
         return;
       }
@@ -2048,6 +2061,18 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     fontWeight:
                         FontWeight.w600,
                   ),
+                ),
+              if ((product['priceLabel'] ?? '').toString().isNotEmpty)
+                Text(
+                  product['priceLabel'].toString(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 9, color: _tokens.primary, fontWeight: FontWeight.w800),
+                ),
+              if ((product['promoPrice'] as num?) != null && (product['promoPrice'] as num) > harga)
+                Text(
+                  _formatRupiah((product['promoPrice'] as num).toInt()),
+                  style: const TextStyle(fontSize: 9, color: Colors.grey, decoration: TextDecoration.lineThrough),
                 ),
               const SizedBox(height: 3),
               Text(

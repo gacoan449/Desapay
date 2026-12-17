@@ -3,7 +3,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../config/warna.dart';
-import '../../services/pin_service.dart';
+import '../../services/firestore_service.dart';
+import '../../services/transaction_request_service.dart';
 
 class CustomBounce extends StatefulWidget {
   final Widget child;
@@ -238,6 +239,7 @@ class _PulsaScreenState extends State<PulsaScreen> {
     });
 
     try {
+      final memberLevel = await FirestoreService.ambilLevelMember();
       final snapshot = await _db
           .collection('products')
           .where('active', isEqualTo: true)
@@ -254,6 +256,10 @@ class _PulsaScreenState extends State<PulsaScreen> {
         final brand =
             (data['brand'] ?? '').toString().toUpperCase();
 
+        if (data['providerAvailable'] == false) {
+          continue;
+        }
+
         if (category != 'PULSA') {
           continue;
         }
@@ -263,18 +269,34 @@ class _PulsaScreenState extends State<PulsaScreen> {
         }
 
         data['sku'] ??= doc.id;
+        FirestoreService.terapkanHargaMember(data, memberLevel);
 
-        final num cost = _toNum(data['cost']);
-        final num margin = _toNum(data['margin']);
-
-        data['sellingPrice'] = cost + margin;
+        final num serverPrice = _toNum(data['sellingPrice'] ?? data['selling_price']);
+        if (serverPrice > 0) {
+          data['sellingPrice'] = serverPrice;
+        } else {
+          final num cost = _toNum(data['cost']);
+          final num margin = _toNum(data['margin']);
+          data['sellingPrice'] = cost + margin;
+        }
 
         hasil.add(data);
       }
 
+      final hargaTerbaru = await FirestoreService.terapkanHargaKatalog(
+        hasil,
+        memberLevel,
+      );
+      hasil
+        ..clear()
+        ..addAll(hargaTerbaru)
+        ..removeWhere((produk) => produk['active'] != true || produk['providerAvailable'] == false);
+
       hasil.sort((a, b) {
-        return _toNum(a['sellingPrice'])
-            .compareTo(_toNum(b['sellingPrice']));
+        final order = ((a['displayOrder'] as num?) ?? 0).toInt()
+            .compareTo(((b['displayOrder'] as num?) ?? 0).toInt());
+        if (order != 0) return order;
+        return _toNum(a['sellingPrice']).compareTo(_toNum(b['sellingPrice']));
       });
 
       if (!mounted) return;
@@ -640,7 +662,7 @@ class _PulsaScreenState extends State<PulsaScreen> {
         if (mounted) setState(() => _sedangTransaksi = false);
         return;
       }
-      final pinAuthorizationId = await PinService().authorizePurchase(
+      final pinAuthorizationId = await TransactionRequestService.authorizePurchase(
         pin: pin,
         requestId: transaksiRef.id,
         sku: sku,
@@ -670,6 +692,7 @@ class _PulsaScreenState extends State<PulsaScreen> {
             _operatorTerdeteksi,
 
         'amount': harga,
+        'expectedPrice': harga,
 
         'paymentMethod':
             'SALDO_UTAMA',
@@ -749,7 +772,10 @@ class _PulsaScreenState extends State<PulsaScreen> {
 
             final sn = (data['providerSn'] ?? data['sn'])?.toString() ?? '';
 
-            final message = (data['providerMessage'] ?? data['failureReason'] ?? data['message'])?.toString() ?? '';
+            final rc = (data['providerRc'] ?? data['rc'])?.toString() ?? '';
+            final message = rc == 'PRICE_CHANGED'
+                ? 'Harga berubah, muat ulang'
+                : (data['providerMessage'] ?? data['failureReason'] ?? data['message'])?.toString() ?? '';
 
             if (status == 'WAITING' ||
                 status == 'PROCESSING' ||
@@ -863,7 +889,10 @@ class _PulsaScreenState extends State<PulsaScreen> {
                     Navigator.pop(
                       dialogContext,
                     );
-                  if (mounted) setState(() => _sedangTransaksi = false);
+                    if (mounted) setState(() => _sedangTransaksi = false);
+                    if (rc == 'PRICE_CHANGED' && mounted) {
+                      _ambilProdukPulsaDariFirestore(_operatorTerdeteksi);
+                    }
                   },
                   child:
                       const Text("Tutup"),
@@ -1229,6 +1258,16 @@ class _PulsaScreenState extends State<PulsaScreen> {
                                               13,
                                         ),
                                       ),
+                                      if ((produk['priceLabel'] ?? '').toString().isNotEmpty)
+                                        Text(
+                                          produk['priceLabel'].toString(),
+                                          style: const TextStyle(fontSize: 10, color: Color(0xFF125BC3), fontWeight: FontWeight.bold),
+                                        ),
+                                      if ((produk['promoPrice'] as num?) != null && (produk['promoPrice'] as num) > _toNum(produk['sellingPrice']))
+                                        Text(
+                                          "Rp ${rupiah((produk['promoPrice'] as num).toInt())}",
+                                          style: const TextStyle(fontSize: 10, color: Colors.grey, decoration: TextDecoration.lineThrough),
+                                        ),
                                       const Spacer(),
                                       Text(
                                         "Rp ${rupiah(produk['sellingPrice'])}",

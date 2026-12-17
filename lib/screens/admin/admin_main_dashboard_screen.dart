@@ -542,8 +542,9 @@ class _AdminDashboardScreenState
                                 ? p['margin'] as num
                                 : 0;
 
-                        final jual =
-                            cost + margin;
+                        final jual = p['sellingPrice'] is num
+                            ? p['sellingPrice'] as num
+                            : cost + margin;
 
                         return DataRow(
                           cells: [
@@ -569,61 +570,9 @@ class _AdminDashboardScreenState
                               Text(rp(cost)),
                             ),
                             DataCell(
-                              SizedBox(
-                                width: 120,
-                                child: TextFormField(
-                                  initialValue:
-                                      margin.toString(),
-                                  keyboardType:
-                                      const TextInputType
-                                          .numberWithOptions(
-                                    decimal: false,
-                                  ),
-                                  onFieldSubmitted:
-                                      (value) async {
-                                    final sku =
-                                        p['sku']
-                                                ?.toString() ??
-                                            '';
-
-                                    if (sku.isEmpty) {
-                                      return;
-                                    }
-
-                                    final newMargin =
-                                        num.tryParse(
-                                              value,
-                                            ) ??
-                                            0;
-
-                                    try {
-                                      await FirestoreService
-                                          .updateMargin(
-                                        sku,
-                                        newMargin,
-                                      );
-
-                                      await loadProducts();
-
-                                      if (!mounted) {
-                                        return;
-                                      }
-
-                                      _msg(
-                                        'Margin produk berhasil diperbarui.',
-                                      );
-                                    } catch (e) {
-                                      _msg(
-                                        'Gagal update margin: $e',
-                                      );
-                                    }
-                                  },
-                                  decoration:
-                                      const InputDecoration(
-                                    prefixText: 'Rp ',
-                                    isDense: true,
-                                  ),
-                                ),
+                              Text(
+                                rp(margin),
+                                style: const TextStyle(color: Colors.grey),
                               ),
                             ),
                             DataCell(
@@ -652,11 +601,12 @@ class _AdminDashboardScreenState
                                   }
 
                                   try {
-                                    await FirestoreService
-                                        .updateProductActive(
-                                      sku,
-                                      value,
-                                    );
+                                    await FirebaseFunctions.instanceFor(
+                                      region: 'asia-southeast2',
+                                    ).httpsCallable('adminSetProductActive').call({
+                                      'sku': sku,
+                                      'active': value,
+                                    });
 
                                     await loadProducts();
                                   } catch (e) {

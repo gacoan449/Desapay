@@ -6,6 +6,8 @@ const {defineSecret} = require("firebase-functions/params");
 const {onDocumentCreated} = require("firebase-functions/v2/firestore");
 const {onRequest} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
+const {trustedPrice, markBelowCostProduct} = require("./pricingFunctions.js");
+const {expectedPriceMatches} = require("./transactionPrice.js");
 
 const db = admin.firestore();
 const REGION = "asia-southeast2";
@@ -60,22 +62,6 @@ async function getProduct(sku) {
   if (!query.empty) return query.docs[0];
 
   return null;
-}
-
-function trustedPrice(product) {
-  const data = product.data() || {};
-  let price = integer(
-      data.sellingPrice ?? data.selling_price ??
-      data.hargaJual ?? data.harga_jual);
-
-  if (price === null || price <= 0) {
-    const cost = integer(data.cost) ?? 0;
-    const margin = integer(data.margin) ?? 0;
-    price = cost + margin;
-  }
-
-  if (price <= 0) return null;
-  return {price, data};
 }
 
 async function debit(requestRef, uid, amount, sku, customerNo) {
@@ -456,10 +442,22 @@ async function processRequest(requestRef) {
     await finalize(requestRef, "FAILED", {status: "Gagal", rc: "PRODUCT", message: "Produk tidak ditemukan"}, "Produk tidak ditemukan");
     return;
   }
-  const trusted = trustedPrice(product);
+  const trusted = await trustedPrice(product, (userSnap.data() || {}).member || "Silver");
+  if (trusted && trusted.reason === "BELOW_COST" && trusted.disableLossProducts === true) {
+    await markBelowCostProduct(product);
+  }
   const productData = trusted ? trusted.data : {};
-  if (!trusted || productData.active !== true || productData.isTest === true) {
+  if (!trusted || trusted.price === null || productData.active !== true || productData.isTest === true || productData.providerAvailable === false) {
     await finalize(requestRef, "FAILED", {status: "Gagal", rc: "PRODUCT", message: "Produk tidak tersedia"}, "Produk tidak tersedia");
+    return;
+  }
+
+  if (!expectedPriceMatches(data.expectedPrice, trusted.price)) {
+    await finalize(requestRef, "FAILED", {
+      status: "Gagal",
+      rc: "PRICE_CHANGED",
+      message: "Harga berubah, muat ulang",
+    }, "Harga berubah, muat ulang");
     return;
   }
 

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class FirestoreService {
   static final FirebaseFirestore db =
@@ -9,6 +10,99 @@ class FirestoreService {
       FirebaseFunctions.instanceFor(
     region: 'asia-southeast2',
   );
+
+  static String normalisasiLevelMember(dynamic value) {
+    switch ((value ?? 'Silver').toString().trim().toLowerCase()) {
+      case 'gold': return 'Gold';
+      case 'platinum': return 'Platinum';
+      case 'diamond': return 'Diamond';
+      default: return 'Silver';
+    }
+  }
+
+  static Future<String> ambilLevelMember() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return 'Silver';
+    try {
+      final profile = await db.collection('users').doc(uid).get();
+      return normalisasiLevelMember(profile.data()?['member']);
+    } catch (_) {
+      return 'Silver';
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> terapkanHargaKatalog(
+    List<Map<String, dynamic>> products,
+    String memberLevel,
+  ) async {
+    final skus = products
+        .map((product) => (product['sku'] ?? '').toString())
+        .where((sku) => sku.isNotEmpty)
+        .toList();
+    final resolved = <String, Map<String, dynamic>>{};
+    try {
+      for (var offset = 0; offset < skus.length; offset += 150) {
+        final chunk = skus.skip(offset).take(150).toList();
+        final response = await functions.httpsCallable('getCatalogPrices').call({
+          'skus': chunk,
+        });
+        final data = response.data;
+        final rows = data is Map ? data['items'] : null;
+        if (rows is List) {
+          for (final row in rows.whereType<Map>()) {
+            final item = Map<String, dynamic>.from(row);
+            final sku = (item['sku'] ?? '').toString();
+            if (sku.isNotEmpty) resolved[sku] = item;
+          }
+        }
+      }
+    } catch (_) {
+      // Keep last-known Firestore prices if the live catalog-price call is unavailable.
+    }
+    for (final product in products) {
+      final sku = (product['sku'] ?? '').toString();
+      final item = resolved[sku];
+      terapkanHargaKatalogItem(product, memberLevel, item);
+    }
+    products.removeWhere((product) =>
+        product['active'] == false || product['providerAvailable'] == false);
+    return products;
+  }
+
+  static Map<String, dynamic> terapkanHargaKatalogItem(
+    Map<String, dynamic> product,
+    String memberLevel,
+    Map<String, dynamic>? resolvedItem,
+  ) {
+    if (resolvedItem == null) return terapkanHargaMember(product, normalisasiLevelMember(memberLevel));
+    final prices = resolvedItem['memberPrices'];
+    if (prices is Map) {
+      final selected = prices[normalisasiLevelMember(memberLevel)];
+      if (selected is num && selected > 0) {
+        product['sellingPrice'] = selected;
+        product['selling_price'] = selected;
+      }
+      product['memberPrices'] = prices;
+    }
+    product['providerAvailable'] = resolvedItem['providerAvailable'] == true;
+    product['active'] = resolvedItem['active'] == true;
+    return product;
+  }
+
+  static Map<String, dynamic> terapkanHargaMember(
+    Map<String, dynamic> product,
+    String memberLevel,
+  ) {
+    final prices = product['memberPrices'];
+    if (prices is Map) {
+      final selected = prices[memberLevel];
+      if (selected is num && selected > 0) {
+        product['sellingPrice'] = selected;
+        product['selling_price'] = selected;
+      }
+    }
+    return product;
+  }
 
   // =========================================================
   // SETTINGS
@@ -35,73 +129,9 @@ class FirestoreService {
   // PRODUCTS
   // =========================================================
 
-  static Future<void> simpanProduk(
-    List<Map<String, dynamic>> produkList,
-  ) async {
-    const limit = 450;
-
-    for (
-      int start = 0;
-      start < produkList.length;
-      start += limit
-    ) {
-      final batch = db.batch();
-
-      final end =
-          (start + limit > produkList.length)
-              ? produkList.length
-              : start + limit;
-
-      for (final produk
-          in produkList.sublist(start, end)) {
-        final sku =
-            produk['sku']?.toString() ?? '';
-
-        if (sku.isEmpty || sku == '-') {
-          continue;
-        }
-
-        final data = <String, dynamic>{
-          'sku': sku,
-          'name':
-              produk['name']?.toString() ?? '-',
-          'category':
-              produk['category']?.toString() ?? '-',
-          'brand':
-              produk['brand']?.toString() ?? '-',
-          'cost': produk['cost'] ?? 0,
-          'updatedAt':
-              FieldValue.serverTimestamp(),
-        };
-
-        if (produk.containsKey('margin')) {
-          data['margin'] =
-              produk['margin'] ?? 0;
-        }
-
-        if (produk.containsKey('active')) {
-          data['active'] =
-              produk['active'] == true;
-        }
-
-        if (produk.containsKey('isTest')) {
-          data['isTest'] =
-              produk['isTest'] == true;
-        }
-
-        batch.set(
-          db.collection('products').doc(sku),
-          data,
-          SetOptions(merge: true),
-        );
-      }
-
-      await batch.commit();
-    }
-  }
-
   static Future<List<Map<String, dynamic>>>
       ambilSemuaProduk() async {
+    final memberLevel = await ambilLevelMember();
     final snap =
         await db.collection('products').get();
 
@@ -119,6 +149,7 @@ class FirestoreService {
       d['margin'] ??= 0;
       d['active'] = d['active'] == true;
       d['isTest'] = d['isTest'] == true;
+      terapkanHargaMember(d, memberLevel);
 
       return d;
     }).toList();
@@ -132,11 +163,13 @@ class FirestoreService {
           ),
     );
 
+    await terapkanHargaKatalog(result, memberLevel);
     return result;
   }
 
   static Future<List<Map<String, dynamic>>>
       ambilProdukAktif() async {
+    final memberLevel = await ambilLevelMember();
     final snap = await db
         .collection('products')
         .where(
@@ -160,12 +193,14 @@ class FirestoreService {
       d['active'] = true;
       d['isTest'] =
           d['isTest'] == true;
+      terapkanHargaMember(d, memberLevel);
 
       return d;
     })
         .where(
           (produk) =>
-              produk['isTest'] == false,
+              produk['isTest'] == false &&
+              produk['providerAvailable'] != false,
         )
         .toList();
 
@@ -190,6 +225,8 @@ class FirestoreService {
           );
     });
 
+    await terapkanHargaKatalog(result, memberLevel);
+    result.removeWhere((produk) => produk['active'] != true || produk['providerAvailable'] == false);
     return result;
   }
 
@@ -197,13 +234,12 @@ class FirestoreService {
     String sku,
     num margin,
   ) async {
-    await db
-        .collection('products')
-        .doc(sku)
-        .update({
-      'margin': margin,
-      'updatedAt':
-          FieldValue.serverTimestamp(),
+    if (!margin.isFinite || margin < 0 || margin.roundToDouble() != margin) {
+      throw ArgumentError('Margin harus berupa rupiah bulat dan tidak negatif.');
+    }
+    await functions.httpsCallable('adminSetSkuMargin').call({
+      'sku': sku,
+      'margin': margin.toInt(),
     });
   }
 
@@ -211,13 +247,9 @@ class FirestoreService {
     String sku,
     bool active,
   ) async {
-    await db
-        .collection('products')
-        .doc(sku)
-        .update({
+    await functions.httpsCallable('adminSetProductActive').call({
+      'sku': sku,
       'active': active,
-      'updatedAt':
-          FieldValue.serverTimestamp(),
     });
   }
 
@@ -716,44 +748,6 @@ class FirestoreService {
   // =========================================================
   // DATA TEST
   // =========================================================
-
-  static Future<void>
-      hapusSemuaProdukTest() async {
-    final snap = await db
-        .collection('products')
-        .where(
-          'isTest',
-          isEqualTo: true,
-        )
-        .get();
-
-    const limit = 450;
-
-    for (
-      int start = 0;
-      start < snap.docs.length;
-      start += limit
-    ) {
-      final batch = db.batch();
-
-      final end =
-          start + limit > snap.docs.length
-              ? snap.docs.length
-              : start + limit;
-
-      for (
-        final doc
-            in snap.docs.sublist(
-              start,
-              end,
-            )
-      ) {
-        batch.delete(doc.reference);
-      }
-
-      await batch.commit();
-    }
-  }
 
   static Future<void>
       hapusSemuaTransaksiTest() async {

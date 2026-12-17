@@ -77,7 +77,7 @@ service cloud.firestore {
 
     match /transaction_requests/{requestId} {
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
-      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == "WAITING" && request.resource.data.pinAuthorizationId is string && request.resource.data.pinAuthorizationId.size() == 64 && ((request.resource.data.buyer_sku_code is string && request.resource.data.buyer_sku_code.size() > 0) || (request.resource.data.sku is string && request.resource.data.sku.size() > 0)) && request.resource.data.customerNo is string && request.resource.data.customerNo.size() > 0 && request.resource.data.keys().hasOnly(["requestId", "transactionId", "uid", "type", "sku", "buyer_sku_code", "productName", "category", "brand", "customerNo", "customer_no", "operator", "amount", "sellingPrice", "cost", "margin", "paymentMethod", "status", "isTest", "testMode", "digiflazzSent", "source", "categoryScreen", "pinAuthorizationId", "createdAt", "updatedAt"]);
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == "WAITING" && request.resource.data.pinAuthorizationId is string && request.resource.data.pinAuthorizationId.size() == 64 && ((request.resource.data.buyer_sku_code is string && request.resource.data.buyer_sku_code.size() > 0) || (request.resource.data.sku is string && request.resource.data.sku.size() > 0)) && request.resource.data.customerNo is string && request.resource.data.customerNo.size() > 0 && request.resource.data.keys().hasOnly(["requestId", "transactionId", "uid", "type", "sku", "buyer_sku_code", "productName", "category", "brand", "customerNo", "customer_no", "operator", "amount", "sellingPrice", "expectedPrice", "cost", "margin", "paymentMethod", "status", "isTest", "testMode", "digiflazzSent", "source", "categoryScreen", "pinAuthorizationId", "createdAt", "updatedAt"]);
       allow update, delete: if false;
     }
 
@@ -91,7 +91,8 @@ service cloud.firestore {
     match /transactions/{transactionId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
     match /notifications/{notificationId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
     match /notifikasi/{notificationId} { allow read: if isAdmin() || (signedIn() && (resource.data.uid == request.auth.uid || resource.data.uid == "global")); allow create, update, delete: if false; }
-    match /products/{productId} { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }
+    match /products/{productId} { allow read: if signedIn(); allow create, update, delete: if false; }
+    match /pricing_rules/{ruleId} { allow read, write: if false; }
     match /kyc/{uid} { allow read: if isOwner(uid) || isAdmin(); allow create, update, delete: if false; }
     match /promos/{promoId} { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }
     match /settings/{settingId} { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }

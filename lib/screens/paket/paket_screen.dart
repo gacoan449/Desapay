@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart'; // Tambahkan ini untuk UID Transaksi
 import '../../config/warna.dart';
-import '../../services/firestore_service.dart'; // Ganti dari digiflazz_service ke firestore_service
+import '../../services/firestore_service.dart';
+import '../../services/transaction_request_service.dart';
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium saat Paket Data Dipilih
 class CustomBounce extends StatefulWidget {
@@ -130,7 +130,10 @@ class _PaketScreenState extends State<PaketScreen> {
     setState(() => loading = true);
     try {
       // Menembak Firestore, bukan API
-      final semuaProduk = await FirestoreService.ambilProdukAktif();
+      var semuaProduk = await FirestoreService.ambilProdukAktif();
+      semuaProduk = await FirestoreService.terapkanHargaKatalog(
+        semuaProduk, await FirestoreService.ambilLevelMember(),
+      );
       
       daftarPaket = semuaProduk.where((item) {
         final kategori = (item["category"] ?? "").toString().toUpperCase();
@@ -140,8 +143,11 @@ class _PaketScreenState extends State<PaketScreen> {
 
       // Urutkan berdasarkan harga jual (cost + margin)
       daftarPaket.sort((a, b) {
-        int hargaA = (a["cost"] as num? ?? 0).toInt() + (a["margin"] as num? ?? 0).toInt();
-        int hargaB = (b["cost"] as num? ?? 0).toInt() + (b["margin"] as num? ?? 0).toInt();
+        final orderA = ((a["displayOrder"] as num?) ?? 0).toInt();
+        final orderB = ((b["displayOrder"] as num?) ?? 0).toInt();
+        if (orderA != orderB) return orderA.compareTo(orderB);
+        final hargaA = ((a["sellingPrice"] as num?) ?? ((a["cost"] as num? ?? 0) + (a["margin"] as num? ?? 0))).toInt();
+        final hargaB = ((b["sellingPrice"] as num?) ?? ((b["cost"] as num? ?? 0) + (b["margin"] as num? ?? 0))).toInt();
         return hargaA.compareTo(hargaB);
       });
     } catch (e) {
@@ -273,7 +279,7 @@ class _PaketScreenState extends State<PaketScreen> {
                           // Mengambil nilai dari Firestore
                           final int modal = (produk["cost"] as num? ?? 0).toInt();
                           final int margin = (produk["margin"] as num? ?? 0).toInt();
-                          final int jual = modal + margin; // Harga jual otomatis = modal + margin admin
+                          final int jual = (produk["sellingPrice"] as num? ?? (modal + margin)).toInt();
 
                           return CustomBounce(
                             onTap: () => _prosesBottomSheetInvoice(produk, jual),
@@ -298,15 +304,25 @@ class _PaketScreenState extends State<PaketScreen> {
                                 ),
                                 subtitle: Padding(
                                   padding: const EdgeInsets.only(top: 6),
-                                  child: Text(
-                                    "Paket Data ${produk["brand"] ?? operator}",
-                                    style: TextStyle(color: Colors.grey.shade500, fontSize: 12, height: 1.3),
+                                  child: Wrap(
+                                    spacing: 8,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      Text("Paket Data ${produk["brand"] ?? operator}",
+                                          style: TextStyle(color: Colors.grey.shade500, fontSize: 12, height: 1.3)),
+                                      if ((produk["priceLabel"] ?? "").toString().isNotEmpty)
+                                        Text(produk["priceLabel"].toString(),
+                                            style: const TextStyle(color: Color(0xFF125BC3), fontSize: 11, fontWeight: FontWeight.bold)),
+                                    ],
                                   ),
                                 ),
                                 trailing: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
+                                    if ((produk["promoPrice"] as num?) != null && (produk["promoPrice"] as num) > jual)
+                                      Text("Rp ${rupiah((produk["promoPrice"] as num).toInt())}",
+                                          style: const TextStyle(fontSize: 11, color: Colors.grey, decoration: TextDecoration.lineThrough)),
                                     Text(
                                       "Rp ${rupiah(jual)}",
                                       style: TextStyle(color: WarnaDesaPay.primary, fontWeight: FontWeight.bold, fontSize: 16),
@@ -425,59 +441,35 @@ class _PaketScreenState extends State<PaketScreen> {
   //==========================================
   // EKSEKUSI FIRESTORE & DIGITAL SLIP RECEIPT
   //==========================================
-  void _eksekusiTransaksiPusat(Map<String, dynamic> produk, int jual) async {
-    // Tampilkan Loading
+  Future<void> _eksekusiTransaksiPusat(Map<String, dynamic> produk, int jual) async {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => const Center(child: CircularProgressIndicator()),
     );
-
     try {
-      // 1. Dapatkan UID User yang sedang login (Standar Firebase)
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? 'USER_UNKNOWN';
-
-      // 2. Buat ID Referensi Unik Transaksi
-      final refId = 'DPAY-${DateTime.now().millisecondsSinceEpoch}';
-
-      // 3. Susun data mutasi/transaksi
-      final int modal = (produk["cost"] as num? ?? 0).toInt();
-      final int margin = (produk["margin"] as num? ?? 0).toInt();
-
-      final trxData = {
-        'ref_id': refId,
-        'uid': uid,
-        'sku': produk['sku'],
-        'productName': produk['name'],
-        'category': produk['category'],
-        'brand': produk['brand'],
-        'customerNo': nomorController.text,
-        'amount': jual,      // Total yang akan dipotong dari saldo user
-        'cost': modal,       // Modal dasar dari Digiflazz
-        'margin': margin,    // Keuntungan admin DesaPay
-        'status': 'PENDING', // PENTING: Backend/Functions yang akan ubah jadi SUCCESS/FAILED
-        'isTest': false,
-      };
-
-      // 4. Simpan ke Firestore
-      await FirestoreService.simpanTransaksi(trxData);
-
-      if (mounted) Navigator.pop(context); // Tutup Loading
-
-      // 5. Tampilkan Receipt PENDING
-      _tampilkanSlipReceipt(
-        status: "PENDING",
-        pesan: "Transaksi sedang diproses oleh sistem. Saldo akan terpotong saat sukses.",
-        produkName: produk['name'] ?? '',
-        jual: jual,
+      final requestId = await TransactionRequestService.submit(
+        context: context,
+        product: produk,
+        customerNo: nomorController.text,
+        expectedPrice: jual,
+        source: 'PAKET',
       );
-
-    } catch (e) {
-      if (mounted) Navigator.pop(context); // Tutup Loading
-      _tampilkanSlipReceipt(
-        status: "GAGAL",
-        pesan: "Gagal memproses transaksi: $e",
-        produkName: produk['name'] ?? '',
+      if (mounted) Navigator.pop(context);
+      if (requestId == null || !mounted) return;
+      await TransactionRequestService.showStatusDialog(
+        context: context,
+        requestId: requestId,
+        productName: (produk['name'] ?? '-').toString(),
+        customerNo: nomorController.text,
+        onPriceChanged: () => ambilProduk(operator),
+      );
+    } catch (error) {
+      if (mounted) Navigator.pop(context);
+      if (mounted) _tampilkanSlipReceipt(
+        status: 'GAGAL',
+        pesan: error.toString(),
+        produkName: (produk['name'] ?? '-').toString(),
         jual: jual,
       );
     }

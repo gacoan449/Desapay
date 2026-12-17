@@ -9,7 +9,7 @@ const {
   assertSucceeds,
   assertFails,
 } = require("@firebase/rules-unit-testing");
-const {doc, setDoc, updateDoc, getDoc} = require("firebase/firestore");
+const {doc, setDoc, updateDoc, deleteDoc, getDoc} = require("firebase/firestore");
 const {ref, uploadBytes} = require("firebase/storage");
 
 const projectId = "demo-desapay-rules";
@@ -60,14 +60,18 @@ test("SMS second factor is not accepted for Super Admin writes", async () => {
   ));
 });
 
-test("Super Admin claim with second factor can write admin collections", async () => {
+test("Super Admin with TOTP cannot directly write products or pricing rules", async () => {
   const admin = env.authenticatedContext("admin-mfa", {
     adminRole: "super_admin",
     firebase: {sign_in_second_factor: "totp"},
   });
-  await assertSucceeds(setDoc(
-      doc(admin.firestore(), "products/allowed"),
-      {name: "allowed"},
+  await assertFails(setDoc(
+      doc(admin.firestore(), "products/direct-write-denied"),
+      {name: "blocked"},
+  ));
+  await assertFails(setDoc(
+      doc(admin.firestore(), "pricing_rules/direct-write-denied"),
+      {scope: "global", mode: "fixed", value: 100},
   ));
 });
 
@@ -133,4 +137,20 @@ test("Super Admin with MFA can upload valid Belanjaku product images", async () 
   await assertSucceeds(uploadBytes(file, new Uint8Array([1, 2, 3]), {
     contentType: "image/png",
   }));
+});
+
+test("Super Admin TOTP cannot create, update, or delete products/pricing rules", async () => {
+  const admin = env.authenticatedContext("admin-mfa-write-matrix", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "totp"},
+  });
+  const firestore = admin.firestore();
+  const productRef = doc(firestore, "products/no-direct-write");
+  const ruleRef = doc(firestore, "pricing_rules/no-direct-write");
+  await assertFails(setDoc(productRef, {name: "blocked"}));
+  await assertFails(updateDoc(productRef, {name: "blocked"}));
+  await assertFails(deleteDoc(productRef));
+  await assertFails(setDoc(ruleRef, {mode: "fixed", value: 100}));
+  await assertFails(updateDoc(ruleRef, {value: 200}));
+  await assertFails(deleteDoc(ruleRef));
 });
