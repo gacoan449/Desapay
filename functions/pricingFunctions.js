@@ -456,11 +456,11 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     docs = snaps.filter((snap) => snap.exists);
   } else if (scope === "category") {
     const snap = await db.collection("products").where("category", "==", key).limit(MAX_BULK_SKUS + 1).get();
-    if (snap.size > MAX_BULK_SKUS) throw new HttpsError("resource-exhausted", "Kategori melebihi 300 SKU; pilih SKU secara bertahap.");
+    if (snap.size > MAX_BULK_SKUS) throw new HttpsError("resource-exhausted", "Kategori melebihi 150 SKU; pilih SKU secara bertahap.");
     docs = snap.docs;
   } else if (scope === "brand") {
     const snap = await db.collection("products").where("brand", "==", key).limit(MAX_BULK_SKUS + 1).get();
-    if (snap.size > MAX_BULK_SKUS) throw new HttpsError("resource-exhausted", "Brand melebihi 300 SKU; pilih SKU secara bertahap.");
+    if (snap.size > MAX_BULK_SKUS) throw new HttpsError("resource-exhausted", "Brand melebihi 150 SKU; pilih SKU secara bertahap.");
     docs = snap.docs;
   } else if (scope === "sku") {
     const snap = await db.collection("products").doc(key).get();
@@ -517,8 +517,8 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
   const data = request.data || {};
   const scope = cleanText(data.scope, 20);
   const key = cleanText(data.key, 120);
-  if (!["global", "category", "brand", "sku"].includes(scope) ||
-      (scope !== "global" && !key) || key.includes("/")) {
+  if (!["global", "category", "brand", "sku", "selection"].includes(scope) ||
+      (!["global", "selection"].includes(scope) && !key) || key.includes("/")) {
     throw new HttpsError("invalid-argument", "Cakupan aturan harga tidak valid.");
   }
   const rule = normalizeRule(data.rule || {});
