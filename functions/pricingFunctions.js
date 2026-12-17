@@ -821,6 +821,10 @@ exports.adminUpdateProductDisplay = onCall({region: REGION, timeoutSeconds: 30},
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError("not-found", "Produk tidak ditemukan.");
   const before = snap.data() || {};
+  const currentPrice = safeInteger(before.sellingPrice ?? before.selling_price);
+  if (promoPrice !== null && currentPrice !== null && promoPrice <= currentPrice) {
+    throw new HttpsError("invalid-argument", "Harga coret harus lebih tinggi dari harga jual saat ini.");
+  }
   const after = {priceLabel: label, displayOrder, promoPrice,
     updatedAt: admin.firestore.FieldValue.serverTimestamp()};
   const batch = db.batch();
