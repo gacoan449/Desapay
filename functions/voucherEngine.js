@@ -108,6 +108,18 @@ function validateVoucher(voucher, {allowStoredFields = false} = {}) {
   };
 }
 
+function canReserveBudget({budget, spent = 0, reserved = 0, benefit = 0}) {
+  const limit = safeInteger(budget);
+  const used = safeInteger(spent);
+  const pending = safeInteger(reserved);
+  const next = safeInteger(benefit);
+  if (limit === null || limit < 0 || used === null || used < 0 ||
+      pending === null || pending < 0 || next === null || next < 0) return false;
+  const total = used + pending + next;
+  if (!Number.isSafeInteger(total)) return false;
+  return limit === 0 || total <= limit;
+}
+
 function jakartaParts(timestamp) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Jakarta",
@@ -184,4 +196,5 @@ module.exports = {
   validateVoucher,
   isEligible,
   calculateVoucherBenefit,
+  canReserveBudget,
 };
