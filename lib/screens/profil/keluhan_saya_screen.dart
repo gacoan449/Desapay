@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -53,12 +52,11 @@ class _BantuanCsScreenState extends State<BuatKeluhanScreen> {
       final ref = FirebaseFirestore.instance.collection('keluhan_pelanggan').doc();
       final urls = <String>[];
       for (var i = 0; i < _images.length; i++) {
-        final file = File(_images[i].path);
         final name = '${DateTime.now().microsecondsSinceEpoch}_$i.jpg';
         final storageRef = FirebaseStorage.instance
             .ref('complaint-attachments/${user.uid}/${ref.id}/$name');
-        final task = await storageRef.putFile(
-          file,
+        final task = await storageRef.putData(
+          await _images[i].readAsBytes(),
           SettableMetadata(contentType: 'image/jpeg'),
         );
         urls.add(await task.ref.getDownloadURL());
