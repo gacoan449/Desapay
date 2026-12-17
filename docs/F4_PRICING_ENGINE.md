@@ -20,7 +20,7 @@ Basis: main pada commit F3 ffaf1219a87054a07353a5813022ff35d550ba19.
 | F4-1 | Tabel produk, filter kategori/brand/status, pencarian awalan SKU, cursor | Diterapkan | Callable server membatasi ukuran halaman. |
 | F4-2 | Sinkron modal Digiflazz manual dan pemeriksaan harian | Diterapkan tanpa Cloud Scheduler | Saat halaman Finance dibuka, server menjalankan sinkron jika sudah lewat 24 jam; tombol manual dapat memaksa sinkron. Tidak menambahkan Cloud Scheduler/biaya scheduler. |
 | F4-3 | Margin SKU > brand > kategori > global, nominal/persen | Diterapkan | Aturan disimpan di pricing_rules; aturan yang lebih spesifik menang. |
-| F4-4 | Edit massal dengan pratinjau harga lama/baru | Diterapkan dengan batas | Mendukung SKU terpilih, satu kategori, brand, atau global; batas pratinjau 150 SKU per operasi untuk menjaga batas batch Firestore. |
+| F4-4 | Edit massal dengan pratinjau harga lama/baru | Diterapkan dengan batas | Mendukung SKU terpilih, satu kategori, brand, atau global; maksimal 150 SKU per operasi. Cakupan besar menampilkan 150 sampel dan aturan berlaku ke seluruh cakupan. |
 | F4-5 | Pembulatan Rp100/Rp500 dan harga per level member | Diterapkan | Harga Silver/Gold/Platinum/Diamond disimpan server-side, ditampilkan sesuai profil member, dan dihitung ulang oleh trustedPrice. |
 | F4-6 | Peringatan rugi, margin minimum, SKU gangguan; opsi nonaktif otomatis | Diterapkan | Pratinjau menampilkan peringatan; pilihan nonaktif otomatis berlaku saat harga hasil aturan tidak melebihi modal. SKU provider-unavailable ditolak oleh server transaksi. |
 | F4-7 | price_history, rollback | Diterapkan | Rollback memeriksa versi aturan agar tidak menimpa perubahan yang lebih baru. Riwayat sinkronisasi dan metadata tampilan juga dicatat. |
@@ -32,7 +32,7 @@ Basis: main pada commit F3 ffaf1219a87054a07353a5813022ff35d550ba19.
 ## File utama
 
 - functions/pricingFunctions.js: callable admin, sinkronisasi provider, aturan margin, pratinjau, penerapan, rollback, riwayat, dan resolusi harga katalog; tidak mendaftarkan Cloud Scheduler.
-- functions/transactionFlow.js: perubahan terbatas pada kalkulasi harga tepercaya dan pemeriksaan ketersediaan provider; logika debit/saldo/PIN tidak diubah.
+- functions/transactionFlow.js: perubahan terbatas pada kalkulasi harga tepercaya dan pemeriksaan ketersediaan provider; logika debit/saldo/PIN tidak diubah. getCatalogPrices menyediakan harga per level member untuk katalog tanpa Cloud Scheduler.
 - functions/bootstrap.js: mendaftarkan modul harga.
 - lib/admin/admin_pricing_page.dart: workspace Finance untuk katalog, sinkron, margin, riwayat, metadata, dan Excel.
 - lib/admin/admin_app.dart: mengarahkan modul Finance ke workspace F4.
@@ -44,6 +44,6 @@ Basis: main pada commit F3 ffaf1219a87054a07353a5813022ff35d550ba19.
 
 1. Semua workflow PR harus hijau: Node syntax/unit tests, Firestore Rules Emulator, Flutter tests/analyze, Admin Web build, dan APK Release.
 2. Uji manual di staging dengan akun Finance dan Super Admin TOTP: sinkron, margin tiap scope, pembulatan, pratinjau, jadwal, rollback, Excel, serta akses role.
-3. Uji transaksi memakai harga server dan pastikan harga yang tampil sama dengan harga yang didebit; lakukan pengujian hanya di staging/test SKU.
+3. Uji transaksi memakai harga server dan pastikan harga yang tampil sama dengan harga yang didebit untuk Silver, Gold, Platinum, dan Diamond; lakukan pengujian hanya di staging/test SKU.
 4. Periksa audit log dan riwayat untuk setiap operasi.
 5. Jangan deploy Firebase atau mengubah konfigurasi produksi sebagai bagian dari PR ini.
