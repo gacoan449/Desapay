@@ -270,10 +270,20 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                           itemCount: rows.length,
                           itemBuilder: (context, index) {
                             final row = rows[index];
+                            final tiers = row['memberPrices'] is Map
+                                ? row['memberPrices'] as Map
+                                : const <String, dynamic>{};
+                            final tierSummary = tiers.isEmpty
+                                ? ''
+                                : 'Gold ${_money(tiers['Gold'])} • Platinum ${_money(tiers['Platinum'])} • Diamond ${_money(tiers['Diamond'])}';
                             return ListTile(
                               dense: true,
                               title: Text('${row['sku']} • ${row['name'] ?? ''}'),
-                              subtitle: Text('${_money(row['oldPrice'])} → ${_money(row['newPrice'])}${(row['warning'] ?? '').toString().isEmpty ? '' : '\n⚠ ${row['warning']}'}'),
+                              subtitle: Text(
+                                '${_money(row['oldPrice'])} → ${_money(row['newPrice'])}'
+                                '${tierSummary.isEmpty ? '' : '\n$tierSummary'}'
+                                '${(row['warning'] ?? '').toString().isEmpty ? '' : '\n⚠ ${row['warning']}'}',
+                              ),
                             );
                           },
                         ),
