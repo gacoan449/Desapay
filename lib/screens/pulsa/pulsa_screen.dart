@@ -1235,6 +1235,16 @@ class _PulsaScreenState extends State<PulsaScreen> {
                                               13,
                                         ),
                                       ),
+                                      if ((produk['priceLabel'] ?? '').toString().isNotEmpty)
+                                        Text(
+                                          produk['priceLabel'].toString(),
+                                          style: const TextStyle(fontSize: 10, color: Color(0xFF125BC3), fontWeight: FontWeight.bold),
+                                        ),
+                                      if ((produk['promoPrice'] as num?) != null && (produk['promoPrice'] as num) > _toNum(produk['sellingPrice']))
+                                        Text(
+                                          "Rp ${rupiah((produk['promoPrice'] as num).toInt())}",
+                                          style: const TextStyle(fontSize: 10, color: Colors.grey, decoration: TextDecoration.lineThrough),
+                                        ),
                                       const Spacer(),
                                       Text(
                                         "Rp ${rupiah(produk['sellingPrice'])}",
