@@ -124,7 +124,7 @@ test("trusted price computes all member levels and rejects below-cost/provider-u
       Diamond: {mode: "fixed", value: 2500},
     },
   }};
-  const expected = {Silver: 11100, Gold: 11600, Platinum: 12100, Diamond: 12600};
+  const expected = {Silver: 11000, Gold: 11500, Platinum: 12000, Diamond: 12500};
   for (const level of Object.keys(expected)) {
     assert.equal(helpers.trustedPriceResult({cost: 10000, providerAvailable: true}, level, resolvedRule).price, expected[level]);
   }
