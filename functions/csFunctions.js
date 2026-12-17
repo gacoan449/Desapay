@@ -59,6 +59,7 @@ exports.adminCsReplyComplaint = onCall(
           visibility: "public",
         });
         const patch = {
+          ...(data.firstReplyAt ? {} : {firstReplyAt: now}),
           lastReply: message,
           lastReplyAt: now,
           lastRepliedBy: request.auth.uid,
@@ -162,6 +163,47 @@ exports.adminCsComplaintReport = onCall(
         completionRate: snap.size ? completed / snap.size : 0,
         averageResponseMinutes: responseCount ? Math.round(responseTotal / responseCount / 60000) : null,
         limited: snap.size === 500,
+      };
+    },
+);
+
+exports.adminCsGetComplaintContext = onCall(
+    {region: REGION, timeoutSeconds: 30},
+    async (request) => {
+      requireCs(request);
+      const ticketId = cleanText(request.data && request.data.ticketId, 150, true);
+      const ticket = await db.collection("keluhan_pelanggan").doc(ticketId).get();
+      if (!ticket.exists) throw new HttpsError("not-found", "Keluhan tidak ditemukan.");
+      const data = ticket.data() || {};
+      const uid = typeof data.uid === "string" ? data.uid : "";
+      const transactionId = typeof data.transactionId === "string" ? data.transactionId : "";
+      const [userSnap, transactionSnap] = await Promise.all([
+        uid ? db.collection("users").doc(uid).get() : Promise.resolve(null),
+        transactionId ? db.collection("transactions").doc(transactionId).get() : Promise.resolve(null),
+      ]);
+      const user = userSnap && userSnap.exists ? userSnap.data() || {} : {};
+      const transaction = transactionSnap && transactionSnap.exists
+        ? transactionSnap.data() || {}
+        : null;
+      return {
+        user: {
+          uid,
+          name: String(user.nama || user.name || user.displayName || data.namaUser || "Pengguna"),
+          email: String(user.email || ""),
+          phone: String(user.phone || data.phoneUser || ""),
+          member: String(user.member || ""),
+          kycStatus: String(user.kycStatus || ""),
+          accountStatus: String(user.status || ""),
+        },
+        transaction: transaction ? {
+          id: transactionId,
+          productName: String(transaction.productName || transaction.sku || ""),
+          category: String(transaction.category || ""),
+          status: String(transaction.status || ""),
+          amount: Number.isSafeInteger(transaction.amount) ? transaction.amount : null,
+          createdAt: transaction.createdAt && transaction.createdAt.toMillis
+            ? transaction.createdAt.toMillis() : null,
+        } : null,
       };
     },
 );
