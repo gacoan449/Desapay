@@ -7,4 +7,5 @@ Object.assign(
     require("./transactionFlow.js"),
     require("./pinFunctions.js"),
     require("./notificationBridge.js"),
+    require("./pricingFunctions.js"),
 );
