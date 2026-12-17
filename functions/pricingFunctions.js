@@ -562,7 +562,7 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     }
     const minimumMargin = safeInteger(data.minimumMargin) ?? 0;
     const warning = [];
-    if (next.price <= (cost ?? 0)) warning.push("Harga jual berisiko rugi.");
+    if (Object.values(nextMemberPrices).some((price) => price <= (cost ?? 0))) warning.push("Ada level member dengan harga tidak melebihi modal.");
     if (next.margin < minimumMargin) warning.push("Margin di bawah batas minimum.");
     if (product.providerAvailable !== true) warning.push("SKU sedang gangguan dari provider.");
     items.push({
@@ -653,7 +653,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
           priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
         };
         if (data.disableLossProducts === true &&
-            nextPrice.price <= (safeInteger(product.cost ?? product.price) ?? 0)) {
+            Object.values(nextMemberPrices || {}).some((price) => price <= (safeInteger(product.cost ?? product.price) ?? 0))) {
           productPatch.active = false;
           productPatch.priceDisabledReason = "BELOW_COST";
           productPatch.priceDisabledAt = admin.firestore.FieldValue.serverTimestamp();
@@ -730,7 +730,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
         priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
       };
       if (data.disableLossProducts === true &&
-          nextPrice.price <= (safeInteger(product.cost ?? product.price) ?? 0)) {
+          Object.values(nextMemberPrices || {}).some((price) => price <= (safeInteger(product.cost ?? product.price) ?? 0))) {
         productPatch.active = false;
         productPatch.priceDisabledReason = "BELOW_COST";
         productPatch.priceDisabledAt = admin.firestore.FieldValue.serverTimestamp();
@@ -837,9 +837,10 @@ exports.adminSetProductActive = onCall({region: REGION, timeoutSeconds: 30}, asy
     if (product.providerAvailable !== true) {
       throw new HttpsError("failed-precondition", "SKU belum tersedia dari provider.");
     }
-    const price = await computeProductPrice(product, sku);
-    if (!price || price.price <= price.cost) {
-      throw new HttpsError("failed-precondition", "Harga jual belum menutup modal; atur margin terlebih dahulu.");
+    const memberPrices = await computeMemberPriceMap(product, sku);
+    const cost = safeInteger(product.cost ?? product.price);
+    if (!memberPrices || cost === null || Object.values(memberPrices).some((price) => price <= cost)) {
+      throw new HttpsError("failed-precondition", "Harga jual semua level member harus menutup modal terlebih dahulu.");
     }
   }
   const batch = db.batch();
