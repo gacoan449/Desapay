@@ -966,45 +966,50 @@ exports.adminRollbackPricing = onCall({region: REGION, timeoutSeconds: 60}, asyn
   const historyId = cleanText(request.data && request.data.historyId, 150);
   if (!historyId) throw new HttpsError("invalid-argument", "ID riwayat wajib diisi.");
   const historyRef = db.collection("price_history").doc(historyId);
-  const historySnap = await historyRef.get();
-  if (!historySnap.exists) throw new HttpsError("not-found", "Riwayat harga tidak ditemukan.");
-  const history = historySnap.data() || {};
-  const ruleRef = db.collection("pricing_rules").doc(cleanText(history.ruleId, 150));
-  const currentSnap = await ruleRef.get();
-  const current = currentSnap.exists ? currentSnap.data() || {} : null;
-  if (!rollbackVersionMatches(current, history)) {
-    throw new HttpsError("failed-precondition", "Aturan harga sudah berubah lagi; rollback ini tidak aman.");
-  }
-  const batch = db.batch();
-  if (history.previousRule) {
-    batch.set(ruleRef, {...history.previousRule, version: current.version + 1,
-      rolledBackAt: admin.firestore.FieldValue.serverTimestamp(), rolledBackBy: actor.uid});
-  } else {
-    batch.delete(ruleRef);
-  }
   const rollbackRef = db.collection("price_history").doc();
-  batch.set(rollbackRef, {
-    groupId: history.groupId,
-    sku: history.sku,
-    scope: history.scope,
-    ruleId: history.ruleId,
-    action: "ROLLBACK",
-    reversesHistoryId: historyId,
-    previousRule: current,
-    actorUid: actor.uid,
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  let history = null;
+  let current = null;
+  let ruleRef = null;
+
+  await db.runTransaction(async (tx) => {
+    const historySnap = await tx.get(historyRef);
+    if (!historySnap.exists) throw new HttpsError("not-found", "Riwayat harga tidak ditemukan.");
+    history = historySnap.data() || {};
+    ruleRef = db.collection("pricing_rules").doc(cleanText(history.ruleId, 150));
+    const currentSnap = await tx.get(ruleRef);
+    current = currentSnap.exists ? currentSnap.data() || {} : null;
+    if (!rollbackVersionMatches(current, history)) {
+      throw new HttpsError("failed-precondition", "Aturan harga sudah berubah lagi; rollback ini tidak aman.");
+    }
+    if (history.previousRule) {
+      tx.set(ruleRef, {...history.previousRule, version: current.version + 1,
+        rolledBackAt: admin.firestore.FieldValue.serverTimestamp(), rolledBackBy: actor.uid});
+    } else {
+      tx.delete(ruleRef);
+    }
+    tx.set(rollbackRef, {
+      groupId: history.groupId,
+      sku: history.sku,
+      scope: history.scope,
+      ruleId: history.ruleId,
+      action: "ROLLBACK",
+      reversesHistoryId: historyId,
+      previousRule: current,
+      actorUid: actor.uid,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    tx.set(db.collection("audit_logs").doc(), {
+      action: "PRICING_RULE_ROLLBACK",
+      actorUid: actor.uid,
+      actorRole: actor.role,
+      resourcePath: ruleRef.path,
+      before: current,
+      after: history.previousRule || null,
+      reversesHistoryId: historyId,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
   });
-  batch.set(db.collection("audit_logs").doc(), {
-    action: "PRICING_RULE_ROLLBACK",
-    actorUid: actor.uid,
-    actorRole: actor.role,
-    resourcePath: ruleRef.path,
-    before: current,
-    after: history.previousRule || null,
-    reversesHistoryId: historyId,
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
-  });
-  await batch.commit();
+
   invalidatePricingRuleCache();
   await refreshProductPricesForScope(cleanText(history.scope, 20), cleanText(history.key, 120), actor.uid);
   return {success: true, rollbackHistoryId: rollbackRef.id};
