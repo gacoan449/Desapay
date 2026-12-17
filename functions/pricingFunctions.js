@@ -489,7 +489,8 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
     const oldPrice = safeInteger(product.sellingPrice ?? product.selling_price);
     const patch = {
       legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
-      sellingPrice: memberPrices.Silver, selling_price: memberPrices.Silver, memberPrices,
+      sellingPrice: memberPrices.Silver, selling_price: memberPrices.Silver,
+      margin: memberPrices.Silver - (safeInteger(product.cost ?? product.price) ?? 0), memberPrices,
       priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
     if (disableLossProducts && Object.values(memberPrices).some((price) => price <= (safeInteger(product.cost ?? product.price) ?? 0))) {
@@ -530,6 +531,7 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
         legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
         sellingPrice: memberPrices.Silver,
         selling_price: memberPrices.Silver,
+        margin: memberPrices.Silver - (safeInteger(product.cost ?? product.price) ?? 0),
         memberPrices,
         priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
       };
