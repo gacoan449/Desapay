@@ -625,9 +625,11 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       };
       const oldPrice = await computeProductPrice(product, snap.id);
-      const nextPrice = await computeProductPrice(product, snap.id, "Silver", {
+      const oldMemberPrices = await computeMemberPriceMap(product, snap.id);
+      const nextMemberPrices = await computeMemberPriceMap(product, snap.id, {
         scope: "sku", key: snap.id, rule: nextRule,
       });
+      const nextPrice = nextMemberPrices ? {price: nextMemberPrices.Silver} : null;
       const historyRef = db.collection("price_history").doc();
       batch.set(ruleRef, nextRule);
       batch.set(historyRef, {
@@ -635,12 +637,13 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
         scope: "sku", key: snap.id, ruleId: ruleRef.id, previousRule,
         nextRuleVersion: version, oldPrice: oldPrice ? oldPrice.price : null,
         newPrice: nextPrice ? nextPrice.price : null, cost: safeInteger(product.cost ?? product.price),
+        oldMemberPrices, newMemberPrices: nextMemberPrices,
         action: "MARGIN_RULE_UPDATED", actorUid: actor.uid,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
       if (nextPrice && rule.startsAtMs <= Date.now()) {
         const productPatch = {
-          sellingPrice: nextPrice.price, selling_price: nextPrice.price,
+          sellingPrice: nextPrice.price, selling_price: nextPrice.price, memberPrices: nextMemberPrices,
           pricingRuleId: ruleRef.id, pricingRuleVersion: version,
           priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
         };
@@ -703,6 +706,8 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
       nextRuleVersion: version,
       oldPrice: oldPrice ? oldPrice.price : null,
       newPrice: nextPrice ? nextPrice.price : null,
+      oldMemberPrices,
+      newMemberPrices: nextMemberPrices,
       cost: safeInteger(product.cost ?? product.price),
       action: "MARGIN_RULE_UPDATED",
       actorUid: actor.uid,
@@ -712,6 +717,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
       const productPatch = {
         sellingPrice: nextPrice.price,
         selling_price: nextPrice.price,
+        memberPrices: nextMemberPrices,
         pricingRuleId: ruleRef.id,
         pricingRuleVersion: version,
         priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
