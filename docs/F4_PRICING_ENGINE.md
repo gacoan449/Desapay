@@ -21,12 +21,12 @@ Basis: main pada commit F3 ffaf1219a87054a07353a5813022ff35d550ba19.
 | F4-2 | Sinkron modal Digiflazz manual dan terjadwal | Diterapkan | Sinkron harian; data lama tidak dihapus saat respons provider tidak valid; perubahan modal/status masuk riwayat. Perlu uji kredensial/provider di staging. |
 | F4-3 | Margin SKU > brand > kategori > global, nominal/persen | Diterapkan | Aturan disimpan di pricing_rules; aturan yang lebih spesifik menang. |
 | F4-4 | Edit massal dengan pratinjau harga lama/baru | Diterapkan dengan batas | Mendukung SKU terpilih, satu kategori, brand, atau global; batas pratinjau 150 SKU per operasi untuk menjaga batas batch Firestore. |
-| F4-5 | Pembulatan Rp100/Rp500 dan harga per level member | Diterapkan | Engine mendukung margin khusus Silver/Gold/Platinum/Diamond; UI saat ini menyediakan Silver dasar dan override nominal Gold/Platinum/Diamond. |
+| F4-5 | Pembulatan Rp100/Rp500 dan harga per level member | Diterapkan | Harga Silver/Gold/Platinum/Diamond disimpan server-side, ditampilkan sesuai profil member, dan dihitung ulang oleh trustedPrice. |
 | F4-6 | Peringatan rugi, margin minimum, SKU gangguan; opsi nonaktif otomatis | Diterapkan | Pratinjau menampilkan peringatan; pilihan nonaktif otomatis berlaku saat harga hasil aturan tidak melebihi modal. SKU provider-unavailable ditolak oleh server transaksi. |
 | F4-7 | price_history, rollback | Diterapkan | Rollback memeriksa versi aturan agar tidak menimpa perubahan yang lebih baru. Riwayat sinkronisasi dan metadata tampilan juga dicatat. |
 | F4-8 | Harga berlaku pada tanggal tertentu | Diterapkan | Aturan terjadwal mempertahankan aturan sebelumnya sampai waktu aktif; job setiap 5 menit menyegarkan harga katalog. |
-| F4-9 | Label, urutan, harga coret/promo | Sebagian | Metadata dapat dikelola dari admin. Penerapan label dan urutan secara konsisten pada seluruh layar katalog pengguna masih perlu verifikasi/penyelesaian. |
-| F4-10 | Impor/ekspor Excel | Sebagian | Ekspor halaman katalog dan impor metadata tampilan tersedia. Impor massal aturan margin/harga dari Excel belum dibuka. |
+| F4-9 | Label, urutan, harga coret/promo | Diterapkan | Label, urutan, dan harga coret ditampilkan di layar Pulsa, Paket Data, E-Wallet, PLN, dan katalog PPOB umum. |
+| F4-10 | Impor/ekspor Excel | Diterapkan dengan batas | Ekspor semua hasil filter sampai 5.000 produk; impor 1–150 SKU per operasi, termasuk margin nominal dan metadata tampilan, dengan pratinjau harga lama/baru dan batch atomik. |
 | F4-11 | Harga tepercaya di server | Diterapkan di kode | transactionFlow.js mengambil harga dari engine server dan menolak SKU yang tidak aktif, test, atau dinyatakan tidak tersedia provider. Perlu uji transaksi end-to-end di staging sebelum rilis. |
 
 ## File utama
