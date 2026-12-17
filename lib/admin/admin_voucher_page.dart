@@ -67,6 +67,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     List<int> csvInts(String input) => csv(input).map(int.parse).toList();
 
     try {
+      try {
       final saved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
