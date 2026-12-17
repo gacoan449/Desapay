@@ -104,8 +104,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
   }
 
   Future<void> _editMargin() async {
-    if (_selected.isEmpty) {
-      setState(() => _error = 'Pilih minimal satu SKU sebelum mengubah margin.');
+    if (_selected.isEmpty && _categoryFilter.text.trim().isEmpty && _brandFilter.text.trim().isEmpty) {
+      setState(() => _error = 'Pilih SKU atau isi filter kategori/brand untuk membuat pratinjau.');
       return;
     }
     final scopeController = TextEditingController(text: 'category');
@@ -240,7 +240,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
     try {
       setState(() { _busy = true; _error = null; });
       final preview = await _call('adminPreviewPricing', {
-        'scope': scope, 'key': key, 'rule': rule, 'skus': _selected.toList(),
+        'scope': scope, 'key': key, 'rule': rule,
+        'skus': (scope == 'category' || scope == 'brand') ? <String>[] : _selected.toList(),
         'minimumMargin': minimumMargin,
       });
       if (!mounted) return;
@@ -534,7 +535,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                   DropdownMenuItem(value: 'available', child: Text('Tersedia')),
                   DropdownMenuItem(value: 'unavailable', child: Text('Gangguan')),
                 ],
-                onChanged: (v) => _statusFilter.text = v ?? '',
+                onChanged: (v) => setState(() => _statusFilter.text = v ?? ''),
               )),
               FilledButton(onPressed: _loading || _busy ? null : () => _load(reset: true), child: const Text('Filter')),
               OutlinedButton(onPressed: _selected.isEmpty ? null : () => setState(() => _selected.clear()), child: Text('Hapus pilihan (${_selected.length})')),
