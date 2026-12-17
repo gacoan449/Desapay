@@ -76,8 +76,8 @@ service cloud.firestore {
         ])
         && (!("transactionId" in request.resource.data)
           || (request.resource.data.transactionId is string
-            && exists(/databases/$(database)/documents/transactions/$(request.resource.data.transactionId))
-            && get(/databases/$(database)/documents/transactions/$(request.resource.data.transactionId)).data.uid == request.auth.uid))
+            && exists(/databases/$(database)/documents/transaction_requests/$(request.resource.data.transactionId))
+            && get(/databases/$(database)/documents/transaction_requests/$(request.resource.data.transactionId)).data.uid == request.auth.uid))
         && (!("attachmentPaths" in request.resource.data)
           || (request.resource.data.attachmentPaths is list
             && request.resource.data.attachmentPaths.size() <= 3));
