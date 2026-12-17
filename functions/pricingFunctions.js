@@ -348,6 +348,92 @@ async function computeProductPrice(product, sku, memberLevel = "Silver", overrid
   return {price, cost, margin: price - cost, rule: null};
 }
 
+async function refreshProductPricesForScope(scope, key, actorUid = "system") {
+  let baseQuery = db.collection("products");
+  if (scope === "sku") {
+    const snap = await db.collection("products").doc(key).get();
+    if (!snap.exists) return 0;
+    const computed = await computeProductPrice(snap.data() || {}, snap.id);
+    if (!computed) return 0;
+    await snap.ref.set({
+      sellingPrice: computed.price, selling_price: computed.price, margin: computed.margin,
+      priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, {merge: true});
+    return 1;
+  }
+  if (scope === "category") baseQuery = baseQuery.where("category", "==", key);
+  if (scope === "brand") baseQuery = baseQuery.where("brand", "==", key);
+  baseQuery = baseQuery.orderBy(admin.firestore.FieldPath.documentId());
+  let cursor = null;
+  let processed = 0;
+  while (true) {
+    let query = baseQuery.limit(100);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    if (page.empty) break;
+    const batch = db.batch();
+    for (const doc of page.docs) {
+      const product = doc.data() || {};
+      const computed = await computeProductPrice(product, doc.id);
+      if (!computed) continue;
+      const oldPrice = safeInteger(product.sellingPrice ?? product.selling_price);
+      if (oldPrice === computed.price) continue;
+      batch.set(doc.ref, {
+        sellingPrice: computed.price,
+        selling_price: computed.price,
+        margin: computed.margin,
+        priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, {merge: true});
+      batch.set(db.collection("price_history").doc(), {
+        sku: doc.id,
+        action: "SCHEDULED_PRICE_ACTIVATED",
+        oldPrice,
+        newPrice: computed.price,
+        cost: computed.cost,
+        actorUid,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      processed++;
+    }
+    await batch.commit();
+    cursor = page.docs[page.docs.length - 1].id;
+    if (processed > 5000) throw new Error("PRICE_REFRESH_LIMIT_EXCEEDED");
+    if (page.size < 100) break;
+  }
+  return processed;
+}
+
+exports.activateScheduledPricing = onSchedule({
+  schedule: "every 5 minutes",
+  timeZone: "Asia/Jakarta",
+  region: REGION,
+  timeoutSeconds: 300,
+}, async () => {
+  const now = Date.now();
+  const snapshot = await db.collection("pricing_rules").limit(100).get();
+  for (const doc of snapshot.docs) {
+    const rule = doc.data() || {};
+    const startsAtMs = safeInteger(rule.startsAtMs) ?? 0;
+    if (startsAtMs <= 0 || startsAtMs > now || rule.activatedAt) continue;
+    try {
+      const count = await refreshProductPricesForScope(
+          cleanText(rule.scope, 20), cleanText(rule.key, 120), "system");
+      await doc.ref.set({activatedAt: admin.firestore.FieldValue.serverTimestamp()}, {merge: true});
+      await db.collection("audit_logs").add({
+        action: "SCHEDULED_PRICING_ACTIVATED",
+        actorUid: "system",
+        actorRole: "system",
+        resourcePath: doc.ref.path,
+        after: {scope: rule.scope, key: rule.key, updatedProducts: count},
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      logger.error("Scheduled pricing activation failed", {ruleId: doc.id, error});
+      throw error;
+    }
+  }
+});
+
 exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async (request) => {
   await requireFinance(request);
   const data = request.data || {};
