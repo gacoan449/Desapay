@@ -537,8 +537,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       allowedExtensions: ['xlsx'],
       withData: true,
     );
-    if (picked == null || picked.files.isEmpty) return;
-    final bytes = picked.files.single.bytes;
+    if (picked.isEmpty) return;
+    final bytes = picked.first.bytes;
     if (bytes == null) {
       setState(() => _error = 'File Excel tidak dapat dibaca.');
       return;
