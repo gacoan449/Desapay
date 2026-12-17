@@ -730,7 +730,9 @@ exports.adminRollbackPricing = onCall({region: REGION, timeoutSeconds: 60}, asyn
   });
   await batch.commit();
   if (!history.previousRule && history.groupId) {
-    const group = await db.collection("price_history").where("groupId", "==", history.groupId).get();
+    const group = history.scope === "sku"
+      ? {docs: [historySnap]}
+      : await db.collection("price_history").where("groupId", "==", history.groupId).get();
     for (let offset = 0; offset < group.docs.length; offset += 200) {
       const restoreBatch = db.batch();
       for (const item of group.docs.slice(offset, offset + 200)) {
