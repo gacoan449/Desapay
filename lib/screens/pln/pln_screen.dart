@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../config/app_tokens.dart';
-import 'package:firebase_auth/firebase_auth.dart'; // Dibutuhkan untuk mendapatkan UID pengguna
-import '../../services/firestore_service.dart'; // Pastikan path ini benar sesuai struktur Anda
+import '../../services/firestore_service.dart';
+import '../../services/transaction_request_service.dart';
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium untuk Komponen List & Tombol
 class CustomBounce extends StatefulWidget {
@@ -502,59 +502,35 @@ class _PlnScreenState extends State<PlnScreen> {
   //==========================================
   // EKSEKUSI TRANSAKSI KE FIRESTORE
   //==========================================
-  void _eksekusiTransaksiPusat(Map<String, dynamic> produk, int jual) async {
-    // Menampilkan Loading
+  Future<void> _eksekusiTransaksiPusat(Map<String, dynamic> produk, int jual) async {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => Center(child: CircularProgressIndicator()),
+      builder: (context) => const Center(child: CircularProgressIndicator()),
     );
-
     try {
-      // 1. Dapatkan UID User
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? 'USER_UNKNOWN';
-
-      // 2. Buat ID Referensi Unik Transaksi
-      final refId = 'DPAY-PLN-${DateTime.now().millisecondsSinceEpoch}';
-
-      // 3. Susun data transaksi
-      final int modal = (produk['cost'] as num? ?? 0).toInt();
-      final int margin = (produk['margin'] as num? ?? 0).toInt();
-
-      final trxData = {
-        'ref_id': refId,
-        'uid': uid,
-        'sku': produk['sku'],
-        'productName': produk['name'],
-        'category': produk['category'],
-        'brand': produk['brand'],
-        'customerNo': _nomorController.text,
-        'amount': jual,      
-        'cost': modal,       
-        'margin': margin,    
-        'status': 'PENDING', // Cloud function Anda akan memproses dan mengupdate ini
-        'isTest': false,
-      };
-
-      // 4. Simpan ke database
-      await FirestoreService.simpanTransaksi(trxData);
-
-      if (mounted) Navigator.pop(context); // Tutup Loading
-
-      // 5. Tampilkan Receipt (Struk)
-      _tampilkanSlipReceipt(
-        status: "PENDING",
-        pesan: "Transaksi token sedang diproses sistem. Silakan periksa riwayat secara berkala.",
-        produkName: produk['name'] ?? '',
-        jual: jual,
+      final requestId = await TransactionRequestService.submit(
+        context: context,
+        product: produk,
+        customerNo: _nomorController.text,
+        expectedPrice: jual,
+        source: 'PLN',
       );
-
-    } catch (e) {
-      if (mounted) Navigator.pop(context); // Tutup Loading
-      _tampilkanSlipReceipt(
-        status: "GAGAL",
-        pesan: "Sistem gagal mencatat transaksi: $e",
-        produkName: produk['name'] ?? '',
+      if (mounted) Navigator.pop(context);
+      if (requestId == null || !mounted) return;
+      await TransactionRequestService.showStatusDialog(
+        context: context,
+        requestId: requestId,
+        productName: (produk['name'] ?? '-').toString(),
+        customerNo: _nomorController.text,
+        onPriceChanged: _panggilProdukFirestore,
+      );
+    } catch (error) {
+      if (mounted) Navigator.pop(context);
+      if (mounted) _tampilkanSlipReceipt(
+        status: 'GAGAL',
+        pesan: error.toString(),
+        produkName: (produk['name'] ?? '-').toString(),
         jual: jual,
       );
     }

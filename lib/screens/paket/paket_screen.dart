@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart'; // Tambahkan ini untuk UID Transaksi
 import '../../config/warna.dart';
-import '../../services/firestore_service.dart'; // Ganti dari digiflazz_service ke firestore_service
+import '../../services/firestore_service.dart';
+import '../../services/transaction_request_service.dart';
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium saat Paket Data Dipilih
 class CustomBounce extends StatefulWidget {
@@ -130,7 +130,10 @@ class _PaketScreenState extends State<PaketScreen> {
     setState(() => loading = true);
     try {
       // Menembak Firestore, bukan API
-      final semuaProduk = await FirestoreService.ambilProdukAktif();
+      var semuaProduk = await FirestoreService.ambilProdukAktif();
+      semuaProduk = await FirestoreService.terapkanHargaKatalog(
+        semuaProduk, await FirestoreService.ambilLevelMember(),
+      );
       
       daftarPaket = semuaProduk.where((item) {
         final kategori = (item["category"] ?? "").toString().toUpperCase();
@@ -438,59 +441,35 @@ class _PaketScreenState extends State<PaketScreen> {
   //==========================================
   // EKSEKUSI FIRESTORE & DIGITAL SLIP RECEIPT
   //==========================================
-  void _eksekusiTransaksiPusat(Map<String, dynamic> produk, int jual) async {
-    // Tampilkan Loading
+  Future<void> _eksekusiTransaksiPusat(Map<String, dynamic> produk, int jual) async {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => const Center(child: CircularProgressIndicator()),
     );
-
     try {
-      // 1. Dapatkan UID User yang sedang login (Standar Firebase)
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? 'USER_UNKNOWN';
-
-      // 2. Buat ID Referensi Unik Transaksi
-      final refId = 'DPAY-${DateTime.now().millisecondsSinceEpoch}';
-
-      // 3. Susun data mutasi/transaksi
-      final int modal = (produk["cost"] as num? ?? 0).toInt();
-      final int margin = (produk["margin"] as num? ?? 0).toInt();
-
-      final trxData = {
-        'ref_id': refId,
-        'uid': uid,
-        'sku': produk['sku'],
-        'productName': produk['name'],
-        'category': produk['category'],
-        'brand': produk['brand'],
-        'customerNo': nomorController.text,
-        'amount': jual,      // Total yang akan dipotong dari saldo user
-        'cost': modal,       // Modal dasar dari Digiflazz
-        'margin': margin,    // Keuntungan admin DesaPay
-        'status': 'PENDING', // PENTING: Backend/Functions yang akan ubah jadi SUCCESS/FAILED
-        'isTest': false,
-      };
-
-      // 4. Simpan ke Firestore
-      await FirestoreService.simpanTransaksi(trxData);
-
-      if (mounted) Navigator.pop(context); // Tutup Loading
-
-      // 5. Tampilkan Receipt PENDING
-      _tampilkanSlipReceipt(
-        status: "PENDING",
-        pesan: "Transaksi sedang diproses oleh sistem. Saldo akan terpotong saat sukses.",
-        produkName: produk['name'] ?? '',
-        jual: jual,
+      final requestId = await TransactionRequestService.submit(
+        context: context,
+        product: produk,
+        customerNo: nomorController.text,
+        expectedPrice: jual,
+        source: 'PAKET',
       );
-
-    } catch (e) {
-      if (mounted) Navigator.pop(context); // Tutup Loading
-      _tampilkanSlipReceipt(
-        status: "GAGAL",
-        pesan: "Gagal memproses transaksi: $e",
-        produkName: produk['name'] ?? '',
+      if (mounted) Navigator.pop(context);
+      if (requestId == null || !mounted) return;
+      await TransactionRequestService.showStatusDialog(
+        context: context,
+        requestId: requestId,
+        productName: (produk['name'] ?? '-').toString(),
+        customerNo: nomorController.text,
+        onPriceChanged: () => ambilProduk(operator),
+      );
+    } catch (error) {
+      if (mounted) Navigator.pop(context);
+      if (mounted) _tampilkanSlipReceipt(
+        status: 'GAGAL',
+        pesan: error.toString(),
+        produkName: (produk['name'] ?? '-').toString(),
         jual: jual,
       );
     }

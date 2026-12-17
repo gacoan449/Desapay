@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../config/app_tokens.dart';
-import 'package:firebase_auth/firebase_auth.dart'; // Tambahkan ini untuk UID Transaksi
-import '../../services/firestore_service.dart'; // Ganti ke Firestore Service
+import '../../services/firestore_service.dart';
+import '../../services/transaction_request_service.dart';
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium untuk Komponen List & Tombol
 class CustomBounce extends StatefulWidget {
@@ -100,6 +100,9 @@ class _EwalletScreenState extends State<EwalletScreen> {
     try {
       // Ambil data produk aktif dari Firestore
       List<Map<String, dynamic>> semuaProduk = await FirestoreService.ambilProdukAktif();
+      semuaProduk = await FirestoreService.terapkanHargaKatalog(
+        semuaProduk, await FirestoreService.ambilLevelMember(),
+      );
 
       String kataKunciBrand = brand.toUpperCase().trim();
       
@@ -555,56 +558,37 @@ class _EwalletScreenState extends State<EwalletScreen> {
   //==========================================
   // EKSEKUSI TRANSAKSI KE FIRESTORE
   //==========================================
-  void _eksekusiKirimPusat(Map<String, dynamic> produk, int jual) async {
+  Future<void> _eksekusiKirimPusat(Map<String, dynamic> produk, int jual) async {
     showDialog(
-      context: context, barrierDismissible: false,
-      builder: (context) => Center(child: CircularProgressIndicator()),
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(child: CircularProgressIndicator()),
     );
-
     try {
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? 'USER_UNKNOWN';
-      final refId = 'DPAY-EWL-${DateTime.now().millisecondsSinceEpoch}';
-
-      final int modal = (produk['cost'] as num? ?? 0).toInt();
-      final int margin = (produk['margin'] as num? ?? 0).toInt();
-
-      final trxData = {
-        'ref_id': refId,
-        'uid': uid,
-        'sku': produk['sku'],
-        'productName': produk['name'],
-        'category': produk['category'],
-        'brand': produk['brand'],
-        'customerNo': _nomorController.text,
-        'amount': jual,
-        'cost': modal,
-        'margin': margin,
-        'status': 'PENDING',
-        'isTest': false,
-      };
-
-      // Simpan riwayat PENDING ke Firestore
-      await FirestoreService.simpanTransaksi(trxData);
-
-      if (mounted) Navigator.pop(context); // Tutup Loading
-
-      // Tampilkan Receipt PENDING
-      _tampilkanResiStatus(
-        isGagal: false, 
-        produkName: produk['name'] ?? '-', 
-        statusTransaksi: "PENDING", 
-        pesanServer: "Sedang diproses sistem. Silakan periksa riwayat."
+      final requestId = await TransactionRequestService.submit(
+        context: context,
+        product: produk,
+        customerNo: _nomorController.text,
+        expectedPrice: jual,
+        source: 'EWALLET',
       );
-    } catch (e) {
-      if (mounted) {
-        Navigator.pop(context);
-        _tampilkanResiStatus(
-          isGagal: true, 
-          produkName: produk['name'] ?? '-', 
-          statusTransaksi: "Gagal", 
-          pesanServer: "Gagal mencatat transaksi: $e"
-        );
-      }
+      if (mounted) Navigator.pop(context);
+      if (requestId == null || !mounted) return;
+      await TransactionRequestService.showStatusDialog(
+        context: context,
+        requestId: requestId,
+        productName: (produk['name'] ?? '-').toString(),
+        customerNo: _nomorController.text,
+        onPriceChanged: () => _panggilProdukEwallet(_ewalletTerpilih),
+      );
+    } catch (error) {
+      if (mounted) Navigator.pop(context);
+      if (mounted) _tampilkanResiStatus(
+        isGagal: true,
+        produkName: (produk['name'] ?? '-').toString(),
+        statusTransaksi: 'Gagal',
+        pesanServer: error.toString(),
+      );
     }
   }
 
