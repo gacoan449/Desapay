@@ -1163,5 +1163,5 @@ async function trustedPrice(product, memberLevel = "Silver") {
 
 Object.defineProperty(exports, "trustedPrice", {value: trustedPrice, enumerable: false});
 Object.defineProperty(exports, "__pricingTestHelpers", {value: {
-  safeInteger, ruleDocId, normalizeRule, calculatePrice, mapProviderProduct,
+  safeInteger, ruleDocId, normalizeRule, calculatePrice, mapProviderProduct, normalizeMemberLevel,
 }, enumerable: false});
