@@ -551,7 +551,11 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     const cost = safeInteger(product.cost ?? product.price);
     const current = await computeProductPrice(product, doc.id);
     const productOverride = scope === "selection" ? {scope: "sku", key: doc.id, rule} : ruleOverride;
-    const next = await computeProductPrice(product, doc.id, "Silver", productOverride);
+    const nextMemberPrices = await computeMemberPriceMap(product, doc.id, productOverride);
+    const next = nextMemberPrices ? {
+      price: nextMemberPrices.Silver,
+      margin: nextMemberPrices.Silver - (cost ?? 0),
+    } : null;
     if (!next) {
       items.push({sku: doc.id, name: cleanText(product.product_name, 200), cost, oldPrice: current && current.price, newPrice: null, warning: "Harga baru tidak valid atau tidak aman."});
       continue;
@@ -568,6 +572,7 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
       oldPrice: current && current.price,
       newPrice: next.price,
       margin: next.margin,
+      memberPrices: nextMemberPrices,
       warning: warning.join(" "),
     });
   }
