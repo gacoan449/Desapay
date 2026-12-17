@@ -279,6 +279,9 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       final rows = preview is Map && preview['items'] is List
           ? (preview['items'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
           : <Map<String, dynamic>>[];
+      final affectedCount = preview is Map ? (preview['affectedCount'] as num?)?.toInt() ?? rows.length : rows.length;
+      final requiresTypedCount = scope == 'global' || affectedCount > 150;
+      final affectedCountController = TextEditingController();
       final confirm = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -291,6 +294,26 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                 : Column(
                     children: [
                       const Text('Periksa modal, harga lama, harga baru, dan peringatan sebelum menerapkan.'),
+                      if (preview is Map && preview['largePriceChange'] == true)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            'PERINGATAN: perubahan harga rata-rata melewati batas 30%.',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.red),
+                          ),
+                        ),
+                      if (requiresTypedCount)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Cakupan ini berdampak pada $affectedCount SKU. Ketik angka tersebut untuk konfirmasi.'),
+                              TextField(controller: affectedCountController, keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Jumlah SKU terdampak')),
+                            ],
+                          ),
+                        ),
                       if (preview is Map && preview['sampleOnly'] == true)
                         const Padding(
                           padding: EdgeInsets.only(top: 8),
@@ -329,7 +352,9 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Kembali')),
             FilledButton(
-              onPressed: rows.isEmpty || rows.any((row) => row['newPrice'] == null) ? null : () => Navigator.pop(dialogContext, true),
+              onPressed: rows.isEmpty || rows.any((row) => row['newPrice'] == null) ||
+                  (requiresTypedCount && affectedCountController.text.trim() != affectedCount.toString())
+                  ? null : () => Navigator.pop(dialogContext, true),
               child: const Text('Konfirmasi & simpan'),
             ),
           ],
@@ -341,6 +366,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
           'skus': rows.map((e) => e['sku'].toString()).toList(),
           'disableLossProducts': disableLoss,
           'confirmed': true,
+          if (requiresTypedCount) 'confirmAffectedCount': int.tryParse(affectedCountController.text.trim()),
         });
         if (mounted) setState(() => _message = 'Aturan harga tersimpan. ${result is Map ? result['updated'] ?? 0 : 0} SKU tercatat di riwayat.');
         await _load(reset: true);
@@ -351,6 +377,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       if (mounted) setState(() => _busy = false);
       scopeController.dispose(); keyController.dispose(); valueController.dispose();
       goldController.dispose(); platinumController.dispose(); diamondController.dispose();
+      affectedCountController.dispose();
     }
   }
 

@@ -653,15 +653,20 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     });
   }
   const previous = scope === "selection" ? null : await db.collection("pricing_rules").doc(ruleDocId(scope, key)).get();
-  return {
-    scope,
-    key,
-    count: items.length,
-    sampleOnly,
-    items,
+  let affectedCount = items.length;
+  if (scope === "global" || scope === "category" || scope === "brand") {
+    let countQuery = db.collection("products");
+    if (scope === "category") countQuery = countQuery.where("category", "==", key);
+    if (scope === "brand") countQuery = countQuery.where("brand", "==", key);
+    affectedCount = (await countQuery.count().get()).data().count;
+  }
+  const changedRows = items.filter((item) => Number.isSafeInteger(item.oldPrice) && item.oldPrice > 0 && Number.isSafeInteger(item.newPrice));
+  const averageChangePercent = changedRows.length ? changedRows.reduce((sum, item) => sum + Math.abs((item.newPrice - item.oldPrice) / item.oldPrice) * 100, 0) / changedRows.length : 0;
+  return {scope, key, count: items.length, affectedCount, averageChangePercent,
+    largePriceChange: averageChangePercent > 30, sampleOnly, items,
     previousRule: previous && previous.exists ? previous.data() : null,
-    hasWarnings: items.some((item) => !!item.warning),
-  };
+    hasWarnings: items.some((item) => !!item.warning) || averageChangePercent > 30};
+};
 });
 
 exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async (request) => {
@@ -680,6 +685,32 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     : [];
   if (!skus.length || skus.length > MAX_BULK_SKUS) {
     throw new HttpsError("invalid-argument", "Daftar SKU pratinjau wajib dikirim (maksimal 150).");
+  }
+  let affectedCount = skus.length;
+  if (scope === "global" || scope === "category" || scope === "brand") {
+    let countQuery = db.collection("products");
+    if (scope === "category") countQuery = countQuery.where("category", "==", key);
+    if (scope === "brand") countQuery = countQuery.where("brand", "==", key);
+    affectedCount = (await countQuery.count().get()).data().count;
+  }
+  if ((scope === "global" || affectedCount > MAX_BULK_SKUS) && safeInteger(data.confirmAffectedCount) !== affectedCount) {
+    throw new HttpsError("failed-precondition", `Ketik jumlah SKU terdampak yang tepat: ${affectedCount}.`);
+  }
+  const previewDocs = await db.getAll(...skus.map((sku) => db.collection("products").doc(sku)));
+  const changes = [];
+  for (const snap of previewDocs) {
+    if (!snap.exists) continue;
+    const product = snap.data() || {};
+    if (scope === "brand" && cleanText(product.brand, 100).toLowerCase() !== key.toLowerCase()) continue;
+    if (scope === "category" && cleanText(product.category, 80).toLowerCase() !== key.toLowerCase()) continue;
+    if (scope === "sku" && snap.id !== key) continue;
+    const oldPrice = await computeProductPrice(product, snap.id);
+    const nextPrices = await computeMemberPriceMap(product, snap.id, {scope: scope === "selection" ? "sku" : scope, key: scope === "selection" ? snap.id : key, rule});
+    if (oldPrice && nextPrices && oldPrice.price > 0) changes.push(Math.abs((nextPrices.Silver - oldPrice.price) / oldPrice.price) * 100);
+  }
+  const averageChangePercent = changes.length ? changes.reduce((sum, value) => sum + value, 0) / changes.length : 0;
+  if (averageChangePercent > 30 && data.allowLargePriceChange !== true) {
+    throw new HttpsError("failed-precondition", `Perubahan harga rata-rata ${averageChangePercent.toFixed(1)}% melebihi batas 30%. Flag eksplisit diperlukan.`);
   }
   if (scope === "selection") {
     if (!skus.length || skus.length > MAX_BULK_SKUS) {
