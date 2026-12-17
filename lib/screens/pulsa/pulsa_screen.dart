@@ -289,7 +289,8 @@ class _PulsaScreenState extends State<PulsaScreen> {
       );
       hasil
         ..clear()
-        ..addAll(hargaTerbaru);
+        ..addAll(hargaTerbaru)
+        ..removeWhere((produk) => produk['active'] != true || produk['providerAvailable'] == false);
 
       hasil.sort((a, b) {
         final order = ((a['displayOrder'] as num?) ?? 0).toInt()
