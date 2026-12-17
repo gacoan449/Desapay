@@ -579,10 +579,6 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
     );
     if (picked.isEmpty) return;
     final bytes = await picked.first.readAsBytes();
-    if (bytes == null) {
-      setState(() => _error = 'File Excel tidak dapat dibaca.');
-      return;
-    }
     try {
       final workbook = xls.Excel.decodeBytes(bytes);
       final sheet = workbook.tables.values.first;
