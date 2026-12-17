@@ -90,6 +90,12 @@ exports.adminUpsertVoucher = onCall({region: REGION, timeoutSeconds: 30}, async 
     const claimedCount = Number.isSafeInteger(previous.claimedCount) ? previous.claimedCount : 0;
     const usedCount = Number.isSafeInteger(previous.usedCount) ? previous.usedCount : 0;
     const reservedCount = Number.isSafeInteger(previous.reservedCount) ? previous.reservedCount : 0;
+    const reservedBudget = Number.isSafeInteger(previous.reservedBudget) ? previous.reservedBudget : 0;
+    const promoCost = (Number.isSafeInteger(previous.discountIssued) ? previous.discountIssued : 0) +
+      (Number.isSafeInteger(previous.cashbackIssued) ? previous.cashbackIssued : 0);
+    if (voucher.budget > 0 && voucher.budget < promoCost + reservedBudget) {
+      throw new HttpsError("failed-precondition", "Anggaran promo tidak boleh lebih kecil dari biaya yang sudah terpakai dan sedang direservasi.");
+    }
     if (voucher.totalQuota < usedCount + reservedCount) {
       throw new HttpsError("failed-precondition", "Kuota tidak boleh lebih kecil dari voucher yang sudah dipakai atau sedang diproses.");
     }
@@ -104,6 +110,7 @@ exports.adminUpsertVoucher = onCall({region: REGION, timeoutSeconds: 30}, async 
       claimedCount,
       usedCount,
       reservedCount,
+      reservedBudget,
       redeemedCount: Number.isSafeInteger(previous.redeemedCount) ? previous.redeemedCount : 0,
       createdAt: existing.exists ? previous.createdAt : now,
       createdBy: existing.exists ? previous.createdBy : request.auth.uid,
@@ -173,6 +180,7 @@ exports.adminGenerateVoucherCodes = onCall({region: REGION, timeoutSeconds: 120}
       claimedCount: 0,
       usedCount: 0,
       reservedCount: 0,
+      reservedBudget: 0,
       redeemedCount: 0,
       cashbackIssued: 0,
       discountIssued: 0,
