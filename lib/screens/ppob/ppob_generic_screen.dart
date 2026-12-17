@@ -459,11 +459,12 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
               _matchesBrandFilter(product))
           .toList();
 
-      filteredProducts.sort(
-        (a, b) => _hargaJual(a).compareTo(
-          _hargaJual(b),
-        ),
-      );
+      filteredProducts.sort((a, b) {
+        final orderA = _parseDouble(a['displayOrder']).toInt();
+        final orderB = _parseDouble(b['displayOrder']).toInt();
+        if (orderA != orderB) return orderA.compareTo(orderB);
+        return _hargaJual(a).compareTo(_hargaJual(b));
+      });
 
       final brandSet = <String>{};
 
@@ -2048,6 +2049,18 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     fontWeight:
                         FontWeight.w600,
                   ),
+                ),
+              if ((product['priceLabel'] ?? '').toString().isNotEmpty)
+                Text(
+                  product['priceLabel'].toString(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 9, color: _tokens.primary, fontWeight: FontWeight.w800),
+                ),
+              if ((product['promoPrice'] as num?) != null && (product['promoPrice'] as num) > harga)
+                Text(
+                  _formatRupiah((product['promoPrice'] as num).toInt()),
+                  style: const TextStyle(fontSize: 9, color: Colors.grey, decoration: TextDecoration.lineThrough),
                 ),
               const SizedBox(height: 3),
               Text(
