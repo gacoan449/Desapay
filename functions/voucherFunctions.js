@@ -115,6 +115,77 @@ exports.adminUpsertVoucher = onCall({region: REGION, timeoutSeconds: 30}, async 
   return {success: true, code: voucher.code, status};
 });
 
+exports.adminGenerateVoucherCodes = onCall({region: REGION, timeoutSeconds: 120}, async (request) => {
+  requireMarketing(request);
+  const data = request.data || {};
+  const template = data.template;
+  const prefix = cleanText(data.prefix, 10).toUpperCase();
+  const count = Number(data.count);
+  if (!/^[A-Z0-9]{2,10}$/.test(prefix) || !Number.isSafeInteger(count) || count < 1 || count > 200 ||
+      !template || typeof template !== "object" || Array.isArray(template)) {
+    throw new HttpsError("invalid-argument", "Prefix, jumlah kode (1-200), atau template tidak valid.");
+  }
+  const title = cleanText(template.title, 120);
+  if (!title) throw new HttpsError("invalid-argument", "Template harus memiliki nama voucher.");
+  const status = ["DRAFT", "SCHEDULED", "ACTIVE"].includes(String(template.status || "DRAFT").toUpperCase())
+    ? String(template.status || "DRAFT").toUpperCase() : "DRAFT";
+  const codes = [];
+  const refs = [];
+  const seen = new Set();
+  let attempts = 0;
+  while (codes.length < count && attempts < count * 20) {
+    attempts += 1;
+    const code = prefix + crypto.randomBytes(4).toString("hex").toUpperCase();
+    if (code.length > 24 || seen.has(code)) continue;
+    const ref = db.collection("vouchers").doc(code);
+    const exists = await ref.get();
+    if (exists.exists) continue;
+    const candidate = {...template, code, title, status};
+    let normalized;
+    try {
+      normalized = validateVoucher(candidate);
+    } catch (error) {
+      throw new HttpsError("invalid-argument", "Template voucher tidak valid: " + error.message);
+    }
+    seen.add(code);
+    codes.push(code);
+    refs.push({ref, normalized});
+  }
+  if (codes.length !== count) {
+    throw new HttpsError("aborted", "Gagal membuat semua kode unik. Coba lagi.");
+  }
+  const batch = db.batch();
+  for (const entry of refs) {
+    batch.create(entry.ref, {
+      ...entry.normalized,
+      title,
+      description: cleanText(template.description, 500),
+      status,
+      isActive: status === "ACTIVE",
+      claimedCount: 0,
+      usedCount: 0,
+      redeemedCount: 0,
+      cashbackIssued: 0,
+      discountIssued: 0,
+      createdBy: request.auth.uid,
+      updatedBy: request.auth.uid,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  }
+  const auditRef = db.collection("audit_logs").doc();
+  batch.create(auditRef, {
+    action: "VOUCHER_CODES_GENERATED",
+    actorUid: request.auth.uid,
+    actorRole: request.auth.token.adminRole,
+    resourceId: prefix,
+    after: {prefix, count, status},
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
+  return {success: true, prefix, count: codes.length, codes};
+});
+
 exports.adminListVouchers = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
   requireMarketing(request);
   const snapshot = await db.collection("vouchers").orderBy("updatedAt", "desc").limit(100).get();

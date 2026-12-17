@@ -1,5 +1,6 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class AdminVoucherPage extends StatefulWidget {
   const AdminVoucherPage({super.key});
@@ -238,6 +239,92 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     }
   }
 
+  Future<void> _setVoucherStatus(Map<String, dynamic> item, String status) async {
+    final voucher = Map<String, dynamic>.from(item)
+      ..remove('claimedCount')
+      ..remove('usedCount')
+      ..remove('redeemedCount')
+      ..remove('cashbackIssued')
+      ..remove('discountIssued')
+      ..remove('isActive');
+    voucher['status'] = status;
+    setState(() => _saving = true);
+    try {
+      await _functions.httpsCallable('adminUpsertVoucher').call({'voucher': voucher});
+      await _load();
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Status voucher gagal diubah.')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _generateCodes(Map<String, dynamic> item, {int defaultCount = 1}) async {
+    final prefixController = TextEditingController(
+      text: (item['code'] ?? '').toString().replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase().substring(0, ((item['code'] ?? '').toString().replaceAll(RegExp(r'[^A-Za-z0-9]'), '').length).clamp(0, 6)),
+    );
+    final countController = TextEditingController(text: defaultCount.toString());
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Buat kode voucher unik'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: prefixController, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Prefix (2-10 huruf/angka)')),
+            TextField(controller: countController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Jumlah kode (maks. 200)')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Buat')),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+      final template = Map<String, dynamic>.from(item)
+        ..remove('code')
+        ..remove('claimedCount')
+        ..remove('usedCount')
+        ..remove('redeemedCount')
+        ..remove('cashbackIssued')
+        ..remove('discountIssued')
+        ..remove('isActive')
+        ..['status'] = 'DRAFT';
+      setState(() => _saving = true);
+      final response = await _functions.httpsCallable('adminGenerateVoucherCodes').call({
+        'prefix': prefixController.text.trim().toUpperCase(),
+        'count': _intValue(countController.text),
+        'template': template,
+      });
+      final result = Map<String, dynamic>.from(response.data as Map);
+      final codes = (result['codes'] as List).map((code) => code.toString()).join('\n');
+      await Clipboard.setData(ClipboardData(text: codes));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${result['count']} kode unik dibuat dan disalin ke clipboard.')),
+      );
+      await _load();
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Gagal membuat kode voucher.')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+      prefixController.dispose();
+      countController.dispose();
+    }
+  }
+
+  Future<void> _exportCodes() async {
+    final csv = [
+      'code,title,status,claimedCount,usedCount',
+      ..._items.map((item) => [
+        item['code'], item['title'], item['status'],
+        item['claimedCount'] ?? 0, item['usedCount'] ?? 0,
+      ].map((value) => '"${value.toString().replaceAll('"', '""')}"').join(',')),
+    ].join('\n');
+    await Clipboard.setData(ClipboardData(text: csv));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Data voucher CSV disalin. Tempel ke Excel atau Sheets untuk disimpan.')),
+    );
+  }
+
   Widget _metric(String label, dynamic value) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
@@ -273,7 +360,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                 Text('Kelola benefit, syarat, kuota, dan segmen pelanggan.'),
               ])),
               IconButton(onPressed: _loading || _saving ? null : _load, icon: const Icon(Icons.refresh)),
-              FilledButton.icon(onPressed: _saving ? null : () => _editVoucher(), icon: const Icon(Icons.add), label: const Text('Buat voucher')),
+              TextButton.icon(onPressed: _saving || _items.isEmpty ? null : _exportCodes, icon: const Icon(Icons.file_download_outlined), label: const Text('Ekspor CSV')),\n              FilledButton.icon(onPressed: _saving ? null : () => _editVoucher(null), icon: const Icon(Icons.add), label: const Text('Buat voucher')),
             ]),
             const SizedBox(height: 16),
             Wrap(spacing: 10, runSpacing: 10, children: [
@@ -300,7 +387,12 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                     title: Text('${item['title'] ?? item['code']}'),
                     subtitle: Text('${item['code']} • ${_formatBenefit(item)}\nStatus: $status • Klaim: ${item['claimedCount'] ?? 0}/${item['totalQuota'] ?? 0} • Terpakai: ${item['usedCount'] ?? 0}'),
                     isThreeLine: true,
-                    trailing: IconButton(icon: const Icon(Icons.edit_outlined), onPressed: _saving ? null : () => _editVoucher(item)),
+                    trailing: Wrap(spacing: 0, children: [
+                      IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: _saving ? null : () => _editVoucher(item)),
+                      IconButton(tooltip: 'Gandakan / buat kode unik', icon: const Icon(Icons.copy_all_outlined), onPressed: _saving ? null : () => _generateCodes(item)),
+                      IconButton(tooltip: 'Buat 20 kode', icon: const Icon(Icons.qr_code_2_outlined), onPressed: _saving ? null : () => _generateCodes(item, defaultCount: 20)),
+                      IconButton(tooltip: status == 'ACTIVE' ? 'Jeda' : 'Aktifkan', icon: Icon(status == 'ACTIVE' ? Icons.pause_circle_outline : Icons.play_circle_outline), onPressed: _saving ? null : () => _setVoucherStatus(item, status == 'ACTIVE' ? 'PAUSED' : 'ACTIVE')),
+                    ]),
                   ),
                 );
               },
