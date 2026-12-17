@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import '../../config/warna.dart';
+import '../profil/keluhan_saya_screen.dart';
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium
 class CustomBounce extends StatefulWidget {
@@ -68,7 +69,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
@@ -105,8 +106,9 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
               unselectedLabelColor: Colors.grey.shade500,
               labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               tabs: const [
-                Tab(text: "Aktivitas Transaksi"),
+                Tab(text: "Aktivitas"),
                 Tab(text: "Promo & Info"),
+                Tab(text: "Keluhan"),
               ],
             ),
           ),
@@ -121,6 +123,9 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
 
           // TAB 2: PROMO & INFO (Membaca koleksi 'notifikasi' jenis info/promo dari Firestore)
           _buildStreamNotifikasi(kategori: 'promo'),
+
+          // TAB 3: Balasan dan pembaruan tiket bantuan.
+          _buildStreamNotifikasi(kategori: 'keluhan'),
         ],
       ),
     );
@@ -147,7 +152,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
                 Icon(Icons.notifications_off_outlined, size: 64, color: Colors.grey.shade400),
                 const SizedBox(height: 16),
                 Text(
-                  kategori == 'transaksi' ? "Belum ada riwayat aktivitas transaksi" : "Belum ada promo atau info terbaru",
+                  kategori == 'transaksi' ? "Belum ada riwayat aktivitas transaksi" : kategori == 'keluhan' ? "Belum ada pembaruan keluhan" : "Belum ada promo atau info terbaru",
                   style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
                   textAlign: TextAlign.center,
                 ),
@@ -194,7 +199,11 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
               title: title,
               subtitle: subtitle,
               time: time,
-              onTap: () {},
+              onTap: () {
+                if (kategori == 'keluhan') {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const KeluhanSayaScreen()));
+                }
+              },
             );
           },
         );
