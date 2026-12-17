@@ -90,13 +90,14 @@ exports.adminUpsertVoucher = onCall({region: REGION, timeoutSeconds: 30}, async 
     if (voucher.totalQuota < claimedCount) {
       throw new HttpsError("failed-precondition", "Kuota tidak boleh lebih kecil dari voucher yang sudah diklaim.");
     }
+    const effectiveStatus = claimedCount >= voucher.totalQuota ? "EXHAUSTED" : status;
     const now = admin.firestore.FieldValue.serverTimestamp();
     tx.set(ref, {
       ...voucher,
       title,
       description: cleanText(input.description, 500),
-      status,
-      isActive: status === "ACTIVE",
+      status: effectiveStatus,
+      isActive: effectiveStatus === "ACTIVE",
       claimedCount,
       usedCount: Number.isSafeInteger(previous.usedCount) ? previous.usedCount : 0,
       redeemedCount: Number.isSafeInteger(previous.redeemedCount) ? previous.redeemedCount : 0,
@@ -282,7 +283,13 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
     const claimRef = db.collection("voucher_claims")
       .doc(claimDocumentId(code, uid, claims.length));
     const now = admin.firestore.FieldValue.serverTimestamp();
-    tx.update(voucherRef, {claimedCount: claimedCount + 1, updatedAt: now});
+    const nextClaimedCount = claimedCount + 1;
+    tx.update(voucherRef, {
+      claimedCount: nextClaimedCount,
+      status: nextClaimedCount >= totalQuota ? "EXHAUSTED" : "ACTIVE",
+      isActive: nextClaimedCount < totalQuota,
+      updatedAt: now,
+    });
     tx.create(claimRef, {
       claimId: claimRef.id, voucherCode: code, uid, status: "CLAIMED",
       claimedAt: now, updatedAt: now,
@@ -344,5 +351,17 @@ exports.refreshVoucherLifecycle = onSchedule(
       }
     }
     if (writes) await batch.commit();
+    const cutoffDay = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date(now - 35 * 24 * 60 * 60 * 1000));
+    for (const collectionName of ["voucher_claim_limits", "voucher_device_claim_limits"]) {
+      const expired = await db.collection(collectionName)
+        .where("dayKey", "<", cutoffDay).limit(400).get();
+      if (!expired.empty) {
+        const cleanup = db.batch();
+        expired.docs.forEach((doc) => cleanup.delete(doc.ref));
+        await cleanup.commit();
+      }
+    }
   },
 );
