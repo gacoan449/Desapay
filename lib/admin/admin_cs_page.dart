@@ -333,7 +333,14 @@ class _AdminCsPageState extends State<AdminCsPage> {
           ]))),
         if (d['attachmentUrls'] is List)
           for (final url in (d['attachmentUrls'] as List).whereType<String>())
-            SelectableText('Lampiran: $url'),
+            Card(child: Padding(padding: const EdgeInsets.all(8), child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Image.network(url, height: 180, width: double.infinity, fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Text('Lampiran tidak dapat ditampilkan.')),
+                SelectableText(url),
+              ],
+            ))),
         const SizedBox(height: 12),
         const Text('Riwayat percakapan', style: TextStyle(fontWeight: FontWeight.bold)),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
