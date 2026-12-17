@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../config/warna.dart';
 import '../../services/pin_service.dart';
+import '../../services/firestore_service.dart';
 
 class CustomBounce extends StatefulWidget {
   final Widget child;
@@ -238,6 +239,7 @@ class _PulsaScreenState extends State<PulsaScreen> {
     });
 
     try {
+      final memberLevel = await FirestoreService.ambilLevelMember();
       final snapshot = await _db
           .collection('products')
           .where('active', isEqualTo: true)
@@ -263,6 +265,7 @@ class _PulsaScreenState extends State<PulsaScreen> {
         }
 
         data['sku'] ??= doc.id;
+        FirestoreService.terapkanHargaMember(data, memberLevel);
 
         final num serverPrice = _toNum(data['sellingPrice'] ?? data['selling_price']);
         if (serverPrice > 0) {
