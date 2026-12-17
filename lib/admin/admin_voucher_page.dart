@@ -54,7 +54,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     final value = TextEditingController(text: (existing?['value'] ?? 1000).toString());
     final maxDiscount = TextEditingController(text: (existing?['maxDiscount'] ?? 5000).toString());
     final cashbackCap = TextEditingController(text: (existing?['cashbackCap'] ?? existing?['value'] ?? 1000).toString());
-    final minSubtotal = TextEditingController(text: (existing?['minSubtotal'] ?? 0).toString());\n    final budget = TextEditingController(text: (existing?['budget'] ?? 0).toString());
+    final minSubtotal = TextEditingController(text: (existing?['minSubtotal'] ?? 0).toString());
+    final budget = TextEditingController(text: (existing?['budget'] ?? 0).toString());
     final totalQuota = TextEditingController(text: (existing?['totalQuota'] ?? 100).toString());
     final perUserQuota = TextEditingController(text: (existing?['perUserQuota'] ?? 1).toString());
     final skus = TextEditingController(text: ((existing?['skus'] as List?) ?? []).join(','));
@@ -105,7 +106,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                     TextField(controller: value, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nilai (Rp atau persen; 0 untuk gratis admin)')),
                     TextField(controller: maxDiscount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Maksimum potongan persen')),
                     TextField(controller: cashbackCap, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Batas cashback')),
-                    TextField(controller: minSubtotal, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minimum transaksi')),\n                    TextField(controller: budget, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Anggaran promo (Rp)')),
+                    TextField(controller: minSubtotal, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minimum transaksi')),
+                    TextField(controller: budget, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Anggaran promo (Rp)')),
                     Row(children: [
                       Expanded(child: TextField(controller: totalQuota, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Kuota total'))),
                       const SizedBox(width: 12),
