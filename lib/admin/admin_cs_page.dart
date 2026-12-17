@@ -97,6 +97,23 @@ class _AdminCsPageState extends State<AdminCsPage> {
     }
   }
 
+  Future<void> _checkProviderStatus() async {
+    if (_selectedId == null) return;
+    setState(() => _busy = true);
+    try {
+      final result = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('adminCsRecheckDigiflazzStatus').call({'ticketId': _selectedId});
+      final data = result.data is Map ? Map<String, dynamic>.from(result.data as Map) : <String, dynamic>{};
+      _snack('Digiflazz: ${data['status'] ?? 'Tidak diketahui'} • ${data['message'] ?? ''}');
+    } on FirebaseFunctionsException catch (error) {
+      _snack(error.message ?? 'Cek status belum dapat dilakukan.');
+    } catch (_) {
+      _snack('Cek status Digiflazz gagal. Coba lagi setelah satu menit.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _requestRefund() async {
     final reason = TextEditingController();
     final approved = await showDialog<bool>(
@@ -296,12 +313,23 @@ class _AdminCsPageState extends State<AdminCsPage> {
         if (d['transactionId'] is String && (d['transactionId'] as String).isNotEmpty) ...[
           SelectableText('Transaksi terkait: ${d['transactionId']}'),
           OutlinedButton.icon(
+            onPressed: _busy ? null : _checkProviderStatus,
+            icon: const Icon(Icons.sync),
+            label: const Text('Cek Ulang Status Digiflazz'),
+          ),
+          OutlinedButton.icon(
             onPressed: _busy ? null : _requestRefund,
             icon: const Icon(Icons.assignment_return_outlined),
             label: Text(d['refundRequest'] is Map && (d['refundRequest'] as Map)['status'] == 'REQUESTED'
                 ? 'Refund sudah diajukan' : 'Ajukan Refund untuk Ditinjau'),
           ),
         ],
+        if (d['lastProviderCheck'] is Map)
+          Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Hasil cek terakhir Digiflazz', style: TextStyle(fontWeight: FontWeight.bold)),
+            Text('Status: ${(d['lastProviderCheck'] as Map)['status'] ?? '-'}'),
+            Text('Pesan: ${(d['lastProviderCheck'] as Map)['message'] ?? '-'}'),
+          ]))),
         if (d['attachmentUrls'] is List)
           for (final url in (d['attachmentUrls'] as List).whereType<String>())
             SelectableText('Lampiran: $url'),
