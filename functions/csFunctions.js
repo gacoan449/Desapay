@@ -191,6 +191,7 @@ exports.adminCsGetComplaintContext = onCall(
       const transaction = transactionSnap && transactionSnap.exists
         ? transactionSnap.data() || {}
         : null;
+      const safeTransaction = transaction && transaction.uid === uid ? transaction : null;
       return {
         user: {
           uid,
@@ -201,14 +202,14 @@ exports.adminCsGetComplaintContext = onCall(
           kycStatus: String(user.kycStatus || ""),
           accountStatus: String(user.status || ""),
         },
-        transaction: transaction ? {
+        transaction: safeTransaction ? {
           id: transactionId,
-          productName: String(transaction.productName || transaction.sku || ""),
-          category: String(transaction.category || ""),
-          status: String(transaction.status || ""),
-          amount: Number.isSafeInteger(transaction.amount) ? transaction.amount : null,
-          createdAt: transaction.createdAt && transaction.createdAt.toMillis
-            ? transaction.createdAt.toMillis() : null,
+          productName: String(safeTransaction.productName || safeTransaction.sku || ""),
+          category: String(safeTransaction.category || ""),
+          status: String(safeTransaction.status || ""),
+          amount: Number.isSafeInteger(safeTransaction.amount) ? safeTransaction.amount : null,
+          createdAt: safeTransaction.createdAt && safeTransaction.createdAt.toMillis
+            ? safeTransaction.createdAt.toMillis() : null,
         } : null,
       };
     },
@@ -228,8 +229,8 @@ exports.adminCsRequestRefund = onCall(
         const data = ticket.data() || {};
         const transactionId = cleanText(data.transactionId, 150, true);
         const transaction = await tx.get(db.collection("transactions").doc(transactionId));
-        if (!transaction.exists) {
-          throw new HttpsError("not-found", "Transaksi terkait tidak ditemukan.");
+        if (!transaction.exists || (transaction.data() || {}).uid !== data.uid) {
+          throw new HttpsError("not-found", "Transaksi terkait tidak ditemukan untuk pengguna ini.");
         }
         if (data.refundRequest && data.refundRequest.status === "REQUESTED") {
           throw new HttpsError("already-exists", "Permintaan refund sudah diajukan.");
