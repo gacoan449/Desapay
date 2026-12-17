@@ -155,7 +155,7 @@ async function computeMemberPriceMap(product, sku, override = null) {
     }
     return prices;
   }
-  const legacyPrice = safeInteger(product.sellingPrice ?? product.selling_price ??
+  const legacyPrice = safeInteger(product.legacySellingPrice ?? product.sellingPrice ?? product.selling_price ??
     product.hargaJual ?? product.harga_jual);
   const legacyMargin = safeInteger(product.margin) ?? 0;
   const price = legacyPrice !== null && legacyPrice > 0 ? legacyPrice : cost + legacyMargin;
@@ -191,6 +191,7 @@ async function syncProducts(source = "manual") {
         isTest: old.isTest === true,
         // Provider sync refreshes modal but preserves the configured margin amount/rules.
         margin: preservedMargin,
+        legacySellingPrice: safeInteger(old.legacySellingPrice) ?? (oldSellingPrice ?? baselinePrice),
         sellingPrice: baselinePrice,
         selling_price: baselinePrice,
         priceLabel: old.priceLabel || "",
@@ -394,7 +395,7 @@ async function computeProductPrice(product, sku, memberLevel = "Silver", overrid
     const price = calculatePrice(cost, resolved.rule, memberLevel);
     return price === null ? null : {price, cost, margin: price - cost, rule: resolved};
   }
-  const legacyPrice = safeInteger(product.sellingPrice ?? product.selling_price ??
+  const legacyPrice = safeInteger(product.legacySellingPrice ?? product.sellingPrice ?? product.selling_price ??
     product.hargaJual ?? product.harga_jual);
   const margin = safeInteger(product.margin) ?? 0;
   const price = legacyPrice !== null && legacyPrice > 0 ? legacyPrice : cost + margin;
@@ -424,6 +425,8 @@ exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (r
     const resolved = await resolveRule(product, snap.id);
     if (changed) {
       const patch = {
+        legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
+        legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
         sellingPrice: memberPrices.Silver,
         selling_price: memberPrices.Silver,
         memberPrices,
