@@ -8,7 +8,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 function json(data: unknown, init: ResponseInit = {}): Response {
-  return json(data, { ...init, headers: { ...corsHeaders, ...(init.headers || {}) } });
+  return Response.json(data, { ...init, headers: { ...corsHeaders, ...(init.headers || {}) } });
 }
 
 function claimsFromRequest(request: Request): Record<string, unknown> | null {
