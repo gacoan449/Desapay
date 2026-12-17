@@ -268,6 +268,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
               _metric('Klaim', _report['claimed']),
               _metric('Terpakai', _report['redeemed']),
               _metric('Cashback (Rp)', _report['cashbackIssued']),
+              _metric('Diskon (Rp)', _report['discountIssued']),
+              _metric('Total biaya promo (Rp)', _report['totalPromoCost']),
             ]),
             const SizedBox(height: 16),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),

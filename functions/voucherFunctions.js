@@ -128,8 +128,10 @@ exports.adminGetVoucherReport = onCall({region: REGION, timeoutSeconds: 30}, asy
     sum.claimed += Number.isSafeInteger(data.claimedCount) ? data.claimedCount : 0;
     sum.redeemed += Number.isSafeInteger(data.redeemedCount) ? data.redeemedCount : 0;
     sum.cashbackIssued += Number.isSafeInteger(data.cashbackIssued) ? data.cashbackIssued : 0;
+    sum.discountIssued += Number.isSafeInteger(data.discountIssued) ? data.discountIssued : 0;
     return sum;
-  }, {vouchers: 0, claimed: 0, redeemed: 0, cashbackIssued: 0});
+  }, {vouchers: 0, claimed: 0, redeemed: 0, cashbackIssued: 0, discountIssued: 0});
+  report.totalPromoCost = report.cashbackIssued + report.discountIssued;
   return report;
 });
 
@@ -146,7 +148,7 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
   const userRef = db.collection("users").doc(uid);
   const userClaimsQuery = db.collection("voucher_claims")
     .where("uid", "==", uid).where("voucherCode", "==", code);
-  const dayKey = new Date().toISOString().slice(0, 10);
+  const dayKey = new Intl.DateTimeFormat("en-CA", {timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit"}).format(new Date());
   const limitId = crypto.createHash("sha256").update(uid + "\\n" + dayKey, "utf8").digest("hex");
   const limitRef = db.collection("voucher_claim_limits").doc(limitId);
   return db.runTransaction(async (tx) => {

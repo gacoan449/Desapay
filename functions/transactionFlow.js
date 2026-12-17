@@ -525,10 +525,13 @@ async function settleVoucherSuccess(tx, current, requestId, now) {
     redeemedAt: now,
     updatedAt: now,
   });
+  const discountIssued = (integer(current.voucherDiscount) ?? 0) +
+    (integer(current.voucherAdminFeeDiscount) ?? 0);
   tx.update(voucherRef, {
     usedCount: (integer(voucher.usedCount) ?? 0) + 1,
     redeemedCount: (integer(voucher.redeemedCount) ?? 0) + 1,
     cashbackIssued: (integer(voucher.cashbackIssued) ?? 0) + cashback,
+    discountIssued: (integer(voucher.discountIssued) ?? 0) + discountIssued,
     updatedAt: now,
   });
   if (userRef) {
