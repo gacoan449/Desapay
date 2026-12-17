@@ -6,14 +6,14 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-class BantuanCsScreen extends StatefulWidget {
-  const BantuanCsScreen({super.key});
+class BuatKeluhanScreen extends StatefulWidget {
+  const BuatKeluhanScreen({super.key});
 
   @override
-  State<BantuanCsScreen> createState() => _BantuanCsScreenState();
+  State<BuatKeluhanScreen> createState() => _BantuanCsScreenState();
 }
 
-class _BantuanCsScreenState extends State<BantuanCsScreen> {
+class _BantuanCsScreenState extends State<BuatKeluhanScreen> {
   final _message = TextEditingController();
   final _picker = ImagePicker();
   String _category = 'transaksi_gagal';
@@ -128,14 +128,14 @@ class _BantuanCsScreenState extends State<BantuanCsScreen> {
                 .where('uid', isEqualTo: user.uid).limit(20).snapshots(),
             builder: (context, snapshot) {
               final docs = snapshot.data?.docs ?? [];
-              return DropdownButtonFormField<String>(
+              return DropdownButtonFormField<String?>(
                 value: _transactionId,
                 decoration: const InputDecoration(
                   labelText: 'Transaksi terkait (opsional)',
                   border: OutlineInputBorder(),
                 ),
                 items: [
-                  const DropdownMenuItem<String>(value: null, child: Text('Tidak terkait transaksi')),
+                  const DropdownMenuItem<String?>(value: null, child: Text('Tidak terkait transaksi')),
                   ...docs.map((d) => DropdownMenuItem(
                     value: d.id,
                     child: Text('${d.data()['productName'] ?? d.data()['sku'] ?? d.id}',
