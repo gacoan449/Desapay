@@ -557,10 +557,6 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
         ]);
       }
       final bytes = excel.encode();
-      if (bytes == null) throw StateError('Gagal membuat file Excel.');
-      await FilePicker.saveFile(
-        fileName: 'desapay-produk.xlsx',
-        type: FileType.custom,
         allowedExtensions: ['xlsx'],
         bytes: Uint8List.fromList(bytes),
       );
