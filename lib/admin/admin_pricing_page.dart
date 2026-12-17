@@ -450,7 +450,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
         xls.TextCellValue('SKU'), xls.TextCellValue('Nama'), xls.TextCellValue('Kategori'),
         xls.TextCellValue('Brand'), xls.TextCellValue('Modal'), xls.TextCellValue('Status'),
         xls.TextCellValue('Label'), xls.TextCellValue('Urutan'), xls.TextCellValue('Harga Coret'),
-        xls.TextCellValue('Harga Jual (read-only)'),
+        xls.TextCellValue('Harga Jual (read-only)'), xls.TextCellValue('Margin Nominal'),
       ]);
       for (final item in allItems) {
         sheet.appendRow([
@@ -464,6 +464,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
           xls.IntCellValue((item['displayOrder'] as num?)?.toInt() ?? 0),
           xls.IntCellValue((item['promoPrice'] as num?)?.toInt() ?? 0),
           xls.IntCellValue((item['sellingPrice'] as num?)?.toInt() ?? 0),
+          xls.IntCellValue((item['margin'] as num?)?.toInt() ?? 0),
         ]);
       }
       final bytes = excel.encode();
@@ -508,26 +509,54 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
           'label': valueAt(6),
           'displayOrder': int.tryParse(valueAt(7)) ?? 0,
           'promoPrice': valueAt(8).isEmpty || valueAt(8) == '0' ? null : int.tryParse(valueAt(8)),
+          'margin': valueAt(10).isEmpty ? null : int.tryParse(valueAt(10)),
         });
       }
       if (changes.isEmpty || changes.length > 150) {
         setState(() => _error = 'Excel harus berisi 1–150 baris produk dengan SKU pada kolom pertama.');
         return;
       }
+      final preview = await _call('adminPreviewProductImport', {'items': changes});
+      final previewRows = preview is Map && preview['items'] is List
+          ? (preview['items'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : <Map<String, dynamic>>[];
       final confirm = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Konfirmasi impor Excel'),
-          content: Text('${changes.length} baris akan memperbarui label, urutan, dan harga coret. Modal dan harga transaksi tidak dapat diubah dari Excel.'),
+          title: Text('Pratinjau impor Excel (${previewRows.length} SKU)'),
+          content: SizedBox(
+            width: 620,
+            height: 420,
+            child: Column(
+              children: [
+                const Text('Margin yang diisi akan menjadi aturan margin khusus SKU. Kosongkan kolom margin bila tidak ingin mengubah harga.'),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: previewRows.length,
+                    itemBuilder: (context, index) {
+                      final row = previewRows[index];
+                      final warning = (row['warning'] ?? '').toString();
+                      return ListTile(
+                        dense: true,
+                        title: Text(row['sku'].toString()),
+                        subtitle: Text('${_money(row['oldPrice'])} → ${_money(row['newPrice'])}${warning.isEmpty ? '' : '\\n⚠ $warning'}'),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Impor')),
+            FilledButton(onPressed: previewRows.isEmpty ? null : () => Navigator.pop(context, true), child: const Text('Konfirmasi impor')),
           ],
         ),
       );
       if (confirm != true) return;
       setState(() { _busy = true; _error = null; });
-      final result = await _call('adminImportProductDisplay', {'items': changes});
+      final result = await _call('adminApplyProductImport', {'items': changes, 'confirmed': true});
       if (mounted) setState(() => _message = '${result is Map ? result['imported'] ?? 0 : 0} baris Excel berhasil diimpor secara atomik.');
       await _load(reset: true);
     } catch (error) {
