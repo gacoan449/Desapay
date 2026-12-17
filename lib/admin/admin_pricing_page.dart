@@ -104,10 +104,6 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
   }
 
   Future<void> _editMargin() async {
-    if (_selected.isEmpty && _categoryFilter.text.trim().isEmpty && _brandFilter.text.trim().isEmpty) {
-      setState(() => _error = 'Pilih SKU atau isi filter kategori/brand untuk membuat pratinjau.');
-      return;
-    }
     final scopeController = TextEditingController(text: 'category');
     final keyController = TextEditingController(text: _categoryFilter.text.trim());
     final valueController = TextEditingController(text: '1000');
@@ -241,7 +237,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       setState(() { _busy = true; _error = null; });
       final preview = await _call('adminPreviewPricing', {
         'scope': scope, 'key': key, 'rule': rule,
-        'skus': (scope == 'category' || scope == 'brand') ? <String>[] : _selected.toList(),
+        'skus': <String>[],
         'minimumMargin': minimumMargin,
       });
       if (!mounted) return;
