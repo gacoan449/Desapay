@@ -218,6 +218,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
           'skus': csv(skus.text),
           'categories': csv(categories.text),
           'memberLevels': csv(levels.text),
+          'brands': csv(brands.text),
+          'kycRequirement': kycRequirement.value,
           'daysOfWeek': csvInts(days.text),
           if (startMinute.text.trim().isNotEmpty) 'startMinute': _intValue(startMinute.text),
           if (endMinute.text.trim().isNotEmpty) 'endMinute': _intValue(endMinute.text),
