@@ -149,6 +149,7 @@ function calculateVoucherBenefit(voucherInput, {subtotal, adminFee = 0}) {
   const fee = safeInteger(adminFee);
   if (base === null || base < 0 || fee === null || fee < 0) throw new Error("INVALID_CALCULATION_INPUT");
   if (voucher.discountType === "FREE_ADMIN_FEE") {
+    if (fee < 1) throw new Error("NO_ADMIN_FEE_TO_WAIVE");
     return {discount: 0, cashback: 0, adminFeeDiscount: fee, payable: base, totalBenefit: fee};
   }
   if (voucher.discountType === "CASHBACK") {

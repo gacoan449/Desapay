@@ -22,6 +22,8 @@ test("rejects malformed voucher definitions and unsafe quota/value", () => {
   assert.throws(() => validateVoucher({...active, daysOfWeek: [7]}), /INVALID_DAYS_OF_WEEK/);
   assert.throws(() => validateVoucher({...active, startMinute: 900, endMinute: 800}), /INVALID_TIME_WINDOW/);
   assert.throws(() => validateVoucher({...active, adminOnlyBypass: true}), /INVALID_VOUCHER_FIELD/);
+  assert.throws(() => validateVoucher({...active, usedCount: 1}), /INVALID_VOUCHER_FIELD/);
+  assert.equal(validateVoucher({...active, usedCount: 1}, {allowStoredFields: true}).usedCount, 1);
 });
 
 test("calculates percentage discount with integer rupiah rounding and cap", () => {
@@ -35,6 +37,7 @@ test("supports nominal discount, cashback, and free admin fee", () => {
   assert.equal(calculateVoucherBenefit({...active, discountType: "AMOUNT", value: 20000}, {subtotal: 10000}).payable, 0);
   assert.equal(calculateVoucherBenefit({...active, discountType: "CASHBACK", value: 2000}, {subtotal: 10000}).cashback, 2000);
   assert.equal(calculateVoucherBenefit({...active, discountType: "FREE_ADMIN_FEE"}, {subtotal: 10000, adminFee: 1500}).adminFeeDiscount, 1500);
+  assert.throws(() => calculateVoucherBenefit({...active, discountType: "FREE_ADMIN_FEE"}, {subtotal: 10000}), /NO_ADMIN_FEE_TO_WAIVE/);
 });
 
 test("checks active window, quota, minimum subtotal, SKU, member, KYC, and new-user conditions", () => {

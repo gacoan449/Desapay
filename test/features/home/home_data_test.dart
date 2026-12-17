@@ -178,6 +178,8 @@ void main() {
     });
     expect(registry.supportedTypes, contains('saldo_card'));
     expect(registry.supportedTypes, contains('banner_carousel'));
+    expect(registry.supportedTypes, contains('flash_promo'));
+    expect(registry.supportedTypes, contains('voucher_strip'));
     expect(registry.supportedTypes, isNot(contains('unknown')));
   });
 }
