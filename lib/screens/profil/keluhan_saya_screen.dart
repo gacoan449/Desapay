@@ -251,6 +251,12 @@ class KeluhanDetailScreen extends StatelessWidget {
         ListTile(title: const Text('Keluhan'), subtitle: Text((data['pesan'] ?? '').toString())),
         if (data['transactionId'] is String)
           ListTile(title: const Text('ID Transaksi'), subtitle: Text(data['transactionId'].toString())),
+        if (data['attachmentUrls'] is List)
+          for (final url in (data['attachmentUrls'] as List).whereType<String>())
+            Padding(padding: const EdgeInsets.only(bottom: 12), child: Image.network(
+              url, height: 180, width: double.infinity, fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const Text('Lampiran tidak dapat ditampilkan.'),
+            )),
         const Divider(),
         const Text('Percakapan', style: TextStyle(fontWeight: FontWeight.bold)),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
