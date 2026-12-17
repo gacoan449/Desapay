@@ -1,0 +1,601 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const admin = require("firebase-admin");
+const {defineSecret} = require("firebase-functions/params");
+const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {onSchedule} = require("firebase-functions/v2/scheduler");
+const logger = require("firebase-functions/logger");
+
+const db = admin.firestore();
+const REGION = "asia-southeast2";
+const DIGIFLAZZ_USERNAME = defineSecret("DIGIFLAZZ_USERNAME");
+const DIGIFLAZZ_API_KEY = defineSecret("DIGIFLAZZ_API_KEY");
+const MAX_BULK_SKUS = 300;
+const MAX_PAGE_SIZE = 50;
+
+function safeInteger(value) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+function cleanText(value, max = 160) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function hashKey(value) {
+  return crypto.createHash("sha256").update(String(value).toLowerCase()).digest("hex");
+}
+
+function ruleDocId(scope, key = "") {
+  return scope === "global" ? "global" : `${scope}_${hashKey(key)}`;
+}
+
+function normalizeRule(input) {
+  const mode = input && input.mode;
+  const value = safeInteger(input && input.value);
+  const rounding = safeInteger(input && input.rounding) ?? 0;
+  if (!["fixed", "percent"].includes(mode) || value === null || value < 0 ||
+      (mode === "percent" && value > 10000) ||
+      ![0, 100, 500].includes(rounding)) {
+    throw new HttpsError("invalid-argument", "Aturan margin tidak valid.");
+  }
+  const memberMargins = {};
+  const rawMembers = input.memberMargins && typeof input.memberMargins === "object"
+    ? input.memberMargins : {};
+  for (const level of ["Silver", "Gold", "Platinum", "Diamond"]) {
+    const entry = rawMembers[level];
+    if (entry == null) continue;
+    const memberMode = entry.mode;
+    const memberValue = safeInteger(entry.value);
+    if (!["fixed", "percent"].includes(memberMode) || memberValue === null ||
+        memberValue < 0 || (memberMode === "percent" && memberValue > 10000)) {
+      throw new HttpsError("invalid-argument", `Margin member ${level} tidak valid.`);
+    }
+    memberMargins[level] = {mode: memberMode, value: memberValue};
+  }
+  const startsAtMs = input.startsAtMs == null ? 0 : safeInteger(input.startsAtMs);
+  if (startsAtMs === null || startsAtMs < 0) {
+    throw new HttpsError("invalid-argument", "Tanggal berlaku tidak valid.");
+  }
+  return {mode, value, rounding, memberMargins, startsAtMs};
+}
+
+async function requireFinance(request) {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Admin harus login.");
+  const token = request.auth.token || {};
+  const role = token.adminRole;
+  if (!["finance", "super_admin"].includes(role)) {
+    throw new HttpsError("permission-denied", "Akses hanya untuk Finance atau Super Admin.");
+  }
+  try {
+    const user = await admin.auth().getUser(request.auth.uid);
+    if (!user.customClaims || user.customClaims.adminRole !== role) {
+      throw new Error("CLAIM_MISMATCH");
+    }
+  } catch (_) {
+    throw new HttpsError("permission-denied", "Custom claim admin tidak valid.");
+  }
+  if (role === "super_admin" && (token.firebase || {}).sign_in_second_factor !== "totp") {
+    throw new HttpsError("permission-denied", "Super Admin wajib menggunakan TOTP.");
+  }
+  return {uid: request.auth.uid, role};
+}
+
+function auditWrite(actor, action, resourcePath, before, after, extra = {}) {
+  return db.collection("audit_logs").add({
+    action,
+    actorUid: actor.uid,
+    actorRole: actor.role,
+    resourcePath,
+    before: before == null ? null : before,
+    after: after == null ? null : after,
+    ...extra,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+async function fetchDigiflazzPriceList() {
+  const username = DIGIFLAZZ_USERNAME.value();
+  const apiKey = DIGIFLAZZ_API_KEY.value();
+  if (!username || !apiKey) throw new Error("Credential Digiflazz belum dikonfigurasi.");
+  const sign = crypto.createHash("md5")
+      .update(username + apiKey + "pricelist", "utf8").digest("hex");
+  const response = await fetch("https://api.digiflazz.com/v1/price-list", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({cmd: "prepaid", username, sign}),
+  });
+  const body = await response.text();
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch (_) {
+    throw new Error("Respons price-list Digiflazz bukan JSON.");
+  }
+  if (!response.ok) throw new Error(`Digiflazz HTTP ${response.status}`);
+  const rows = Array.isArray(parsed.data) ? parsed.data :
+    (Array.isArray(parsed.data && parsed.data.data) ? parsed.data.data : null);
+  if (!rows) throw new Error("Struktur price-list Digiflazz tidak dikenal.");
+  return rows;
+}
+
+function mapProviderProduct(row) {
+  const sku = cleanText(row.buyer_sku_code, 120);
+  const cost = safeInteger(row.price);
+  if (!sku || sku.includes("/") || cost === null || cost < 0) return null;
+  return {
+    sku,
+    product_name: cleanText(row.product_name, 200),
+    category: cleanText(row.category, 80),
+    brand: cleanText(row.brand, 100),
+    type: cleanText(row.type, 60),
+    seller_product_status: row.seller_product_status === true,
+    buyer_product_status: row.buyer_product_status === true,
+    providerAvailable: row.seller_product_status === true && row.buyer_product_status === true,
+    desc: cleanText(row.desc, 500),
+    price: cost,
+    cost,
+  };
+}
+
+async function syncProducts(source = "manual") {
+  const rows = await fetchDigiflazzPriceList();
+  const mapped = rows.map(mapProviderProduct).filter(Boolean);
+  if (mapped.length === 0) throw new Error("Price-list kosong atau tidak valid; data lama dipertahankan.");
+  const syncedAt = admin.firestore.FieldValue.serverTimestamp();
+  let created = 0;
+  let updated = 0;
+  for (let offset = 0; offset < mapped.length; offset += 400) {
+    const chunk = mapped.slice(offset, offset + 400);
+    const refs = chunk.map((item) => db.collection("products").doc(item.sku));
+    const snapshots = await db.getAll(...refs);
+    const batch = db.batch();
+    chunk.forEach((item, index) => {
+      const snap = snapshots[index];
+      const old = snap.exists ? snap.data() || {} : {};
+      const next = {
+        ...item,
+        active: snap.exists ? old.active !== false : item.providerAvailable,
+        isTest: old.isTest === true,
+        // Pricing configuration is intentionally not overwritten by provider sync.
+        margin: old.margin,
+        sellingPrice: old.sellingPrice,
+        selling_price: old.selling_price,
+        priceLabel: old.priceLabel || "",
+        displayOrder: safeInteger(old.displayOrder) ?? 0,
+        promoPrice: safeInteger(old.promoPrice),
+        lastPriceSyncAt: syncedAt,
+        priceSyncSource: source,
+        updatedAt: syncedAt,
+      };
+      for (const key of Object.keys(next)) {
+        if (next[key] === undefined) delete next[key];
+      }
+      batch.set(refs[index], next, {merge: true});
+      if (snap.exists) updated++; else created++;
+    });
+    await batch.commit();
+  }
+  return {received: rows.length, valid: mapped.length, created, updated};
+}
+
+exports.adminSyncDigiflazzProducts = onCall({
+  region: REGION,
+  timeoutSeconds: 120,
+  memory: "512MiB",
+  secrets: [DIGIFLAZZ_USERNAME, DIGIFLAZZ_API_KEY],
+}, async (request) => {
+  const actor = await requireFinance(request);
+  try {
+    const result = await syncProducts("manual");
+    await auditWrite(actor, "PRODUCT_PRICE_SYNC", "products", null, result);
+    return {success: true, ...result};
+  } catch (error) {
+    logger.error("Admin Digiflazz product sync failed", error);
+    throw new HttpsError("internal", "Sinkronisasi Digiflazz gagal; data lama tidak dihapus.");
+  }
+});
+
+exports.syncDigiflazzProductsDaily = onSchedule({
+  schedule: "every 24 hours",
+  timeZone: "Asia/Jakarta",
+  region: REGION,
+  timeoutSeconds: 180,
+  memory: "512MiB",
+  secrets: [DIGIFLAZZ_USERNAME, DIGIFLAZZ_API_KEY],
+}, async () => {
+  try {
+    const result = await syncProducts("scheduled");
+    logger.info("Scheduled Digiflazz product sync completed", result);
+  } catch (error) {
+    logger.error("Scheduled Digiflazz product sync failed", error);
+    throw error;
+  }
+});
+
+exports.adminListPricingProducts = onCall({region: REGION, timeoutSeconds: 60}, async (request) => {
+  await requireFinance(request);
+  const data = request.data || {};
+  const pageSize = safeInteger(data.pageSize || 25);
+  if (pageSize === null || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+    throw new HttpsError("invalid-argument", "Ukuran halaman produk tidak valid.");
+  }
+  const filters = {
+    category: cleanText(data.category, 80),
+    brand: cleanText(data.brand, 100),
+    status: cleanText(data.status, 30),
+    skuPrefix: cleanText(data.skuPrefix, 120),
+  };
+  let query = db.collection("products");
+  if (filters.category) query = query.where("category", "==", filters.category);
+  if (filters.brand) query = query.where("brand", "==", filters.brand);
+  if (filters.status === "available") query = query.where("providerAvailable", "==", true);
+  if (filters.status === "unavailable") query = query.where("providerAvailable", "==", false);
+  if (filters.skuPrefix) {
+    query = query.orderBy(admin.firestore.FieldPath.documentId())
+        .startAt(filters.skuPrefix).endAt(filters.skuPrefix + "\uf8ff");
+  } else {
+    query = query.orderBy(admin.firestore.FieldPath.documentId());
+  }
+  const cursor = cleanText(data.cursor, 1500);
+  if (cursor) query = query.startAfter(cursor);
+  const snapshot = await query.limit(pageSize + 1).get();
+  const page = snapshot.docs.slice(0, pageSize);
+  const items = page.map((doc) => {
+    const p = doc.data() || {};
+    const cost = safeInteger(p.cost ?? p.price);
+    return {
+      sku: doc.id,
+      name: cleanText(p.product_name || p.productName || p.name, 200),
+      category: cleanText(p.category, 80),
+      brand: cleanText(p.brand, 100),
+      cost,
+      status: p.providerAvailable === true ? "available" : "unavailable",
+      active: p.active !== false,
+      label: cleanText(p.priceLabel, 30),
+      displayOrder: safeInteger(p.displayOrder) ?? 0,
+      promoPrice: safeInteger(p.promoPrice),
+      sellingPrice: safeInteger(p.sellingPrice ?? p.selling_price),
+    };
+  });
+  return {
+    items,
+    nextCursor: snapshot.docs.length > pageSize && page.length ? page[page.length - 1].id : null,
+  };
+});
+
+async function getActiveRule(scope, key) {
+  const ref = db.collection("pricing_rules").doc(ruleDocId(scope, key));
+  const snap = await ref.get();
+  if (!snap.exists) return null;
+  const rule = snap.data() || {};
+  const startsAtMs = safeInteger(rule.startsAtMs) ?? 0;
+  if (startsAtMs > Date.now()) return null;
+  return {...rule, _id: snap.id, _ref: ref};
+}
+
+async function resolveRule(product, sku, override = null) {
+  const category = cleanText(product.category, 80);
+  const brand = cleanText(product.brand, 100);
+  const candidates = [
+    ["sku", sku],
+    ["brand", brand],
+    ["category", category],
+    ["global", ""],
+  ];
+  if (override) {
+    const index = candidates.findIndex(([scope, key]) => scope === override.scope &&
+      (scope === "global" || key.toLowerCase() === override.key.toLowerCase()));
+    if (index >= 0) return {rule: override.rule, scope: override.scope, key: override.key};
+  }
+  for (const [scope, key] of candidates) {
+    if (scope !== "global" && !key) continue;
+    const rule = await getActiveRule(scope, key);
+    if (rule) return {rule, scope, key};
+  }
+  return null;
+}
+
+function calculatePrice(cost, rule, memberLevel = "Silver") {
+  if (!rule) return null;
+  const memberRule = rule.memberMargins && rule.memberMargins[memberLevel];
+  const selected = memberRule || rule;
+  const margin = selected.mode === "percent"
+    ? Math.ceil(cost * selected.value / 100)
+    : selected.value;
+  const rounding = safeInteger(rule.rounding) ?? 0;
+  let price = cost + margin;
+  if (rounding > 0) price = Math.ceil(price / rounding) * rounding;
+  if (!Number.isSafeInteger(price) || price <= cost || price > 1000000000) return null;
+  return price;
+}
+
+async function computeProductPrice(product, sku, memberLevel = "Silver", override = null) {
+  const cost = safeInteger(product.cost ?? product.price);
+  if (cost === null || cost < 0) return null;
+  const resolved = await resolveRule(product, sku, override);
+  if (resolved) {
+    const price = calculatePrice(cost, resolved.rule, memberLevel);
+    return price === null ? null : {price, cost, margin: price - cost, rule: resolved};
+  }
+  const legacyPrice = safeInteger(product.sellingPrice ?? product.selling_price ??
+    product.hargaJual ?? product.harga_jual);
+  const margin = safeInteger(product.margin) ?? 0;
+  const price = legacyPrice !== null && legacyPrice > 0 ? legacyPrice : cost + margin;
+  if (!Number.isSafeInteger(price) || price <= 0) return null;
+  return {price, cost, margin: price - cost, rule: null};
+}
+
+exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async (request) => {
+  await requireFinance(request);
+  const data = request.data || {};
+  const scope = cleanText(data.scope, 20);
+  const key = cleanText(data.key, 120);
+  if (!["global", "category", "brand", "sku"].includes(scope) ||
+      (scope !== "global" && !key) || key.includes("/")) {
+    throw new HttpsError("invalid-argument", "Cakupan aturan harga tidak valid.");
+  }
+  const rule = normalizeRule(data.rule || {});
+  const skus = Array.isArray(data.skus)
+    ? [...new Set(data.skus.map((v) => cleanText(v, 120)).filter((v) => v && !v.includes("/")))]
+    : [];
+  let docs = [];
+  if (skus.length) {
+    if (skus.length > MAX_BULK_SKUS) throw new HttpsError("invalid-argument", "Maksimal 300 SKU per pratinjau.");
+    const refs = skus.map((sku) => db.collection("products").doc(sku));
+    const snaps = await db.getAll(...refs);
+    docs = snaps.filter((snap) => snap.exists);
+  } else if (scope === "category") {
+    const snap = await db.collection("products").where("category", "==", key).limit(MAX_BULK_SKUS + 1).get();
+    if (snap.size > MAX_BULK_SKUS) throw new HttpsError("resource-exhausted", "Kategori melebihi 300 SKU; pilih SKU secara bertahap.");
+    docs = snap.docs;
+  } else if (scope === "brand") {
+    const snap = await db.collection("products").where("brand", "==", key).limit(MAX_BULK_SKUS + 1).get();
+    if (snap.size > MAX_BULK_SKUS) throw new HttpsError("resource-exhausted", "Brand melebihi 300 SKU; pilih SKU secara bertahap.");
+    docs = snap.docs;
+  } else if (scope === "sku") {
+    const snap = await db.collection("products").doc(key).get();
+    if (snap.exists) docs = [snap];
+  } else {
+    const snap = await db.collection("products").limit(MAX_BULK_SKUS + 1).get();
+    if (snap.size > MAX_BULK_SKUS) throw new HttpsError("resource-exhausted", "Pilih kategori, brand, atau SKU untuk pratinjau massal.");
+    docs = snap.docs;
+  }
+  const ruleOverride = {scope, key, rule};
+  const items = [];
+  for (const doc of docs) {
+    const product = doc.data() || {};
+    const cost = safeInteger(product.cost ?? product.price);
+    const current = await computeProductPrice(product, doc.id);
+    const next = await computeProductPrice(product, doc.id, "Silver", ruleOverride);
+    if (!next) {
+      items.push({sku: doc.id, name: cleanText(product.product_name, 200), cost, oldPrice: current && current.price, newPrice: null, warning: "Harga baru tidak valid atau tidak aman."});
+      continue;
+    }
+    const minimumMargin = safeInteger(data.minimumMargin) ?? 0;
+    const warning = [];
+    if (next.price <= (cost ?? 0)) warning.push("Harga jual berisiko rugi.");
+    if (next.margin < minimumMargin) warning.push("Margin di bawah batas minimum.");
+    if (product.providerAvailable !== true) warning.push("SKU sedang gangguan dari provider.");
+    items.push({
+      sku: doc.id,
+      name: cleanText(product.product_name || product.productName, 200),
+      cost,
+      oldPrice: current && current.price,
+      newPrice: next.price,
+      margin: next.margin,
+      warning: warning.join(" "),
+    });
+  }
+  const previous = await db.collection("pricing_rules").doc(ruleDocId(scope, key)).get();
+  return {
+    scope,
+    key,
+    count: items.length,
+    items,
+    previousRule: previous.exists ? previous.data() : null,
+    hasWarnings: items.some((item) => !!item.warning),
+  };
+});
+
+exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async (request) => {
+  const actor = await requireFinance(request);
+  const data = request.data || {};
+  const scope = cleanText(data.scope, 20);
+  const key = cleanText(data.key, 120);
+  if (!["global", "category", "brand", "sku"].includes(scope) ||
+      (scope !== "global" && !key) || key.includes("/")) {
+    throw new HttpsError("invalid-argument", "Cakupan aturan harga tidak valid.");
+  }
+  const rule = normalizeRule(data.rule || {});
+  const skus = Array.isArray(data.skus)
+    ? [...new Set(data.skus.map((v) => cleanText(v, 120)).filter((v) => v && !v.includes("/")))]
+    : [];
+  if (!skus.length || skus.length > MAX_BULK_SKUS) {
+    throw new HttpsError("invalid-argument", "Daftar SKU pratinjau wajib dikirim (maksimal 300).");
+  }
+  const ruleRef = db.collection("pricing_rules").doc(ruleDocId(scope, key));
+  const previousSnap = await ruleRef.get();
+  const previousRule = previousSnap.exists ? previousSnap.data() : null;
+  const version = (safeInteger(previousRule && previousRule.version) ?? 0) + 1;
+  const groupId = crypto.randomUUID();
+  const nextRule = {
+    ...rule,
+    scope,
+    key,
+    version,
+    updatedBy: actor.uid,
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  };
+  const refs = skus.map((sku) => db.collection("products").doc(sku));
+  const snaps = await db.getAll(...refs);
+  const batch = db.batch();
+  batch.set(ruleRef, nextRule);
+  const historyRefs = [];
+  for (const snap of snaps) {
+    if (!snap.exists) continue;
+    const product = snap.data() || {};
+    const oldPrice = await computeProductPrice(product, snap.id);
+    const nextPrice = await computeProductPrice(product, snap.id, "Silver", {scope, key, rule: nextRule});
+    const historyRef = db.collection("price_history").doc();
+    historyRefs.push(historyRef.id);
+    batch.set(historyRef, {
+      groupId,
+      sku: snap.id,
+      productName: cleanText(product.product_name || product.productName, 200),
+      scope,
+      ruleId: ruleRef.id,
+      previousRule,
+      nextRuleVersion: version,
+      oldPrice: oldPrice ? oldPrice.price : null,
+      newPrice: nextPrice ? nextPrice.price : null,
+      cost: safeInteger(product.cost ?? product.price),
+      action: "MARGIN_RULE_UPDATED",
+      actorUid: actor.uid,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    if (data.disableLossProducts === true && nextPrice && nextPrice.price <= (safeInteger(product.cost ?? product.price) ?? 0)) {
+      batch.update(snap.ref, {active: false, priceDisabledReason: "BELOW_COST", priceDisabledAt: admin.firestore.FieldValue.serverTimestamp()});
+    }
+  }
+  const auditRef = db.collection("audit_logs").doc();
+  batch.set(auditRef, {
+    action: "PRICING_RULE_UPDATED",
+    actorUid: actor.uid,
+    actorRole: actor.role,
+    resourcePath: ruleRef.path,
+    before: previousRule,
+    after: nextRule,
+    groupId,
+    skuCount: historyRefs.length,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
+  return {success: true, groupId, updated: historyRefs.length, ruleVersion: version};
+});
+
+exports.adminRollbackPricing = onCall({region: REGION, timeoutSeconds: 60}, async (request) => {
+  const actor = await requireFinance(request);
+  const historyId = cleanText(request.data && request.data.historyId, 150);
+  if (!historyId) throw new HttpsError("invalid-argument", "ID riwayat wajib diisi.");
+  const historyRef = db.collection("price_history").doc(historyId);
+  const historySnap = await historyRef.get();
+  if (!historySnap.exists) throw new HttpsError("not-found", "Riwayat harga tidak ditemukan.");
+  const history = historySnap.data() || {};
+  const ruleRef = db.collection("pricing_rules").doc(cleanText(history.ruleId, 150));
+  const currentSnap = await ruleRef.get();
+  const current = currentSnap.exists ? currentSnap.data() || {} : null;
+  if (!current || current.version !== history.nextRuleVersion) {
+    throw new HttpsError("failed-precondition", "Aturan harga sudah berubah lagi; rollback ini tidak aman.");
+  }
+  const batch = db.batch();
+  if (history.previousRule) {
+    batch.set(ruleRef, {...history.previousRule, version: current.version + 1,
+      rolledBackAt: admin.firestore.FieldValue.serverTimestamp(), rolledBackBy: actor.uid});
+  } else {
+    batch.delete(ruleRef);
+  }
+  const rollbackRef = db.collection("price_history").doc();
+  batch.set(rollbackRef, {
+    groupId: history.groupId,
+    sku: history.sku,
+    scope: history.scope,
+    ruleId: history.ruleId,
+    action: "ROLLBACK",
+    reversesHistoryId: historyId,
+    previousRule: current,
+    actorUid: actor.uid,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  batch.set(db.collection("audit_logs").doc(), {
+    action: "PRICING_RULE_ROLLBACK",
+    actorUid: actor.uid,
+    actorRole: actor.role,
+    resourcePath: ruleRef.path,
+    before: current,
+    after: history.previousRule || null,
+    reversesHistoryId: historyId,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
+  return {success: true, rollbackHistoryId: rollbackRef.id};
+});
+
+exports.adminUpdateProductDisplay = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
+  const actor = await requireFinance(request);
+  const data = request.data || {};
+  const sku = cleanText(data.sku, 120);
+  const label = cleanText(data.label, 30);
+  const displayOrder = safeInteger(data.displayOrder);
+  const promoPrice = data.promoPrice == null || data.promoPrice === ""
+    ? null : safeInteger(data.promoPrice);
+  if (!sku || sku.includes("/") || !["", "Terlaris", "Promo", "Baru"].includes(label) ||
+      displayOrder === null || displayOrder < 0 ||
+      (promoPrice !== null && (promoPrice <= 0 || promoPrice > 1000000000))) {
+    throw new HttpsError("invalid-argument", "Pengaturan tampilan produk tidak valid.");
+  }
+  const ref = db.collection("products").doc(sku);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError("not-found", "Produk tidak ditemukan.");
+  const before = snap.data() || {};
+  const after = {priceLabel: label, displayOrder, promoPrice,
+    updatedAt: admin.firestore.FieldValue.serverTimestamp()};
+  await ref.set(after, {merge: true});
+  await db.collection("price_history").add({
+    sku, action: "DISPLAY_UPDATED", before: {
+      priceLabel: before.priceLabel || "",
+      displayOrder: safeInteger(before.displayOrder) ?? 0,
+      promoPrice: safeInteger(before.promoPrice),
+    },
+    after: {priceLabel: label, displayOrder, promoPrice},
+    actorUid: actor.uid,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await auditWrite(actor, "PRODUCT_DISPLAY_UPDATED", ref.path, before, after);
+  return {success: true};
+});
+
+exports.adminListPriceHistory = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
+  await requireFinance(request);
+  const pageSize = Math.min(Math.max(safeInteger(request.data && request.data.pageSize) || 25, 1), 50);
+  const sku = cleanText(request.data && request.data.sku, 120);
+  let query = db.collection("price_history");
+  if (sku) query = query.where("sku", "==", sku);
+  query = query.orderBy("createdAt", "desc").orderBy(admin.firestore.FieldPath.documentId(), "desc");
+  const cursor = request.data && request.data.cursor;
+  if (cursor && typeof cursor.createdAtMs === "number" && typeof cursor.id === "string") {
+    query = query.startAfter(admin.firestore.Timestamp.fromMillis(cursor.createdAtMs), cursor.id);
+  }
+  const snap = await query.limit(pageSize + 1).get();
+  const page = snap.docs.slice(0, pageSize);
+  return {
+    items: page.map((doc) => {
+      const d = doc.data() || {};
+      return {id: doc.id, sku: d.sku || "", action: d.action || "", oldPrice: d.oldPrice ?? null,
+        newPrice: d.newPrice ?? null, actorUid: d.actorUid || "", createdAtMs:
+          d.createdAt && typeof d.createdAt.toMillis === "function" ? d.createdAt.toMillis() : null};
+    }),
+    nextCursor: snap.docs.length > pageSize && page.length
+      ? {createdAtMs: page[page.length - 1].get("createdAt")?.toMillis() || 0, id: page[page.length - 1].id}
+      : null,
+  };
+});
+
+async function trustedPrice(product, memberLevel = "Silver") {
+  const data = product && typeof product.data === "function" ? product.data() || {} : product || {};
+  const sku = cleanText(product && product.id, 120);
+  if (!sku) return null;
+  const computed = await computeProductPrice(data, sku, cleanText(memberLevel, 30) || "Silver");
+  if (!computed || computed.price <= 0) return null;
+  return {price: computed.price, data, cost: computed.cost, margin: computed.margin};
+}
+
+exports.__pricingTestHelpers = {
+  safeInteger,
+  ruleDocId,
+  normalizeRule,
+  calculatePrice,
+  mapProviderProduct,
+};
+exports.trustedPrice = trustedPrice;
