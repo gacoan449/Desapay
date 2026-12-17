@@ -55,11 +55,9 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
     try {
       final result = await _call("adminSyncDigiflazzProducts", {"force": false});
       if (result is Map && result["skipped"] == true) return;
-      if (mounted) {
-        final received = result is Map ? result["received"] ?? 0 : 0;
-        setState(() => _message = "Sinkron otomatis selesai: $received produk diperiksa.");
-      }
+      final received = result is Map ? result["received"] ?? 0 : 0;
       await _load(reset: true);
+      if (mounted) setState(() => _message = "Sinkron otomatis selesai: $received produk diperiksa.");
     } catch (error) {
       if (mounted) setState(() => _error = "Sinkron otomatis belum berhasil: $error");
     } finally {
@@ -117,8 +115,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       final received = result is Map ? result['received'] ?? 0 : 0;
       final created = result is Map ? result['created'] ?? 0 : 0;
       final updated = result is Map ? result['updated'] ?? 0 : 0;
-      setState(() => _message = 'Sinkron selesai: $received diterima, $created baru, $updated diperbarui. Margin dan aturan harga tetap dipertahankan.');
       await _load(reset: true);
+      if (mounted) setState(() => _message = 'Sinkron selesai: $received diterima, $created baru, $updated diperbarui. Margin dan aturan harga tetap dipertahankan.');
     } catch (error) {
       if (mounted) setState(() => _error = 'Sinkronisasi gagal: $error');
     } finally {
