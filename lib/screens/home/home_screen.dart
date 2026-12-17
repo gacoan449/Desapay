@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -973,6 +974,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                                             const SizedBox(height: 28),
                                                           ],
                                                         ),
+                          'flash_promo': (_, __) => _buildVoucherPromo(flash: true),
+                          'voucher_strip': (_, __) => _buildVoucherPromo(flash: false),
                           'service_highlights': (_, __) => Padding(
                                                           padding: const EdgeInsets.symmetric(horizontal: 20),
                                                           child: Row(
@@ -1021,6 +1024,107 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildVoucherPromo({required bool flash}) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('vouchers')
+          .where('isActive', isEqualTo: true).limit(20).snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return const SizedBox.shrink();
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final vouchers = snapshot.data!.docs.where((doc) {
+          final data = doc.data();
+          final start = data['startsAtMs'] is num ? (data['startsAtMs'] as num).toInt() : 0;
+          final end = data['endsAtMs'] is num ? (data['endsAtMs'] as num).toInt() : 0;
+          final used = data['usedCount'] is num ? (data['usedCount'] as num).toInt() : 0;
+          final quota = data['totalQuota'] is num ? (data['totalQuota'] as num).toInt() : 0;
+          return data['status'] == 'ACTIVE' && data['isActive'] == true &&
+              (start == 0 || now >= start) && (end == 0 || now < end) &&
+              (quota == 0 || used < quota);
+        }).toList();
+        if (vouchers.isEmpty) return const SizedBox.shrink();
+        final children = vouchers.map((doc) {
+          final data = doc.data();
+          final type = (data['discountType'] ?? '').toString();
+          final value = data['value'] ?? 0;
+          final benefit = type == 'PERCENT' ? '$value% OFF'
+              : type == 'CASHBACK' ? 'Cashback Rp $value'
+              : type == 'FREE_ADMIN_FEE' ? 'Gratis biaya admin'
+              : 'Potongan Rp $value';
+          return Container(
+            width: flash ? 245 : 205,
+            margin: const EdgeInsets.only(right: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: flash
+                    ? const [Color(0xFF1D4ED8), Color(0xFF7C3AED)]
+                    : const [Color(0xFFEFF6FF), Color(0xFFE0E7FF)],
+              ),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text((data['title'] ?? doc.id).toString(),
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w900,
+                        color: flash ? Colors.white : _tokens.textMain)),
+                const SizedBox(height: 5),
+                Text(benefit, style: TextStyle(fontWeight: FontWeight.w800,
+                    color: flash ? Colors.white : _tokens.primary)),
+                const Spacer(),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () async {
+                      try {
+                        await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+                            .httpsCallable('claimVoucher').call({'code': doc.id});
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Voucher berhasil diklaim. Cek Voucher Saya saat transaksi.')),
+                        );
+                      } on FirebaseFunctionsException catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.message ?? 'Voucher belum dapat diklaim.')),
+                        );
+                      }
+                    },
+                    child: Text('Klaim', style: TextStyle(
+                        color: flash ? Colors.white : _tokens.primary,
+                        fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(flash ? 'Promo Kilat' : 'Voucher Pilihan',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
+                        color: _tokens.textMain)),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: flash ? 142 : 126,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(left: 20, right: 8),
+                  children: children,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
