@@ -87,6 +87,10 @@ service cloud.firestore {
           || (signedIn() && get(/databases/$(database)/documents/keluhan_pelanggan/$(ticketId)).data.uid == request.auth.uid);
         allow create, update, delete: if false;
       }
+      match /catatan_internal/{noteId} {
+        allow read: if isAdmin() || isCs();
+        allow create, update, delete: if false;
+      }
     }
 
     match /transaction_requests/{requestId} {
