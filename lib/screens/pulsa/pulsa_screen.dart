@@ -256,6 +256,10 @@ class _PulsaScreenState extends State<PulsaScreen> {
         final brand =
             (data['brand'] ?? '').toString().toUpperCase();
 
+        if (data['providerAvailable'] == false) {
+          continue;
+        }
+
         if (category != 'PULSA') {
           continue;
         }
