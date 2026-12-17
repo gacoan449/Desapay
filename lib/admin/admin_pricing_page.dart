@@ -268,6 +268,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       'memberMargins': memberMargins,
       'startsAtMs': startsAt?.millisecondsSinceEpoch ?? 0,
     };
+    final affectedCountController = TextEditingController();
     try {
       setState(() { _busy = true; _error = null; });
       final preview = await _call('adminPreviewPricing', {
@@ -281,7 +282,6 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
           : <Map<String, dynamic>>[];
       final affectedCount = preview is Map ? (preview['affectedCount'] as num?)?.toInt() ?? rows.length : rows.length;
       final requiresTypedCount = scope == 'global' || affectedCount > 150;
-      final affectedCountController = TextEditingController();
       var allowLargePriceChange = false;
       final confirm = await showDialog<bool>(
         context: context,
