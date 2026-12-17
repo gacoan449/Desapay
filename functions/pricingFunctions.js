@@ -15,6 +15,7 @@ const MAX_BULK_SKUS = 150;
 const MAX_PAGE_SIZE = 50;
 
 function safeInteger(value) {
+  if (value === null || value === undefined || (typeof value === "string" && !value.trim()) || typeof value === "boolean") return null;
   const n = Number(value);
   return Number.isSafeInteger(n) ? n : null;
 }
@@ -23,12 +24,13 @@ function cleanText(value, max = 160) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-function hashKey(value) {
-  return crypto.createHash("sha256").update(String(value).toLowerCase()).digest("hex");
+function hashKey(value, caseSensitive = false) {
+  const normalized = caseSensitive ? String(value) : String(value).toLowerCase();
+  return crypto.createHash("sha256").update(normalized).digest("hex");
 }
 
 function ruleDocId(scope, key = "") {
-  return scope === "global" ? "global" : `${scope}_${hashKey(key)}`;
+  return scope === "global" ? "global" : `${scope}_${hashKey(key, scope === "sku")}`;
 }
 
 function normalizeRule(input) {
@@ -339,7 +341,7 @@ function calculatePrice(cost, rule, memberLevel = "Silver") {
   const memberRule = rule.memberMargins && rule.memberMargins[memberLevel];
   const selected = memberRule || rule;
   const margin = selected.mode === "percent"
-    ? Math.ceil(cost * selected.value / 100)
+    ? Number((BigInt(cost) * BigInt(selected.value) + 99n) / 100n)
     : selected.value;
   const rounding = safeInteger(rule.rounding) ?? 0;
   let price = cost + margin;
@@ -397,7 +399,6 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
       batch.set(doc.ref, {
         sellingPrice: computed.price,
         selling_price: computed.price,
-        margin: computed.margin,
         priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
       }, {merge: true});
       batch.set(db.collection("price_history").doc(), {
@@ -584,7 +585,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
       });
       if (nextPrice && rule.startsAtMs <= Date.now()) {
         const productPatch = {
-          sellingPrice: nextPrice.price, selling_price: nextPrice.price, margin: nextPrice.margin,
+          sellingPrice: nextPrice.price, selling_price: nextPrice.price,
           pricingRuleId: ruleRef.id, pricingRuleVersion: version,
           priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
         };
@@ -655,7 +656,6 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
       const productPatch = {
         sellingPrice: nextPrice.price,
         selling_price: nextPrice.price,
-        margin: nextPrice.margin,
         pricingRuleId: ruleRef.id,
         pricingRuleVersion: version,
         priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -729,7 +729,24 @@ exports.adminRollbackPricing = onCall({region: REGION, timeoutSeconds: 60}, asyn
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   await batch.commit();
-  await refreshProductPricesForScope(cleanText(history.scope, 20), cleanText(history.key, 120), actor.uid);
+  if (!history.previousRule && history.groupId) {
+    const group = await db.collection("price_history").where("groupId", "==", history.groupId).get();
+    for (let offset = 0; offset < group.docs.length; offset += 200) {
+      const restoreBatch = db.batch();
+      for (const item of group.docs.slice(offset, offset + 200)) {
+        const entry = item.data() || {};
+        const oldPrice = safeInteger(entry.oldPrice);
+        if (!entry.sku || oldPrice === null) continue;
+        restoreBatch.set(db.collection("products").doc(entry.sku), {
+          sellingPrice: oldPrice, selling_price: oldPrice,
+          priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, {merge: true});
+      }
+      await restoreBatch.commit();
+    }
+  } else {
+    await refreshProductPricesForScope(cleanText(history.scope, 20), cleanText(history.key, 120), actor.uid);
+  }
   return {success: true, rollbackHistoryId: rollbackRef.id};
 });
 
