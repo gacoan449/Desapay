@@ -303,6 +303,17 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
     }
   }
 
+  Future<void> _setActive(Map<String, dynamic> product, bool active) async {
+    final sku = product['sku'].toString();
+    try {
+      await _call('adminSetProductActive', {'sku': sku, 'active': active});
+      if (mounted) setState(() => _message = active ? 'Produk $sku diaktifkan.' : 'Produk $sku dinonaktifkan.');
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Status produk tidak berubah: $error');
+    }
+  }
+
   Future<void> _editDisplay(Map<String, dynamic> product) async {
     final sku = product['sku'].toString();
     final labelController = TextEditingController(text: (product['label'] ?? '').toString());
@@ -560,7 +571,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                         DataColumn(label: Text('Brand')),
                         DataColumn(label: Text('Modal')),
                         DataColumn(label: Text('Harga Jual')),
-                        DataColumn(label: Text('Status')),
+                        DataColumn(label: Text('Status provider')),
+                        DataColumn(label: Text('Aktif')),
                         DataColumn(label: Text('Label')),
                         DataColumn(label: Text('Urutan')),
                         DataColumn(label: Text('Harga promo')),
@@ -581,6 +593,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                             DataCell(Text(_money(item['cost']))),
                             DataCell(Text(_money(item['sellingPrice']))),
                             DataCell(Text(item['status'] == 'available' ? 'Tersedia' : 'Gangguan')),
+                            DataCell(Switch(value: item['active'] == true, onChanged: _busy ? null : (v) => _setActive(item, v))),
                             DataCell(Text((item['label'] ?? '').toString())),
                             DataCell(Text((item['displayOrder'] ?? 0).toString())),
                             DataCell(Text(_money(item['promoPrice']))),
