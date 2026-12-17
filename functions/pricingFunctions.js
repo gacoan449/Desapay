@@ -583,11 +583,18 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
       if (nextPrice && rule.startsAtMs <= Date.now()) {
-        batch.set(snap.ref, {
+        const productPatch = {
           sellingPrice: nextPrice.price, selling_price: nextPrice.price, margin: nextPrice.margin,
           pricingRuleId: ruleRef.id, pricingRuleVersion: version,
           priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        }, {merge: true});
+        };
+        if (data.disableLossProducts === true &&
+            nextPrice.price <= (safeInteger(product.cost ?? product.price) ?? 0)) {
+          productPatch.active = false;
+          productPatch.priceDisabledReason = "BELOW_COST";
+          productPatch.priceDisabledAt = admin.firestore.FieldValue.serverTimestamp();
+        }
+        batch.set(snap.ref, productPatch, {merge: true});
       }
       updated++;
     }
