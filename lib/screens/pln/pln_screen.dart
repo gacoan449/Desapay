@@ -84,6 +84,9 @@ class _PlnScreenState extends State<PlnScreen> {
     try {
       // Mengambil dari database Firestore Anda
       List<Map<String, dynamic>> semuaProduk = await FirestoreService.ambilProdukAktif();
+      semuaProduk = await FirestoreService.terapkanHargaKatalog(
+        semuaProduk, await FirestoreService.ambilLevelMember(),
+      );
       
       // Filter khusus kategori PLN
       List<Map<String, dynamic>> produkPln = semuaProduk.where((produk) {
