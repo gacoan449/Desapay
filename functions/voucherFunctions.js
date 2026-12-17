@@ -1,0 +1,201 @@
+"use strict";
+
+const crypto = require("crypto");
+const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const admin = require("firebase-admin");
+const {validateVoucher, normalizeVoucherCode} = require("./voucherEngine");
+
+const db = admin.firestore();
+const REGION = "asia-southeast2";
+const MARKETING_ROLES = ["marketing", "super_admin"];
+
+function requireMarketing(request) {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Silakan login.");
+  const token = request.auth.token || {};
+  if (!MARKETING_ROLES.includes(token.adminRole)) {
+    throw new HttpsError("permission-denied", "Akses khusus Marketing atau Super Admin.");
+  }
+  if (token.adminRole === "super_admin" &&
+      (token.firebase || {}).sign_in_second_factor !== "totp") {
+    throw new HttpsError("permission-denied", "Super Admin wajib memakai TOTP.");
+  }
+}
+
+function cleanText(value, max = 120) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function claimDocumentId(code, uid) {
+  return crypto.createHash("sha256").update(code + "\n" + uid, "utf8").digest("hex");
+}
+
+function toPublicVoucher(doc) {
+  const data = doc.data() || {};
+  return {
+    code: doc.id,
+    title: cleanText(data.title),
+    description: cleanText(data.description, 500),
+    discountType: data.discountType || "",
+    value: Number.isSafeInteger(data.value) ? data.value : 0,
+    maxDiscount: Number.isSafeInteger(data.maxDiscount) ? data.maxDiscount : null,
+    minSubtotal: Number.isSafeInteger(data.minSubtotal) ? data.minSubtotal : 0,
+    startsAtMs: Number.isSafeInteger(data.startsAtMs) ? data.startsAtMs : 0,
+    endsAtMs: Number.isSafeInteger(data.endsAtMs) ? data.endsAtMs : 0,
+    status: data.status || "DRAFT",
+    isActive: data.isActive === true,
+    totalQuota: data.totalQuota || 0,
+    perUserQuota: data.perUserQuota || 1,
+    claimedCount: data.claimedCount || 0,
+    usedCount: data.usedCount || 0,
+    skus: Array.isArray(data.skus) ? data.skus : [],
+    categories: Array.isArray(data.categories) ? data.categories : [],
+    memberLevels: Array.isArray(data.memberLevels) ? data.memberLevels : [],
+    requireKyc: data.requireKyc === true,
+    newUsersOnly: data.newUsersOnly === true,
+    daysOfWeek: Array.isArray(data.daysOfWeek) ? data.daysOfWeek : [],
+    startMinute: data.startMinute ?? null,
+    endMinute: data.endMinute ?? null,
+    cashbackCap: data.cashbackCap ?? null,
+  };
+}
+
+exports.adminUpsertVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
+  requireMarketing(request);
+  const input = request.data && request.data.voucher;
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpsError("invalid-argument", "Data voucher tidak valid.");
+  }
+  let voucher;
+  try {
+    voucher = validateVoucher(input);
+  } catch (error) {
+    throw new HttpsError("invalid-argument", "Konfigurasi voucher tidak valid: " + error.message);
+  }
+  const title = cleanText(input.title, 120);
+  if (!title) throw new HttpsError("invalid-argument", "Nama voucher wajib diisi.");
+  const status = ["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED", "ARCHIVED"].includes(voucher.status)
+    ? voucher.status : "DRAFT";
+  const ref = db.collection("vouchers").doc(voucher.code);
+  const auditRef = db.collection("audit_logs").doc();
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(ref);
+    const previous = existing.exists ? existing.data() || {} : {};
+    const claimedCount = Number.isSafeInteger(previous.claimedCount) ? previous.claimedCount : 0;
+    if (voucher.totalQuota < claimedCount) {
+      throw new HttpsError("failed-precondition", "Kuota tidak boleh lebih kecil dari voucher yang sudah diklaim.");
+    }
+    const now = admin.firestore.FieldValue.serverTimestamp();
+    tx.set(ref, {
+      ...voucher,
+      title,
+      description: cleanText(input.description, 500),
+      status,
+      isActive: status === "ACTIVE",
+      claimedCount,
+      usedCount: Number.isSafeInteger(previous.usedCount) ? previous.usedCount : 0,
+      redeemedCount: Number.isSafeInteger(previous.redeemedCount) ? previous.redeemedCount : 0,
+      createdAt: existing.exists ? previous.createdAt : now,
+      createdBy: existing.exists ? previous.createdBy : request.auth.uid,
+      updatedAt: now,
+      updatedBy: request.auth.uid,
+    }, {merge: true});
+    tx.create(auditRef, {
+      action: existing.exists ? "VOUCHER_UPDATED" : "VOUCHER_CREATED",
+      actorUid: request.auth.uid,
+      actorRole: request.auth.token.adminRole,
+      resourceId: voucher.code,
+      before: existing.exists ? {status: previous.status, totalQuota: previous.totalQuota} : null,
+      after: {status, totalQuota: voucher.totalQuota, discountType: voucher.discountType},
+      createdAt: now,
+    });
+  });
+  return {success: true, code: voucher.code, status};
+});
+
+exports.adminListVouchers = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
+  requireMarketing(request);
+  const snapshot = await db.collection("vouchers").orderBy("updatedAt", "desc").limit(100).get();
+  return {items: snapshot.docs.map(toPublicVoucher)};
+});
+
+exports.adminGetVoucherReport = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
+  requireMarketing(request);
+  const snapshot = await db.collection("vouchers").limit(500).get();
+  const report = snapshot.docs.reduce((sum, doc) => {
+    const data = doc.data() || {};
+    sum.vouchers += 1;
+    sum.claimed += Number.isSafeInteger(data.claimedCount) ? data.claimedCount : 0;
+    sum.redeemed += Number.isSafeInteger(data.redeemedCount) ? data.redeemedCount : 0;
+    sum.cashbackIssued += Number.isSafeInteger(data.cashbackIssued) ? data.cashbackIssued : 0;
+    return sum;
+  }, {vouchers: 0, claimed: 0, redeemed: 0, cashbackIssued: 0});
+  return report;
+});
+
+exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
+  if (!request.auth || !request.auth.uid) throw new HttpsError("unauthenticated", "Silakan login.");
+  const uid = request.auth.uid;
+  let code;
+  try {
+    code = normalizeVoucherCode(request.data && request.data.code);
+  } catch (_) {
+    throw new HttpsError("invalid-argument", "Kode voucher tidak valid.");
+  }
+  const voucherRef = db.collection("vouchers").doc(code);
+  const userRef = db.collection("users").doc(uid);
+  const claimRef = db.collection("voucher_claims").doc(claimDocumentId(code, uid));
+  return db.runTransaction(async (tx) => {
+    const [voucherSnap, userSnap, claimSnap] = await Promise.all([
+      tx.get(voucherRef), tx.get(userRef), tx.get(claimRef),
+    ]);
+    if (!voucherSnap.exists || !userSnap.exists) throw new HttpsError("not-found", "Voucher atau akun tidak ditemukan.");
+    const voucher = voucherSnap.data() || {};
+    const user = userSnap.data() || {};
+    const nowMs = Date.now();
+    const startsAt = Number.isSafeInteger(voucher.startsAtMs) ? voucher.startsAtMs : 0;
+    const endsAt = Number.isSafeInteger(voucher.endsAtMs) ? voucher.endsAtMs : 0;
+    const claimedCount = Number.isSafeInteger(voucher.claimedCount) ? voucher.claimedCount : 0;
+    const totalQuota = Number.isSafeInteger(voucher.totalQuota) ? voucher.totalQuota : 0;
+    if (voucher.isActive !== true || voucher.status !== "ACTIVE" ||
+        (startsAt && nowMs < startsAt) || (endsAt && nowMs >= endsAt) ||
+        totalQuota < 1 || claimedCount >= totalQuota) {
+      throw new HttpsError("failed-precondition", "Voucher tidak aktif atau kuota habis.");
+    }
+    if (user.role !== "user" || user.disabled === true || user.isBlocked === true) {
+      throw new HttpsError("permission-denied", "Akun tidak memenuhi syarat klaim.");
+    }
+    if (claimSnap.exists) {
+      const claim = claimSnap.data() || {};
+      if (["CLAIMED", "RESERVED", "REDEEMED"].includes(claim.status)) {
+        return {success: true, reused: true, claimId: claimSnap.id, status: claim.status};
+      }
+    }
+    const now = admin.firestore.FieldValue.serverTimestamp();
+    tx.update(voucherRef, {claimedCount: claimedCount + 1, updatedAt: now});
+    tx.set(claimRef, {
+      claimId: claimRef.id, voucherCode: code, uid, status: "CLAIMED",
+      claimedAt: now, updatedAt: now,
+    }, {merge: true});
+    return {success: true, claimId: claimRef.id, status: "CLAIMED"};
+  });
+});
+
+exports.listMyVouchers = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
+  if (!request.auth || !request.auth.uid) throw new HttpsError("unauthenticated", "Silakan login.");
+  const snapshot = await db.collection("voucher_claims")
+    .where("uid", "==", request.auth.uid)
+    .orderBy("claimedAt", "desc").limit(100).get();
+  const items = [];
+  for (const claimDoc of snapshot.docs) {
+    const claim = claimDoc.data() || {};
+    const voucherSnap = await db.collection("vouchers").doc(String(claim.voucherCode || "")).get();
+    if (!voucherSnap.exists) continue;
+    const voucher = toPublicVoucher(voucherSnap);
+    items.push({
+      claimId: claimDoc.id, status: claim.status || "CLAIMED",
+      claimedAtMs: claim.claimedAt && typeof claim.claimedAt.toMillis === "function" ? claim.claimedAt.toMillis() : null,
+      voucher,
+    });
+  }
+  return {items};
+});

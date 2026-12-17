@@ -94,7 +94,9 @@ service cloud.firestore {
     match /products/{productId} { allow read: if signedIn(); allow create, update, delete: if false; }
     match /pricing_rules/{ruleId} { allow read, write: if false; }
     match /kyc/{uid} { allow read: if isOwner(uid) || isAdmin(); allow create, update, delete: if false; }
-    match /promos/{promoId} { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }
+    match /promos/{promoId} { allow read: if signedIn(); allow create, update, delete: if false; }
+    match /vouchers/{voucherCode} { allow read: if signedIn(); allow create, update, delete: if false; }
+    match /voucher_claims/{claimId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
     match /settings/{settingId} { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }
     match /devices/{deviceId} { allow read: if isAdmin(); allow create, update, delete: if isAdmin(); }
     match /bank_mutations/{mutationId} { allow read: if isAdmin(); allow create, update, delete: if isAdmin(); }
