@@ -409,6 +409,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       xls.TextCellValue('SKU'), xls.TextCellValue('Nama'), xls.TextCellValue('Kategori'),
       xls.TextCellValue('Brand'), xls.TextCellValue('Modal'), xls.TextCellValue('Status'),
       xls.TextCellValue('Label'), xls.TextCellValue('Urutan'), xls.TextCellValue('Harga Promo'),
+      xls.TextCellValue('Harga Jual (read-only)'),
     ]);
     for (final item in _items) {
       sheet.appendRow([
@@ -421,6 +422,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
         xls.TextCellValue((item['label'] ?? '').toString()),
         xls.IntCellValue((item['displayOrder'] as num?)?.toInt() ?? 0),
         xls.IntCellValue((item['promoPrice'] as num?)?.toInt() ?? 0),
+        xls.IntCellValue((item['sellingPrice'] as num?)?.toInt() ?? 0),
       ]);
     }
     final bytes = excel.encode();
@@ -557,6 +559,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                         DataColumn(label: Text('Kategori')),
                         DataColumn(label: Text('Brand')),
                         DataColumn(label: Text('Modal')),
+                        DataColumn(label: Text('Harga Jual')),
                         DataColumn(label: Text('Status')),
                         DataColumn(label: Text('Label')),
                         DataColumn(label: Text('Urutan')),
@@ -576,6 +579,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                             DataCell(SelectableText((item['category'] ?? '').toString())),
                             DataCell(SelectableText((item['brand'] ?? '').toString())),
                             DataCell(Text(_money(item['cost']))),
+                            DataCell(Text(_money(item['sellingPrice']))),
                             DataCell(Text(item['status'] == 'available' ? 'Tersedia' : 'Gangguan')),
                             DataCell(Text((item['label'] ?? '').toString())),
                             DataCell(Text((item['displayOrder'] ?? 0).toString())),
