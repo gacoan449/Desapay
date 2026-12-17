@@ -370,6 +370,14 @@ async function resolveRule(product, sku, override = null) {
   return resolved.find(Boolean) || null;
 }
 
+function normalizeMemberLevel(value) {
+  const normalized = cleanText(value, 30).toLowerCase();
+  if (normalized === "gold") return "Gold";
+  if (normalized === "platinum") return "Platinum";
+  if (normalized === "diamond") return "Diamond";
+  return "Silver";
+}
+
 function calculatePrice(cost, rule, memberLevel = "Silver") {
   if (!rule) return null;
   const memberRule = rule.memberMargins && rule.memberMargins[memberLevel];
@@ -1148,7 +1156,7 @@ async function trustedPrice(product, memberLevel = "Silver") {
   const data = product && typeof product.data === "function" ? product.data() || {} : product || {};
   const sku = cleanText(product && product.id, 120);
   if (!sku) return null;
-  const computed = await computeProductPrice(data, sku, cleanText(memberLevel, 30) || "Silver");
+  const computed = await computeProductPrice(data, sku, normalizeMemberLevel(memberLevel));
   if (!computed || computed.price <= 0) return null;
   return {price: computed.price, data, cost: computed.cost, margin: computed.margin};
 }
