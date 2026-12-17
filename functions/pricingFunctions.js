@@ -338,7 +338,6 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
       (scope !== "global" && !key) || key.includes("/")) {
     throw new HttpsError("invalid-argument", "Cakupan aturan harga tidak valid.");
   }
-  if (data.confirmed !== true) throw new HttpsError("failed-precondition", "Pratinjau wajib dikonfirmasi sebelum menyimpan.");
   const rule = normalizeRule(data.rule || {});
   const skus = Array.isArray(data.skus)
     ? [...new Set(data.skus.map((v) => cleanText(v, 120)).filter((v) => v && !v.includes("/")))]
@@ -403,6 +402,7 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
 });
 
 exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async (request) => {
+  if ((request.data || {}).confirmed !== true) throw new HttpsError("failed-precondition", "Pratinjau wajib dikonfirmasi sebelum menyimpan.");
   const actor = await requireFinance(request);
   const data = request.data || {};
   const scope = cleanText(data.scope, 20);
