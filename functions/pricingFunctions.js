@@ -150,18 +150,22 @@ async function syncProducts(source = "manual") {
     const chunk = mapped.slice(offset, offset + 200);
     const refs = chunk.map((item) => db.collection("products").doc(item.sku));
     const snapshots = await db.getAll(...refs);
-    const batch = db.batch();
-    chunk.forEach((item, index) => {
+    const prepared = await Promise.all(chunk.map(async (item, index) => {
       const snap = snapshots[index];
       const old = snap.exists ? snap.data() || {} : {};
+      const oldCost = safeInteger(old.cost ?? old.price);
+      const oldSellingPrice = safeInteger(old.sellingPrice ?? old.selling_price);
+      const preservedMargin = safeInteger(old.margin) ??
+        (oldSellingPrice !== null && oldCost !== null ? oldSellingPrice - oldCost : 0);
+      const baselinePrice = item.cost + preservedMargin;
       const next = {
         ...item,
         active: snap.exists ? old.active !== false : item.providerAvailable,
         isTest: old.isTest === true,
-        // Pricing configuration is intentionally not overwritten by provider sync.
-        margin: old.margin,
-        sellingPrice: old.sellingPrice,
-        selling_price: old.selling_price,
+        // Provider sync refreshes modal but preserves the configured margin amount/rules.
+        margin: preservedMargin,
+        sellingPrice: baselinePrice,
+        selling_price: baselinePrice,
         priceLabel: old.priceLabel || "",
         displayOrder: safeInteger(old.displayOrder) ?? 0,
         promoPrice: safeInteger(old.promoPrice),
@@ -169,19 +173,31 @@ async function syncProducts(source = "manual") {
         priceSyncSource: source,
         updatedAt: syncedAt,
       };
+      const computed = await computeProductPrice(next, item.sku);
+      if (computed) {
+        next.sellingPrice = computed.price;
+        next.selling_price = computed.price;
+      }
       for (const key of Object.keys(next)) {
         if (next[key] === undefined) delete next[key];
       }
-      batch.set(refs[index], next, {merge: true});
-      const oldCost = safeInteger(old.cost ?? old.price);
+      return {item, snap, old, oldCost, oldSellingPrice, next};
+    }));
+    const batch = db.batch();
+    for (const entry of prepared) {
+      const {item, snap, old, oldCost, oldSellingPrice, next} = entry;
+      const ref = db.collection("products").doc(item.sku);
+      batch.set(ref, next, {merge: true});
       const oldAvailability = old.providerAvailable === true;
-      if (!snap.exists || oldCost !== item.cost || oldAvailability !== item.providerAvailable) {
-        const historyRef = db.collection("price_history").doc();
-        batch.set(historyRef, {
+      if (!snap.exists || oldCost !== item.cost || oldAvailability !== item.providerAvailable ||
+          oldSellingPrice !== safeInteger(next.sellingPrice)) {
+        batch.set(db.collection("price_history").doc(), {
           sku: item.sku,
           action: snap.exists ? "DIGIFLAZZ_SYNC" : "PRODUCT_IMPORTED",
           oldCost,
           newCost: item.cost,
+          oldPrice: oldSellingPrice,
+          newPrice: safeInteger(next.sellingPrice),
           oldStatus: oldAvailability ? "available" : "unavailable",
           newStatus: item.providerAvailable ? "available" : "unavailable",
           actorUid: source === "manual" ? "admin" : "system",
@@ -189,7 +205,7 @@ async function syncProducts(source = "manual") {
         });
       }
       if (snap.exists) updated++; else created++;
-    });
+    }
     await batch.commit();
   }
   return {received: rows.length, valid: mapped.length, created, updated};
