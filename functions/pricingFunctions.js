@@ -187,6 +187,7 @@ async function syncProducts(source = "manual") {
       const baselinePrice = item.cost + preservedMargin;
       const next = {
         ...item,
+        name: item.product_name,
         active: snap.exists ? old.active !== false : item.providerAvailable,
         isTest: old.isTest === true,
         // Provider sync refreshes modal but preserves the configured margin amount/rules.
