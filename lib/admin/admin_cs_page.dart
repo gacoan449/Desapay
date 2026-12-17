@@ -18,6 +18,8 @@ class _AdminCsPageState extends State<AdminCsPage> {
   String? _selectedId;
   bool _busy = false;
   Map<String, dynamic>? _report;
+  String? _contextId;
+  Map<String, dynamic>? _context;
 
   static const _templates = [
     'Terima kasih sudah menghubungi DesaPay. Kami sedang memeriksa kendala Anda.',
@@ -67,6 +69,18 @@ class _AdminCsPageState extends State<AdminCsPage> {
       _snack('Perubahan gagal disimpan.');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _loadContext(String ticketId) async {
+    try {
+      final result = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('adminCsGetComplaintContext').call({'ticketId': ticketId});
+      if (mounted && result.data is Map && _selectedId == ticketId) {
+        setState(() { _contextId = ticketId; _context = Map<String, dynamic>.from(result.data as Map); });
+      }
+    } catch (_) {
+      if (mounted) _snack('Profil pengguna atau transaksi terkait tidak dapat dimuat.');
     }
   }
 
@@ -147,6 +161,12 @@ class _AdminCsPageState extends State<AdminCsPage> {
                       (k) => (d[k] ?? '').toString().toLowerCase().contains(term));
                 return matchesStatus && matchesText;
               }).toList();
+              if (docs.isNotEmpty && _selectedId != null && _contextId != _selectedId) {
+                final selectedId = _selectedId!;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && _contextId != selectedId) _loadContext(selectedId);
+                });
+              }
               if (_selectedId == null && docs.isNotEmpty) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (mounted && _selectedId == null) setState(() => _selectedId = docs.first.id);
@@ -192,7 +212,7 @@ class _AdminCsPageState extends State<AdminCsPage> {
           title: Text((d['namaUser'] ?? 'Pengguna').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text('${d['kategori'] ?? 'lainnya'} • ${d['status'] ?? 'Pending'}\n${d['pesan'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis),
           trailing: late ? const Chip(label: Text('SLA lewat'), visualDensity: VisualDensity.compact) : null,
-          onTap: () => setState(() => _selectedId = doc.id),
+          onTap: () => setState(() { _selectedId = doc.id; _contextId = null; _context = null; }),
         );
       },
     );
@@ -207,6 +227,24 @@ class _AdminCsPageState extends State<AdminCsPage> {
       children: [
         Text((d['namaUser'] ?? 'Pengguna').toString(), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         SelectableText('UID: ${d['uid'] ?? '-'} • Kontak: ${d['phoneUser'] ?? '-'}'),
+        if (_contextId == id && _context?['user'] is Map) ...[
+          const SizedBox(height: 8),
+          Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Profil pengguna', style: TextStyle(fontWeight: FontWeight.bold)),
+            Text('Nama: ${(_context!['user'] as Map)['name'] ?? '-'}'),
+            Text('Email: ${(_context!['user'] as Map)['email'] ?? '-'}'),
+            Text('Telepon: ${(_context!['user'] as Map)['phone'] ?? '-'}'),
+            Text('Membership: ${(_context!['user'] as Map)['member'] ?? '-'} • KYC: ${(_context!['user'] as Map)['kycStatus'] ?? '-'}'),
+          ]))),
+        ],
+        if (_contextId == id && _context?['transaction'] is Map) ...[
+          Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Transaksi terkait', style: TextStyle(fontWeight: FontWeight.bold)),
+            Text('Produk: ${(_context!['transaction'] as Map)['productName'] ?? '-'}'),
+            Text('Status: ${(_context!['transaction'] as Map)['status'] ?? '-'}'),
+            Text('ID: ${(_context!['transaction'] as Map)['id'] ?? '-'}'),
+          ]))),
+        ],
         const SizedBox(height: 10),
         Wrap(spacing: 8, children: [
           Chip(label: Text((d['kategori'] ?? 'lainnya').toString())),
