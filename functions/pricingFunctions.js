@@ -1035,6 +1035,7 @@ exports.adminSetSkuMargin = onCall({region: REGION, timeoutSeconds: 45}, async (
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   await batch.commit();
+  invalidatePricingRuleCache();
   return {success: true, oldPrice: oldPrice ? oldPrice.price : null,
     newPrice: nextMemberPrices.Silver, memberPrices: nextMemberPrices};
 });
@@ -1190,6 +1191,7 @@ exports.adminApplyProductImport = onCall({region: REGION, timeoutSeconds: 120}, 
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   await batch.commit();
+  invalidatePricingRuleCache();
   return {success: true, imported, groupId};
 });
 
