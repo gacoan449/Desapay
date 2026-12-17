@@ -805,6 +805,7 @@ exports.adminRollbackPricing = onCall({region: REGION, timeoutSeconds: 60}, asyn
         if (!entry.sku || oldPrice === null) continue;
         restoreBatch.set(db.collection("products").doc(entry.sku), {
           sellingPrice: oldPrice, selling_price: oldPrice,
+          memberPrices: entry.oldMemberPrices || admin.firestore.FieldValue.delete(),
           priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, {merge: true});
       }
