@@ -405,12 +405,22 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
   if (scope === "sku") {
     const snap = await db.collection("products").doc(key).get();
     if (!snap.exists) return 0;
-    const computed = await computeProductPrice(snap.data() || {}, snap.id);
-    if (!computed) return 0;
+    const product = snap.data() || {};
+    const memberPrices = await computeMemberPriceMap(product, snap.id);
+    if (!memberPrices) return 0;
+    const oldPrice = safeInteger(product.sellingPrice ?? product.selling_price);
     await snap.ref.set({
-      sellingPrice: computed.price, selling_price: computed.price,
+      sellingPrice: memberPrices.Silver, selling_price: memberPrices.Silver, memberPrices,
       priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, {merge: true});
+    if (oldPrice !== memberPrices.Silver) {
+      await db.collection("price_history").add({
+        sku: snap.id, action: "PRICE_REFRESH",
+        oldPrice, newPrice: memberPrices.Silver,
+        oldMemberPrices: product.memberPrices || null, newMemberPrices: memberPrices,
+        actorUid, createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    }
     return 1;
   }
   if (scope === "category") baseQuery = baseQuery.where("category", "==", key);
@@ -426,21 +436,25 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
     const batch = db.batch();
     for (const doc of page.docs) {
       const product = doc.data() || {};
-      const computed = await computeProductPrice(product, doc.id);
-      if (!computed) continue;
+      const memberPrices = await computeMemberPriceMap(product, doc.id);
+      if (!memberPrices) continue;
       const oldPrice = safeInteger(product.sellingPrice ?? product.selling_price);
-      if (oldPrice === computed.price) continue;
+      if (oldPrice === memberPrices.Silver &&
+          JSON.stringify(product.memberPrices || {}) === JSON.stringify(memberPrices)) continue;
       batch.set(doc.ref, {
-        sellingPrice: computed.price,
-        selling_price: computed.price,
+        sellingPrice: memberPrices.Silver,
+        selling_price: memberPrices.Silver,
+        memberPrices,
         priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
       }, {merge: true});
       batch.set(db.collection("price_history").doc(), {
         sku: doc.id,
         action: "SCHEDULED_PRICE_ACTIVATED",
         oldPrice,
-        newPrice: computed.price,
-        cost: computed.cost,
+        newPrice: memberPrices.Silver,
+        oldMemberPrices: product.memberPrices || null,
+        newMemberPrices: memberPrices,
+        cost: safeInteger(product.cost ?? product.price),
         actorUid,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
