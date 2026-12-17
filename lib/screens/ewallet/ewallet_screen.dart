@@ -448,14 +448,26 @@ class _EwalletScreenState extends State<EwalletScreen> {
                               ),
                               subtitle: Padding(
                                 padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  "Kode SKU: ${produk['sku']}",
-                                  style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
+                                child: Wrap(
+                                  spacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text("Kode SKU: ${produk['sku']}", style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
+                                    if ((produk['priceLabel'] ?? '').toString().isNotEmpty)
+                                      Text(produk['priceLabel'].toString(), style: TextStyle(color: _tokens.primary, fontSize: 11, fontWeight: FontWeight.bold)),
+                                  ],
                                 ),
                               ),
-                              trailing: Text(
-                                "Rp ${_formatCurrency(jual)}",
-                                style: TextStyle(color: _tokens.primary, fontWeight: FontWeight.bold, fontSize: 16),
+                              trailing: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if ((produk['promoPrice'] as num?) != null && (produk['promoPrice'] as num) > jual)
+                                    Text("Rp ${_formatCurrency((produk['promoPrice'] as num).toInt())}",
+                                        style: const TextStyle(fontSize: 11, color: Colors.grey, decoration: TextDecoration.lineThrough)),
+                                  Text("Rp ${_formatCurrency(jual)}",
+                                      style: TextStyle(color: _tokens.primary, fontWeight: FontWeight.bold, fontSize: 16)),
+                                ],
                               ),
                             ),
                           ),
