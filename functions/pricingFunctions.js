@@ -12,6 +12,12 @@ const DIGIFLAZZ_USERNAME = defineSecret("DIGIFLAZZ_USERNAME");
 const DIGIFLAZZ_API_KEY = defineSecret("DIGIFLAZZ_API_KEY");
 const MAX_BULK_SKUS = 150;
 const MAX_PAGE_SIZE = 50;
+const PRICING_RULE_CACHE_TTL_MS = 45 * 1000;
+const pricingRuleCache = new Map();
+
+function invalidatePricingRuleCache() {
+  pricingRuleCache.clear();
+}
 
 function safeInteger(value) {
   if (value === null || value === undefined || (typeof value === "string" && !value.trim()) || typeof value === "boolean") return null;
@@ -345,10 +351,24 @@ function effectiveRule(rule, now = Date.now()) {
 
 async function getActiveRule(scope, key) {
   const ref = db.collection("pricing_rules").doc(ruleDocId(scope, key));
+  const cacheKey = ref.id;
+  const cached = pricingRuleCache.get(cacheKey);
+  const now = Date.now();
+  if (cached && cached.expiresAt > now) return cached.value;
   const snap = await ref.get();
-  if (!snap.exists) return null;
-  const rule = effectiveRule(snap.data() || {});
-  return rule ? {...rule, _id: snap.id, _ref: ref} : null;
+  if (!snap.exists) {
+    pricingRuleCache.set(cacheKey, {version: null, value: null, expiresAt: now + PRICING_RULE_CACHE_TTL_MS});
+    return null;
+  }
+  const raw = snap.data() || {};
+  const rule = effectiveRule(raw);
+  const value = rule ? {...rule, _id: snap.id, _ref: ref} : null;
+  pricingRuleCache.set(cacheKey, {
+    version: safeInteger(raw.version),
+    value,
+    expiresAt: now + PRICING_RULE_CACHE_TTL_MS,
+  });
+  return value;
 }
 
 async function resolveRule(product, sku, override = null) {
@@ -788,6 +808,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   await batch.commit();
+  invalidatePricingRuleCache();
   return {success: true, groupId, updated: historyRefs.length, ruleVersion: version};
 });
 
@@ -835,6 +856,7 @@ exports.adminRollbackPricing = onCall({region: REGION, timeoutSeconds: 60}, asyn
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   await batch.commit();
+  invalidatePricingRuleCache();
   await refreshProductPricesForScope(cleanText(history.scope, 20), cleanText(history.key, 120), actor.uid);
   return {success: true, rollbackHistoryId: rollbackRef.id};
 });
@@ -1181,18 +1203,25 @@ async function trustedPrice(product, memberLevel = "Silver") {
   const cost = safeInteger(data.cost ?? data.price);
   if (resolvedRule && resolvedRule.rule.disableLossProducts === true && cost !== null &&
       memberPrices && Object.values(memberPrices).some((price) => price <= cost)) {
-    if (product && product.ref && typeof product.ref.set === "function") {
-      await product.ref.set({active: false, priceDisabledReason: "BELOW_COST",
-        priceDisabledAt: admin.firestore.FieldValue.serverTimestamp()}, {merge: true});
-    }
-    return null;
+    return {price: null, reason: "BELOW_COST", data, cost, ruleId: resolvedRule._id || null};
   }
   const computed = await computeProductPrice(data, sku, normalizeMemberLevel(memberLevel), null, resolvedRule);
   if (!computed || computed.price <= 0) return null;
   return {price: computed.price, data, cost: computed.cost, margin: computed.margin};
 }
 
+async function markBelowCostProduct(product) {
+  if (product && product.ref && typeof product.ref.set === "function") {
+    await product.ref.set({
+      active: false,
+      priceDisabledReason: "BELOW_COST",
+      priceDisabledAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, {merge: true});
+  }
+}
+
 Object.defineProperty(exports, "trustedPrice", {value: trustedPrice, enumerable: false});
+Object.defineProperty(exports, "markBelowCostProduct", {value: markBelowCostProduct, enumerable: false});
 Object.defineProperty(exports, "__pricingTestHelpers", {value: {
   safeInteger, ruleDocId, normalizeRule, calculatePrice, mapProviderProduct, normalizeMemberLevel,
 }, enumerable: false});

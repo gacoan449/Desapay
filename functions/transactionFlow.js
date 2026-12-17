@@ -6,7 +6,7 @@ const {defineSecret} = require("firebase-functions/params");
 const {onDocumentCreated} = require("firebase-functions/v2/firestore");
 const {onRequest} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
-const {trustedPrice} = require("./pricingFunctions.js");
+const {trustedPrice, markBelowCostProduct} = require("./pricingFunctions.js");
 const {expectedPriceMatches} = require("./transactionPrice.js");
 
 const db = admin.firestore();
@@ -443,8 +443,9 @@ async function processRequest(requestRef) {
     return;
   }
   const trusted = await trustedPrice(product, (userSnap.data() || {}).member || "Silver");
+  if (trusted && trusted.reason === "BELOW_COST") await markBelowCostProduct(product);
   const productData = trusted ? trusted.data : {};
-  if (!trusted || productData.active !== true || productData.isTest === true || productData.providerAvailable === false) {
+  if (!trusted || trusted.price === null || productData.active !== true || productData.isTest === true || productData.providerAvailable === false) {
     await finalize(requestRef, "FAILED", {status: "Gagal", rc: "PRODUCT", message: "Produk tidak tersedia"}, "Produk tidak tersedia");
     return;
   }
