@@ -268,14 +268,14 @@ exports.adminListPricingProducts = onCall({region: REGION, timeoutSeconds: 60}, 
   if (filters.brand) query = query.where("brand", "==", filters.brand);
   if (filters.status === "available") query = query.where("providerAvailable", "==", true);
   if (filters.status === "unavailable") query = query.where("providerAvailable", "==", false);
-  if (filters.skuPrefix) {
-    query = query.orderBy(admin.firestore.FieldPath.documentId())
-        .startAt(filters.skuPrefix).endAt(filters.skuPrefix + "\uf8ff");
-  } else {
-    query = query.orderBy(admin.firestore.FieldPath.documentId());
-  }
+  query = query.orderBy(admin.firestore.FieldPath.documentId());
   const cursor = cleanText(data.cursor, 1500);
-  if (cursor) query = query.startAfter(cursor);
+  if (filters.skuPrefix) {
+    query = cursor ? query.startAfter(cursor) : query.startAt(filters.skuPrefix);
+    query = query.endAt(filters.skuPrefix + "\\uf8ff");
+  } else if (cursor) {
+    query = query.startAfter(cursor);
+  }
   const snapshot = await query.limit(pageSize + 1).get();
   const page = snapshot.docs.slice(0, pageSize);
   const items = page.map((doc) => {
