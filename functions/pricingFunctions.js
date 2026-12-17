@@ -439,8 +439,8 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
   const data = request.data || {};
   const scope = cleanText(data.scope, 20);
   const key = cleanText(data.key, 120);
-  if (!["global", "category", "brand", "sku"].includes(scope) ||
-      (scope !== "global" && !key) || key.includes("/")) {
+  if (!["global", "category", "brand", "sku", "selection"].includes(scope) ||
+      (!["global", "selection"].includes(scope) && !key) || key.includes("/")) {
     throw new HttpsError("invalid-argument", "Cakupan aturan harga tidak valid.");
   }
   const rule = normalizeRule(data.rule || {});
@@ -448,6 +448,7 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     ? [...new Set(data.skus.map((v) => cleanText(v, 120)).filter((v) => v && !v.includes("/")))]
     : [];
   let docs = [];
+  if (scope === "selection" && !skus.length) throw new HttpsError("invalid-argument", "Pilih minimal satu SKU.");
   if (skus.length) {
     if (skus.length > MAX_BULK_SKUS) throw new HttpsError("invalid-argument", "Maksimal 150 SKU per pratinjau.");
     const refs = skus.map((sku) => db.collection("products").doc(sku));
@@ -478,7 +479,8 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     if (scope === "category" && cleanText(product.category, 80).toLowerCase() !== key.toLowerCase()) continue;
     const cost = safeInteger(product.cost ?? product.price);
     const current = await computeProductPrice(product, doc.id);
-    const next = await computeProductPrice(product, doc.id, "Silver", ruleOverride);
+    const productOverride = scope === "selection" ? {scope: "sku", key: doc.id, rule} : ruleOverride;
+    const next = await computeProductPrice(product, doc.id, "Silver", productOverride);
     if (!next) {
       items.push({sku: doc.id, name: cleanText(product.product_name, 200), cost, oldPrice: current && current.price, newPrice: null, warning: "Harga baru tidak valid atau tidak aman."});
       continue;
@@ -498,13 +500,13 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
       warning: warning.join(" "),
     });
   }
-  const previous = await db.collection("pricing_rules").doc(ruleDocId(scope, key)).get();
+  const previous = scope === "selection" ? null : await db.collection("pricing_rules").doc(ruleDocId(scope, key)).get();
   return {
     scope,
     key,
     count: items.length,
     items,
-    previousRule: previous.exists ? previous.data() : null,
+    previousRule: previous && previous.exists ? previous.data() : null,
     hasWarnings: items.some((item) => !!item.warning),
   };
 });
@@ -525,6 +527,61 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     : [];
   if (!skus.length || skus.length > MAX_BULK_SKUS) {
     throw new HttpsError("invalid-argument", "Daftar SKU pratinjau wajib dikirim (maksimal 150).");
+  }
+  if (scope === "selection") {
+    if (!skus.length || skus.length > MAX_BULK_SKUS) {
+      throw new HttpsError("invalid-argument", "Pilih 1–150 SKU untuk edit massal.");
+    }
+    const snaps = await db.getAll(...skus.map((sku) => db.collection("products").doc(sku)));
+    const batch = db.batch();
+    const groupId = crypto.randomUUID();
+    let updated = 0;
+    for (const snap of snaps) {
+      if (!snap.exists) continue;
+      const product = snap.data() || {};
+      const ruleRef = db.collection("pricing_rules").doc(ruleDocId("sku", snap.id));
+      const previousSnap = await ruleRef.get();
+      const previousRule = previousSnap.exists ? previousSnap.data() : null;
+      const version = (safeInteger(previousRule && previousRule.version) ?? 0) + 1;
+      const nextRule = {
+        ...rule,
+        ...(rule.startsAtMs > Date.now() && previousRule ? {fallbackRule: previousRule} : {}),
+        scope: "sku",
+        key: snap.id,
+        version,
+        updatedBy: actor.uid,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      };
+      const oldPrice = await computeProductPrice(product, snap.id);
+      const nextPrice = await computeProductPrice(product, snap.id, "Silver", {
+        scope: "sku", key: snap.id, rule: nextRule,
+      });
+      const historyRef = db.collection("price_history").doc();
+      batch.set(ruleRef, nextRule);
+      batch.set(historyRef, {
+        groupId, sku: snap.id, productName: cleanText(product.product_name || product.productName, 200),
+        scope: "sku", key: snap.id, ruleId: ruleRef.id, previousRule,
+        nextRuleVersion: version, oldPrice: oldPrice ? oldPrice.price : null,
+        newPrice: nextPrice ? nextPrice.price : null, cost: safeInteger(product.cost ?? product.price),
+        action: "MARGIN_RULE_UPDATED", actorUid: actor.uid,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      if (nextPrice && rule.startsAtMs <= Date.now()) {
+        batch.set(snap.ref, {
+          sellingPrice: nextPrice.price, selling_price: nextPrice.price, margin: nextPrice.margin,
+          pricingRuleId: ruleRef.id, pricingRuleVersion: version,
+          priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        }, {merge: true});
+      }
+      updated++;
+    }
+    batch.set(db.collection("audit_logs").doc(), {
+      action: "PRICING_BULK_SKU_UPDATED", actorUid: actor.uid, actorRole: actor.role,
+      resourcePath: "pricing_rules", groupId, skuCount: updated,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+    return {success: true, groupId, updated};
   }
   const ruleRef = db.collection("pricing_rules").doc(ruleDocId(scope, key));
   const previousSnap = await ruleRef.get();
