@@ -277,8 +277,10 @@ class _PulsaScreenState extends State<PulsaScreen> {
       }
 
       hasil.sort((a, b) {
-        return _toNum(a['sellingPrice'])
-            .compareTo(_toNum(b['sellingPrice']));
+        final order = ((a['displayOrder'] as num?) ?? 0).toInt()
+            .compareTo(((b['displayOrder'] as num?) ?? 0).toInt());
+        if (order != 0) return order;
+        return _toNum(a['sellingPrice']).compareTo(_toNum(b['sellingPrice']));
       });
 
       if (!mounted) return;
