@@ -2,6 +2,15 @@ import { firebaseUidFromVerifiedRequest } from "../_shared/firebase_uid.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { sendFcm } from "../_shared/fcm.ts";
 
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+function json(data: unknown, init: ResponseInit = {}): Response {
+  return Response.json(data, { ...init, headers: { ...corsHeaders, ...(init.headers || {}) } });
+}
+
 function claimsFromRequest(request: Request): Record<string, unknown> | null {
   const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
   const parts = token.split(".");
@@ -14,11 +23,7 @@ function claimsFromRequest(request: Request): Record<string, unknown> | null {
 
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", {
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-    },
+    headers: corsHeaders,
   });
   if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
   const actorUid = firebaseUidFromVerifiedRequest(request);
