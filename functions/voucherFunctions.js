@@ -143,19 +143,31 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
   }
   const voucherRef = db.collection("vouchers").doc(code);
   const userRef = db.collection("users").doc(uid);
-  const claimRef = db.collection("voucher_claims").doc(claimDocumentId(code, uid));
+  const userClaimsQuery = db.collection("voucher_claims")
+    .where("uid", "==", uid).where("voucherCode", "==", code);
   return db.runTransaction(async (tx) => {
-    const [voucherSnap, userSnap, claimSnap] = await Promise.all([
-      tx.get(voucherRef), tx.get(userRef), tx.get(claimRef),
+    const [voucherSnap, userSnap, claimsSnap] = await Promise.all([
+      tx.get(voucherRef), tx.get(userRef), tx.get(userClaimsQuery),
     ]);
     if (!voucherSnap.exists || !userSnap.exists) throw new HttpsError("not-found", "Voucher atau akun tidak ditemukan.");
     const voucher = voucherSnap.data() || {};
     const user = userSnap.data() || {};
+    const claims = claimsSnap.docs;
+    const reusable = claims.find((doc) => ["CLAIMED", "RESERVED"].includes((doc.data() || {}).status));
+    if (reusable) {
+      return {success: true, reused: true, claimId: reusable.id, status: (reusable.data() || {}).status};
+    }
     const nowMs = Date.now();
     const startsAt = Number.isSafeInteger(voucher.startsAtMs) ? voucher.startsAtMs : 0;
     const endsAt = Number.isSafeInteger(voucher.endsAtMs) ? voucher.endsAtMs : 0;
     const claimedCount = Number.isSafeInteger(voucher.claimedCount) ? voucher.claimedCount : 0;
     const totalQuota = Number.isSafeInteger(voucher.totalQuota) ? voucher.totalQuota : 0;
+    const perUserQuota = Number.isSafeInteger(voucher.perUserQuota) ? voucher.perUserQuota : 1;
+    const consumedUserClaims = claims.filter((doc) =>
+      ["CLAIMED", "RESERVED", "REDEEMED"].includes((doc.data() || {}).status)).length;
+    if (consumedUserClaims >= perUserQuota) {
+      throw new HttpsError("failed-precondition", "Batas klaim voucher per akun sudah tercapai.");
+    }
     if (voucher.isActive !== true || voucher.status !== "ACTIVE" ||
         (startsAt && nowMs < startsAt) || (endsAt && nowMs >= endsAt) ||
         totalQuota < 1 || claimedCount >= totalQuota) {
@@ -164,18 +176,14 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
     if (user.role !== "user" || user.disabled === true || user.isBlocked === true) {
       throw new HttpsError("permission-denied", "Akun tidak memenuhi syarat klaim.");
     }
-    if (claimSnap.exists) {
-      const claim = claimSnap.data() || {};
-      if (["CLAIMED", "RESERVED", "REDEEMED"].includes(claim.status)) {
-        return {success: true, reused: true, claimId: claimSnap.id, status: claim.status};
-      }
-    }
+    const claimRef = db.collection("voucher_claims")
+      .doc(claimDocumentId(code, uid, claims.length));
     const now = admin.firestore.FieldValue.serverTimestamp();
     tx.update(voucherRef, {claimedCount: claimedCount + 1, updatedAt: now});
-    tx.set(claimRef, {
+    tx.create(claimRef, {
       claimId: claimRef.id, voucherCode: code, uid, status: "CLAIMED",
       claimedAt: now, updatedAt: now,
-    }, {merge: true});
+    });
     return {success: true, claimId: claimRef.id, status: "CLAIMED"};
   });
 });
