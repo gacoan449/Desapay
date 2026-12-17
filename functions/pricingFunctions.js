@@ -212,6 +212,7 @@ async function syncProducts(source = "manual") {
         next.memberPrices = memberPrices;
         next.sellingPrice = memberPrices.Silver;
         next.selling_price = memberPrices.Silver;
+        next.margin = memberPrices.Silver - item.cost;
       }
       for (const key of Object.keys(next)) {
         if (next[key] === undefined) delete next[key];
@@ -437,6 +438,7 @@ exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (r
         legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
         sellingPrice: memberPrices.Silver,
         selling_price: memberPrices.Silver,
+        margin: memberPrices.Silver - (safeInteger(product.cost ?? product.price) ?? 0),
         memberPrices,
         priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
       };
@@ -710,7 +712,8 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
       if (nextPrice && rule.startsAtMs <= Date.now()) {
         const productPatch = {
           legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ? oldPrice.price : nextPrice.price),
-          sellingPrice: nextPrice.price, selling_price: nextPrice.price, memberPrices: nextMemberPrices,
+          sellingPrice: nextPrice.price, selling_price: nextPrice.price,
+          margin: nextPrice.price - (safeInteger(product.cost ?? product.price) ?? 0), memberPrices: nextMemberPrices,
           pricingRuleId: ruleRef.id, pricingRuleVersion: version,
           priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
         };
@@ -789,6 +792,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
         legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ? oldPrice.price : nextPrice.price),
         sellingPrice: nextPrice.price,
         selling_price: nextPrice.price,
+        margin: nextPrice.price - (safeInteger(product.cost ?? product.price) ?? 0),
         memberPrices: nextMemberPrices,
         pricingRuleId: ruleRef.id,
         pricingRuleVersion: version,
@@ -994,6 +998,7 @@ exports.adminSetSkuMargin = onCall({region: REGION, timeoutSeconds: 45}, async (
     legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ? oldPrice.price : nextMemberPrices.Silver),
     sellingPrice: nextMemberPrices.Silver,
     selling_price: nextMemberPrices.Silver,
+    margin: nextMemberPrices.Silver - (safeInteger(product.cost ?? product.price) ?? 0),
     memberPrices: nextMemberPrices,
     pricingRuleId: ruleRef.id,
     pricingRuleVersion: version,
@@ -1140,6 +1145,7 @@ exports.adminApplyProductImport = onCall({region: REGION, timeoutSeconds: 120}, 
       patch.legacySellingPrice = safeInteger(product.legacySellingPrice) ?? (current ? current.price : nextPrice.price);
       patch.sellingPrice = nextPrice.price;
       patch.selling_price = nextPrice.price;
+      patch.margin = nextPrice.price - (safeInteger(product.cost ?? product.price) ?? 0);
       patch.memberPrices = nextMemberPrices;
       patch.pricingRuleId = ruleRef.id;
       patch.pricingRuleVersion = nextRuleVersion;
