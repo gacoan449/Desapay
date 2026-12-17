@@ -7,7 +7,7 @@ const {normalizeVoucherCode, validateVoucher, isEligible, calculateVoucherBenefi
 const active = {
   code: "HEMAT10", discountType: "PERCENT", value: 10, maxDiscount: 5000,
   startsAtMs: 0, endsAtMs: 0, totalQuota: 100, perUserQuota: 1,
-  usedCount: 0, status: "ACTIVE", isActive: true,
+  status: "ACTIVE", isActive: true,
 };
 
 test("normalizes and validates voucher codes", () => {
