@@ -1,4 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -24,6 +26,15 @@ Future<void> main() async {
       );
     }
     await Firebase.initializeApp(options: options);
+    const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+    const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+    if (supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty) {
+      await Supabase.initialize(
+        url: supabaseUrl,
+        publishableKey: supabaseKey,
+        accessToken: () async => FirebaseAuth.instance.currentUser?.getIdToken(),
+      );
+    }
     runApp(const AdminPortalApp());
   } catch (error) {
     runApp(_AdminConfigError(message: error.toString()));

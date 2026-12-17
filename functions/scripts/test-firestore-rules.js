@@ -191,3 +191,75 @@ test("voucher claims are private to owner and never client-writable", async () =
   }));
   await assertFails(updateDoc(ownerRef, {status: "REDEEMED"}));
 });
+
+
+test("complaint tickets are owner-readable and only CS can read all tickets", async () => {
+  const owner = env.authenticatedContext("complaint-owner", {role: "user"});
+  const other = env.authenticatedContext("complaint-other", {role: "user"});
+  const cs = env.authenticatedContext("complaint-cs", {adminRole: "cs"});
+  const ticket = doc(owner.firestore(), "keluhan_pelanggan/ticket-owner");
+  await assertSucceeds(setDoc(ticket, {
+    uid: "complaint-owner",
+    namaUser: "Pemilik",
+    phoneUser: "-",
+    pesan: "Transaksi saya gagal",
+    kategori: "transaksi_gagal",
+    status: "Pending",
+    waktuMasuk: new Date(),
+    attachmentPaths: [],
+  }));
+  await assertSucceeds(getDoc(ticket));
+  await assertFails(getDoc(doc(other.firestore(), "keluhan_pelanggan/ticket-owner")));
+  await assertSucceeds(getDoc(doc(cs.firestore(), "keluhan_pelanggan/ticket-owner")));
+  await assertFails(updateDoc(ticket, {status: "Selesai"}));
+});
+
+test("internal CS notes are invisible to users and readable by CS only", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "keluhan_pelanggan/private-ticket"), {
+      uid: "private-owner", status: "Pending", pesan: "Keluhan",
+    });
+    await setDoc(doc(context.firestore(), "keluhan_pelanggan/private-ticket/catatan_internal/n1"), {
+      note: "Jangan tampilkan ke pengguna",
+    });
+  });
+  const owner = env.authenticatedContext("private-owner", {role: "user"});
+  const cs = env.authenticatedContext("private-cs", {adminRole: "cs"});
+  const note = doc(owner.firestore(), "keluhan_pelanggan/private-ticket/catatan_internal/n1");
+  await assertFails(getDoc(note));
+  await assertSucceeds(getDoc(doc(cs.firestore(), "keluhan_pelanggan/private-ticket/catatan_internal/n1")));
+  await assertFails(setDoc(doc(cs.firestore(), "keluhan_pelanggan/private-ticket/catatan_internal/n2"), {note: "forbidden"}));
+});
+
+test("complaint attachments are owner-only and restricted to small images", async () => {
+  const owner = env.authenticatedContext("attachment-owner", {role: "user"});
+  const other = env.authenticatedContext("attachment-other", {role: "user"});
+  const path = "complaint-attachments/attachment-owner/ticket-1/photo.jpg";
+  const file = ref(owner.storage(), path);
+  await assertSucceeds(uploadBytes(file, new Uint8Array([1, 2, 3]), {contentType: "image/jpeg"}));
+  await assertFails(uploadBytes(ref(other.storage(), path), new Uint8Array([1, 2, 3]), {contentType: "image/jpeg"}));
+  await assertFails(uploadBytes(
+    ref(owner.storage(), "complaint-attachments/attachment-owner/ticket-1/document.pdf"),
+    new Uint8Array([1, 2, 3]), {contentType: "application/pdf"},
+  ));
+});
+
+
+test("complaint may only link a transaction owned by the same user", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "transaction_requests/owned-tx"), {uid: "tx-owner"});
+    await setDoc(doc(context.firestore(), "transaction_requests/other-tx"), {uid: "someone-else"});
+  });
+  const owner = env.authenticatedContext("tx-owner", {role: "user"});
+  const db = owner.firestore();
+  await assertSucceeds(setDoc(doc(db, "keluhan_pelanggan/own-linked-ticket"), {
+    uid: "tx-owner", namaUser: "Owner", phoneUser: "-", pesan: "Keluhan",
+    kategori: "transaksi_gagal", status: "Pending", waktuMasuk: new Date(),
+    transactionId: "owned-tx",
+  }));
+  await assertFails(setDoc(doc(db, "keluhan_pelanggan/foreign-linked-ticket"), {
+    uid: "tx-owner", namaUser: "Owner", phoneUser: "-", pesan: "Keluhan",
+    kategori: "transaksi_gagal", status: "Pending", waktuMasuk: new Date(),
+    transactionId: "other-tx",
+  }));
+});

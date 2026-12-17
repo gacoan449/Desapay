@@ -9,4 +9,5 @@ Object.assign(
     require("./notificationBridge.js"),
     require("./pricingFunctions.js"),
     require("./voucherFunctions.js"),
+    require("./csFunctions.js"),
 );

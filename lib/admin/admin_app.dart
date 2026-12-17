@@ -14,6 +14,7 @@ import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
 import 'widgets/admin_cursor_table.dart';
 import 'admin_pricing_page.dart';
 import 'admin_voucher_page.dart';
+import 'admin_cs_page.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -837,7 +838,7 @@ class _AdminShellState extends State<AdminShell> {
       'legacy' => const AdminDashboardScreen(),
       'belanjaku' => const BelanjakuAdminDashboardScreen(),
       'finance' => const AdminPricingPage(),
-      'cs' => AdminModulePendingPage(title: item.label, role: widget.role),
+      'cs' => const AdminCsPage(),
       'marketing' => const AdminVoucherPage(),
       'ops' => AdminModulePendingPage(title: item.label, role: widget.role),
       'audit' => const AdminAuditPage(),
@@ -1266,24 +1267,8 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
 
 class AdminComplaintsPage extends StatelessWidget {
   const AdminComplaintsPage({super.key});
-
   @override
-  Widget build(BuildContext context) {
-    return AdminCursorTable(
-      title: 'Keluhan Pelanggan',
-      query: FirebaseFirestore.instance.collection('keluhan_pelanggan'),
-      initialSortField: 'waktuMasuk',
-      filterField: 'status',
-      columns: const {
-        'status': 'Status',
-        'uid': 'UID Pengguna',
-        'namaUser': 'Nama',
-        'phoneUser': 'Telepon',
-        'pesan': 'Keluhan',
-        'waktuMasuk': 'Waktu Masuk',
-      },
-    );
-  }
+  Widget build(BuildContext context) => const AdminCsPage();
 }
 
 class AdminAuditPage extends StatefulWidget {

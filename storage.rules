@@ -169,6 +169,18 @@ service firebase.storage {
       allow delete: if isAdmin();
     }
 
+
+    // User attachments for support tickets: owner-only upload, CS/admin read.
+    match /complaint-attachments/{uid}/{ticketId}/{fileName} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin()
+        || request.auth.token.adminRole == "cs");
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow update, delete: if false;
+    }
+
     // =========================================================
     // DEFAULT DENY
     // =========================================================
