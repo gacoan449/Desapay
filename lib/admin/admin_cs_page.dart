@@ -353,8 +353,22 @@ class _AdminCsPageState extends State<AdminCsPage> {
           onPressed: _busy ? null : () => _updateTicket({'internalNote': _note.text.trim()}),
           child: const Text('Simpan catatan internal'),
         )),
-        if ((d['internalNote'] ?? '').toString().isNotEmpty)
-          Text('Catatan internal: ${d['internalNote']}'),
+        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance.collection('keluhan_pelanggan').doc(id)
+              .collection('catatan_internal').orderBy('createdAt', descending: true).limit(20).snapshots(),
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) return const SizedBox.shrink();
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final item in snapshot.data!.docs)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.lock_outline),
+                  title: const Text('Catatan internal'),
+                  subtitle: Text((item.data()['note'] ?? '').toString()),
+                ),
+            ]);
+          },
+        ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           decoration: const InputDecoration(labelText: 'Template balasan cepat'),
