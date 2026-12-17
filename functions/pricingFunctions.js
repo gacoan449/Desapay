@@ -72,10 +72,8 @@ function normalizeRule(input) {
 async function requireFinance(request) {
   if (!request.auth) throw new HttpsError("unauthenticated", "Admin harus login.");
   const token = request.auth.token || {};
-  const role = token.adminRole;
-  if (!["finance", "super_admin"].includes(role)) {
-    throw new HttpsError("permission-denied", "Akses hanya untuk Finance atau Super Admin.");
-  }
+  const role = validateFinanceToken(token);
+  if (!role) throw new HttpsError("permission-denied", "Akses hanya untuk Finance atau Super Admin dengan sesi TOTP untuk Super Admin.");
   try {
     const user = await admin.auth().getUser(request.auth.uid);
     if (!user.customClaims || user.customClaims.adminRole !== role) {
@@ -83,9 +81,6 @@ async function requireFinance(request) {
     }
   } catch (_) {
     throw new HttpsError("permission-denied", "Custom claim admin tidak valid.");
-  }
-  if (role === "super_admin" && (token.firebase || {}).sign_in_second_factor !== "totp") {
-    throw new HttpsError("permission-denied", "Super Admin wajib menggunakan TOTP.");
   }
   return {uid: request.auth.uid, role};
 }
@@ -399,25 +394,88 @@ async function getActiveRule(scope, key) {
   return value;
 }
 
-async function resolveRule(product, sku, override = null) {
+async function resolveRuleFromLookup(product, sku, lookup, override = null, now = Date.now()) {
   const category = cleanText(product.category, 80);
   const brand = cleanText(product.brand, 100);
-  const candidates = [
-    ["sku", sku],
-    ["brand", brand],
-    ["category", category],
-    ["global", ""],
-  ];
-  const resolved = await Promise.all(candidates.map(async ([scope, key]) => {
-    if (scope !== "global" && !key) return null;
+  const candidates = [["sku", sku], ["brand", brand], ["category", category], ["global", ""]];
+  for (const [scope, key] of candidates) {
+    if (scope !== "global" && !key) continue;
     if (override && scope === override.scope &&
         (scope === "global" || key.toLowerCase() === override.key.toLowerCase())) {
-      return {rule: override.rule, scope, key};
+      const active = effectiveRule(override.rule, now);
+      if (active) return {rule: active, scope, key};
+      continue;
     }
-    const rule = await getActiveRule(scope, key);
-    return rule ? {rule, scope, key} : null;
-  }));
-  return resolved.find(Boolean) || null;
+    const raw = await lookup(scope, key);
+    const active = effectiveRule(raw, now);
+    if (active) return {rule: active, scope, key};
+  }
+  return null;
+}
+
+async function resolveRule(product, sku, override = null) {
+  return resolveRuleFromLookup(product, sku, (scope, key) => getActiveRule(scope, key), override);
+}
+
+function validateFinanceToken(token) {
+  const role = token && token.adminRole;
+  if (!["finance", "super_admin"].includes(role)) return null;
+  if (role === "super_admin" && ((token.firebase || {}).sign_in_second_factor !== "totp")) return null;
+  return role;
+}
+
+function rollbackVersionMatches(current, history) {
+  return Boolean(current && history && current.version === history.nextRuleVersion);
+}
+
+function normalizeImportItems(items) {
+  if (!Array.isArray(items) || !items.length || items.length > MAX_BULK_SKUS) {
+    throw new Error("Impor dibatasi 1–150 produk per operasi.");
+  }
+  const normalized = items.map((item) => {
+    const sku = cleanText(item && item.sku, 120);
+    const margin = item && (item.margin == null || item.margin === "") ? null : safeInteger(item && item.margin);
+    const label = cleanText(item && item.label, 30);
+    const displayOrder = safeInteger(item && item.displayOrder);
+    const promoPrice = item && (item.promoPrice == null || item.promoPrice === "") ? null : safeInteger(item && item.promoPrice);
+    if (!sku || sku.includes("/") || (margin !== null && (margin < 0 || margin > 1000000000)) ||
+        (item && item.margin != null && item.margin !== "" && margin === null) ||
+        !["", "Terlaris", "Promo", "Baru"].includes(label) ||
+        displayOrder === null || displayOrder < 0 ||
+        (promoPrice !== null && (promoPrice <= 0 || promoPrice > 1000000000)) ||
+        (item && item.promoPrice != null && item.promoPrice !== "" && promoPrice === null)) {
+      throw new Error("Ada baris Excel dengan data tidak valid.");
+    }
+    return {sku, margin, label, displayOrder, promoPrice};
+  });
+  if (new Set(normalized.map((item) => item.sku)).size !== normalized.length) {
+    throw new Error("SKU duplikat ditemukan dalam file Excel.");
+  }
+  return normalized;
+}
+
+function trustedPriceResult(product, memberLevel, resolvedRule) {
+  if (!product || product.providerAvailable === false) return {price: null, reason: "PROVIDER_UNAVAILABLE"};
+  const cost = safeInteger(product.cost ?? product.price);
+  if (cost === null || cost < 0) return null;
+  const prices = resolvedRule
+    ? Object.fromEntries(["Silver", "Gold", "Platinum", "Diamond"].map((level) => [level, calculatePrice(cost, resolvedRule.rule, level)]))
+    : null;
+  if (resolvedRule && prices && Object.values(prices).some((price) => price === null)) return null;
+  const legacyPrice = safeInteger(product.legacySellingPrice ?? product.sellingPrice ?? product.selling_price ??
+    product.hargaJual ?? product.harga_jual);
+  const legacyMargin = safeInteger(product.margin) ?? 0;
+  const selectedPrice = prices
+    ? prices[normalizeMemberLevel(memberLevel)]
+    : (legacyPrice !== null && legacyPrice > 0 ? legacyPrice : cost + legacyMargin);
+  if (!Number.isSafeInteger(selectedPrice) || selectedPrice <= 0 || selectedPrice < cost) {
+    return {price: null, reason: "BELOW_COST", data: product, cost};
+  }
+  if (resolvedRule && resolvedRule.rule.disableLossProducts === true &&
+      prices && Object.values(prices).some((price) => price <= cost)) {
+    return {price: null, reason: "BELOW_COST", data: product, cost};
+  }
+  return {price: selectedPrice, data: product, cost, margin: selectedPrice - cost};
 }
 
 function normalizeMemberLevel(value) {
@@ -881,7 +939,7 @@ exports.adminRollbackPricing = onCall({region: REGION, timeoutSeconds: 60}, asyn
   const ruleRef = db.collection("pricing_rules").doc(cleanText(history.ruleId, 150));
   const currentSnap = await ruleRef.get();
   const current = currentSnap.exists ? currentSnap.data() || {} : null;
-  if (!current || current.version !== history.nextRuleVersion) {
+  if (!rollbackVersionMatches(current, history)) {
     throw new HttpsError("failed-precondition", "Aturan harga sudah berubah lagi; rollback ini tidak aman.");
   }
   const batch = db.batch();
@@ -1079,17 +1137,18 @@ exports.adminPreviewProductImport = onCall({region: REGION, timeoutSeconds: 60},
   if (!items.length || items.length > MAX_BULK_SKUS) {
     throw new HttpsError("invalid-argument", "Impor dibatasi 1–150 produk per pratinjau.");
   }
-  const normalized = items.map((item) => {
-    const sku = cleanText(item && item.sku, 120);
-    const margin = item && (item.margin == null || item.margin === "")
-      ? null : safeInteger(item && item.margin);
-    if (!sku || sku.includes("/") || (margin !== null && (margin < 0 || margin > 1000000000))) {
-      throw new HttpsError("invalid-argument", "SKU atau margin pada Excel tidak valid.");
-    }
-    return {sku, margin};
-  });
-  if (new Set(normalized.map((item) => item.sku)).size !== normalized.length) {
-    throw new HttpsError("invalid-argument", "SKU duplikat ditemukan dalam file Excel.");
+  let normalized;
+  try {
+    normalized = items.map((item) => {
+      const sku = cleanText(item && item.sku, 120);
+      const margin = item && (item.margin == null || item.margin === "") ? null : safeInteger(item && item.margin);
+      if (!sku || sku.includes("/") || (item && item.margin != null && item.margin !== "" && margin === null) ||
+          (margin !== null && (margin < 0 || margin > 1000000000))) throw new Error("SKU atau margin Excel tidak valid.");
+      return {sku, margin};
+    });
+    if (new Set(normalized.map((item) => item.sku)).size !== normalized.length) throw new Error("SKU duplikat ditemukan dalam file Excel.");
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error.message);
   }
   const snaps = await db.getAll(...normalized.map((item) => db.collection("products").doc(item.sku)));
   const preview = [];
@@ -1129,24 +1188,11 @@ exports.adminApplyProductImport = onCall({region: REGION, timeoutSeconds: 120}, 
   if (!items.length || items.length > MAX_BULK_SKUS) {
     throw new HttpsError("invalid-argument", "Impor dibatasi 1–150 produk per operasi.");
   }
-  const normalized = items.map((item) => {
-    const sku = cleanText(item && item.sku, 120);
-    const margin = item && (item.margin == null || item.margin === "")
-      ? null : safeInteger(item && item.margin);
-    const label = cleanText(item && item.label, 30);
-    const displayOrder = safeInteger(item && item.displayOrder);
-    const promoPrice = item && (item.promoPrice == null || item.promoPrice === "")
-      ? null : safeInteger(item && item.promoPrice);
-    if (!sku || sku.includes("/") || (margin !== null && (margin < 0 || margin > 1000000000)) ||
-        !["", "Terlaris", "Promo", "Baru"].includes(label) ||
-        displayOrder === null || displayOrder < 0 ||
-        (promoPrice !== null && (promoPrice <= 0 || promoPrice > 1000000000))) {
-      throw new HttpsError("invalid-argument", "Ada baris Excel dengan data tidak valid.");
-    }
-    return {sku, margin, label, displayOrder, promoPrice};
-  });
-  if (new Set(normalized.map((item) => item.sku)).size !== normalized.length) {
-    throw new HttpsError("invalid-argument", "SKU duplikat ditemukan dalam file Excel.");
+  let normalized;
+  try {
+    normalized = normalizeImportItems(items);
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error.message);
   }
   const snaps = await db.getAll(...normalized.map((item) => db.collection("products").doc(item.sku)));
   const batch = db.batch();
@@ -1259,15 +1305,9 @@ async function trustedPrice(product, memberLevel = "Silver") {
   const sku = cleanText(product && product.id, 120);
   if (!sku) return null;
   const resolvedRule = await resolveRule(data, sku);
-  const memberPrices = await computeMemberPriceMap(data, sku, null, resolvedRule);
-  const cost = safeInteger(data.cost ?? data.price);
-  if (resolvedRule && resolvedRule.rule.disableLossProducts === true && cost !== null &&
-      memberPrices && Object.values(memberPrices).some((price) => price <= cost)) {
-    return {price: null, reason: "BELOW_COST", data, cost, ruleId: resolvedRule._id || null};
-  }
-  const computed = await computeProductPrice(data, sku, normalizeMemberLevel(memberLevel), null, resolvedRule);
-  if (!computed || computed.price <= 0) return null;
-  return {price: computed.price, data, cost: computed.cost, margin: computed.margin};
+  const result = trustedPriceResult(data, memberLevel, resolvedRule);
+  if (result && result.price === null && resolvedRule) result.ruleId = resolvedRule._id || null;
+  return result;
 }
 
 async function markBelowCostProduct(product) {
@@ -1284,4 +1324,6 @@ Object.defineProperty(exports, "trustedPrice", {value: trustedPrice, enumerable:
 Object.defineProperty(exports, "markBelowCostProduct", {value: markBelowCostProduct, enumerable: false});
 Object.defineProperty(exports, "__pricingTestHelpers", {value: {
   safeInteger, ruleDocId, normalizeRule, calculatePrice, mapProviderProduct, normalizeMemberLevel,
+  effectiveRule, resolveRuleFromLookup, validateFinanceToken, rollbackVersionMatches,
+  normalizeImportItems, trustedPriceResult,
 }, enumerable: false});

@@ -96,3 +96,73 @@ test("margin validation rejects negative and unsupported values", () => {
     mode: "fixed", value: 100, rounding: 250,
   }));
 });
+
+test("trusted price resolves SKU > brand > category > global", async () => {
+  const product = {cost: 10000, brand: "Brand A", category: "Pulsa"};
+  const rows = {
+    sku: {mode: "fixed", value: 4000, rounding: 0, memberMargins: {}},
+    brand: {mode: "fixed", value: 3000, rounding: 0, memberMargins: {}},
+    category: {mode: "fixed", value: 2000, rounding: 0, memberMargins: {}},
+    global: {mode: "fixed", value: 1000, rounding: 0, memberMargins: {}},
+  };
+  const lookup = async (scope) => rows[scope] || null;
+  const resolved = await helpers.resolveRuleFromLookup(product, "SKU-1", lookup);
+  assert.equal(resolved.scope, "sku");
+  delete rows.sku;
+  assert.equal((await helpers.resolveRuleFromLookup(product, "SKU-1", lookup)).scope, "brand");
+  delete rows.brand;
+  assert.equal((await helpers.resolveRuleFromLookup(product, "SKU-1", lookup)).scope, "category");
+  delete rows.category;
+  assert.equal((await helpers.resolveRuleFromLookup(product, "SKU-1", lookup)).scope, "global");
+});
+
+test("trusted price computes all member levels and rejects below-cost/provider-unavailable", () => {
+  const resolvedRule = {scope: "sku", rule: {
+    mode: "fixed", value: 1000, rounding: 100, memberMargins: {
+      Gold: {mode: "fixed", value: 1500},
+      Platinum: {mode: "fixed", value: 2000},
+      Diamond: {mode: "fixed", value: 2500},
+    },
+  }};
+  const expected = {Silver: 11100, Gold: 11600, Platinum: 12100, Diamond: 12600};
+  for (const level of Object.keys(expected)) {
+    assert.equal(helpers.trustedPriceResult({cost: 10000, providerAvailable: true}, level, resolvedRule).price, expected[level]);
+  }
+  assert.equal(helpers.trustedPriceResult({cost: 10000, sellingPrice: 9000, providerAvailable: true}, "Silver", null).reason, "BELOW_COST");
+  assert.equal(helpers.trustedPriceResult({cost: 10000, providerAvailable: false}, "Silver", resolvedRule).reason, "PROVIDER_UNAVAILABLE");
+});
+
+test("scheduled rule falls back before activation and becomes effective at start", () => {
+  const now = 1_800_000_000_000;
+  const scheduled = {mode: "fixed", value: 5000, rounding: 0, startsAtMs: now + 1000,
+    fallbackRule: {mode: "fixed", value: 1000, rounding: 0, startsAtMs: 0}};
+  assert.equal(helpers.effectiveRule(scheduled, now).value, 1000);
+  assert.equal(helpers.effectiveRule(scheduled, now + 1000).value, 5000);
+});
+
+test("finance access accepts finance and TOTP Super Admin only", () => {
+  assert.equal(helpers.validateFinanceToken({adminRole: "finance"}), "finance");
+  assert.equal(helpers.validateFinanceToken({adminRole: "super_admin", firebase: {sign_in_second_factor: "totp"}}), "super_admin");
+  for (const adminRole of ["cs", "marketing", "ops", "user", undefined]) {
+    assert.equal(helpers.validateFinanceToken({adminRole}), null);
+  }
+  assert.equal(helpers.validateFinanceToken({adminRole: "super_admin"}), null);
+  assert.equal(helpers.validateFinanceToken({adminRole: "super_admin", firebase: {sign_in_second_factor: "phone"}}), null);
+});
+
+test("rollback rejects when current rule version changed", () => {
+  assert.equal(helpers.rollbackVersionMatches({version: 4}, {nextRuleVersion: 4}), true);
+  assert.equal(helpers.rollbackVersionMatches({version: 5}, {nextRuleVersion: 4}), false);
+  assert.equal(helpers.rollbackVersionMatches(null, {nextRuleVersion: 4}), false);
+});
+
+test("Excel import rejects the entire batch when any row is invalid", () => {
+  const valid = {sku: "SKU-1", margin: 1000, label: "Promo", displayOrder: 1, promoPrice: 12000};
+  assert.equal(helpers.normalizeImportItems([valid]).length, 1);
+  assert.throws(() => helpers.normalizeImportItems([
+    valid, {sku: "SKU-2", margin: "bukan-angka", label: "", displayOrder: 0, promoPrice: null},
+  ]), /tidak valid/);
+  assert.throws(() => helpers.normalizeImportItems([
+    valid, {...valid, sku: "SKU-1"},
+  ]), /duplikat/);
+});

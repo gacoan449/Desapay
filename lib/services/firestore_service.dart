@@ -11,22 +11,21 @@ class FirestoreService {
     region: 'asia-southeast2',
   );
 
+  static String normalisasiLevelMember(dynamic value) {
+    switch ((value ?? 'Silver').toString().trim().toLowerCase()) {
+      case 'gold': return 'Gold';
+      case 'platinum': return 'Platinum';
+      case 'diamond': return 'Diamond';
+      default: return 'Silver';
+    }
+  }
+
   static Future<String> ambilLevelMember() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return 'Silver';
     try {
       final profile = await db.collection('users').doc(uid).get();
-      final raw = (profile.data()?['member'] ?? 'Silver').toString().trim().toLowerCase();
-      switch (raw) {
-        case 'gold':
-          return 'Gold';
-        case 'platinum':
-          return 'Platinum';
-        case 'diamond':
-          return 'Diamond';
-        default:
-          return 'Silver';
-      }
+      return normalisasiLevelMember(profile.data()?['member']);
     } catch (_) {
       return 'Silver';
     }
@@ -63,23 +62,29 @@ class FirestoreService {
     for (final product in products) {
       final sku = (product['sku'] ?? '').toString();
       final item = resolved[sku];
-      if (item == null) {
-        terapkanHargaMember(product, memberLevel);
-        continue;
-      }
-      final prices = item['memberPrices'];
-      if (prices is Map) {
-        final selected = prices[memberLevel];
-        if (selected is num && selected > 0) {
-          product['sellingPrice'] = selected;
-          product['selling_price'] = selected;
-        }
-        product['memberPrices'] = prices;
-      }
-      product['providerAvailable'] = item['providerAvailable'] == true;
-      product['active'] = item['active'] == true;
+      terapkanHargaKatalogItem(product, memberLevel, item);
     }
     return products;
+  }
+
+  static Map<String, dynamic> terapkanHargaKatalogItem(
+    Map<String, dynamic> product,
+    String memberLevel,
+    Map<String, dynamic>? resolvedItem,
+  ) {
+    if (resolvedItem == null) return terapkanHargaMember(product, normalisasiLevelMember(memberLevel));
+    final prices = resolvedItem['memberPrices'];
+    if (prices is Map) {
+      final selected = prices[normalisasiLevelMember(memberLevel)];
+      if (selected is num && selected > 0) {
+        product['sellingPrice'] = selected;
+        product['selling_price'] = selected;
+      }
+      product['memberPrices'] = prices;
+    }
+    product['providerAvailable'] = resolvedItem['providerAvailable'] == true;
+    product['active'] = resolvedItem['active'] == true;
+    return product;
   }
 
   static Map<String, dynamic> terapkanHargaMember(
