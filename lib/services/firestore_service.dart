@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class FirestoreService {
   static final FirebaseFirestore db =
@@ -9,6 +10,42 @@ class FirestoreService {
       FirebaseFunctions.instanceFor(
     region: 'asia-southeast2',
   );
+
+  static Future<String> ambilLevelMember() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return 'Silver';
+    try {
+      final profile = await db.collection('users').doc(uid).get();
+      final raw = (profile.data()?['member'] ?? 'Silver').toString().trim().toLowerCase();
+      switch (raw) {
+        case 'gold':
+          return 'Gold';
+        case 'platinum':
+          return 'Platinum';
+        case 'diamond':
+          return 'Diamond';
+        default:
+          return 'Silver';
+      }
+    } catch (_) {
+      return 'Silver';
+    }
+  }
+
+  static Map<String, dynamic> terapkanHargaMember(
+    Map<String, dynamic> product,
+    String memberLevel,
+  ) {
+    final prices = product['memberPrices'];
+    if (prices is Map) {
+      final selected = prices[memberLevel];
+      if (selected is num && selected > 0) {
+        product['sellingPrice'] = selected;
+        product['selling_price'] = selected;
+      }
+    }
+    return product;
+  }
 
   // =========================================================
   // SETTINGS
@@ -102,6 +139,7 @@ class FirestoreService {
 
   static Future<List<Map<String, dynamic>>>
       ambilSemuaProduk() async {
+    final memberLevel = await ambilLevelMember();
     final snap =
         await db.collection('products').get();
 
@@ -119,6 +157,7 @@ class FirestoreService {
       d['margin'] ??= 0;
       d['active'] = d['active'] == true;
       d['isTest'] = d['isTest'] == true;
+      terapkanHargaMember(d, memberLevel);
 
       return d;
     }).toList();
@@ -137,6 +176,7 @@ class FirestoreService {
 
   static Future<List<Map<String, dynamic>>>
       ambilProdukAktif() async {
+    final memberLevel = await ambilLevelMember();
     final snap = await db
         .collection('products')
         .where(
@@ -160,6 +200,7 @@ class FirestoreService {
       d['active'] = true;
       d['isTest'] =
           d['isTest'] == true;
+      terapkanHargaMember(d, memberLevel);
 
       return d;
     })
