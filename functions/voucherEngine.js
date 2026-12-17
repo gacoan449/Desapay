@@ -21,7 +21,7 @@ function validateVoucher(voucher, {allowStoredFields = false} = {}) {
   const allowedFields = new Set([
     "code", "title", "description", "discountType", "value", "maxDiscount",
     "cashbackCap", "minSubtotal", "startsAtMs", "endsAtMs", "totalQuota",
-    "perUserQuota", "status", "isActive", "skus", "categories", "memberLevels",
+    "perUserQuota", "status", "isActive", "skus", "categories", "brands", "memberLevels", "kycRequirement",
     "requireKyc", "newUsersOnly", "daysOfWeek", "startMinute", "endMinute",
   ]);
   const storedFields = new Set([
@@ -61,7 +61,7 @@ function validateVoucher(voucher, {allowStoredFields = false} = {}) {
   }
   const minSubtotal = safeInteger(voucher.minSubtotal, 0);
   if (minSubtotal === null || minSubtotal < 0) throw new Error("INVALID_MIN_SUBTOTAL");
-  for (const field of ["skus", "categories", "memberLevels"]) {
+  for (const field of ["skus", "categories", "brands", "memberLevels"]) {
     if (voucher[field] !== undefined &&
         (!Array.isArray(voucher[field]) || voucher[field].length > 100 ||
          voucher[field].some((item) => typeof item !== "string" || !item.trim() || item.length > 100))) {
@@ -85,6 +85,10 @@ function validateVoucher(voucher, {allowStoredFields = false} = {}) {
   }
   if (voucher.newUsersOnly !== undefined && typeof voucher.newUsersOnly !== "boolean") {
     throw new Error("INVALID_NEW_USER_REQUIREMENT");
+  }
+  const kycRequirement = String(voucher.kycRequirement || (voucher.requireKyc === true ? "VERIFIED" : "ANY")).toUpperCase();
+  if (!["ANY", "VERIFIED", "UNVERIFIED"].includes(kycRequirement)) {
+    throw new Error("INVALID_KYC_REQUIREMENT");
   }
   const status = String(voucher.status || "DRAFT").toUpperCase();
   if (!STATUSES.has(status)) throw new Error("INVALID_VOUCHER_STATUS");
@@ -129,9 +133,15 @@ function isEligible(voucherInput, context, now = Date.now()) {
   if (allowedSkus.length && !allowedSkus.includes(String(product.sku || ""))) return {eligible: false, reason: "SKU_NOT_ALLOWED"};
   const allowedCategories = Array.isArray(voucher.categories) ? voucher.categories : [];
   if (allowedCategories.length && !allowedCategories.includes(String(product.category || ""))) return {eligible: false, reason: "CATEGORY_NOT_ALLOWED"};
+  const allowedBrands = Array.isArray(voucher.brands) ? voucher.brands : [];
+  if (allowedBrands.length && !allowedBrands.includes(String(product.brand || ""))) return {eligible: false, reason: "BRAND_NOT_ALLOWED"};
   const levels = Array.isArray(voucher.memberLevels) ? voucher.memberLevels : [];
   if (levels.length && !levels.includes(String(user.member || "Silver"))) return {eligible: false, reason: "MEMBER_LEVEL"};
-  if (voucher.requireKyc === true && !["APPROVED", "TERVERIFIKASI", "Terverifikasi"].includes(String(user.kycStatus || ""))) return {eligible: false, reason: "KYC_REQUIRED"};
+  const kycStatus = String(user.kycStatus || "BELUM").trim().toUpperCase();
+  const isVerified = ["APPROVED", "TERVERIFIKASI", "VERIFIED"].includes(kycStatus);
+  const requirement = voucher.kycRequirement || (voucher.requireKyc === true ? "VERIFIED" : "ANY");
+  if (requirement === "VERIFIED" && !isVerified) return {eligible: false, reason: "KYC_REQUIRED"};
+  if (requirement === "UNVERIFIED" && isVerified) return {eligible: false, reason: "KYC_ALREADY_VERIFIED"};
   if (voucher.newUsersOnly === true && user.isNewUser !== true) return {eligible: false, reason: "NEW_USER_ONLY"};
   const days = Array.isArray(voucher.daysOfWeek) ? voucher.daysOfWeek : [];
   const local = jakartaParts(nowMs);

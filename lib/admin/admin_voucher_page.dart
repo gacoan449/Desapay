@@ -59,6 +59,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     final skus = TextEditingController(text: ((existing?['skus'] as List?) ?? []).join(','));
     final categories = TextEditingController(text: ((existing?['categories'] as List?) ?? []).join(','));
     final levels = TextEditingController(text: ((existing?['memberLevels'] as List?) ?? []).join(','));
+    final brands = TextEditingController(text: ((existing?['brands'] as List?) ?? []).join(','));
+    final kycRequirement = ValueNotifier<String>((existing?['kycRequirement'] ?? (existing?['requireKyc'] == true ? 'VERIFIED' : 'ANY')).toString());
     final days = TextEditingController(text: ((existing?['daysOfWeek'] as List?) ?? []).join(','));
     final startMinute = TextEditingController(text: (existing?['startMinute'] ?? '').toString());
     final endMinute = TextEditingController(text: (existing?['endMinute'] ?? '').toString());
@@ -110,6 +112,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                     ]),
                     TextField(controller: skus, decoration: const InputDecoration(labelText: 'SKU (pisahkan koma, kosong = semua)')),
                     TextField(controller: categories, decoration: const InputDecoration(labelText: 'Kategori (pisahkan koma)')),
+                    TextField(controller: brands, decoration: const InputDecoration(labelText: 'Brand (pisahkan koma)')),
                     TextField(controller: levels, decoration: const InputDecoration(labelText: 'Level member (pisahkan koma)')),
                     TextField(controller: days, decoration: const InputDecoration(labelText: 'Hari aktif 0-6 (Minggu-Sabtu)')),
                     Row(children: [
@@ -149,7 +152,16 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                         },
                       ),
                     )),
-                    ValueListenableBuilder<bool>(valueListenable: requireKyc, builder: (_, v, __) => CheckboxListTile(contentPadding: EdgeInsets.zero, value: v, onChanged: (n) => requireKyc.value = n ?? false, title: const Text('Wajib KYC terverifikasi'))),
+                    ValueListenableBuilder<String>(valueListenable: kycRequirement, builder: (_, v, __) => DropdownButtonFormField<String>(
+                      value: v,
+                      decoration: const InputDecoration(labelText: 'Syarat KYC'),
+                      items: const [
+                        DropdownMenuItem(value: 'ANY', child: Text('Semua status KYC')),
+                        DropdownMenuItem(value: 'VERIFIED', child: Text('Harus terverifikasi')),
+                        DropdownMenuItem(value: 'UNVERIFIED', child: Text('Belum terverifikasi')),
+                      ],
+                      onChanged: (n) { if (n != null) kycRequirement.value = n; },
+                    )),
                     ValueListenableBuilder<bool>(valueListenable: newUsersOnly, builder: (_, v, __) => CheckboxListTile(contentPadding: EdgeInsets.zero, value: v, onChanged: (n) => newUsersOnly.value = n ?? false, title: const Text('Khusus pengguna baru'))),
                     ValueListenableBuilder<String>(valueListenable: status, builder: (_, v, __) => DropdownButtonFormField<String>(
                       value: v,
@@ -220,8 +232,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     } finally {
       code.dispose(); title.dispose(); description.dispose(); type.dispose(); value.dispose();
       maxDiscount.dispose(); cashbackCap.dispose(); minSubtotal.dispose(); totalQuota.dispose();
-      perUserQuota.dispose(); skus.dispose(); categories.dispose(); levels.dispose(); days.dispose();
-      startMinute.dispose(); endMinute.dispose(); startAtMs.dispose(); endAtMs.dispose(); status.dispose(); requireKyc.dispose(); newUsersOnly.dispose();
+      perUserQuota.dispose(); skus.dispose(); categories.dispose(); brands.dispose(); levels.dispose(); days.dispose();
+      startMinute.dispose(); endMinute.dispose(); startAtMs.dispose(); endAtMs.dispose(); status.dispose(); requireKyc.dispose(); kycRequirement.dispose(); newUsersOnly.dispose();
     }
   }
 

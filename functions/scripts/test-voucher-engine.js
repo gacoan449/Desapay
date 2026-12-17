@@ -46,7 +46,9 @@ test("checks active window, quota, minimum subtotal, SKU, member, KYC, and new-u
   assert.equal(isEligible({...active, minSubtotal: 30000}, context).reason, "MIN_SUBTOTAL");
   assert.equal(isEligible({...active, skus: ["PULSA10"]}, context).reason, "SKU_NOT_ALLOWED");
   assert.equal(isEligible({...active, memberLevels: ["Platinum"]}, context).reason, "MEMBER_LEVEL");
-  assert.equal(isEligible({...active, requireKyc: true}, {...context, user: {member: "Gold"}}).reason, "KYC_REQUIRED");
+  assert.equal(isEligible({...active, brands: ["TELKOMSEL"]}, context).reason, "BRAND_NOT_ALLOWED");
+  assert.equal(isEligible({...active, kycRequirement: "VERIFIED"}, {...context, user: {member: "Gold"}}).reason, "KYC_REQUIRED");
+  assert.equal(isEligible({...active, kycRequirement: "UNVERIFIED"}, context).reason, "KYC_ALREADY_VERIFIED");
   assert.equal(isEligible({...active, newUsersOnly: true}, {...context, user: {member: "Gold"}}).reason, "NEW_USER_ONLY");
   assert.equal(isEligible({...active, usedCount: 100}, context).reason, "QUOTA_EXHAUSTED");
 });
