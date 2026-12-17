@@ -8,7 +8,7 @@ const {onRequest} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {trustedPrice, markBelowCostProduct} = require("./pricingFunctions.js");
 const {expectedPriceMatches} = require("./transactionPrice.js");
-const {isEligible, calculateVoucherBenefit, normalizeVoucherCode} = require("./voucherEngine.js");
+const {isEligible, calculateVoucherBenefit, normalizeVoucherCode, canReserveBudget} = require("./voucherEngine.js");
 
 const db = admin.firestore();
 const REGION = "asia-southeast2";
@@ -468,8 +468,12 @@ async function reserveVoucherForRequest(requestRef, requestData, userData, produ
     const reservedBudget = integer(voucher.reservedBudget) ?? 0;
     const alreadySpent = (integer(voucher.discountIssued) ?? 0) +
       (integer(voucher.cashbackIssued) ?? 0);
-    if (voucher.budget > 0 &&
-        alreadySpent + reservedBudget + benefit.totalBenefit > voucher.budget) {
+    if (!canReserveBudget({
+      budget: integer(voucher.budget) ?? 0,
+      spent: alreadySpent,
+      reserved: reservedBudget,
+      benefit: benefit.totalBenefit,
+    })) {
       throw new Error("VOUCHER_BUDGET_EXHAUSTED");
     }
     const now = admin.firestore.FieldValue.serverTimestamp();
