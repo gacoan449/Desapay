@@ -27,6 +27,7 @@ import '../../features/home/widgets/home_layout_view.dart';
 import '../saldo/topup_saldo_screen.dart';
 import '../notifikasi/notifikasi_screen.dart' hide CustomBounce;
 import '../ppob/semua_layanan_screen.dart';
+import '../voucher/voucher_saya_screen.dart';
 
 
 class HomeScreen extends StatefulWidget {
@@ -1108,9 +1109,17 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Text(flash ? 'Promo Kilat' : 'Voucher Pilihan',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
-                        color: _tokens.textMain)),
+                child: Row(children: [
+                  Expanded(child: Text(flash ? 'Promo Kilat' : 'Voucher Pilihan',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
+                          color: _tokens.textMain))),
+                  TextButton(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => const VoucherSayaScreen(),
+                    )),
+                    child: const Text('Voucher Saya'),
+                  ),
+                ]),
               ),
               const SizedBox(height: 10),
               SizedBox(
