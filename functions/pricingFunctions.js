@@ -560,6 +560,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
       sku: snap.id,
       productName: cleanText(product.product_name || product.productName, 200),
       scope,
+      key,
       ruleId: ruleRef.id,
       previousRule,
       nextRuleVersion: version,
@@ -648,6 +649,7 @@ exports.adminRollbackPricing = onCall({region: REGION, timeoutSeconds: 60}, asyn
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   await batch.commit();
+  await refreshProductPricesForScope(cleanText(history.scope, 20), cleanText(history.key, 120), actor.uid);
   return {success: true, rollbackHistoryId: rollbackRef.id};
 });
 
