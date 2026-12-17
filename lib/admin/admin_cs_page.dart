@@ -3,6 +3,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../services/hybrid_backend_service.dart';
+
 class AdminCsPage extends StatefulWidget {
   const AdminCsPage({super.key});
 
@@ -49,6 +51,17 @@ class _AdminCsPageState extends State<AdminCsPage> {
         'ticketId': _selectedId,
         'message': message,
       });
+      // Firestore notification is authoritative; push is best-effort through Supabase.
+      if (HybridBackendService.isConfigured) {
+        try {
+          await HybridBackendService.client.functions.invoke(
+            'send-complaint-push',
+            body: {'uid': ticket['uid'], 'ticketId': _selectedId},
+          );
+        } catch (_) {
+          _snack('Balasan tersimpan. Push belum terkirim; notifikasi tetap tersedia di aplikasi.');
+        }
+      }
       _reply.clear();
       _snack('Balasan berhasil dikirim ke pengguna.');
     } catch (e) {
