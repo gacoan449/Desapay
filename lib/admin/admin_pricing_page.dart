@@ -153,7 +153,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                     ],
                     onChanged: (v) => refresh(() => mode = v ?? 'fixed'),
                   ),
-                  TextField(controller: valueController, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: mode == 'fixed' ? 'Margin (rupiah)' : 'Margin (persen × 100; contoh 5% = 5)')),
+                  TextField(controller: valueController, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: mode == 'fixed' ? 'Margin (rupiah)' : 'Margin (persen × 100; contoh: 5 untuk 5%)')),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<int>(
                     value: rounding,
@@ -504,8 +504,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
           'promoPrice': valueAt(8).isEmpty || valueAt(8) == '0' ? null : int.tryParse(valueAt(8)),
         });
       }
-      if (changes.isEmpty || changes.length > 300) {
-        setState(() => _error = 'Excel harus berisi 1–300 baris produk dengan SKU pada kolom pertama.');
+      if (changes.isEmpty || changes.length > 150) {
+        setState(() => _error = 'Excel harus berisi 1–150 baris produk dengan SKU pada kolom pertama.');
         return;
       }
       final confirm = await showDialog<bool>(
