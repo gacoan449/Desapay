@@ -285,6 +285,14 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                 : Column(
                     children: [
                       const Text('Periksa modal, harga lama, harga baru, dan peringatan sebelum menerapkan.'),
+                      if (preview is Map && preview['sampleOnly'] == true)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Text(
+                            'Pratinjau menampilkan 150 SKU sampel. Aturan akan berlaku ke seluruh cakupan; harga SKU lain dihitung ulang saat katalog dimuat atau transaksi diproses.',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
                       const SizedBox(height: 10),
                       Expanded(
                         child: ListView.builder(
