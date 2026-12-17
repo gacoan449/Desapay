@@ -16,6 +16,12 @@ test("pricing rule IDs are stable and separated by scope", () => {
   assert.notEqual(helpers.ruleDocId("sku", "Sku-1"), helpers.ruleDocId("sku", "SKU-1"));
 });
 
+test("member tiers normalize to canonical server keys", () => {
+  assert.equal(helpers.normalizeMemberLevel("gold"), "Gold");
+  assert.equal(helpers.normalizeMemberLevel("PLATINUM"), "Platinum");
+  assert.equal(helpers.normalizeMemberLevel("unknown"), "Silver");
+});
+
 test("safe integer rejects decimals, unsafe values and non-numbers", () => {
   assert.equal(helpers.safeInteger(1200), 1200);
   assert.equal(helpers.safeInteger("1200"), 1200);
