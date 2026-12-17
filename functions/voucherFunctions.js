@@ -58,7 +58,7 @@ function toPublicVoucher(doc) {
     daysOfWeek: Array.isArray(data.daysOfWeek) ? data.daysOfWeek : [],
     startMinute: data.startMinute ?? null,
     endMinute: data.endMinute ?? null,
-    cashbackCap: data.cashbackCap ?? null,
+    cashbackCap: data.cashbackCap ?? null,\n    discountIssued: Number.isSafeInteger(data.discountIssued) ? data.discountIssued : 0,\n    cashbackIssued: Number.isSafeInteger(data.cashbackIssued) ? data.cashbackIssued : 0,
   };
 }
 
@@ -76,7 +76,7 @@ exports.adminUpsertVoucher = onCall({region: REGION, timeoutSeconds: 30}, async 
   }
   const title = cleanText(input.title, 120);
   if (!title) throw new HttpsError("invalid-argument", "Nama voucher wajib diisi.");
-  const status = ["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED", "ARCHIVED"].includes(voucher.status)
+  const status = ["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED", "COMPLETED", "ARCHIVED"].includes(voucher.status)
     ? voucher.status : "DRAFT";
   const ref = db.collection("vouchers").doc(voucher.code);
   const auditRef = db.collection("audit_logs").doc();
