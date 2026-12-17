@@ -74,7 +74,10 @@ service cloud.firestore {
           "uid", "namaUser", "phoneUser", "pesan", "status", "waktuMasuk",
           "kategori", "transactionId", "attachmentUrls"
         ])
-        && (!("transactionId" in request.resource.data) || request.resource.data.transactionId is string)
+        && (!("transactionId" in request.resource.data)
+          || (request.resource.data.transactionId is string
+            && exists(/databases/$(database)/documents/transactions/$(request.resource.data.transactionId))
+            && get(/databases/$(database)/documents/transactions/$(request.resource.data.transactionId)).data.uid == request.auth.uid))
         && (!("attachmentUrls" in request.resource.data)
           || (request.resource.data.attachmentUrls is list
             && request.resource.data.attachmentUrls.size() <= 3));
