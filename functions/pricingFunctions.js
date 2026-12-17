@@ -420,7 +420,6 @@ exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (r
     throw new HttpsError("invalid-argument", "Permintaan harga katalog dibatasi 1–150 SKU.");
   }
   const snaps = await db.getAll(...skus.map((sku) => db.collection("products").doc(sku)));
-  const batch = db.batch();
   const items = [];
   for (const snap of snaps) {
     if (!snap.exists) continue;
@@ -428,51 +427,18 @@ exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (r
     const resolved = await resolveRule(product, snap.id);
     const memberPrices = await computeMemberPriceMap(product, snap.id, null, resolved);
     if (!memberPrices) continue;
-    const oldPrice = safeInteger(product.sellingPrice ?? product.selling_price);
-    const oldMemberPrices = product.memberPrices || null;
-    const changed = oldPrice !== memberPrices.Silver ||
-      JSON.stringify(oldMemberPrices || {}) !== JSON.stringify(memberPrices);
-    let effectiveActive = product.active !== false;
-    if (changed) {
-      const patch = {
-        legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
-        sellingPrice: memberPrices.Silver,
-        selling_price: memberPrices.Silver,
-        margin: memberPrices.Silver - (safeInteger(product.cost ?? product.price) ?? 0),
-        memberPrices,
-        priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      };
-      const cost = safeInteger(product.cost ?? product.price);
-      if (resolved && resolved.rule.disableLossProducts === true && cost !== null &&
-          Object.values(memberPrices).some((price) => price <= cost)) {
-        patch.active = false;
-        effectiveActive = false;
-        patch.priceDisabledReason = "BELOW_COST";
-        patch.priceDisabledAt = admin.firestore.FieldValue.serverTimestamp();
-      }
-      batch.set(snap.ref, patch, {merge: true});
-      const scheduledEffective = resolved && (safeInteger(resolved.rule.startsAtMs) ?? 0) > 0 &&
-        (safeInteger(resolved.rule.startsAtMs) ?? 0) <= Date.now();
-      batch.set(db.collection("price_history").doc(), {
-        sku: snap.id,
-        action: scheduledEffective ? "SCHEDULED_PRICE_ACTIVATED" : "SERVER_PRICE_REFRESHED",
-        oldPrice,
-        newPrice: memberPrices.Silver,
-        oldMemberPrices,
-        newMemberPrices: memberPrices,
-        actorUid: "system:catalog_price_read",
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-    }
+    const cost = safeInteger(product.cost ?? product.price);
+    const belowCost = Boolean(resolved && resolved.rule.disableLossProducts === true &&
+      cost !== null && Object.values(memberPrices).some((price) => price <= cost));
     items.push({
       sku: snap.id,
       sellingPrice: memberPrices.Silver,
       memberPrices,
       providerAvailable: product.providerAvailable !== false,
-      active: effectiveActive,
+      active: product.active !== false && !belowCost,
+      priceUnavailableReason: belowCost ? "BELOW_COST" : null,
     });
   }
-  await batch.commit();
   return {items};
 });
 
