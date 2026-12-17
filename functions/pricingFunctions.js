@@ -666,7 +666,6 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     largePriceChange: averageChangePercent > 30, sampleOnly, items,
     previousRule: previous && previous.exists ? previous.data() : null,
     hasWarnings: items.some((item) => !!item.warning) || averageChangePercent > 30};
-};
 });
 
 exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async (request) => {
