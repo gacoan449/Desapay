@@ -140,8 +140,8 @@ class _PaketScreenState extends State<PaketScreen> {
 
       // Urutkan berdasarkan harga jual (cost + margin)
       daftarPaket.sort((a, b) {
-        int hargaA = (a["cost"] as num? ?? 0).toInt() + (a["margin"] as num? ?? 0).toInt();
-        int hargaB = (b["cost"] as num? ?? 0).toInt() + (b["margin"] as num? ?? 0).toInt();
+        int hargaA = ((a["sellingPrice"] as num?) ?? ((a["cost"] as num? ?? 0) + (a["margin"] as num? ?? 0))).toInt();
+        int hargaB = ((b["sellingPrice"] as num?) ?? ((b["cost"] as num? ?? 0) + (b["margin"] as num? ?? 0))).toInt();
         return hargaA.compareTo(hargaB);
       });
     } catch (e) {
@@ -273,7 +273,7 @@ class _PaketScreenState extends State<PaketScreen> {
                           // Mengambil nilai dari Firestore
                           final int modal = (produk["cost"] as num? ?? 0).toInt();
                           final int margin = (produk["margin"] as num? ?? 0).toInt();
-                          final int jual = modal + margin; // Harga jual otomatis = modal + margin admin
+                          final int jual = (produk["sellingPrice"] as num? ?? (modal + margin)).toInt();
 
                           return CustomBounce(
                             onTap: () => _prosesBottomSheetInvoice(produk, jual),
