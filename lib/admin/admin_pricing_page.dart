@@ -133,7 +133,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                       DropdownMenuItem(value: 'global', child: Text('Global')),
                       DropdownMenuItem(value: 'category', child: Text('Kategori')),
                       DropdownMenuItem(value: 'brand', child: Text('Brand')),
-                      DropdownMenuItem(value: 'sku', child: Text('SKU')),
+                      DropdownMenuItem(value: 'sku', child: Text('SKU')), 
+                      DropdownMenuItem(value: 'selection', child: Text('SKU terpilih (massal)')),
                     ],
                     onChanged: (v) => refresh(() {
                       scopeController.text = v ?? 'category';
@@ -213,9 +214,10 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       return;
     }
     final scope = scopeController.text;
-    final key = scope == 'global' ? '' : keyController.text.trim();
+    final key = (scope == 'global' || scope == 'selection') ? '' : keyController.text.trim();
     final value = int.tryParse(valueController.text.trim());
-    if ((scope != 'global' && key.isEmpty) || value == null || value < 0) {
+    if ((scope != 'global' && scope != 'selection' && key.isEmpty) ||
+        (scope == 'selection' && _selected.isEmpty) || value == null || value < 0) {
       setState(() => _error = 'Cakupan dan nilai margin harus valid.');
       return;
     }
@@ -237,7 +239,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       setState(() { _busy = true; _error = null; });
       final preview = await _call('adminPreviewPricing', {
         'scope': scope, 'key': key, 'rule': rule,
-        'skus': <String>[],
+        'skus': scope == 'selection' ? _selected.toList() : <String>[],
         'minimumMargin': minimumMargin,
       });
       if (!mounted) return;
