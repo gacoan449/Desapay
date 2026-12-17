@@ -11,7 +11,7 @@ const db = admin.firestore();
 const REGION = "asia-southeast2";
 const DIGIFLAZZ_USERNAME = defineSecret("DIGIFLAZZ_USERNAME");
 const DIGIFLAZZ_API_KEY = defineSecret("DIGIFLAZZ_API_KEY");
-const MAX_BULK_SKUS = 300;
+const MAX_BULK_SKUS = 200;
 const MAX_PAGE_SIZE = 50;
 
 function safeInteger(value) {
@@ -146,8 +146,8 @@ async function syncProducts(source = "manual") {
   const syncedAt = admin.firestore.FieldValue.serverTimestamp();
   let created = 0;
   let updated = 0;
-  for (let offset = 0; offset < mapped.length; offset += 400) {
-    const chunk = mapped.slice(offset, offset + 400);
+  for (let offset = 0; offset < mapped.length; offset += 200) {
+    const chunk = mapped.slice(offset, offset + 200);
     const refs = chunk.map((item) => db.collection("products").doc(item.sku));
     const snapshots = await db.getAll(...refs);
     const batch = db.batch();
@@ -173,6 +173,21 @@ async function syncProducts(source = "manual") {
         if (next[key] === undefined) delete next[key];
       }
       batch.set(refs[index], next, {merge: true});
+      const oldCost = safeInteger(old.cost ?? old.price);
+      const oldAvailability = old.providerAvailable === true;
+      if (!snap.exists || oldCost !== item.cost || oldAvailability !== item.providerAvailable) {
+        const historyRef = db.collection("price_history").doc();
+        batch.set(historyRef, {
+          sku: item.sku,
+          action: snap.exists ? "DIGIFLAZZ_SYNC" : "PRODUCT_IMPORTED",
+          oldCost,
+          newCost: item.cost,
+          oldStatus: oldAvailability ? "available" : "unavailable",
+          newStatus: item.providerAvailable ? "available" : "unavailable",
+          actorUid: source === "manual" ? "admin" : "system",
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
       if (snap.exists) updated++; else created++;
     });
     await batch.commit();
@@ -207,6 +222,11 @@ exports.syncDigiflazzProductsDaily = onSchedule({
 }, async () => {
   try {
     const result = await syncProducts("scheduled");
+    await db.collection("audit_logs").add({
+      action: "SCHEDULED_PRODUCT_PRICE_SYNC", actorUid: "system", actorRole: "system",
+      resourcePath: "products", after: result,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
     logger.info("Scheduled Digiflazz product sync completed", result);
   } catch (error) {
     logger.error("Scheduled Digiflazz product sync failed", error);
@@ -286,17 +306,16 @@ async function resolveRule(product, sku, override = null) {
     ["category", category],
     ["global", ""],
   ];
-  if (override) {
-    const index = candidates.findIndex(([scope, key]) => scope === override.scope &&
-      (scope === "global" || key.toLowerCase() === override.key.toLowerCase()));
-    if (index >= 0) return {rule: override.rule, scope: override.scope, key: override.key};
-  }
-  for (const [scope, key] of candidates) {
-    if (scope !== "global" && !key) continue;
+  const resolved = await Promise.all(candidates.map(async ([scope, key]) => {
+    if (scope !== "global" && !key) return null;
+    if (override && scope === override.scope &&
+        (scope === "global" || key.toLowerCase() === override.key.toLowerCase())) {
+      return {rule: override.rule, scope, key};
+    }
     const rule = await getActiveRule(scope, key);
-    if (rule) return {rule, scope, key};
-  }
-  return null;
+    return rule ? {rule, scope, key} : null;
+  }));
+  return resolved.find(Boolean) || null;
 }
 
 function calculatePrice(cost, rule, memberLevel = "Silver") {
@@ -344,7 +363,7 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     : [];
   let docs = [];
   if (skus.length) {
-    if (skus.length > MAX_BULK_SKUS) throw new HttpsError("invalid-argument", "Maksimal 300 SKU per pratinjau.");
+    if (skus.length > MAX_BULK_SKUS) throw new HttpsError("invalid-argument", "Maksimal 200 SKU per pratinjau.");
     const refs = skus.map((sku) => db.collection("products").doc(sku));
     const snaps = await db.getAll(...refs);
     docs = snaps.filter((snap) => snap.exists);
@@ -419,7 +438,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     ? [...new Set(data.skus.map((v) => cleanText(v, 120)).filter((v) => v && !v.includes("/")))]
     : [];
   if (!skus.length || skus.length > MAX_BULK_SKUS) {
-    throw new HttpsError("invalid-argument", "Daftar SKU pratinjau wajib dikirim (maksimal 300).");
+    throw new HttpsError("invalid-argument", "Daftar SKU pratinjau wajib dikirim (maksimal 200).");
   }
   const ruleRef = db.collection("pricing_rules").doc(ruleDocId(scope, key));
   const previousSnap = await ruleRef.get();
