@@ -166,3 +166,36 @@ test("Excel import rejects the entire batch when any row is invalid", () => {
     valid, {...valid, sku: "SKU-1"},
   ]), /duplikat/);
 });
+
+test("legacy trusted price falls back sellingPrice before cost plus margin", () => {
+  assert.equal(helpers.trustedPriceResult({
+    cost: 10000, sellingPrice: 12500, margin: 3000, providerAvailable: true,
+  }, "Silver", null).price, 12500);
+  assert.equal(helpers.trustedPriceResult({
+    cost: 10000, margin: 1500, providerAvailable: true,
+  }, "Silver", null).price, 11500);
+});
+
+test("two concurrent Digiflazz sync calls cannot acquire the same lock", async () => {
+  let state = null;
+  let queue = Promise.resolve();
+  const runTransaction = (callback) => {
+    const operation = queue.then(async () => callback({
+      get: async () => ({exists: state !== null, data: () => state || {}}),
+      set: (_ref, value, options) => {
+        state = options && options.merge ? {...(state || {}), ...value} : value;
+      },
+    }));
+    queue = operation.catch(() => {});
+    return operation;
+  };
+  const lockRef = {id: "pricing_sync"};
+  const now = 1_800_000_000_000;
+  const results = await Promise.all([
+    helpers.tryAcquireSyncLock(runTransaction, lockRef, "run-a", now),
+    helpers.tryAcquireSyncLock(runTransaction, lockRef, "run-b", now),
+  ]);
+  assert.deepEqual(results.sort(), [false, true]);
+  assert.ok(state.lockUntil > now);
+  assert.ok(["run-a", "run-b"].includes(state.lockOwner));
+});

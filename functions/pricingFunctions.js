@@ -168,6 +168,21 @@ async function computeMemberPriceMap(product, sku, override = null, resolvedOver
   return prices;
 }
 
+async function tryAcquireSyncLock(runTransaction, syncStateRef, lockOwner, now = Date.now()) {
+  return runTransaction(async (tx) => {
+    const snap = await tx.get(syncStateRef);
+    const state = snap.exists ? snap.data() || {} : {};
+    const lockUntil = safeInteger(state.lockUntil) ?? 0;
+    if (lockUntil > now) return false;
+    tx.set(syncStateRef, {
+      lockOwner,
+      lockUntil: now + 3 * 60 * 1000,
+      lockStartedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, {merge: true});
+    return true;
+  });
+}
+
 async function syncProducts(source = "manual") {
   const rows = await fetchDigiflazzPriceList();
   const mapped = rows.map(mapProviderProduct).filter(Boolean);
@@ -261,18 +276,12 @@ exports.adminSyncDigiflazzProducts = onCall({
   const force = request.data && request.data.force === true;
   const lockOwner = crypto.randomUUID();
   const now = Date.now();
-  const lockAcquired = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(syncStateRef);
-    const state = snap.exists ? snap.data() || {} : {};
-    const lockUntil = safeInteger(state.lockUntil) ?? 0;
-    if (lockUntil > now) return false;
-    tx.set(syncStateRef, {
-      lockOwner,
-      lockUntil: now + 3 * 60 * 1000,
-      lockStartedAt: admin.firestore.FieldValue.serverTimestamp(),
-    }, {merge: true});
-    return true;
-  });
+  const lockAcquired = await tryAcquireSyncLock(
+    (callback) => db.runTransaction(callback),
+    syncStateRef,
+    lockOwner,
+    now,
+  );
   if (!lockAcquired) return {success: true, skipped: true, reason: "in_progress"};
 
   try {
@@ -1344,5 +1353,5 @@ Object.defineProperty(exports, "markBelowCostProduct", {value: markBelowCostProd
 Object.defineProperty(exports, "__pricingTestHelpers", {value: {
   safeInteger, ruleDocId, normalizeRule, calculatePrice, mapProviderProduct, normalizeMemberLevel,
   effectiveRule, resolveRuleFromLookup, validateFinanceToken, rollbackVersionMatches,
-  normalizeImportItems, trustedPriceResult,
+  normalizeImportItems, trustedPriceResult, tryAcquireSyncLock,
 }, enumerable: false});
