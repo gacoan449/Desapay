@@ -295,6 +295,9 @@ exports.adminCsRecheckDigiflazzStatus = onCall(
       if (!createdMs || nowMs - createdMs > 90 * 24 * 60 * 60 * 1000) {
         throw new HttpsError("failed-precondition", "Cek status ditolak: transaksi lebih dari 90 hari atau waktu tidak tersedia.");
       }
+      if (nowMs - createdMs < 60_000) {
+        throw new HttpsError("resource-exhausted", "Tunggu minimal 1 menit setelah pengiriman provider sebelum cek status.");
+      }
       const username = cleanText(DIGIFLAZZ_USERNAME.value(), 200, true);
       const apiKey = cleanText(DIGIFLAZZ_API_KEY.value(), 500, true);
       const now = admin.firestore.Timestamp.fromMillis(nowMs);
@@ -302,8 +305,11 @@ exports.adminCsRecheckDigiflazzStatus = onCall(
         const latest = await tx.get(requestRef);
         if (!latest.exists) throw new HttpsError("not-found", "Transaksi tidak ditemukan.");
         const data = latest.data() || {};
-        const last = data.lastProviderCheckAt && typeof data.lastProviderCheckAt.toMillis === "function"
+        const lastManual = data.lastProviderCheckAt && typeof data.lastProviderCheckAt.toMillis === "function"
           ? data.lastProviderCheckAt.toMillis() : 0;
+        const lastScheduled = data.lastReconciledAt && typeof data.lastReconciledAt.toMillis === "function"
+          ? data.lastReconciledAt.toMillis() : 0;
+        const last = Math.max(lastManual, lastScheduled, createdMs);
         if (nowMs - last < 60_000) {
           throw new HttpsError("resource-exhausted", "Tunggu minimal 1 menit sebelum cek status berikutnya.");
         }
