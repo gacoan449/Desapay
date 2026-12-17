@@ -1084,7 +1084,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     initialData: now,
                     builder: (context, tick) {
                       final remaining = Duration(milliseconds:
-                          (((data['endsAtMs'] as num).toInt()) - (tick.data ?? now)).clamp(0, 864000000));
+                          (((data['endsAtMs'] as num).toInt()) - (tick.data ?? now)).clamp(0, 864000000).toInt());
                       final countdown = '${remaining.inDays}d ${remaining.inHours.remainder(24).toString().padLeft(2, '0')}:${remaining.inMinutes.remainder(60).toString().padLeft(2, '0')}:${remaining.inSeconds.remainder(60).toString().padLeft(2, '0')}';
                       return Padding(
                         padding: const EdgeInsets.only(top: 5),

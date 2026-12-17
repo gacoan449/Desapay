@@ -441,7 +441,7 @@ async function reserveVoucherForRequest(requestRef, requestData, userData, produ
     const eligibility = isEligible(voucher, {
       subtotal,
       user: {...userData, isNewUser},
-      product: {sku, category: String(productData.category || productData.type || "")},
+      product: {sku, category: String(productData.category || productData.type || ""), brand: String(productData.brand || "")},
     }, Date.now());
     if (!eligibility.eligible) throw new Error("VOUCHER_NOT_ELIGIBLE_" + eligibility.reason);
     const benefit = calculateVoucherBenefit(voucher, {subtotal, adminFee});

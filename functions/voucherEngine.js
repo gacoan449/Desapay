@@ -130,13 +130,13 @@ function isEligible(voucherInput, context, now = Date.now()) {
   if (safeInteger(voucher.usedCount, 0) >= voucher.totalQuota) return {eligible: false, reason: "QUOTA_EXHAUSTED"};
   if (subtotal < safeInteger(voucher.minSubtotal, 0)) return {eligible: false, reason: "MIN_SUBTOTAL"};
   const allowedSkus = Array.isArray(voucher.skus) ? voucher.skus : [];
-  if (allowedSkus.length && !allowedSkus.includes(String(product.sku || ""))) return {eligible: false, reason: "SKU_NOT_ALLOWED"};
+  if (allowedSkus.length && !allowedSkus.some((value) => value.toUpperCase() === String(product.sku || "").toUpperCase())) return {eligible: false, reason: "SKU_NOT_ALLOWED"};
   const allowedCategories = Array.isArray(voucher.categories) ? voucher.categories : [];
-  if (allowedCategories.length && !allowedCategories.includes(String(product.category || ""))) return {eligible: false, reason: "CATEGORY_NOT_ALLOWED"};
+  if (allowedCategories.length && !allowedCategories.some((value) => value.toUpperCase() === String(product.category || "").toUpperCase())) return {eligible: false, reason: "CATEGORY_NOT_ALLOWED"};
   const allowedBrands = Array.isArray(voucher.brands) ? voucher.brands : [];
-  if (allowedBrands.length && !allowedBrands.includes(String(product.brand || ""))) return {eligible: false, reason: "BRAND_NOT_ALLOWED"};
+  if (allowedBrands.length && !allowedBrands.some((value) => value.toUpperCase() === String(product.brand || "").toUpperCase())) return {eligible: false, reason: "BRAND_NOT_ALLOWED"};
   const levels = Array.isArray(voucher.memberLevels) ? voucher.memberLevels : [];
-  if (levels.length && !levels.includes(String(user.member || "Silver"))) return {eligible: false, reason: "MEMBER_LEVEL"};
+  if (levels.length && !levels.some((value) => value.toLowerCase() === String(user.member || "Silver").toLowerCase())) return {eligible: false, reason: "MEMBER_LEVEL"};
   const kycStatus = String(user.kycStatus || "BELUM").trim().toUpperCase();
   const isVerified = ["APPROVED", "TERVERIFIKASI", "VERIFIED"].includes(kycStatus);
   const requirement = voucher.kycRequirement || (voucher.requireKyc === true ? "VERIFIED" : "ANY");
