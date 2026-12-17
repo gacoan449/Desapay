@@ -236,8 +236,9 @@ class _AdminCsPageState extends State<AdminCsPage> {
                 final compact = constraints.maxWidth < 850;
                 if (compact) {
                   return ListView(children: [
-                    _queue(docs),
-                    if (selectedData != null) _detail(selectedData, currentUid),
+                    SizedBox(height: 360, child: _queue(docs)),
+                    if (selectedData != null)
+                      SizedBox(height: 850, child: _detail(selectedData, currentUid)),
                   ]);
                 }
                 return Row(children: [
