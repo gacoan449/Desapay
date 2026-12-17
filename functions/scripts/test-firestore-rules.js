@@ -206,7 +206,7 @@ test("complaint tickets are owner-readable and only CS can read all tickets", as
     kategori: "transaksi_gagal",
     status: "Pending",
     waktuMasuk: new Date(),
-    attachmentUrls: [],
+    attachmentPaths: [],
   }));
   await assertSucceeds(getDoc(ticket));
   await assertFails(getDoc(doc(other.firestore(), "keluhan_pelanggan/ticket-owner")));
