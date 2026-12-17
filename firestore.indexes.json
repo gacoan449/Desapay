@@ -237,20 +237,6 @@
           "order": "DESCENDING"
         }
       ]
-    },
-    {
-      "collectionGroup": "pricing_rules",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "activatedAt",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "startsAtMs",
-          "order": "ASCENDING"
-        }
-      ]
     }
   ],
   "fieldOverrides": []
