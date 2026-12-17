@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {onSchedule} = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
 const {validateVoucher, normalizeVoucherCode} = require("./voucherEngine");
 
@@ -145,9 +146,12 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
   const userRef = db.collection("users").doc(uid);
   const userClaimsQuery = db.collection("voucher_claims")
     .where("uid", "==", uid).where("voucherCode", "==", code);
+  const dayKey = new Date().toISOString().slice(0, 10);
+  const limitId = crypto.createHash("sha256").update(uid + "\\n" + dayKey, "utf8").digest("hex");
+  const limitRef = db.collection("voucher_claim_limits").doc(limitId);
   return db.runTransaction(async (tx) => {
-    const [voucherSnap, userSnap, claimsSnap] = await Promise.all([
-      tx.get(voucherRef), tx.get(userRef), tx.get(userClaimsQuery),
+    const [voucherSnap, userSnap, claimsSnap, limitSnap] = await Promise.all([
+      tx.get(voucherRef), tx.get(userRef), tx.get(userClaimsQuery), tx.get(limitRef),
     ]);
     if (!voucherSnap.exists || !userSnap.exists) throw new HttpsError("not-found", "Voucher atau akun tidak ditemukan.");
     const voucher = voucherSnap.data() || {};
@@ -176,9 +180,15 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
     if (user.role !== "user" || user.disabled === true || user.isBlocked === true) {
       throw new HttpsError("permission-denied", "Akun tidak memenuhi syarat klaim.");
     }
+    const dailyLimit = limitSnap.exists ? (limitSnap.data() || {}) : {};
+    const attempts = Number.isSafeInteger(dailyLimit.claims) ? dailyLimit.claims : 0;
+    if (attempts >= 20) {
+      throw new HttpsError("resource-exhausted", "Batas klaim voucher harian tercapai.");
+    }
     const claimRef = db.collection("voucher_claims")
       .doc(claimDocumentId(code, uid, claims.length));
     const now = admin.firestore.FieldValue.serverTimestamp();
+    tx.set(limitRef, {uid, dayKey, claims: attempts + 1, updatedAt: now}, {merge: true});
     tx.update(voucherRef, {claimedCount: claimedCount + 1, updatedAt: now});
     tx.create(claimRef, {
       claimId: claimRef.id, voucherCode: code, uid, status: "CLAIMED",
@@ -207,3 +217,39 @@ exports.listMyVouchers = onCall({region: REGION, timeoutSeconds: 30}, async (req
   }
   return {items};
 });
+
+
+exports.refreshVoucherLifecycle = onSchedule(
+  {schedule: "every 15 minutes", region: REGION, timeZone: "Asia/Jakarta", timeoutSeconds: 120, memory: "256MiB"},
+  async () => {
+    const now = Date.now();
+    const snapshot = await db.collection("vouchers").limit(500).get();
+    const batch = db.batch();
+    let writes = 0;
+    for (const doc of snapshot.docs) {
+      const voucher = doc.data() || {};
+      const status = String(voucher.status || "DRAFT").toUpperCase();
+      const startsAt = Number.isSafeInteger(voucher.startsAtMs) ? voucher.startsAtMs : 0;
+      const endsAt = Number.isSafeInteger(voucher.endsAtMs) ? voucher.endsAtMs : 0;
+      const claimed = Number.isSafeInteger(voucher.claimedCount) ? voucher.claimedCount : 0;
+      const quota = Number.isSafeInteger(voucher.totalQuota) ? voucher.totalQuota : 0;
+      let nextStatus = status;
+      if (["ACTIVE", "SCHEDULED"].includes(status) && endsAt && now >= endsAt) {
+        nextStatus = "EXPIRED";
+      } else if (["ACTIVE", "SCHEDULED"].includes(status) && quota > 0 && claimed >= quota) {
+        nextStatus = "EXHAUSTED";
+      } else if (status === "SCHEDULED" && (!startsAt || now >= startsAt)) {
+        nextStatus = "ACTIVE";
+      }
+      if (nextStatus !== status || (voucher.isActive === true) !== (nextStatus === "ACTIVE")) {
+        batch.update(doc.ref, {
+          status: nextStatus,
+          isActive: nextStatus === "ACTIVE",
+          lifecycleUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        writes += 1;
+      }
+    }
+    if (writes) await batch.commit();
+  },
+);
