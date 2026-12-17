@@ -243,3 +243,23 @@ test("complaint attachments are owner-only and restricted to small images", asyn
     new Uint8Array([1, 2, 3]), {contentType: "application/pdf"},
   ));
 });
+
+
+test("complaint may only link a transaction owned by the same user", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "transactions/owned-tx"), {uid: "tx-owner"});
+    await setDoc(doc(context.firestore(), "transactions/other-tx"), {uid: "someone-else"});
+  });
+  const owner = env.authenticatedContext("tx-owner", {role: "user"});
+  const db = owner.firestore();
+  await assertSucceeds(setDoc(doc(db, "keluhan_pelanggan/own-linked-ticket"), {
+    uid: "tx-owner", namaUser: "Owner", phoneUser: "-", pesan: "Keluhan",
+    kategori: "transaksi_gagal", status: "Pending", waktuMasuk: new Date(),
+    transactionId: "owned-tx",
+  }));
+  await assertFails(setDoc(doc(db, "keluhan_pelanggan/foreign-linked-ticket"), {
+    uid: "tx-owner", namaUser: "Owner", phoneUser: "-", pesan: "Keluhan",
+    kategori: "transaksi_gagal", status: "Pending", waktuMasuk: new Date(),
+    transactionId: "other-tx",
+  }));
+});
