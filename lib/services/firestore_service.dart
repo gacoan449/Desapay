@@ -206,7 +206,8 @@ class FirestoreService {
     })
         .where(
           (produk) =>
-              produk['isTest'] == false,
+              produk['isTest'] == false &&
+              produk['providerAvailable'] != false,
         )
         .toList();
 
