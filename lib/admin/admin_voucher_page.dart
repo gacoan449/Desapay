@@ -250,6 +250,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
       ..remove('usedCount')
 
       ..remove('reservedCount')
+      ..remove('reservedBudget')
       ..remove('redeemedCount')
       ..remove('cashbackIssued')
       ..remove('discountIssued')
