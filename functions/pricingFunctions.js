@@ -271,7 +271,9 @@ async function getActiveRule(scope, key) {
   if (!snap.exists) return null;
   const rule = snap.data() || {};
   const startsAtMs = safeInteger(rule.startsAtMs) ?? 0;
-  if (startsAtMs > Date.now()) return null;
+  if (startsAtMs > Date.now()) {
+    return rule.fallbackRule ? {...rule.fallbackRule, _id: snap.id, _ref: ref} : null;
+  }
   return {...rule, _id: snap.id, _ref: ref};
 }
 
@@ -307,7 +309,7 @@ function calculatePrice(cost, rule, memberLevel = "Silver") {
   const rounding = safeInteger(rule.rounding) ?? 0;
   let price = cost + margin;
   if (rounding > 0) price = Math.ceil(price / rounding) * rounding;
-  if (!Number.isSafeInteger(price) || price <= cost || price > 1000000000) return null;
+  if (!Number.isSafeInteger(price) || price < cost || price > 1000000000) return null;
   return price;
 }
 
@@ -336,6 +338,7 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
       (scope !== "global" && !key) || key.includes("/")) {
     throw new HttpsError("invalid-argument", "Cakupan aturan harga tidak valid.");
   }
+  if (data.confirmed !== true) throw new HttpsError("failed-precondition", "Pratinjau wajib dikonfirmasi sebelum menyimpan.");
   const rule = normalizeRule(data.rule || {});
   const skus = Array.isArray(data.skus)
     ? [...new Set(data.skus.map((v) => cleanText(v, 120)).filter((v) => v && !v.includes("/")))]
@@ -422,6 +425,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
   const groupId = crypto.randomUUID();
   const nextRule = {
     ...rule,
+    ...(rule.startsAtMs > Date.now() && previousRule ? {fallbackRule: previousRule} : {}),
     scope,
     key,
     version,
@@ -436,6 +440,9 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
   for (const snap of snaps) {
     if (!snap.exists) continue;
     const product = snap.data() || {};
+    if (scope === "sku" && snap.id !== key) continue;
+    if (scope === "brand" && cleanText(product.brand, 100).toLowerCase() !== key.toLowerCase()) continue;
+    if (scope === "category" && cleanText(product.category, 80).toLowerCase() !== key.toLowerCase()) continue;
     const oldPrice = await computeProductPrice(product, snap.id);
     const nextPrice = await computeProductPrice(product, snap.id, "Silver", {scope, key, rule: nextRule});
     const historyRef = db.collection("price_history").doc();
