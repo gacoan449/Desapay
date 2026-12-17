@@ -199,7 +199,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                   TextField(
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(labelText: 'Batas margin minimum (rupiah)', helperText: 'Hanya untuk memberi peringatan saat pratinjau.'),
-                    onChanged: (v) => minimumMargin = int.tryParse(v) ?? 0,
+                    onChanged: (v) { final parsed = int.tryParse(v) ?? 0; minimumMargin = parsed < 0 ? 0 : parsed; },
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
@@ -329,7 +329,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Kembali')),
             FilledButton(
-              onPressed: rows.isEmpty ? null : () => Navigator.pop(dialogContext, true),
+              onPressed: rows.isEmpty || rows.any((row) => row['newPrice'] == null) ? null : () => Navigator.pop(dialogContext, true),
               child: const Text('Konfirmasi & simpan'),
             ),
           ],
