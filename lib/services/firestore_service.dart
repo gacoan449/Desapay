@@ -64,6 +64,8 @@ class FirestoreService {
       final item = resolved[sku];
       terapkanHargaKatalogItem(product, memberLevel, item);
     }
+    products.removeWhere((product) =>
+        product['active'] == false || product['providerAvailable'] == false);
     return products;
   }
 
