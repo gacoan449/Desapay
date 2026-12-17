@@ -455,11 +455,17 @@ async function reserveVoucherForRequest(requestRef, requestData, userData, produ
       product: {sku, category: String(productData.category || productData.type || ""), brand: String(productData.brand || "")},
     }, Date.now());
     if (!eligibility.eligible) throw new Error("VOUCHER_NOT_ELIGIBLE_" + eligibility.reason);
+    const usedCount = integer(voucher.usedCount) ?? 0;
+    const reservedCount = integer(voucher.reservedCount) ?? 0;
+    if (usedCount + reservedCount >= voucher.totalQuota) {
+      throw new Error("VOUCHER_NOT_ELIGIBLE_QUOTA_EXHAUSTED");
+    }
     const benefit = calculateVoucherBenefit(voucher, {subtotal, adminFee});
     if (!Number.isSafeInteger(benefit.payable) || benefit.payable <= 0) {
       throw new Error("VOUCHER_INVALID_PAYABLE");
     }
     const now = admin.firestore.FieldValue.serverTimestamp();
+    tx.update(voucherRef, {reservedCount: reservedCount + 1, updatedAt: now});
     tx.update(claimRef, {
       status: "RESERVED",
       transactionId: requestRef.id,
@@ -491,6 +497,12 @@ async function settleVoucherFailure(tx, current, requestId, now) {
   if (!claimSnap.exists) return;
   const claim = claimSnap.data() || {};
   if (claim.status === "RESERVED" && claim.transactionId === requestId) {
+    const voucherRef = db.collection("vouchers").doc(String(claim.voucherCode || current.voucherCode || ""));
+    const voucherSnap = await tx.get(voucherRef);
+    if (voucherSnap.exists) {
+      const reservedCount = integer((voucherSnap.data() || {}).reservedCount) ?? 0;
+      tx.update(voucherRef, {reservedCount: Math.max(0, reservedCount - 1), updatedAt: now});
+    }
     tx.update(claimRef, {
       status: "CLAIMED",
       transactionId: admin.firestore.FieldValue.delete(),
@@ -517,6 +529,11 @@ async function settleVoucherSuccess(tx, current, requestId, now) {
     return {status: "MANUAL_REVIEW", cashback: 0};
   }
   const cashback = integer(current.voucherCashback) ?? 0;
+  const usedCount = integer(voucher.usedCount) ?? 0;
+  const reservedCount = integer(voucher.reservedCount) ?? 0;
+  const nextUsedCount = usedCount + 1;
+  const nextVoucherStatus = nextUsedCount >= (integer(voucher.totalQuota) ?? 0)
+    ? "EXHAUSTED" : String(voucher.status || "ACTIVE");
   let userRef = null;
   let userSnap = null;
   let before = null;
@@ -539,10 +556,13 @@ async function settleVoucherSuccess(tx, current, requestId, now) {
   const discountIssued = (integer(current.voucherDiscount) ?? 0) +
     (integer(current.voucherAdminFeeDiscount) ?? 0);
   tx.update(voucherRef, {
-    usedCount: (integer(voucher.usedCount) ?? 0) + 1,
+    usedCount: nextUsedCount,
+    reservedCount: Math.max(0, reservedCount - 1),
     redeemedCount: (integer(voucher.redeemedCount) ?? 0) + 1,
     cashbackIssued: (integer(voucher.cashbackIssued) ?? 0) + cashback,
     discountIssued: (integer(voucher.discountIssued) ?? 0) + discountIssued,
+    status: nextVoucherStatus,
+    isActive: nextVoucherStatus === "ACTIVE",
     updatedAt: now,
   });
   if (userRef) {

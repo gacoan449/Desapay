@@ -87,10 +87,12 @@ exports.adminUpsertVoucher = onCall({region: REGION, timeoutSeconds: 30}, async 
     const existing = await tx.get(ref);
     const previous = existing.exists ? existing.data() || {} : {};
     const claimedCount = Number.isSafeInteger(previous.claimedCount) ? previous.claimedCount : 0;
-    if (voucher.totalQuota < claimedCount) {
-      throw new HttpsError("failed-precondition", "Kuota tidak boleh lebih kecil dari voucher yang sudah diklaim.");
+    const usedCount = Number.isSafeInteger(previous.usedCount) ? previous.usedCount : 0;
+    const reservedCount = Number.isSafeInteger(previous.reservedCount) ? previous.reservedCount : 0;
+    if (voucher.totalQuota < usedCount + reservedCount) {
+      throw new HttpsError("failed-precondition", "Kuota tidak boleh lebih kecil dari voucher yang sudah dipakai atau sedang diproses.");
     }
-    const effectiveStatus = claimedCount >= voucher.totalQuota ? "EXHAUSTED" : status;
+    const effectiveStatus = usedCount >= voucher.totalQuota ? "EXHAUSTED" : status;
     const now = admin.firestore.FieldValue.serverTimestamp();
     tx.set(ref, {
       ...voucher,
@@ -99,7 +101,7 @@ exports.adminUpsertVoucher = onCall({region: REGION, timeoutSeconds: 30}, async 
       status: effectiveStatus,
       isActive: effectiveStatus === "ACTIVE",
       claimedCount,
-      usedCount: Number.isSafeInteger(previous.usedCount) ? previous.usedCount : 0,
+      usedCount,\n      reservedCount,
       redeemedCount: Number.isSafeInteger(previous.redeemedCount) ? previous.redeemedCount : 0,
       createdAt: existing.exists ? previous.createdAt : now,
       createdBy: existing.exists ? previous.createdBy : request.auth.uid,
@@ -265,6 +267,7 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
     const startsAt = Number.isSafeInteger(voucher.startsAtMs) ? voucher.startsAtMs : 0;
     const endsAt = Number.isSafeInteger(voucher.endsAtMs) ? voucher.endsAtMs : 0;
     const claimedCount = Number.isSafeInteger(voucher.claimedCount) ? voucher.claimedCount : 0;
+    const usedCount = Number.isSafeInteger(voucher.usedCount) ? voucher.usedCount : 0;
     const totalQuota = Number.isSafeInteger(voucher.totalQuota) ? voucher.totalQuota : 0;
     const perUserQuota = Number.isSafeInteger(voucher.perUserQuota) ? voucher.perUserQuota : 1;
     const consumedUserClaims = claims.filter((doc) =>
@@ -274,7 +277,7 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
     }
     if (voucher.isActive !== true || voucher.status !== "ACTIVE" ||
         (startsAt && nowMs < startsAt) || (endsAt && nowMs >= endsAt) ||
-        totalQuota < 1 || claimedCount >= totalQuota) {
+        totalQuota < 1 || usedCount >= totalQuota) {
       throw new HttpsError("failed-precondition", "Voucher tidak aktif atau kuota habis.");
     }
     if (user.role !== "user" || user.disabled === true || user.isBlocked === true) {
@@ -283,11 +286,8 @@ exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (reque
     const claimRef = db.collection("voucher_claims")
       .doc(claimDocumentId(code, uid, claims.length));
     const now = admin.firestore.FieldValue.serverTimestamp();
-    const nextClaimedCount = claimedCount + 1;
     tx.update(voucherRef, {
-      claimedCount: nextClaimedCount,
-      status: nextClaimedCount >= totalQuota ? "EXHAUSTED" : "ACTIVE",
-      isActive: nextClaimedCount < totalQuota,
+      claimedCount: claimedCount + 1,
       updatedAt: now,
     });
     tx.create(claimRef, {
@@ -332,13 +332,15 @@ exports.refreshVoucherLifecycle = onSchedule(
       const status = String(voucher.status || "DRAFT").toUpperCase();
       const startsAt = Number.isSafeInteger(voucher.startsAtMs) ? voucher.startsAtMs : 0;
       const endsAt = Number.isSafeInteger(voucher.endsAtMs) ? voucher.endsAtMs : 0;
-      const claimed = Number.isSafeInteger(voucher.claimedCount) ? voucher.claimedCount : 0;
+      const used = Number.isSafeInteger(voucher.usedCount) ? voucher.usedCount : 0;
       const quota = Number.isSafeInteger(voucher.totalQuota) ? voucher.totalQuota : 0;
       let nextStatus = status;
       if (["ACTIVE", "SCHEDULED"].includes(status) && endsAt && now >= endsAt) {
         nextStatus = "COMPLETED";
-      } else if (["ACTIVE", "SCHEDULED"].includes(status) && quota > 0 && claimed >= quota) {
+      } else if (["ACTIVE", "SCHEDULED", "EXHAUSTED"].includes(status) && quota > 0 && used >= quota) {
         nextStatus = "EXHAUSTED";
+      } else if (status === "EXHAUSTED" && quota > used && (!endsAt || now < endsAt)) {
+        nextStatus = "ACTIVE";
       } else if (status === "SCHEDULED" && (!startsAt || now >= startsAt)) {
         nextStatus = "ACTIVE";
       }
