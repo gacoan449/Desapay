@@ -15,30 +15,32 @@ Basis: main pada commit F3 ffaf1219a87054a07353a5813022ff35d550ba19.
 
 ## Checklist implementasi — status jujur
 
-Status berikut membedakan kode yang sudah ada dari pengujian dan gerbang rilis. "Kode diterapkan" bukan berarti sudah lolos seluruh tes atau siap produksi.
+Status kode di bawah merujuk pada implementasi di branch ini. Status CI dan uji staging harus diperiksa terpisah; kode yang sudah ditulis bukan bukti siap produksi.
 
-| ID | Ruang lingkup | Status saat audit | Catatan / sisa verifikasi |
+| ID | Ruang lingkup | Status implementasi | Bukti / sisa gerbang |
 |---|---|---|---|
-| F4-1 | Katalog, filter, pencarian SKU, cursor | Kode diterapkan | Perlu regresi UI dan indeks di staging. |
-| F4-2 | Sinkron Digiflazz manual dan pemeriksaan harian | Kode diterapkan | Lock transaksi `lockUntil` sudah ditambahkan; tes dua panggilan bersamaan dan staging belum selesai. |
-| F4-3 | Presedensi margin SKU > brand > kategori > global | Kode diterapkan | Matriks presedensi lengkap belum lolos tes. |
-| F4-4 | Pratinjau dan penerapan massal | Kode diterapkan, pengaman tambahan | Global atau cakupan di atas 150 SKU meminta konfirmasi jumlah terdampak; perubahan rata-rata di atas 30% ditolak tanpa flag eksplisit. Perlu tes hitung cakupan dan validasi UI. |
-| F4-5 | Pembulatan dan harga per Silver/Gold/Platinum/Diamond | Kode diterapkan | Matriks tiap level dan pembulatan belum lengkap diuji. |
-| F4-6 | Peringatan harga di bawah modal dan SKU provider bermasalah | Kode diterapkan | `trustedPrice` mengembalikan alasan; penonaktifan dipindah ke pemanggil transaksi. Tes kasus batas masih wajib. |
-| F4-7 | Riwayat dan rollback | Kode diterapkan | Guard versi ada; tes penolakan rollback saat versi berubah masih wajib. |
-| F4-8 | Harga terjadwal | Kode diterapkan | Harga efektif dihitung saat baca dan transaksi; tes sebelum/sesudah waktu aktif masih wajib. |
-| F4-9 | Label, urutan, harga coret/promo | Kode diterapkan | Perlu regresi visual semua kategori. |
-| F4-10 | Impor/ekspor Excel | Kode diterapkan | Validasi server ada; tes baris tidak valid memblokir apply dan staging file Excel masih wajib. |
-| F4-11 | Harga tepercaya pada transaksi | Sebagian diterapkan | Perbandingan `expectedPrice` vs `trustedPrice` ditambahkan untuk alur `transaction_requests` pada Pulsa dan PPOB umum. Jalur E-Wallet dan PLN yang sekarang menyimpan ke koleksi `transactions` lama belum memakai alur ini; jangan klaim seluruh layar sudah terlindungi sebelum migrasi/alur itu ditinjau. Tes integrasi harga debit belum selesai. |
+| F4-1 | Katalog, filter, pencarian SKU, cursor | Implementasi tersedia | Regresi UI, indeks Firestore, dan staging masih wajib. |
+| F4-2 | Sinkron Digiflazz manual dan pemeriksaan berkala saat Finance membuka halaman | Implementasi tersedia | Lock transaksional settings/pricing_sync.lockUntil; tes dua pemanggilan bersamaan ada. Uji provider/staging masih wajib. |
+| F4-3 | Presedensi SKU > brand > kategori > global | Implementasi dan unit test tersedia | Tes fallback ke sellingPrice lama lalu cost + margin juga tersedia. |
+| F4-4 | Pratinjau, apply massal, konfirmasi cakupan | Implementasi tersedia | Global atau lebih dari 150 SKU meminta jumlah tepat; seluruh SKU cakupan diproses, bukan hanya 150 sampel. Perubahan rata-rata seluruh cakupan di atas 30% memerlukan checkbox/flag eksplisit. Uji staging masih wajib. |
+| F4-5 | Harga Silver/Gold/Platinum/Diamond dan pembulatan Rp100/Rp500 | Implementasi dan unit test tersedia | Perlu verifikasi sampel harga nyata di staging. |
+| F4-6 | Proteksi harga di bawah modal dan ketersediaan provider | Implementasi dan unit test tersedia | trustedPrice mengembalikan alasan tanpa menulis Firestore. Pemanggil transaksi hanya melakukan auto-disable jika aturan meminta disableLossProducts. |
+| F4-7 | Riwayat dan rollback | Implementasi tersedia | Pengecekan versi dan penulisan rollback berada dalam satu Firestore transaction; tes versi berubah tersedia. |
+| F4-8 | Harga terjadwal | Implementasi dan unit test tersedia | Harga efektif dihitung saat baca dan transaksi tanpa Cloud Scheduler. |
+| F4-9 | Label, urutan, harga promo/coret | Implementasi tersedia | Perlu regresi visual dan validasi data katalog di staging. |
+| F4-10 | Impor/ekspor Excel | Implementasi tersedia | Pratinjau dan apply memakai validasi baris yang sama; SKU duplikat, angka/label/urutan/harga promo invalid menolak seluruh impor sebelum konfirmasi. Unit test validasi tersedia. |
+| F4-11 | Harga katalog sama dengan harga yang didebit | Implementasi tersedia untuk layar yang disebut | Pulsa, Paket Data, E-Wallet, PLN, dan PPOB umum memakai harga katalog server dan mengirim expectedPrice. transactionFlow.js membandingkan sebelum otorisasi PIN dikonsumsi dan sebelum debit. Mismatch menjadi FAILED / PRICE_CHANGED, tanpa debit; layar menampilkan “Harga berubah, muat ulang” dan memuat ulang katalog. Unit test harga sama/berbeda dan saldo tidak berubah tersedia. Uji staging lintas level member masih wajib. |
 
 ## Perubahan keamanan dan batasan
 
-- `getCatalogPrices` bersifat baca-saja: tidak menulis `products`, `price_history`, atau menonaktifkan produk.
-- `trustedPrice` tidak menulis Firestore. Pemanggil transaksi menangani alasan `BELOW_COST`.
-- Aturan harga memakai cache in-memory 45 detik per instance; cache dibersihkan setelah operasi perubahan aturan melalui jalur admin yang diperbarui.
-- Sinkronisasi Digiflazz memakai lock Firestore transaksional pada `settings/pricing_sync`; pemanggilan saat lock aktif mengembalikan `{skipped: true, reason: "in_progress"}`.
-- Klien tidak boleh menulis langsung ke `products` atau `pricing_rules`; workspace admin lama tidak lagi menyediakan editor margin langsung.
-- Q4 (wajib TOTP untuk role Finance) sengaja ditunda. Tidak ada perubahan kode login atau MFA.
+- getCatalogPrices bersifat baca-saja: tidak menulis products, price_history, dan tidak menonaktifkan produk.
+- trustedPrice tidak memiliki efek samping. Penandaan BELOW_COST dilakukan pemanggil transaksi, hanya jika aturan mengaktifkan disableLossProducts.
+- Cache aturan in-memory 45 detik per instance. Operasi admin yang mengubah aturan membersihkan cache instance; TTL membatasi data lama antar-instance.
+- Sinkronisasi Digiflazz memakai lock Firestore transaksional pada settings/pricing_sync; pemanggilan ketika lock aktif mengembalikan {skipped: true, reason: "in_progress"}.
+- Klien tidak dapat membuat, mengubah, atau menghapus products maupun pricing_rules. Konsol admin lama tidak lagi mengedit margin langsung; perubahan status produk diarahkan ke callable admin.
+- Harga pada layar katalog memakai hasil getCatalogPrices per level member; jika callable gagal, fallback memakai harga terakhir yang tersimpan. Server tetap menjadi otoritas harga transaksi.
+- Q4 (mewajibkan sign_in_second_factor == "totp" untuk role Finance) sengaja ditunda karena instruksi awal menyebut opsional jika disetujui. Super Admin tetap diwajibkan TOTP oleh pemeriksaan akses Finance yang ada.
+- Tidak ada perubahan login, MFA, bootstrap admin, saldo, PIN server, debit, atau refund. Alur layar memakai callable otorisasi PIN yang sudah ada.
 
 ## File utama
 
@@ -53,18 +55,25 @@ Status berikut membedakan kode yang sudah ada dari pengujian dan gerbang rilis. 
 
 ## Gerbang rilis — belum boleh merge
 
-1. CI pada SHA terbaru harus hijau untuk Node syntax/unit, Rules Emulator, Flutter test/analyze, Admin Web build, dan APK Release.
-2. Tambahkan dan jalankan tes Q3: matriks presedensi, empat level member, pembulatan Rp100/Rp500, di bawah modal, provider unavailable, jadwal sebelum/sesudah efektif, requireFinance, rollback versi, impor Excel invalid, serta Dart mapping/fallback katalog.
-3. Rules Emulator harus membuktikan Super Admin TOTP tetap tidak dapat menulis langsung ke `products` dan `pricing_rules`.
-4. Uji transaksi staging untuk semua layar dan semua level member: harga yang dilihat sama dengan harga yang didebit; mismatch harus gagal tanpa debit. Jalur E-Wallet dan PLN lama wajib dibereskan sebelum menyatakan F4-11 lengkap.
-5. Uji dua pemanggilan sinkron Digiflazz bersamaan dan pastikan hanya satu berjalan.
-6. Uji perubahan massal global dan cakupan di atas 150 SKU, input konfirmasi jumlah yang salah/benar, serta batas rata-rata 30%.
-7. Periksa audit log, price history, rollback, impor/ekspor, dan jadwal pada staging/test SKU.
-8. Tidak ada deploy Firebase dan tidak ada merge sampai semua gerbang di atas lulus serta mendapat persetujuan.
+1. CI pada SHA HEAD terbaru wajib hijau untuk Node syntax/unit, Rules Emulator, Flutter test/analyze, Admin Web build, dan APK Release.
+2. Rules Emulator wajib membuktikan Super Admin TOTP tidak dapat create/update/delete products atau pricing_rules.
+3. Uji staging transaksi untuk Pulsa, Paket Data, E-Wallet, PLN, dan PPOB umum pada Silver/Gold/Platinum/Diamond: harga yang ditampilkan harus sama dengan harga debit; mismatch harus berakhir PRICE_CHANGED tanpa debit.
+4. Uji sinkron Digiflazz dua panggilan bersamaan, lock kedaluwarsa, dan manual force sync terhadap provider.
+5. Uji global dan cakupan lebih dari 150 SKU: jumlah konfirmasi salah ditolak, jumlah tepat diproses ke seluruh cakupan, dan perubahan rata-rata >30% ditolak tanpa flag.
+6. Uji riwayat, rollback versi bersaing, jadwal sebelum/sesudah aktif, import Excel valid/invalid, export, dan tampilan promo pada staging.
+7. Periksa log transaksi, idempotensi, status provider, dan tidak ada penulisan klien langsung ke products/pricing_rules.
+8. Tidak ada deploy Firebase dan tidak ada merge sampai semua gerbang lulus serta mendapat persetujuan eksplisit.
+
+## Tes yang tersedia di branch
+
+- functions/scripts/test-transaction-price.js: harga sama/berbeda, expectedPrice invalid, dan saldo tidak berubah pada mismatch.
+- functions/scripts/test-pricing-engine.js: presedensi, fallback legacy, empat tier, pembulatan, harga di bawah modal, provider unavailable, jadwal, requireFinance, rollback version, validasi impor, dan dua lock sync bersamaan.
+- functions/scripts/test-firestore-rules.js: Super Admin TOTP tidak dapat create/update/delete products dan pricing_rules.
+- test/services/firestore_service_pricing_test.dart: pemetaan level member dan fallback harga katalog.
 
 ## Sengaja ditunda
 
-- Q4: mewajibkan `sign_in_second_factor == "totp"` untuk role Finance. Perubahan login/MFA tidak termasuk pekerjaan ini.
-- Migrasi E-Wallet dan PLN dari pencatatan `transactions` lama ke alur `transaction_requests` ditunda sampai alur pembayaran dan otorisasi PIN-nya diaudit; jangan mengarahkan ulang transaksi secara spekulatif.
-- Uji end-to-end produksi, deployment Firebase, dan perubahan saldo/debit/refund tidak dilakukan dalam PR ini.
+- Q4: mewajibkan TOTP untuk role Finance. Tidak mengubah kode login/MFA tanpa persetujuan terpisah.
+- Pengujian end-to-end provider dan staging nyata; tidak ada kredensial provider yang digunakan dalam CI.
+- Deployment Firebase dan merge PR.
 
