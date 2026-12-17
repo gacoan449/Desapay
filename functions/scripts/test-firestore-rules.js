@@ -156,13 +156,23 @@ test("Super Admin TOTP cannot create, update, or delete products/pricing rules",
 });
 
 
-test("voucher catalog is readable but client writes are denied", async () => {
+test("users can read active vouchers only and cannot write the catalog", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "vouchers/HEMAT10"), {
+      title: "Voucher aktif", status: "ACTIVE", isActive: true,
+    });
+    await setDoc(doc(context.firestore(), "vouchers/DRAFT10"), {
+      title: "Voucher draft", status: "DRAFT", isActive: false,
+    });
+  });
   const user = env.authenticatedContext("voucher-user", {role: "user"});
-  const voucherRef = doc(user.firestore(), "vouchers/HEMAT10");
-  await assertFails(setDoc(voucherRef, {title: "Voucher"}));
-  await assertFails(updateDoc(voucherRef, {status: "ACTIVE"}));
-  await assertFails(deleteDoc(voucherRef));
-  await assertSucceeds(getDoc(voucherRef));
+  const activeRef = doc(user.firestore(), "vouchers/HEMAT10");
+  const draftRef = doc(user.firestore(), "vouchers/DRAFT10");
+  await assertSucceeds(getDoc(activeRef));
+  await assertFails(getDoc(draftRef));
+  await assertFails(setDoc(activeRef, {title: "Voucher palsu"}));
+  await assertFails(updateDoc(activeRef, {status: "PAUSED"}));
+  await assertFails(deleteDoc(activeRef));
 });
 
 test("voucher claims are private to owner and never client-writable", async () => {
