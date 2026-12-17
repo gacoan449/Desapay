@@ -1,10 +1,14 @@
 "use strict";
 
+const crypto = require("crypto");
+const {defineSecret} = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 
 const db = admin.firestore();
 const REGION = "asia-southeast2";
+const DIGIFLAZZ_USERNAME = defineSecret("DIGIFLAZZ_USERNAME");
+const DIGIFLAZZ_API_KEY = defineSecret("DIGIFLAZZ_API_KEY");
 const STATUSES = new Set(["Pending", "Diproses", "Selesai", "Ditolak"]);
 const PRIORITIES = new Set(["Rendah", "Normal", "Tinggi", "Urgent"]);
 
@@ -253,5 +257,114 @@ exports.adminCsRequestRefund = onCall(
         });
       });
       return {success: true, status: "REQUESTED"};
+    },
+);
+
+exports.adminCsRecheckDigiflazzStatus = onCall(
+    {region: REGION, timeoutSeconds: 30, secrets: [DIGIFLAZZ_USERNAME, DIGIFLAZZ_API_KEY]},
+    async (request) => {
+      const role = requireCs(request);
+      const ticketId = cleanText(request.data && request.data.ticketId, 150, true);
+      const ticketRef = db.collection("keluhan_pelanggan").doc(ticketId);
+      const ticketSnap = await ticketRef.get();
+      if (!ticketSnap.exists) throw new HttpsError("not-found", "Keluhan tidak ditemukan.");
+      const ticket = ticketSnap.data() || {};
+      const transactionId = cleanText(ticket.transactionId, 150, true);
+      const requestRef = db.collection("transaction_requests").doc(transactionId);
+      const requestSnap = await requestRef.get();
+      if (!requestSnap.exists) throw new HttpsError("not-found", "Data permintaan transaksi tidak ditemukan.");
+      const txData = requestSnap.data() || {};
+      if (txData.uid !== ticket.uid) {
+        throw new HttpsError("permission-denied", "Transaksi bukan milik pengguna keluhan.");
+      }
+      const currentStatus = cleanText(txData.status, 40).toUpperCase();
+      if (!["PROCESSING", "PENDING"].includes(currentStatus)) {
+        throw new HttpsError("failed-precondition", "Cek ulang hanya tersedia untuk transaksi yang masih diproses.");
+      }
+      const providerRefId = cleanText(txData.providerRefId, 150, true);
+      const sku = cleanText(txData.buyer_sku_code || txData.sku, 150, true);
+      const customerNo = cleanText(txData.customerNo || txData.customer_no, 100, true);
+      const type = cleanText(txData.type || txData.category, 50).toLowerCase();
+      if (type.includes("pasca") || type.includes("postpaid")) {
+        throw new HttpsError("failed-precondition", "Pengecekan pascabayar memerlukan command status khusus dan belum diaktifkan pada alur transaksi ini.");
+      }
+      const created = txData.providerSubmissionStartedAt || txData.createdAt;
+      const createdMs = created && typeof created.toMillis === "function" ? created.toMillis() : 0;
+      const nowMs = Date.now();
+      if (!createdMs || nowMs - createdMs > 90 * 24 * 60 * 60 * 1000) {
+        throw new HttpsError("failed-precondition", "Cek status ditolak: transaksi lebih dari 90 hari atau waktu tidak tersedia.");
+      }
+      const username = cleanText(DIGIFLAZZ_USERNAME.value(), 200, true);
+      const apiKey = cleanText(DIGIFLAZZ_API_KEY.value(), 500, true);
+      const now = admin.firestore.Timestamp.fromMillis(nowMs);
+      await db.runTransaction(async (tx) => {
+        const latest = await tx.get(requestRef);
+        if (!latest.exists) throw new HttpsError("not-found", "Transaksi tidak ditemukan.");
+        const data = latest.data() || {};
+        const last = data.lastProviderCheckAt && typeof data.lastProviderCheckAt.toMillis === "function"
+          ? data.lastProviderCheckAt.toMillis() : 0;
+        if (nowMs - last < 60_000) {
+          throw new HttpsError("resource-exhausted", "Tunggu minimal 1 menit sebelum cek status berikutnya.");
+        }
+        if (data.providerRefId !== providerRefId ||
+            !["PROCESSING", "PENDING"].includes(cleanText(data.status, 40).toUpperCase())) {
+          throw new HttpsError("failed-precondition", "Status transaksi berubah. Muat ulang data keluhan.");
+        }
+        tx.update(requestRef, {lastProviderCheckAt: now});
+      });
+      const signature = crypto.createHash("md5")
+          .update(username + apiKey + providerRefId, "utf8").digest("hex");
+      const response = await fetch("https://api.digiflazz.com/v1/transaction", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify({
+          username,
+          buyer_sku_code: sku,
+          customer_no: customerNo,
+          ref_id: providerRefId,
+          sign: signature,
+        }),
+      });
+      if (!response.ok) {
+        throw new HttpsError("unavailable", "Digiflazz belum dapat dihubungi. Coba lagi setelah 1 menit.");
+      }
+      const payload = await response.json();
+      const provider = payload && payload.data ? payload.data : payload;
+      const result = {
+        status: cleanText(provider.status, 40),
+        rc: cleanText(provider.rc, 40),
+        message: cleanText(provider.message, 500),
+        sn: cleanText(provider.sn, 200),
+        checkedAt: now,
+        checkedBy: request.auth.uid,
+      };
+      await requestRef.update({
+        providerCheckResult: result,
+        providerStatus: result.status || txData.providerStatus || null,
+        providerRc: result.rc || txData.providerRc || null,
+        providerMessage: result.message || txData.providerMessage || null,
+        providerSn: result.sn || txData.providerSn || null,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      await ticketRef.update({
+        lastProviderCheck: {
+          status: result.status,
+          rc: result.rc,
+          message: result.message,
+          checkedAt: now,
+        },
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      await db.collection("audit_logs").add({
+        action: "CS_DIGIFLAZZ_STATUS_CHECK",
+        actorUid: request.auth.uid,
+        actorRole: role,
+        resourcePath: requestRef.path,
+        resourceId: transactionId,
+        status: "SUCCESS",
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return {status: result.status, rc: result.rc, message: result.message, sn: result.sn};
     },
 );
