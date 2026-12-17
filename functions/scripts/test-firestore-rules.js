@@ -60,14 +60,18 @@ test("SMS second factor is not accepted for Super Admin writes", async () => {
   ));
 });
 
-test("Super Admin claim with second factor can write admin collections", async () => {
+test("Super Admin with TOTP cannot directly write products or pricing rules", async () => {
   const admin = env.authenticatedContext("admin-mfa", {
     adminRole: "super_admin",
     firebase: {sign_in_second_factor: "totp"},
   });
-  await assertSucceeds(setDoc(
-      doc(admin.firestore(), "products/allowed"),
-      {name: "allowed"},
+  await assertFails(setDoc(
+      doc(admin.firestore(), "products/direct-write-denied"),
+      {name: "blocked"},
+  ));
+  await assertFails(setDoc(
+      doc(admin.firestore(), "pricing_rules/direct-write-denied"),
+      {scope: "global", mode: "fixed", value: 100},
   ));
 });
 

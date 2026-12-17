@@ -569,61 +569,9 @@ class _AdminDashboardScreenState
                               Text(rp(cost)),
                             ),
                             DataCell(
-                              SizedBox(
-                                width: 120,
-                                child: TextFormField(
-                                  initialValue:
-                                      margin.toString(),
-                                  keyboardType:
-                                      const TextInputType
-                                          .numberWithOptions(
-                                    decimal: false,
-                                  ),
-                                  onFieldSubmitted:
-                                      (value) async {
-                                    final sku =
-                                        p['sku']
-                                                ?.toString() ??
-                                            '';
-
-                                    if (sku.isEmpty) {
-                                      return;
-                                    }
-
-                                    final newMargin =
-                                        num.tryParse(
-                                              value,
-                                            ) ??
-                                            0;
-
-                                    try {
-                                      await FirestoreService
-                                          .updateMargin(
-                                        sku,
-                                        newMargin,
-                                      );
-
-                                      await loadProducts();
-
-                                      if (!mounted) {
-                                        return;
-                                      }
-
-                                      _msg(
-                                        'Margin produk berhasil diperbarui.',
-                                      );
-                                    } catch (e) {
-                                      _msg(
-                                        'Gagal update margin: $e',
-                                      );
-                                    }
-                                  },
-                                  decoration:
-                                      const InputDecoration(
-                                    prefixText: 'Rp ',
-                                    isDense: true,
-                                  ),
-                                ),
+                              Text(
+                                rp(margin),
+                                style: const TextStyle(color: Colors.grey),
                               ),
                             ),
                             DataCell(
