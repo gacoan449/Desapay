@@ -8,11 +8,11 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 function json(data: unknown, init: ResponseInit = {}): Response {
-  return Response.json(data, { ...init, headers: { ...corsHeaders, ...(init.headers || {}) } });
+  return json(data, { ...init, headers: { ...corsHeaders, ...(init.headers || {}) } });
 }
 
 function claimsFromRequest(request: Request): Record<string, unknown> | null {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   try {
@@ -25,23 +25,23 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", {
     headers: corsHeaders,
   });
-  if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, { status: 405 });
   const actorUid = firebaseUidFromVerifiedRequest(request);
   const claims = claimsFromRequest(request);
-  if (!actorUid || !claims) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (!actorUid || !claims) return json({ error: "unauthorized" }, { status: 401 });
   const role = claims.adminRole;
   const firebase = claims.firebase && typeof claims.firebase === "object"
     ? claims.firebase as Record<string, unknown> : {};
   if (!["cs", "super_admin"].includes(String(role)) ||
       (role === "super_admin" && firebase.sign_in_second_factor !== "totp")) {
-    return Response.json({ error: "forbidden" }, { status: 403 });
+    return json({ error: "forbidden" }, { status: 403 });
   }
   let input: Record<string, unknown>;
-  try { input = await request.json(); } catch { return Response.json({ error: "invalid_json" }, { status: 400 }); }
+  try { input = await request.json(); } catch { return json({ error: "invalid_json" }, { status: 400 }); }
   const uid = typeof input.uid === "string" ? input.uid.trim() : "";
   const ticketId = typeof input.ticketId === "string" ? input.ticketId.trim() : "";
   if (!uid || uid.length > 128 || !ticketId || ticketId.length > 150) {
-    return Response.json({ error: "invalid_arguments" }, { status: 400 });
+    return json({ error: "invalid_arguments" }, { status: 400 });
   }
   try {
     const supabase = createAdminClient();
@@ -49,7 +49,7 @@ Deno.serve(async (request) => {
       .select("token").eq("user_id", uid).limit(20);
     if (error) throw error;
     const serviceAccount = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
-    if (!serviceAccount) return Response.json({ error: "push_not_configured" }, { status: 503 });
+    if (!serviceAccount) return json({ error: "push_not_configured" }, { status: 503 });
     let sent = 0;
     let removed = 0;
     for (const row of data || []) {
@@ -63,8 +63,8 @@ Deno.serve(async (request) => {
         removed++;
       }
     }
-    return Response.json({ sent, removed });
+    return json({ sent, removed });
   } catch {
-    return Response.json({ error: "push_delivery_failed" }, { status: 503 });
+    return json({ error: "push_delivery_failed" }, { status: 503 });
   }
 });
