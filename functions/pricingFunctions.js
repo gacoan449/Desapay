@@ -563,6 +563,7 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     ? [...new Set(data.skus.map((v) => cleanText(v, 120)).filter((v) => v && !v.includes("/")))]
     : [];
   let docs = [];
+  let sampleOnly = false;
   if (scope === "selection" && !skus.length) throw new HttpsError("invalid-argument", "Pilih minimal satu SKU.");
   if (skus.length) {
     if (skus.length > MAX_BULK_SKUS) throw new HttpsError("invalid-argument", "Maksimal 150 SKU per pratinjau.");
@@ -570,20 +571,23 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     const snaps = await db.getAll(...refs);
     docs = snaps.filter((snap) => snap.exists);
   } else if (scope === "category") {
-    const snap = await db.collection("products").where("category", "==", key).limit(MAX_BULK_SKUS + 1).get();
-    if (snap.size > MAX_BULK_SKUS) throw new HttpsError("resource-exhausted", "Kategori melebihi 150 SKU; pilih SKU secara bertahap.");
-    docs = snap.docs;
+    const snap = await db.collection("products").where("category", "==", key)
+        .orderBy(admin.firestore.FieldPath.documentId()).limit(MAX_BULK_SKUS + 1).get();
+    sampleOnly = snap.size > MAX_BULK_SKUS;
+    docs = snap.docs.slice(0, MAX_BULK_SKUS);
   } else if (scope === "brand") {
-    const snap = await db.collection("products").where("brand", "==", key).limit(MAX_BULK_SKUS + 1).get();
-    if (snap.size > MAX_BULK_SKUS) throw new HttpsError("resource-exhausted", "Brand melebihi 150 SKU; pilih SKU secara bertahap.");
-    docs = snap.docs;
+    const snap = await db.collection("products").where("brand", "==", key)
+        .orderBy(admin.firestore.FieldPath.documentId()).limit(MAX_BULK_SKUS + 1).get();
+    sampleOnly = snap.size > MAX_BULK_SKUS;
+    docs = snap.docs.slice(0, MAX_BULK_SKUS);
   } else if (scope === "sku") {
     const snap = await db.collection("products").doc(key).get();
     if (snap.exists) docs = [snap];
   } else {
-    const snap = await db.collection("products").limit(MAX_BULK_SKUS + 1).get();
-    if (snap.size > MAX_BULK_SKUS) throw new HttpsError("resource-exhausted", "Pilih kategori, brand, atau SKU untuk pratinjau massal.");
-    docs = snap.docs;
+    const snap = await db.collection("products")
+        .orderBy(admin.firestore.FieldPath.documentId()).limit(MAX_BULK_SKUS + 1).get();
+    sampleOnly = snap.size > MAX_BULK_SKUS;
+    docs = snap.docs.slice(0, MAX_BULK_SKUS);
   }
   const ruleOverride = {scope, key, rule};
   const items = [];
@@ -625,6 +629,7 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     scope,
     key,
     count: items.length,
+    sampleOnly,
     items,
     previousRule: previous && previous.exists ? previous.data() : null,
     hasWarnings: items.some((item) => !!item.warning),
