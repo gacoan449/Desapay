@@ -368,6 +368,9 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
   const items = [];
   for (const doc of docs) {
     const product = doc.data() || {};
+    if (scope === "sku" && doc.id !== key) continue;
+    if (scope === "brand" && cleanText(product.brand, 100).toLowerCase() !== key.toLowerCase()) continue;
+    if (scope === "category" && cleanText(product.category, 80).toLowerCase() !== key.toLowerCase()) continue;
     const cost = safeInteger(product.cost ?? product.price);
     const current = await computeProductPrice(product, doc.id);
     const next = await computeProductPrice(product, doc.id, "Silver", ruleOverride);
