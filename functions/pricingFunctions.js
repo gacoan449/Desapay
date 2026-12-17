@@ -1044,6 +1044,8 @@ exports.adminApplyProductImport = onCall({region: REGION, timeoutSeconds: 120}, 
     if (!snap.exists) throw new HttpsError("not-found", `SKU ${item.sku} tidak ditemukan.`);
     const product = snap.data() || {};
     const current = await computeProductPrice(product, item.sku);
+    const oldMemberPrices = await computeMemberPriceMap(product, item.sku);
+    let nextMemberPrices = oldMemberPrices;
     let nextPrice = current;
     let ruleRef = null;
     let previousRule = null;
@@ -1058,9 +1060,10 @@ exports.adminApplyProductImport = onCall({region: REGION, timeoutSeconds: 120}, 
         activatedAt: null, scope: "sku", key: item.sku, version: nextRuleVersion,
         updatedBy: actor.uid, updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       };
-      nextPrice = await computeProductPrice(product, item.sku, "Silver", {
+      nextMemberPrices = await computeMemberPriceMap(product, item.sku, {
         scope: "sku", key: item.sku, rule: nextRule,
       });
+      nextPrice = nextMemberPrices ? {price: nextMemberPrices.Silver} : null;
       if (!nextPrice || nextPrice.price <= (safeInteger(product.cost ?? product.price) ?? 0)) {
         throw new HttpsError("failed-precondition", `Margin Excel untuk SKU ${item.sku} tidak menutup modal.`);
       }
@@ -1076,6 +1079,7 @@ exports.adminApplyProductImport = onCall({region: REGION, timeoutSeconds: 120}, 
     if (item.margin !== null && nextPrice) {
       patch.sellingPrice = nextPrice.price;
       patch.selling_price = nextPrice.price;
+      patch.memberPrices = nextMemberPrices;
       patch.pricingRuleId = ruleRef.id;
       patch.pricingRuleVersion = nextRuleVersion;
       patch.priceUpdatedAt = admin.firestore.FieldValue.serverTimestamp();
@@ -1091,6 +1095,8 @@ exports.adminApplyProductImport = onCall({region: REGION, timeoutSeconds: 120}, 
       nextRuleVersion,
       oldPrice: current ? current.price : null,
       newPrice: nextPrice ? nextPrice.price : null,
+      oldMemberPrices,
+      newMemberPrices: nextMemberPrices,
       actorUid: actor.uid,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
