@@ -284,6 +284,7 @@ class FirestoreService {
     });
 
     await terapkanHargaKatalog(result, memberLevel);
+    result.removeWhere((produk) => produk['active'] != true || produk['providerAvailable'] == false);
     return result;
   }
 
