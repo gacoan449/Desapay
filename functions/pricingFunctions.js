@@ -299,9 +299,11 @@ exports.adminListPricingProducts = onCall({region: REGION, timeoutSeconds: 60}, 
   }
   const snapshot = await query.limit(pageSize + 1).get();
   const page = snapshot.docs.slice(0, pageSize);
-  const items = page.map((doc) => {
+  const items = await Promise.all(page.map(async (doc) => {
     const p = doc.data() || {};
     const cost = safeInteger(p.cost ?? p.price);
+    const memberPrices = await computeMemberPriceMap(p, doc.id);
+    const sellingPrice = memberPrices ? memberPrices.Silver : safeInteger(p.sellingPrice ?? p.selling_price);
     return {
       sku: doc.id,
       name: cleanText(p.product_name || p.productName || p.name, 200),
@@ -313,12 +315,13 @@ exports.adminListPricingProducts = onCall({region: REGION, timeoutSeconds: 60}, 
       label: cleanText(p.priceLabel, 30),
       displayOrder: safeInteger(p.displayOrder) ?? 0,
       promoPrice: safeInteger(p.promoPrice),
-      sellingPrice: safeInteger(p.sellingPrice ?? p.selling_price),
-      margin: cost !== null && safeInteger(p.sellingPrice ?? p.selling_price) !== null
-        ? safeInteger(p.sellingPrice ?? p.selling_price) - cost
+      sellingPrice,
+      margin: cost !== null && sellingPrice !== null
+        ? sellingPrice - cost
         : safeInteger(p.margin) ?? 0,
+      memberPrices,
     };
-  });
+  }));
   return {
     items,
     nextCursor: snapshot.docs.length > pageSize && page.length ? page[page.length - 1].id : null,
