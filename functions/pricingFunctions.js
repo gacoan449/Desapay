@@ -753,17 +753,33 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
   if ((scope === "global" || affectedCount > MAX_BULK_SKUS) && safeInteger(data.confirmAffectedCount) !== affectedCount) {
     throw new HttpsError("failed-precondition", `Ketik jumlah SKU terdampak yang tepat: ${affectedCount}.`);
   }
-  const previewDocs = await db.getAll(...skus.map((sku) => db.collection("products").doc(sku)));
+  let targetSnaps = [];
+  if (scope === "selection") {
+    targetSnaps = await db.getAll(...skus.map((sku) => db.collection("products").doc(sku)));
+    targetSnaps = targetSnaps.filter((snap) => snap.exists);
+  } else {
+    let targetQuery = db.collection("products");
+    if (scope === "category") targetQuery = targetQuery.where("category", "==", key);
+    if (scope === "brand") targetQuery = targetQuery.where("brand", "==", key);
+    if (scope === "sku") {
+      const one = await db.collection("products").doc(key).get();
+      targetSnaps = one.exists ? [one] : [];
+    } else {
+      const targetResult = await targetQuery.orderBy(admin.firestore.FieldPath.documentId()).get();
+      targetSnaps = targetResult.docs;
+    }
+  }
+  if (!targetSnaps.length) throw new HttpsError("failed-precondition", "Tidak ada SKU yang cocok dengan cakupan aturan.");
+  if (scope !== "selection" && scope !== "sku" && targetSnaps.length !== affectedCount) {
+    throw new HttpsError("aborted", "Jumlah SKU berubah saat pratinjau. Muat ulang pratinjau.");
+  }
   const changes = [];
-  for (const snap of previewDocs) {
-    if (!snap.exists) continue;
+  for (const snap of targetSnaps) {
     const product = snap.data() || {};
-    if (scope === "brand" && cleanText(product.brand, 100).toLowerCase() !== key.toLowerCase()) continue;
-    if (scope === "category" && cleanText(product.category, 80).toLowerCase() !== key.toLowerCase()) continue;
-    if (scope === "sku" && snap.id !== key) continue;
     const oldPrice = await computeProductPrice(product, snap.id);
-    const nextPrices = await computeMemberPriceMap(product, snap.id, {scope: scope === "selection" ? "sku" : scope, key: scope === "selection" ? snap.id : key, rule});
-    if (oldPrice && nextPrices && oldPrice.price > 0) changes.push(Math.abs((nextPrices.Silver - oldPrice.price) / oldPrice.price) * 100);
+    const nextPrices = await computeMemberPriceMap(product, snap.id, {scope, key, rule});
+    if (!nextPrices) throw new HttpsError("failed-precondition", `Harga hasil aturan untuk SKU ${snap.id} tidak valid.`);
+    if (oldPrice && oldPrice.price > 0) changes.push(Math.abs((nextPrices.Silver - oldPrice.price) / oldPrice.price) * 100);
   }
   const averageChangePercent = changes.length ? changes.reduce((sum, value) => sum + value, 0) / changes.length : 0;
   if (averageChangePercent > 30 && data.allowLargePriceChange !== true) {
@@ -773,7 +789,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     if (!skus.length || skus.length > MAX_BULK_SKUS) {
       throw new HttpsError("invalid-argument", "Pilih 1–150 SKU untuk edit massal.");
     }
-    const snaps = await db.getAll(...skus.map((sku) => db.collection("products").doc(sku)));
+    const snaps = targetSnaps;
     const batch = db.batch();
     const groupId = crypto.randomUUID();
     let updated = 0;
@@ -855,17 +871,10 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     updatedBy: actor.uid,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   };
-  const refs = skus.map((sku) => db.collection("products").doc(sku));
-  const snaps = await db.getAll(...refs);
-  const batch = db.batch();
-  batch.set(ruleRef, nextRule);
+  const pendingWrites = [];
   const historyRefs = [];
-  for (const snap of snaps) {
-    if (!snap.exists) continue;
+  for (const snap of targetSnaps) {
     const product = snap.data() || {};
-    if (scope === "sku" && snap.id !== key) continue;
-    if (scope === "brand" && cleanText(product.brand, 100).toLowerCase() !== key.toLowerCase()) continue;
-    if (scope === "category" && cleanText(product.category, 80).toLowerCase() !== key.toLowerCase()) continue;
     const oldPrice = await computeProductPrice(product, snap.id);
     const oldMemberPrices = await computeMemberPriceMap(product, snap.id);
     const nextMemberPrices = await computeMemberPriceMap(product, snap.id, {scope, key, rule: nextRule});
@@ -873,57 +882,54 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     if (!nextPrice) throw new HttpsError("failed-precondition", `Harga hasil aturan untuk SKU ${snap.id} tidak valid.`);
     const historyRef = db.collection("price_history").doc();
     historyRefs.push(historyRef.id);
-    batch.set(historyRef, {
-      groupId,
-      sku: snap.id,
-      productName: cleanText(product.product_name || product.productName, 200),
-      scope,
-      key,
-      ruleId: ruleRef.id,
-      previousRule,
-      nextRuleVersion: version,
-      oldPrice: oldPrice ? oldPrice.price : null,
-      newPrice: nextPrice ? nextPrice.price : null,
-      oldMemberPrices,
-      newMemberPrices: nextMemberPrices,
-      cost: safeInteger(product.cost ?? product.price),
-      action: "MARGIN_RULE_UPDATED",
-      actorUid: actor.uid,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-    if (nextPrice && rule.startsAtMs <= Date.now()) {
+    const writes = [{
+      ref: historyRef,
+      data: {
+        groupId, sku: snap.id,
+        productName: cleanText(product.product_name || product.productName, 200),
+        scope, key, ruleId: ruleRef.id, previousRule, nextRuleVersion: version,
+        oldPrice: oldPrice ? oldPrice.price : null, newPrice: nextPrice.price,
+        oldMemberPrices, newMemberPrices: nextMemberPrices,
+        cost: safeInteger(product.cost ?? product.price),
+        action: "MARGIN_RULE_UPDATED", actorUid: actor.uid,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      },
+    }];
+    if (rule.startsAtMs <= Date.now()) {
       const productPatch = {
         legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ? oldPrice.price : nextPrice.price),
-        sellingPrice: nextPrice.price,
-        selling_price: nextPrice.price,
+        sellingPrice: nextPrice.price, selling_price: nextPrice.price,
         margin: nextPrice.price - (safeInteger(product.cost ?? product.price) ?? 0),
-        memberPrices: nextMemberPrices,
-        pricingRuleId: ruleRef.id,
-        pricingRuleVersion: version,
-        priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        memberPrices: nextMemberPrices, pricingRuleId: ruleRef.id,
+        pricingRuleVersion: version, priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
       };
       if (data.disableLossProducts === true &&
-          Object.values(nextMemberPrices || {}).some((price) => price <= (safeInteger(product.cost ?? product.price) ?? 0))) {
+          Object.values(nextMemberPrices).some((price) => price <= (safeInteger(product.cost ?? product.price) ?? 0))) {
         productPatch.active = false;
         productPatch.priceDisabledReason = "BELOW_COST";
         productPatch.priceDisabledAt = admin.firestore.FieldValue.serverTimestamp();
       }
-      batch.set(snap.ref, productPatch, {merge: true});
+      writes.push({ref: snap.ref, data: productPatch, merge: true});
     }
+    pendingWrites.push(writes);
   }
   const auditRef = db.collection("audit_logs").doc();
-  batch.set(auditRef, {
-    action: "PRICING_RULE_UPDATED",
-    actorUid: actor.uid,
-    actorRole: actor.role,
-    resourcePath: ruleRef.path,
-    before: previousRule,
-    after: nextRule,
-    groupId,
-    skuCount: historyRefs.length,
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
-  });
-  await batch.commit();
+  for (let offset = 0; offset < pendingWrites.length; offset += 200) {
+    const batch = db.batch();
+    if (offset === 0) batch.set(ruleRef, nextRule);
+    for (const writes of pendingWrites.slice(offset, offset + 200)) {
+      for (const write of writes) batch.set(write.ref, write.data, write.merge ? {merge: true} : undefined);
+    }
+    if (offset + 200 >= pendingWrites.length) {
+      batch.set(auditRef, {
+        action: "PRICING_RULE_UPDATED", actorUid: actor.uid, actorRole: actor.role,
+        resourcePath: ruleRef.path, before: previousRule, after: nextRule,
+        groupId, skuCount: historyRefs.length,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
   invalidatePricingRuleCache();
   return {success: true, groupId, updated: historyRefs.length, ruleVersion: version};
 });
