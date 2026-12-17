@@ -60,7 +60,8 @@ function toPublicVoucher(doc) {
     startMinute: data.startMinute ?? null,
     endMinute: data.endMinute ?? null,
     cashbackCap: data.cashbackCap ?? null,
-    discountIssued: Number.isSafeInteger(data.discountIssued) ? data.discountIssued : 0,\n    cashbackIssued: Number.isSafeInteger(data.cashbackIssued) ? data.cashbackIssued : 0,
+    discountIssued: Number.isSafeInteger(data.discountIssued) ? data.discountIssued : 0,
+    cashbackIssued: Number.isSafeInteger(data.cashbackIssued) ? data.cashbackIssued : 0,
   };
 }
 
@@ -206,8 +207,8 @@ exports.adminGetVoucherReport = onCall({region: REGION, timeoutSeconds: 30}, asy
     sum.discountIssued += Number.isSafeInteger(data.discountIssued) ? data.discountIssued : 0;
     sum.budget += Number.isSafeInteger(data.budget) ? data.budget : 0;
     return sum;
-  }, {vouchers: 0, claimed: 0, redeemed: 0, cashbackIssued: 0, discountIssued: 0});
-  report.totalPromoCost = report.cashbackIssued + report.discountIssued;
+  }, {vouchers: 0, claimed: 0, redeemed: 0, cashbackIssued: 0, discountIssued: 0, budget: 0});
+  report.totalPromoCost = report.cashbackIssued + report.discountIssued;\n  report.budgetRemaining = report.budget - report.totalPromoCost;
   return report;
 });
 
