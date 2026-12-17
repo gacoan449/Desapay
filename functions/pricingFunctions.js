@@ -423,6 +423,7 @@ exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (r
     const changed = oldPrice !== memberPrices.Silver ||
       JSON.stringify(oldMemberPrices || {}) !== JSON.stringify(memberPrices);
     const resolved = await resolveRule(product, snap.id);
+    let effectiveActive = product.active !== false;
     if (changed) {
       const patch = {
         legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
@@ -435,6 +436,7 @@ exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (r
       if (resolved && resolved.rule.disableLossProducts === true && cost !== null &&
           Object.values(memberPrices).some((price) => price <= cost)) {
         patch.active = false;
+        effectiveActive = false;
         patch.priceDisabledReason = "BELOW_COST";
         patch.priceDisabledAt = admin.firestore.FieldValue.serverTimestamp();
       }
@@ -457,7 +459,7 @@ exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (r
       sellingPrice: memberPrices.Silver,
       memberPrices,
       providerAvailable: product.providerAvailable !== false,
-      active: product.active !== false,
+      active: effectiveActive,
     });
   }
   await batch.commit();
@@ -1182,6 +1184,15 @@ async function trustedPrice(product, memberLevel = "Silver") {
   const data = product && typeof product.data === "function" ? product.data() || {} : product || {};
   const sku = cleanText(product && product.id, 120);
   if (!sku) return null;
+  const resolvedRule = await resolveRule(data, sku);
+  const memberPrices = await computeMemberPriceMap(data, sku);
+  const cost = safeInteger(data.cost ?? data.price);
+  if (resolvedRule && resolvedRule.rule.disableLossProducts === true && cost !== null &&
+      memberPrices && Object.values(memberPrices).some((price) => price <= cost)) {
+    await productSnap.ref.set({active: false, priceDisabledReason: "BELOW_COST",
+      priceDisabledAt: admin.firestore.FieldValue.serverTimestamp()}, {merge: true});
+    return null;
+  }
   const computed = await computeProductPrice(data, sku, normalizeMemberLevel(memberLevel));
   if (!computed || computed.price <= 0) return null;
   return {price: computed.price, data, cost: computed.cost, margin: computed.margin};
