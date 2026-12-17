@@ -5269,6 +5269,14 @@ exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) 
     if (["PICKED_UP", "ON_DELIVERY", "DELIVERED", "COMPLETED", "CANCELLED"].includes(order.status)) throw new HttpsError("failed-precondition", "Pesanan sudah terlalu jauh diproses untuk dibatalkan.");
     const items = Array.isArray(order.items) ? order.items : [], refs = items.map(i => db.collection("belanjaku_products").doc(String(i.productId))), snaps = [];
     for (const ref of refs) snaps.push(await tx.get(ref));
+    const belanjakuVoucherCode = normalizeString(order.voucherCode).toUpperCase();
+    const belanjakuVoucherRef = belanjakuVoucherCode
+      ? db.collection("belanjaku_vouchers").doc(belanjakuVoucherCode) : null;
+    const belanjakuVoucherSnap = belanjakuVoucherRef
+      ? await tx.get(belanjakuVoucherRef) : null;
+    if (belanjakuVoucherRef && !belanjakuVoucherSnap.exists) {
+      throw new HttpsError("failed-precondition", "Voucher pesanan tidak ditemukan; pembatalan perlu pemeriksaan admin.");
+    }
     let userRef = null, userSnap = null, before = null, after = null, amount = null;
     if (order.paymentMethod === "BALANCE" && order.paymentStatus === "PAID" && order.refunded !== true) {
       userRef = db.collection("users").doc(String(order.uid)); userSnap = await tx.get(userRef);
@@ -5282,6 +5290,16 @@ exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) 
       const p = snaps[i].data() || {}, qty = toSafeInteger(items[i].quantity), stock = toSafeInteger(p.stock);
       if (qty === null || qty < 1 || stock === null || !Number.isSafeInteger(stock + qty)) throw new HttpsError("failed-precondition", "Stok tidak valid; pembatalan perlu pemeriksaan admin.");
       tx.update(refs[i], { stock: stock + qty, status: "available", updatedAt: now });
+    }
+    if (belanjakuVoucherRef && belanjakuVoucherSnap && belanjakuVoucherSnap.exists) {
+      const voucherUsedCount = toSafeInteger((belanjakuVoucherSnap.data() || {}).usedCount);
+      if (voucherUsedCount === null || voucherUsedCount < 1) {
+        throw new HttpsError("failed-precondition", "Kuota voucher pesanan tidak valid; pembatalan perlu pemeriksaan admin.");
+      }
+      tx.update(belanjakuVoucherRef, {
+        usedCount: voucherUsedCount - 1,
+        updatedAt: now,
+      });
     }
     if (userRef) {
       const ledger = db.collection("balance_ledger").doc(), mutation = db.collection("mutasi_saldo").doc();
