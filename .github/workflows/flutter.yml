@@ -91,6 +91,9 @@ jobs:
           node --check scripts/test-firestore-rules.js
           node --check bootstrap.js
           node --check transactionFlow.js
+          node --check pricingFunctions.js
+          node --check scripts/test-pricing-engine.js
+          node scripts/test-pricing-engine.js
           node --check pinFunctions.js
           node --check notificationBridge.js
       - name: Set up Java 25 for Firebase Emulator
