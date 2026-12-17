@@ -97,6 +97,34 @@ class _AdminCsPageState extends State<AdminCsPage> {
     }
   }
 
+  Future<void> _requestRefund() async {
+    final reason = TextEditingController();
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Ajukan pemeriksaan refund'),
+        content: TextField(controller: reason, maxLines: 3, maxLength: 500,
+          decoration: const InputDecoration(labelText: 'Alasan pengajuan', border: OutlineInputBorder())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Ajukan')),
+        ],
+      ),
+    );
+    final value = reason.text.trim();
+    reason.dispose();
+    if (approved != true || value.isEmpty || _selectedId == null) return;
+    setState(() => _busy = true);
+    try {
+      await _call('adminCsRequestRefund', {'ticketId': _selectedId, 'reason': value});
+      _snack('Permintaan refund dicatat untuk ditinjau. Saldo tidak diubah oleh CS.');
+    } catch (_) {
+      _snack('Pengajuan refund gagal. Pastikan transaksi terkait tersedia.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _loadReport() async {
     try {
       final result = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
@@ -265,8 +293,15 @@ class _AdminCsPageState extends State<AdminCsPage> {
           if (_isLate(d)) const Chip(label: Text('SLA terlambat')),
         ]),
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Text((d['pesan'] ?? '').toString()))),
-        if (d['transactionId'] is String && (d['transactionId'] as String).isNotEmpty)
+        if (d['transactionId'] is String && (d['transactionId'] as String).isNotEmpty) ...[
           SelectableText('Transaksi terkait: ${d['transactionId']}'),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _requestRefund,
+            icon: const Icon(Icons.assignment_return_outlined),
+            label: Text(d['refundRequest'] is Map && (d['refundRequest'] as Map)['status'] == 'REQUESTED'
+                ? 'Refund sudah diajukan' : 'Ajukan Refund untuk Ditinjau'),
+          ),
+        ],
         if (d['attachmentUrls'] is List)
           for (final url in (d['attachmentUrls'] as List).whereType<String>())
             SelectableText('Lampiran: $url'),
@@ -334,7 +369,7 @@ class _AdminCsPageState extends State<AdminCsPage> {
           label: Text(_busy ? 'Mengirim...' : 'Kirim Balasan'),
         ),
         const SizedBox(height: 10),
-        const Text('Aksi refund dan pengecekan ulang provider tidak diaktifkan dari modul ini karena endpoint transaksi yang tervalidasi belum tersedia. Gunakan modul Transaksi yang sudah ada; jangan mengubah saldo manual dari tiket CS.',
+        const Text('Pemeriksaan ulang status Digiflazz harus dilakukan melalui modul Transaksi yang tersedia. Modul CS tidak mengubah status provider atau saldo secara langsung.',
           style: TextStyle(fontSize: 12, color: Colors.black54)),
       ],
     );
