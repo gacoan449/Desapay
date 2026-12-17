@@ -122,7 +122,7 @@ class _BantuanCsScreenState extends State<BuatKeluhanScreen> {
           ),
           const SizedBox(height: 14),
           if (user != null) StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance.collection('transactions')
+            stream: FirebaseFirestore.instance.collection('transaction_requests')
                 .where('uid', isEqualTo: user.uid).limit(20).snapshots(),
             builder: (context, snapshot) {
               final docs = snapshot.data?.docs ?? [];
