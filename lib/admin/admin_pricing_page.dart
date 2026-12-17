@@ -41,7 +41,30 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _initialize();
+  }
+
+  Future<void> _initialize() async {
+    await _load();
+    await _syncIfDue();
+  }
+
+  Future<void> _syncIfDue() async {
+    if (!mounted) return;
+    setState(() { _busy = true; });
+    try {
+      final result = await _call("adminSyncDigiflazzProducts", {"force": false});
+      if (result is Map && result["skipped"] == true) return;
+      if (mounted) {
+        final received = result is Map ? result["received"] ?? 0 : 0;
+        setState(() => _message = "Sinkron otomatis selesai: $received produk diperiksa.");
+      }
+      await _load(reset: true);
+    } catch (error) {
+      if (mounted) setState(() => _error = "Sinkron otomatis belum berhasil: $error");
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -89,7 +112,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
   Future<void> _sync() async {
     setState(() { _busy = true; _error = null; _message = null; });
     try {
-      final result = await _call('adminSyncDigiflazzProducts', {});
+      final result = await _call('adminSyncDigiflazzProducts', {'force': true});
       if (!mounted) return;
       final received = result is Map ? result['received'] ?? 0 : 0;
       final created = result is Map ? result['created'] ?? 0 : 0;
