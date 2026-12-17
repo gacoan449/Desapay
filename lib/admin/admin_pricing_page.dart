@@ -250,10 +250,16 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
     }
     final memberMargins = <String, dynamic>{};
     for (final entry in {'Gold': goldController, 'Platinum': platinumController, 'Diamond': diamondController}.entries) {
-      final memberValue = int.tryParse(entry.value.text.trim());
-      if (entry.value.text.trim().isNotEmpty && memberValue != null && memberValue >= 0) {
-        memberMargins[entry.key] = {'mode': 'fixed', 'value': memberValue};
+      final rawValue = entry.value.text.trim();
+      if (rawValue.isEmpty) continue;
+      final memberValue = int.tryParse(rawValue);
+      if (memberValue == null || memberValue < 0) {
+        setState(() => _error = 'Margin khusus ${entry.key} harus berupa angka rupiah positif atau nol.');
+        scopeController.dispose(); keyController.dispose(); valueController.dispose();
+        goldController.dispose(); platinumController.dispose(); diamondController.dispose();
+        return;
       }
+      memberMargins[entry.key] = {'mode': 'fixed', 'value': memberValue};
     }
     final rule = {
       'mode': mode,
