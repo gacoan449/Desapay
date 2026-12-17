@@ -692,7 +692,9 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     if (scope === "brand" && cleanText(product.brand, 100).toLowerCase() !== key.toLowerCase()) continue;
     if (scope === "category" && cleanText(product.category, 80).toLowerCase() !== key.toLowerCase()) continue;
     const oldPrice = await computeProductPrice(product, snap.id);
-    const nextPrice = await computeProductPrice(product, snap.id, "Silver", {scope, key, rule: nextRule});
+    const oldMemberPrices = await computeMemberPriceMap(product, snap.id);
+    const nextMemberPrices = await computeMemberPriceMap(product, snap.id, {scope, key, rule: nextRule});
+    const nextPrice = nextMemberPrices ? {price: nextMemberPrices.Silver} : null;
     const historyRef = db.collection("price_history").doc();
     historyRefs.push(historyRef.id);
     batch.set(historyRef, {
