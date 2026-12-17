@@ -426,7 +426,6 @@ exports.getCatalogPrices = onCall({region: REGION, timeoutSeconds: 60}, async (r
     if (changed) {
       const patch = {
         legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
-        legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
         sellingPrice: memberPrices.Silver,
         selling_price: memberPrices.Silver,
         memberPrices,
@@ -477,6 +476,7 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
     if (!memberPrices) return 0;
     const oldPrice = safeInteger(product.sellingPrice ?? product.selling_price);
     const patch = {
+      legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
       sellingPrice: memberPrices.Silver, selling_price: memberPrices.Silver, memberPrices,
       priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
@@ -515,6 +515,7 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
       if (oldPrice === memberPrices.Silver &&
           JSON.stringify(product.memberPrices || {}) === JSON.stringify(memberPrices)) continue;
       const productPatch = {
+        legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ?? memberPrices.Silver),
         sellingPrice: memberPrices.Silver,
         selling_price: memberPrices.Silver,
         memberPrices,
@@ -692,6 +693,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
       });
       if (nextPrice && rule.startsAtMs <= Date.now()) {
         const productPatch = {
+          legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ? oldPrice.price : nextPrice.price),
           sellingPrice: nextPrice.price, selling_price: nextPrice.price, memberPrices: nextMemberPrices,
           pricingRuleId: ruleRef.id, pricingRuleVersion: version,
           priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -767,6 +769,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     });
     if (nextPrice && rule.startsAtMs <= Date.now()) {
       const productPatch = {
+        legacySellingPrice: safeInteger(product.legacySellingPrice) ?? (oldPrice ? oldPrice.price : nextPrice.price),
         sellingPrice: nextPrice.price,
         selling_price: nextPrice.price,
         memberPrices: nextMemberPrices,
@@ -1129,6 +1132,7 @@ exports.adminApplyProductImport = onCall({region: REGION, timeoutSeconds: 120}, 
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
     if (item.margin !== null && nextPrice) {
+      patch.legacySellingPrice = safeInteger(product.legacySellingPrice) ?? (current ? current.price : nextPrice.price);
       patch.sellingPrice = nextPrice.price;
       patch.selling_price = nextPrice.price;
       patch.memberPrices = nextMemberPrices;
