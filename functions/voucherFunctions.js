@@ -326,6 +326,7 @@ exports.refreshVoucherLifecycle = onSchedule(
     const snapshot = await db.collection("vouchers").limit(500).get();
     const batch = db.batch();
     let writes = 0;
+    const completedVoucherCodes = [];
     for (const doc of snapshot.docs) {
       const voucher = doc.data() || {};
       const status = String(voucher.status || "DRAFT").toUpperCase();
@@ -341,6 +342,9 @@ exports.refreshVoucherLifecycle = onSchedule(
       } else if (status === "SCHEDULED" && (!startsAt || now >= startsAt)) {
         nextStatus = "ACTIVE";
       }
+      if (nextStatus === "COMPLETED" && status !== "COMPLETED") {
+        completedVoucherCodes.push(doc.id);
+      }
       if (nextStatus !== status || (voucher.isActive === true) !== (nextStatus === "ACTIVE")) {
         batch.update(doc.ref, {
           status: nextStatus,
@@ -351,6 +355,30 @@ exports.refreshVoucherLifecycle = onSchedule(
       }
     }
     if (writes) await batch.commit();
+    for (const voucherCode of completedVoucherCodes) {
+      let cursor = null;
+      while (true) {
+        let claimsQuery = db.collection("voucher_claims")
+          .where("voucherCode", "==", voucherCode).limit(400);
+        if (cursor) claimsQuery = claimsQuery.startAfter(cursor);
+        const claims = await claimsQuery.get();
+        if (claims.empty) break;
+        const claimBatch = db.batch();
+        let claimWrites = 0;
+        for (const claimDoc of claims.docs) {
+          if ((claimDoc.data() || {}).status !== "CLAIMED") continue;
+          claimBatch.update(claimDoc.ref, {
+            status: "EXPIRED",
+            expiredAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+          claimWrites += 1;
+        }
+        if (claimWrites) await claimBatch.commit();
+        cursor = claims.docs[claims.docs.length - 1];
+        if (claims.size < 400) break;
+      }
+    }
     const cutoffDay = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
     }).format(new Date(now - 35 * 24 * 60 * 60 * 1000));
