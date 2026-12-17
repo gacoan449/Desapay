@@ -301,15 +301,25 @@ class _PaketScreenState extends State<PaketScreen> {
                                 ),
                                 subtitle: Padding(
                                   padding: const EdgeInsets.only(top: 6),
-                                  child: Text(
-                                    "Paket Data ${produk["brand"] ?? operator}",
-                                    style: TextStyle(color: Colors.grey.shade500, fontSize: 12, height: 1.3),
+                                  child: Wrap(
+                                    spacing: 8,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      Text("Paket Data ${produk["brand"] ?? operator}",
+                                          style: TextStyle(color: Colors.grey.shade500, fontSize: 12, height: 1.3)),
+                                      if ((produk["priceLabel"] ?? "").toString().isNotEmpty)
+                                        Text(produk["priceLabel"].toString(),
+                                            style: const TextStyle(color: Color(0xFF125BC3), fontSize: 11, fontWeight: FontWeight.bold)),
+                                    ],
                                   ),
                                 ),
                                 trailing: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
+                                    if ((produk["promoPrice"] as num?) != null && (produk["promoPrice"] as num) > jual)
+                                      Text("Rp ${rupiah((produk["promoPrice"] as num).toInt())}",
+                                          style: const TextStyle(fontSize: 11, color: Colors.grey, decoration: TextDecoration.lineThrough)),
                                     Text(
                                       "Rp ${rupiah(jual)}",
                                       style: TextStyle(color: WarnaDesaPay.primary, fontWeight: FontWeight.bold, fontSize: 16),
