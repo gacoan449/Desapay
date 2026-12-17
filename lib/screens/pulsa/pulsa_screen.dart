@@ -692,6 +692,7 @@ class _PulsaScreenState extends State<PulsaScreen> {
             _operatorTerdeteksi,
 
         'amount': harga,
+        'expectedPrice': harga,
 
         'paymentMethod':
             'SALDO_UTAMA',
@@ -771,7 +772,10 @@ class _PulsaScreenState extends State<PulsaScreen> {
 
             final sn = (data['providerSn'] ?? data['sn'])?.toString() ?? '';
 
-            final message = (data['providerMessage'] ?? data['failureReason'] ?? data['message'])?.toString() ?? '';
+            final rc = (data['providerRc'] ?? data['rc'])?.toString() ?? '';
+            final message = rc == 'PRICE_CHANGED'
+                ? 'Harga berubah, muat ulang'
+                : (data['providerMessage'] ?? data['failureReason'] ?? data['message'])?.toString() ?? '';
 
             if (status == 'WAITING' ||
                 status == 'PROCESSING' ||
@@ -885,7 +889,10 @@ class _PulsaScreenState extends State<PulsaScreen> {
                     Navigator.pop(
                       dialogContext,
                     );
-                  if (mounted) setState(() => _sedangTransaksi = false);
+                    if (mounted) setState(() => _sedangTransaksi = false);
+                    if (rc == 'PRICE_CHANGED' && mounted) {
+                      _ambilProdukPulsaDariFirestore(_operatorTerdeteksi);
+                    }
                   },
                   child:
                       const Text("Tutup"),

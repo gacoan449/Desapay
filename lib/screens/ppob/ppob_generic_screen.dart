@@ -829,6 +829,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
 
         // HARGA
         'amount': harga.round(),
+        'expectedPrice': harga.round(),
         'sellingPrice': harga.round(),
         'cost': cost.round(),
         'margin': margin.round(),
@@ -932,8 +933,10 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       final status =
           result['status']?.toString().toUpperCase() ?? '';
 
-      final message =
-          result['providerMessage']?.toString() ??
+      final rc = result['providerRc']?.toString() ?? result['rc']?.toString() ?? '';
+      final message = rc == 'PRICE_CHANGED'
+          ? 'Harga berubah, muat ulang'
+          : result['providerMessage']?.toString() ??
               result['failureReason']?.toString() ??
               result['message']?.toString() ??
               result['msg']?.toString() ??
@@ -968,11 +971,16 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
           status == 'CANCELLED' ||
           status == 'CANCELED') {
         _showMessage(
-          message.isEmpty
-              ? 'Transaksi gagal diproses.'
-              : message,
+          rc == 'PRICE_CHANGED'
+              ? 'Harga berubah, muat ulang'
+              : (message.isEmpty ? 'Transaksi gagal diproses.' : message),
           danger: true,
         );
+        if (rc == 'PRICE_CHANGED') {
+          _selectedSku = null;
+          _selectedProductData = null;
+          await _fetchProdukDariFirestore();
+        }
 
         return;
       }

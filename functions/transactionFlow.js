@@ -7,6 +7,7 @@ const {onDocumentCreated} = require("firebase-functions/v2/firestore");
 const {onRequest} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {trustedPrice} = require("./pricingFunctions.js");
+const {expectedPriceMatches} = require("./transactionPrice.js");
 
 const db = admin.firestore();
 const REGION = "asia-southeast2";
@@ -445,6 +446,15 @@ async function processRequest(requestRef) {
   const productData = trusted ? trusted.data : {};
   if (!trusted || productData.active !== true || productData.isTest === true || productData.providerAvailable === false) {
     await finalize(requestRef, "FAILED", {status: "Gagal", rc: "PRODUCT", message: "Produk tidak tersedia"}, "Produk tidak tersedia");
+    return;
+  }
+
+  if (!expectedPriceMatches(data.expectedPrice, trusted.price)) {
+    await finalize(requestRef, "FAILED", {
+      status: "Gagal",
+      rc: "PRICE_CHANGED",
+      message: "Harga berubah, muat ulang",
+    }, "Harga berubah, muat ulang");
     return;
   }
 
