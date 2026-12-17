@@ -853,6 +853,60 @@ exports.adminUpdateProductDisplay = onCall({region: REGION, timeoutSeconds: 30},
   return {success: true};
 });
 
+exports.adminImportProductDisplay = onCall({region: REGION, timeoutSeconds: 60}, async (request) => {
+  const actor = await requireFinance(request);
+  const items = Array.isArray(request.data && request.data.items) ? request.data.items : [];
+  if (!items.length || items.length > MAX_BULK_SKUS) {
+    throw new HttpsError("invalid-argument", "Impor Excel dibatasi 1–150 produk per operasi.");
+  }
+  const normalized = items.map((item) => {
+    const sku = cleanText(item && item.sku, 120);
+    const label = cleanText(item && item.label, 30);
+    const displayOrder = safeInteger(item && item.displayOrder);
+    const promoPrice = item && (item.promoPrice == null || item.promoPrice === "")
+      ? null : safeInteger(item && item.promoPrice);
+    if (!sku || sku.includes("/") || !["", "Terlaris", "Promo", "Baru"].includes(label) ||
+        displayOrder === null || displayOrder < 0 ||
+        (promoPrice !== null && (promoPrice <= 0 || promoPrice > 1000000000))) {
+      throw new HttpsError("invalid-argument", "Ada baris Excel dengan metadata produk tidak valid.");
+    }
+    return {sku, label, displayOrder, promoPrice};
+  });
+  if (new Set(normalized.map((item) => item.sku)).size !== normalized.length) {
+    throw new HttpsError("invalid-argument", "SKU duplikat ditemukan dalam file Excel.");
+  }
+  const snaps = await db.getAll(...normalized.map((item) => db.collection("products").doc(item.sku)));
+  const batch = db.batch();
+  for (let index = 0; index < normalized.length; index++) {
+    const item = normalized[index];
+    const snap = snaps[index];
+    if (!snap.exists) throw new HttpsError("not-found", `SKU ${item.sku} tidak ditemukan.`);
+    const before = snap.data() || {};
+    const currentPrice = safeInteger(before.sellingPrice ?? before.selling_price);
+    if (item.promoPrice !== null && currentPrice !== null && item.promoPrice <= currentPrice) {
+      throw new HttpsError("invalid-argument", `Harga coret SKU ${item.sku} harus lebih tinggi dari harga jual.`);
+    }
+    batch.set(snap.ref, {
+      priceLabel: item.label, displayOrder: item.displayOrder, promoPrice: item.promoPrice,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, {merge: true});
+    batch.set(db.collection("price_history").doc(), {
+      sku: item.sku, action: "DISPLAY_IMPORTED",
+      before: {priceLabel: before.priceLabel || "", displayOrder: safeInteger(before.displayOrder) ?? 0,
+        promoPrice: safeInteger(before.promoPrice)},
+      after: {priceLabel: item.label, displayOrder: item.displayOrder, promoPrice: item.promoPrice},
+      actorUid: actor.uid, createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  }
+  batch.set(db.collection("audit_logs").doc(), {
+    action: "PRODUCT_DISPLAY_EXCEL_IMPORT", actorUid: actor.uid, actorRole: actor.role,
+    resourcePath: "products", skuCount: normalized.length,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
+  return {success: true, imported: normalized.length};
+});
+
 exports.adminListPriceHistory = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
   await requireFinance(request);
   const pageSize = Math.min(Math.max(safeInteger(request.data && request.data.pageSize) || 25, 1), 50);
