@@ -4,7 +4,6 @@ const crypto = require("node:crypto");
 const admin = require("firebase-admin");
 const {defineSecret} = require("firebase-functions/params");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
-const {onSchedule} = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
 
 const db = admin.firestore();
@@ -250,36 +249,27 @@ exports.adminSyncDigiflazzProducts = onCall({
 }, async (request) => {
   const actor = await requireFinance(request);
   try {
-    const result = await syncProducts("manual");
+    const syncStateRef = db.collection("settings").doc("pricing_sync");
+    const syncStateSnap = await syncStateRef.get();
+    const lastSyncAtMs = safeInteger(syncStateSnap.data() && syncStateSnap.data().lastSyncAtMs);
+    const force = request.data && request.data.force === true;
+    if (!force && lastSyncAtMs !== null && Date.now() - lastSyncAtMs < 24 * 60 * 60 * 1000) {
+      return {success: true, skipped: true, lastSyncAtMs};
+    }
+    const result = await syncProducts(force ? "manual" : "auto_on_finance_open");
+    await syncStateRef.set({
+      lastSyncAtMs: Date.now(),
+      lastSyncAt: admin.firestore.FieldValue.serverTimestamp(),
+      lastSyncSource: force ? "manual" : "auto_on_finance_open",
+    }, {merge: true});
     await auditWrite(actor, "PRODUCT_PRICE_SYNC", "products", null, result);
-    return {success: true, ...result};
+    return {success: true, skipped: false, ...result};
   } catch (error) {
     logger.error("Admin Digiflazz product sync failed", error);
     throw new HttpsError("internal", "Sinkronisasi Digiflazz gagal; data lama tidak dihapus.");
   }
 });
 
-exports.syncDigiflazzProductsDaily = onSchedule({
-  schedule: "every 24 hours",
-  timeZone: "Asia/Jakarta",
-  region: REGION,
-  timeoutSeconds: 180,
-  memory: "512MiB",
-  secrets: [DIGIFLAZZ_USERNAME, DIGIFLAZZ_API_KEY],
-}, async () => {
-  try {
-    const result = await syncProducts("scheduled");
-    await db.collection("audit_logs").add({
-      action: "SCHEDULED_PRODUCT_PRICE_SYNC", actorUid: "system", actorRole: "system",
-      resourcePath: "products", after: result,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-    logger.info("Scheduled Digiflazz product sync completed", result);
-  } catch (error) {
-    logger.error("Scheduled Digiflazz product sync failed", error);
-    throw error;
-  }
-});
 
 exports.adminListPricingProducts = onCall({region: REGION, timeoutSeconds: 60}, async (request) => {
   await requireFinance(request);
@@ -491,42 +481,6 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
   return processed;
 }
 
-exports.activateScheduledPricing = onSchedule({
-  schedule: "every 5 minutes",
-  timeZone: "Asia/Jakarta",
-  region: REGION,
-  timeoutSeconds: 300,
-}, async () => {
-  const now = Date.now();
-  const snapshot = await db.collection("pricing_rules")
-      .where("activatedAt", "==", null)
-      .where("startsAtMs", ">", 0)
-      .where("startsAtMs", "<=", now)
-      .orderBy("startsAtMs", "asc")
-      .limit(100)
-      .get();
-  for (const doc of snapshot.docs) {
-    const rule = doc.data() || {};
-    const startsAtMs = safeInteger(rule.startsAtMs) ?? 0;
-    if (startsAtMs <= 0 || startsAtMs > now || rule.activatedAt) continue;
-    try {
-      const count = await refreshProductPricesForScope(
-          cleanText(rule.scope, 20), cleanText(rule.key, 120), "system");
-      await doc.ref.set({activatedAt: admin.firestore.FieldValue.serverTimestamp()}, {merge: true});
-      await db.collection("audit_logs").add({
-        action: "SCHEDULED_PRICING_ACTIVATED",
-        actorUid: "system",
-        actorRole: "system",
-        resourcePath: doc.ref.path,
-        after: {scope: rule.scope, key: rule.key, updatedProducts: count},
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-    } catch (error) {
-      logger.error("Scheduled pricing activation failed", {ruleId: doc.id, error});
-      throw error;
-    }
-  }
-});
 
 exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async (request) => {
   await requireFinance(request);
