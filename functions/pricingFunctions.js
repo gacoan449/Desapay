@@ -591,11 +591,7 @@ async function trustedPrice(product, memberLevel = "Silver") {
   return {price: computed.price, data, cost: computed.cost, margin: computed.margin};
 }
 
-exports.__pricingTestHelpers = {
-  safeInteger,
-  ruleDocId,
-  normalizeRule,
-  calculatePrice,
-  mapProviderProduct,
-};
-exports.trustedPrice = trustedPrice;
+Object.defineProperty(exports, "trustedPrice", {value: trustedPrice, enumerable: false});
+Object.defineProperty(exports, "__pricingTestHelpers", {value: {
+  safeInteger, ruleDocId, normalizeRule, calculatePrice, mapProviderProduct,
+}, enumerable: false});
