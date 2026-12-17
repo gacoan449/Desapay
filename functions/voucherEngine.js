@@ -14,7 +14,7 @@ function normalizeVoucherCode(value) {
   return code;
 }
 
-function validateVoucher(voucher) {
+function validateVoucher(voucher, {allowStoredFields = false} = {}) {
   if (!voucher || typeof voucher !== "object" || Array.isArray(voucher)) {
     throw new Error("INVALID_VOUCHER");
   }
@@ -24,7 +24,12 @@ function validateVoucher(voucher) {
     "perUserQuota", "status", "isActive", "skus", "categories", "memberLevels",
     "requireKyc", "newUsersOnly", "daysOfWeek", "startMinute", "endMinute",
   ]);
-  if (Object.keys(voucher).some((key) => !allowedFields.has(key))) {
+  const storedFields = new Set([
+    "claimedCount", "usedCount", "redeemedCount", "cashbackIssued",
+    "createdAt", "createdBy", "updatedAt", "updatedBy",
+  ]);
+  if (Object.keys(voucher).some((key) =>
+    !allowedFields.has(key) && !(allowStoredFields && storedFields.has(key)))) {
     throw new Error("INVALID_VOUCHER_FIELD");
   }
   const code = normalizeVoucherCode(voucher.code);
@@ -92,6 +97,7 @@ function validateVoucher(voucher) {
     endsAtMs: endsAt,
     totalQuota,
     perUserQuota,
+    minSubtotal,
     status,
   };
 }
@@ -108,7 +114,7 @@ function jakartaParts(timestamp) {
 }
 
 function isEligible(voucherInput, context, now = Date.now()) {
-  const voucher = validateVoucher(voucherInput);
+  const voucher = validateVoucher(voucherInput, {allowStoredFields: true});
   const user = context && context.user || {};
   const product = context && context.product || {};
   const subtotal = safeInteger(context && context.subtotal);
@@ -138,7 +144,7 @@ function isEligible(voucherInput, context, now = Date.now()) {
 }
 
 function calculateVoucherBenefit(voucherInput, {subtotal, adminFee = 0}) {
-  const voucher = validateVoucher(voucherInput);
+  const voucher = validateVoucher(voucherInput, {allowStoredFields: true});
   const base = safeInteger(subtotal);
   const fee = safeInteger(adminFee);
   if (base === null || base < 0 || fee === null || fee < 0) throw new Error("INVALID_CALCULATION_INPUT");
