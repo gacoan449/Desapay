@@ -639,12 +639,18 @@ async function processRequest(requestRef) {
   try {
     await consumePurchaseAuthorization(requestRef, {...data, uid, buyer_sku_code: sku, customerNo});
   } catch (authError) {
-    await requestRef.update({
-      status: "FAILED",
-      providerStatus: "PIN_REQUIRED",
-      providerMessage: "Otorisasi PIN tidak valid atau kedaluwarsa. Silakan ulangi pembelian.",
-      completedAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    await db.runTransaction(async (tx) => {
+      const latest = await tx.get(requestRef);
+      if (!latest.exists) return;
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      await settleVoucherFailure(tx, latest.data() || {}, requestRef.id, now);
+      tx.update(requestRef, {
+        status: "FAILED",
+        providerStatus: "PIN_REQUIRED",
+        providerMessage: "Otorisasi PIN tidak valid atau kedaluwarsa. Silakan ulangi pembelian.",
+        completedAt: now,
+        updatedAt: now,
+      });
     });
     await writeHistory(requestRef, "FAILED", {status: "Gagal", rc: "PIN_REQUIRED", message: "Otorisasi PIN tidak valid."});
     return;
