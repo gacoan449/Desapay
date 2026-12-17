@@ -718,7 +718,23 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     if (scope === "brand") countQuery = countQuery.where("brand", "==", key);
     affectedCount = (await countQuery.count().get()).data().count;
   }
-  const changedRows = items.filter((item) => Number.isSafeInteger(item.oldPrice) && item.oldPrice > 0 && Number.isSafeInteger(item.newPrice));
+  let statsItems = items;
+  if (scope === "global" || ((scope === "category" || scope === "brand") && affectedCount > MAX_BULK_SKUS)) {
+    let statsQuery = db.collection("products");
+    if (scope === "category") statsQuery = statsQuery.where("category", "==", key);
+    if (scope === "brand") statsQuery = statsQuery.where("brand", "==", key);
+    const allDocs = (await statsQuery.orderBy(admin.firestore.FieldPath.documentId()).get()).docs;
+    if (allDocs.length !== affectedCount) throw new HttpsError("aborted", "Jumlah SKU berubah saat pratinjau. Muat ulang.");
+    statsItems = [];
+    for (const doc of allDocs) {
+      const product = doc.data() || {};
+      const oldPrice = await computeProductPrice(product, doc.id);
+      const nextPrices = await computeMemberPriceMap(product, doc.id, {scope, key, rule});
+      if (!nextPrices) throw new HttpsError("failed-precondition", `Harga hasil aturan untuk SKU ${doc.id} tidak valid.`);
+      statsItems.push({oldPrice: oldPrice ? oldPrice.price : null, newPrice: nextPrices.Silver});
+    }
+  }
+  const changedRows = statsItems.filter((item) => Number.isSafeInteger(item.oldPrice) && item.oldPrice > 0 && Number.isSafeInteger(item.newPrice));
   const averageChangePercent = changedRows.length ? changedRows.reduce((sum, item) => sum + Math.abs((item.newPrice - item.oldPrice) / item.oldPrice) * 100, 0) / changedRows.length : 0;
   return {scope, key, count: items.length, affectedCount, averageChangePercent,
     largePriceChange: averageChangePercent > 30, sampleOnly, items,
@@ -853,6 +869,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
     await batch.commit();
+    invalidatePricingRuleCache();
     return {success: true, groupId, updated};
   }
   const ruleRef = db.collection("pricing_rules").doc(ruleDocId(scope, key));
@@ -1145,14 +1162,7 @@ exports.adminPreviewProductImport = onCall({region: REGION, timeoutSeconds: 60},
   }
   let normalized;
   try {
-    normalized = items.map((item) => {
-      const sku = cleanText(item && item.sku, 120);
-      const margin = item && (item.margin == null || item.margin === "") ? null : safeInteger(item && item.margin);
-      if (!sku || sku.includes("/") || (item && item.margin != null && item.margin !== "" && margin === null) ||
-          (margin !== null && (margin < 0 || margin > 1000000000))) throw new Error("SKU atau margin Excel tidak valid.");
-      return {sku, margin};
-    });
-    if (new Set(normalized.map((item) => item.sku)).size !== normalized.length) throw new Error("SKU duplikat ditemukan dalam file Excel.");
+    normalized = normalizeImportItems(items);
   } catch (error) {
     throw new HttpsError("invalid-argument", error.message);
   }
@@ -1170,6 +1180,9 @@ exports.adminPreviewProductImport = onCall({region: REGION, timeoutSeconds: 60},
     const next = rule ? await computeProductPrice(product, item.sku, "Silver", {
       scope: "sku", key: item.sku, rule,
     }) : current;
+    if (item.promoPrice !== null && (!next || item.promoPrice <= next.price)) {
+      throw new HttpsError("invalid-argument", `Harga coret SKU ${item.sku} harus di atas harga jual.`);
+    }
     const warning = [];
     if (next && next.price <= (safeInteger(product.cost ?? product.price) ?? 0)) {
       warning.push("Harga jual tidak melebihi modal.");
