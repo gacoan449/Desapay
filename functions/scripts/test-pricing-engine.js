@@ -43,9 +43,12 @@ test("member-specific margin overrides base margin", () => {
   }, "Silver"), 10500);
 });
 
-test("invalid or loss-making pricing returns null", () => {
+test("zero margin is valid but negative or overflowing prices are rejected", () => {
   assert.equal(helpers.calculatePrice(10000, {
     mode: "fixed", value: 0, rounding: 0, memberMargins: {},
+  }), 10000);
+  assert.equal(helpers.calculatePrice(10000, {
+    mode: "fixed", value: -1, rounding: 0, memberMargins: {},
   }), null);
   assert.equal(helpers.calculatePrice(10000, {
     mode: "fixed", value: 100000000000, rounding: 0, memberMargins: {},
