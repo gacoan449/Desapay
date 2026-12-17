@@ -282,6 +282,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
       final affectedCount = preview is Map ? (preview['affectedCount'] as num?)?.toInt() ?? rows.length : rows.length;
       final requiresTypedCount = scope == 'global' || affectedCount > 150;
       final affectedCountController = TextEditingController();
+      var allowLargePriceChange = false;
       final confirm = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
@@ -302,6 +303,14 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                             'PERINGATAN: perubahan harga rata-rata melewati batas 30%.',
                             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.red),
                           ),
+                        ),
+                      if (preview is Map && preview['largePriceChange'] == true)
+                        CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: allowLargePriceChange,
+                          onChanged: (value) => refreshDialog(() => allowLargePriceChange = value == true),
+                          title: const Text('Saya memahami perubahan harga rata-rata di atas 30%.'),
                         ),
                       if (requiresTypedCount)
                         Padding(
@@ -355,7 +364,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Kembali')),
             FilledButton(
               onPressed: rows.isEmpty || rows.any((row) => row['newPrice'] == null) ||
-                  (requiresTypedCount && affectedCountController.text.trim() != affectedCount.toString())
+                  (requiresTypedCount && affectedCountController.text.trim() != affectedCount.toString()) ||
+                  (preview is Map && preview['largePriceChange'] == true && !allowLargePriceChange)
                   ? null : () => Navigator.pop(dialogContext, true),
               child: const Text('Konfirmasi & simpan'),
             ),
@@ -368,6 +378,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
           'scope': scope, 'key': key, 'rule': rule,
           'skus': rows.map((e) => e['sku'].toString()).toList(),
           'disableLossProducts': disableLoss,
+          'allowLargePriceChange': allowLargePriceChange,
           'confirmed': true,
           if (requiresTypedCount) 'confirmAffectedCount': int.tryParse(affectedCountController.text.trim()),
         });
