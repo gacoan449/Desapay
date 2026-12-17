@@ -374,7 +374,7 @@ async function refreshProductPricesForScope(scope, key, actorUid = "system") {
     const computed = await computeProductPrice(snap.data() || {}, snap.id);
     if (!computed) return 0;
     await snap.ref.set({
-      sellingPrice: computed.price, selling_price: computed.price, margin: computed.margin,
+      sellingPrice: computed.price, selling_price: computed.price,
       priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, {merge: true});
     return 1;
