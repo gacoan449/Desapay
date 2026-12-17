@@ -207,3 +207,49 @@ exports.adminCsGetComplaintContext = onCall(
       };
     },
 );
+
+exports.adminCsRequestRefund = onCall(
+    {region: REGION, timeoutSeconds: 30},
+    async (request) => {
+      const role = requireCs(request);
+      const ticketId = cleanText(request.data && request.data.ticketId, 150, true);
+      const reason = cleanText(request.data && request.data.reason, 500, true);
+      const ref = db.collection("keluhan_pelanggan").doc(ticketId);
+      const auditRef = db.collection("audit_logs").doc();
+      await db.runTransaction(async (tx) => {
+        const ticket = await tx.get(ref);
+        if (!ticket.exists) throw new HttpsError("not-found", "Keluhan tidak ditemukan.");
+        const data = ticket.data() || {};
+        const transactionId = cleanText(data.transactionId, 150, true);
+        const transaction = await tx.get(db.collection("transactions").doc(transactionId));
+        if (!transaction.exists) {
+          throw new HttpsError("not-found", "Transaksi terkait tidak ditemukan.");
+        }
+        if (data.refundRequest && data.refundRequest.status === "REQUESTED") {
+          throw new HttpsError("already-exists", "Permintaan refund sudah diajukan.");
+        }
+        const now = admin.firestore.FieldValue.serverTimestamp();
+        tx.update(ref, {
+          refundRequest: {
+            status: "REQUESTED",
+            reason,
+            requestedBy: request.auth.uid,
+            requestedAt: now,
+            transactionId,
+          },
+          updatedAt: now,
+        });
+        tx.create(auditRef, {
+          action: "CS_REFUND_REQUESTED",
+          actorUid: request.auth.uid,
+          actorRole: role,
+          resourcePath: ref.path,
+          resourceId: transactionId,
+          reason,
+          status: "SUCCESS",
+          createdAt: now,
+        });
+      });
+      return {success: true, status: "REQUESTED"};
+    },
+);
