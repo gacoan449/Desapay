@@ -23,6 +23,10 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "21"
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -57,12 +61,12 @@ jobs:
 
           settings = Path("android/settings.gradle.kts")
           source = settings.read_text()
-          match = re.search(r"pluginManagement\s*\{.*?repositories\s*\{(.*?)\}", source, re.S)
+          match = re.search(r"pluginManagement\\s*\\{.*?repositories\\s*\\{(.*?)\\}", source, re.S)
           if not match:
               raise SystemExit("pluginManagement.repositories tidak ditemukan")
           repositories = match.group(1)
           if "mavenCentral()" not in repositories:
-              updated = repositories.rstrip() + "\n        mavenCentral()\n"
+              updated = repositories.rstrip() + "\\n        mavenCentral()\\n"
               source = source[:match.start(1)] + updated + source[match.end(1):]
               settings.write_text(source)
           PY
@@ -89,11 +93,21 @@ jobs:
           node --check transactionFlow.js
           node --check pinFunctions.js
           node --check notificationBridge.js
+      - name: Set up Java 25 for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "25"
       - name: Test Firestore Rules in Emulator
         working-directory: functions
         run: |
           npm install --no-save --package-lock=false @firebase/rules-unit-testing firebase firebase-tools
           npx firebase emulators:exec --only firestore,storage --project demo-desapay-rules "node scripts/test-firestore-rules.js"
+      - name: Restore Java 21 for Android build
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
       - name: Clean emulator dependencies before Flutter analysis
         run: rm -rf functions/node_modules
       - name: Test Flutter
