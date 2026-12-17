@@ -26,8 +26,8 @@ function cleanText(value, max = 120) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-function claimDocumentId(code, uid) {
-  return crypto.createHash("sha256").update(code + "\n" + uid, "utf8").digest("hex");
+function claimDocumentId(code, uid, slot = 0) {
+  return crypto.createHash("sha256").update(code + "\n" + uid + "\n" + slot, "utf8").digest("hex");
 }
 
 function toPublicVoucher(doc) {
