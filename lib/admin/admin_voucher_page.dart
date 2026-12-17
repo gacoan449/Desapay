@@ -207,7 +207,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
           'value': numericValue,
           'maxDiscount': _intValue(maxDiscount.text, fallback: 5000),
           'cashbackCap': _intValue(cashbackCap.text, fallback: numericValue),
-          'minSubtotal': _intValue(minSubtotal.text),\n          'budget': _intValue(budget.text),
+          'minSubtotal': _intValue(minSubtotal.text),
+          'budget': _intValue(budget.text),
           'startsAtMs': startAtMs.value,
           'endsAtMs': endAtMs.value,
           'totalQuota': _intValue(totalQuota.text),
@@ -261,7 +262,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
 
   Future<void> _generateCodes(Map<String, dynamic> item, {int defaultCount = 1}) async {
     final prefixController = TextEditingController(
-      text: (item['code'] ?? '').toString().replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase().substring(0, ((item['code'] ?? '').toString().replaceAll(RegExp(r'[^A-Za-z0-9]'), '').length).clamp(0, 6)),
+      text: (item['code'] ?? '').toString().replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase().substring(0, ((item['code'] ?? '').toString().replaceAll(RegExp(r'[^A-Za-z0-9]'), '').length).clamp(0, 6).toInt()),
     );
     final countController = TextEditingController(text: defaultCount.toString());
     try {
@@ -360,7 +361,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                 Text('Kelola benefit, syarat, kuota, dan segmen pelanggan.'),
               ])),
               IconButton(onPressed: _loading || _saving ? null : _load, icon: const Icon(Icons.refresh)),
-              TextButton.icon(onPressed: _saving || _items.isEmpty ? null : _exportCodes, icon: const Icon(Icons.file_download_outlined), label: const Text('Ekspor CSV')),\n              FilledButton.icon(onPressed: _saving ? null : () => _editVoucher(null), icon: const Icon(Icons.add), label: const Text('Buat voucher')),
+              TextButton.icon(onPressed: _saving || _items.isEmpty ? null : _exportCodes, icon: const Icon(Icons.file_download_outlined), label: const Text('Ekspor CSV')),
+              FilledButton.icon(onPressed: _saving ? null : () => _editVoucher(null), icon: const Icon(Icons.add), label: const Text('Buat voucher')),
             ]),
             const SizedBox(height: 16),
             Wrap(spacing: 10, runSpacing: 10, children: [
@@ -369,7 +371,9 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
               _metric('Terpakai', _report['redeemed']),
               _metric('Cashback (Rp)', _report['cashbackIssued']),
               _metric('Diskon (Rp)', _report['discountIssued']),
-              _metric('Total biaya promo (Rp)', _report['totalPromoCost']),\n              _metric('Anggaran (Rp)', _report['budget']),\n              _metric('Sisa anggaran (Rp)', _report['budgetRemaining']),
+              _metric('Total biaya promo (Rp)', _report['totalPromoCost']),
+              _metric('Anggaran (Rp)', _report['budget']),
+              _metric('Sisa anggaran (Rp)', _report['budgetRemaining']),
             ]),
             const SizedBox(height: 16),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
