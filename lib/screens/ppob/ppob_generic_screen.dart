@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
+import '../../widgets/voucher_picker.dart';
 
 class PpobGenericScreen extends StatefulWidget {
   final String kategori;
@@ -797,6 +798,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
 
       final requestId = requestRef.id;
 
+      final selectedVoucher = await showVoucherPicker(context);
+      if (!mounted) return;
       final pin = await _mintaPinPembelian();
       if (pin == null) {
         if (mounted) setState(() => _isProcessingTransaction = false);
@@ -815,6 +818,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
         // USER
         'uid': user.uid,
         'pinAuthorizationId': pinAuthorizationId,
+        if (selectedVoucher != null) 'voucherCode': selectedVoucher['voucherCode'],
+        if (selectedVoucher != null) 'voucherClaimId': selectedVoucher['voucherClaimId'],
 
         // PRODUK
         'sku': _selectedSku,

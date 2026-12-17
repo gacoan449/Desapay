@@ -3,6 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/voucher_picker.dart';
+
 class TransactionRequestService {
   static Future<String> authorizePurchase({
     required String pin,
@@ -39,6 +41,10 @@ class TransactionRequestService {
       throw ArgumentError('SKU, nomor tujuan, atau harga transaksi tidak valid.');
     }
 
+    final requestRef = FirebaseFirestore.instance.collection('transaction_requests').doc();
+    final selectedVoucher = await showVoucherPicker(context);
+    if (!context.mounted) return null;
+
     final pinController = TextEditingController();
     final pin = await showDialog<String>(
       context: context,
@@ -68,7 +74,6 @@ class TransactionRequestService {
     pinController.dispose();
     if (pin == null) return null;
 
-    final requestRef = FirebaseFirestore.instance.collection('transaction_requests').doc();
     final authorizationId = await authorizePurchase(
       pin: pin,
       requestId: requestRef.id,
@@ -81,6 +86,8 @@ class TransactionRequestService {
       'transactionId': requestRef.id,
       'uid': user.uid,
       'pinAuthorizationId': authorizationId,
+      if (selectedVoucher != null) 'voucherCode': selectedVoucher['voucherCode'],
+      if (selectedVoucher != null) 'voucherClaimId': selectedVoucher['voucherClaimId'],
       'type': category,
       'category': category,
       'sku': sku,

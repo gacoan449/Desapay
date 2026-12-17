@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../config/warna.dart';
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
+import '../../widgets/voucher_picker.dart';
 
 class CustomBounce extends StatefulWidget {
   final Widget child;
@@ -657,6 +658,8 @@ class _PulsaScreenState extends State<PulsaScreen> {
           .collection('transaction_requests')
           .doc();
 
+      final selectedVoucher = await showVoucherPicker(context);
+      if (!mounted) return;
       final pin = await _mintaPinPembelian();
       if (pin == null) {
         if (mounted) setState(() => _sedangTransaksi = false);
@@ -673,6 +676,8 @@ class _PulsaScreenState extends State<PulsaScreen> {
         'transactionId': transaksiRef.id,
         'uid': _uid,
         'pinAuthorizationId': pinAuthorizationId,
+        if (selectedVoucher != null) 'voucherCode': selectedVoucher['voucherCode'],
+        if (selectedVoucher != null) 'voucherClaimId': selectedVoucher['voucherClaimId'],
 
         'type': 'PULSA',
         'category': 'PULSA',

@@ -13,6 +13,7 @@ import '../screens/admin/admin_main_dashboard_screen.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
 import 'widgets/admin_cursor_table.dart';
 import 'admin_pricing_page.dart';
+import 'admin_voucher_page.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -837,7 +838,7 @@ class _AdminShellState extends State<AdminShell> {
       'belanjaku' => const BelanjakuAdminDashboardScreen(),
       'finance' => const AdminPricingPage(),
       'cs' => AdminModulePendingPage(title: item.label, role: widget.role),
-      'marketing' => AdminModulePendingPage(title: item.label, role: widget.role),
+      'marketing' => const AdminVoucherPage(),
       'ops' => AdminModulePendingPage(title: item.label, role: widget.role),
       'audit' => const AdminAuditPage(),
       'roles' => const AdminRoleManagementPage(),
@@ -850,7 +851,7 @@ class _AdminShellState extends State<AdminShell> {
       'couriers' => const AdminCourierManagementPage(),
       'bank' => const AdminDashboardScreen(initialMenu: 6, embedded: true),
       'announcements' => const AdminDashboardScreen(initialMenu: 7, embedded: true),
-      'promos' => AdminCursorTable(title: 'Voucher & Promo', query: _adminDbPromos, initialSortField: '__name__', filterField: 'status', columns: const {'__name__': 'ID', 'title': 'Nama Promo', 'status': 'Status', 'startAt': 'Mulai', 'endAt': 'Berakhir'}),
+      'promos' => const AdminVoucherPage(),
       'banners' => AdminCursorTable(title: 'Banner', query: _adminDbBanners, initialSortField: 'order', columns: const {'__name__': 'ID', 'enabled': 'Aktif', 'order': 'Urutan', 'title': 'Judul', 'imageUrl': 'URL Gambar', 'target': 'Tujuan', 'badge': 'Badge'}),
       'menus' => AdminCursorTable(title: 'Menu Layanan', query: _adminDbMenus, initialSortField: 'order', columns: const {'__name__': 'ID', 'title': 'Judul', 'iconKey': 'Ikon', 'enabled': 'Aktif', 'order': 'Urutan', 'target': 'Tujuan'}),
       'withdrawals' => const AdminDashboardScreen(initialMenu: 8, embedded: true),

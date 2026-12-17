@@ -8,6 +8,7 @@ const {onRequest} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {trustedPrice, markBelowCostProduct} = require("./pricingFunctions.js");
 const {expectedPriceMatches} = require("./transactionPrice.js");
+const {isEligible, calculateVoucherBenefit, normalizeVoucherCode, canReserveBudget} = require("./voucherEngine.js");
 
 const db = admin.firestore();
 const REGION = "asia-southeast2";
@@ -256,8 +257,12 @@ async function finalize(requestRef, status, providerData, refundReason) {
       // FAILED/REFUND_PENDING represents an already-decided failure and cannot
       // be overwritten by a delayed provider response.
       if (currentStatus === "FAILED" || currentStatus === "REFUND_PENDING") return;
+      const voucherSettlement = await settleVoucherSuccess(tx, current, requestRef.id,
+        admin.firestore.FieldValue.serverTimestamp());
       tx.update(requestRef, {
         status: "SUCCESS",
+        voucherSettlementStatus: voucherSettlement.status,
+        voucherCashbackCredited: voucherSettlement.cashback,
         providerStatus: provider.status || null,
         providerRc: normalizeRc(provider.rc),
         providerMessage: provider.message || null,
@@ -272,6 +277,7 @@ async function finalize(requestRef, status, providerData, refundReason) {
 
     if (status !== "FAILED") return;
     if (currentStatus === "FAILED" && current.balanceRefunded === true) return;
+    await settleVoucherFailure(tx, current, requestRef.id, admin.firestore.FieldValue.serverTimestamp());
     needsRefund = current.balanceDebited === true && current.balanceRefunded !== true;
     tx.update(requestRef, {
       status: needsRefund ? "REFUND_PENDING" : "FAILED",
@@ -405,6 +411,204 @@ async function consumePurchaseAuthorization(requestRef, data) {
   });
 }
 
+async function reserveVoucherForRequest(requestRef, requestData, userData, productData, sku, trustedPrice) {
+  const code = normalizeVoucherCode(requestData.voucherCode);
+  const claimId = text(requestData.voucherClaimId);
+  if (!claimId || claimId.length !== 64 || !/^[a-f0-9]{64}$/.test(claimId)) {
+    throw new Error("VOUCHER_CLAIM_REQUIRED");
+  }
+  const claimRef = db.collection("voucher_claims").doc(claimId);
+  const voucherRef = db.collection("vouchers").doc(code);
+  const adminFee = integer(productData.adminFee) ?? 0;
+  if (adminFee < 0 || adminFee > trustedPrice) throw new Error("INVALID_VOUCHER_ADMIN_FEE");
+  const subtotal = trustedPrice - adminFee;
+  return db.runTransaction(async (tx) => {
+    const [claimSnap, voucherSnap, currentRequest] = await Promise.all([
+      tx.get(claimRef), tx.get(voucherRef), tx.get(requestRef),
+    ]);
+    if (!claimSnap.exists || !voucherSnap.exists || !currentRequest.exists) {
+      throw new Error("VOUCHER_CLAIM_NOT_FOUND");
+    }
+    const claim = claimSnap.data() || {};
+    const voucher = voucherSnap.data() || {};
+    if (claim.uid !== requestData.uid || claim.voucherCode !== code ||
+        claim.status !== "CLAIMED") {
+      throw new Error("VOUCHER_CLAIM_NOT_AVAILABLE");
+    }
+    const createdAt = userData.createdAt && typeof userData.createdAt.toMillis === "function"
+      ? userData.createdAt.toMillis() : 0;
+    const isNewUser = createdAt > 0 && Date.now() - createdAt <= 7 * 24 * 60 * 60 * 1000;
+    let kycStatus = userData.kycStatus || userData.statusKyc || "";
+    if (voucher.kycRequirement === "VERIFIED" || voucher.kycRequirement === "UNVERIFIED" || voucher.requireKyc === true) {
+      const kycSnap = await tx.get(db.collection("kyc").doc(String(requestData.uid)));
+      const kyc = kycSnap.exists ? (kycSnap.data() || {}) : {};
+      kycStatus = kyc.status || kyc.kycStatus || kyc.verificationStatus || kycStatus || "BELUM";
+    }
+    const eligibility = isEligible(voucher, {
+      subtotal,
+      user: {
+        ...userData,
+        member: userData.member || userData.memberLevel || userData.level || "Silver",
+        kycStatus,
+        isNewUser,
+      },
+      product: {sku, category: String(productData.category || productData.type || ""), brand: String(productData.brand || "")},
+    }, Date.now());
+    if (!eligibility.eligible) throw new Error("VOUCHER_NOT_ELIGIBLE_" + eligibility.reason);
+    const usedCount = integer(voucher.usedCount) ?? 0;
+    const reservedCount = integer(voucher.reservedCount) ?? 0;
+    if (usedCount + reservedCount >= voucher.totalQuota) {
+      throw new Error("VOUCHER_NOT_ELIGIBLE_QUOTA_EXHAUSTED");
+    }
+    const benefit = calculateVoucherBenefit(voucher, {subtotal, adminFee});
+    if (!Number.isSafeInteger(benefit.payable) || benefit.payable <= 0 ||
+        !Number.isSafeInteger(benefit.totalBenefit) || benefit.totalBenefit < 0) {
+      throw new Error("VOUCHER_INVALID_PAYABLE");
+    }
+    const reservedBudget = integer(voucher.reservedBudget) ?? 0;
+    const alreadySpent = (integer(voucher.discountIssued) ?? 0) +
+      (integer(voucher.cashbackIssued) ?? 0);
+    if (!canReserveBudget({
+      budget: integer(voucher.budget) ?? 0,
+      spent: alreadySpent,
+      reserved: reservedBudget,
+      benefit: benefit.totalBenefit,
+    })) {
+      throw new Error("VOUCHER_BUDGET_EXHAUSTED");
+    }
+    const now = admin.firestore.FieldValue.serverTimestamp();
+    tx.update(voucherRef, {
+      reservedCount: reservedCount + 1,
+      reservedBudget: reservedBudget + benefit.totalBenefit,
+      updatedAt: now,
+    });
+    tx.update(claimRef, {
+      status: "RESERVED",
+      transactionId: requestRef.id,
+      reservedAt: now,
+      updatedAt: now,
+    });
+    tx.update(requestRef, {
+      originalTrustedPrice: trustedPrice,
+      trustedPrice: benefit.payable,
+      amount: benefit.payable,
+      sellingPrice: benefit.payable,
+      voucherCode: code,
+      voucherClaimId: claimId,
+      voucherDiscount: benefit.discount,
+      voucherCashback: benefit.cashback,
+      voucherAdminFeeDiscount: benefit.adminFeeDiscount,
+      voucherBudgetReservation: benefit.totalBenefit,
+      voucherSettlementStatus: "RESERVED",
+      updatedAt: now,
+    });
+    return {payable: benefit.payable, benefit, code, claimId};
+  });
+}
+
+async function settleVoucherFailure(tx, current, requestId, now) {
+  const claimId = text(current.voucherClaimId);
+  if (!claimId) return;
+  const claimRef = db.collection("voucher_claims").doc(claimId);
+  const claimSnap = await tx.get(claimRef);
+  if (!claimSnap.exists) return;
+  const claim = claimSnap.data() || {};
+  if (claim.status === "RESERVED" && claim.transactionId === requestId) {
+    const voucherRef = db.collection("vouchers").doc(String(claim.voucherCode || current.voucherCode || ""));
+    const voucherSnap = await tx.get(voucherRef);
+    if (voucherSnap.exists) {
+      const voucher = voucherSnap.data() || {};
+      const reservedCount = integer(voucher.reservedCount) ?? 0;
+      const reservedBudget = integer(voucher.reservedBudget) ?? 0;
+      const budgetReservation = integer(current.voucherBudgetReservation) ?? 0;
+      tx.update(voucherRef, {
+        reservedCount: Math.max(0, reservedCount - 1),
+        reservedBudget: Math.max(0, reservedBudget - budgetReservation),
+        updatedAt: now,
+      });
+    }
+    tx.update(claimRef, {
+      status: "CLAIMED",
+      transactionId: admin.firestore.FieldValue.delete(),
+      releasedAt: now,
+      updatedAt: now,
+    });
+  }
+}
+
+async function settleVoucherSuccess(tx, current, requestId, now) {
+  const claimId = text(current.voucherClaimId);
+  if (!claimId) return {status: "NOT_APPLICABLE", cashback: 0};
+  const claimRef = db.collection("voucher_claims").doc(claimId);
+  const code = text(current.voucherCode);
+  const voucherRef = db.collection("vouchers").doc(code);
+  const [claimSnap, voucherSnap] = await Promise.all([tx.get(claimRef), tx.get(voucherRef)]);
+  if (!claimSnap.exists || !voucherSnap.exists) return {status: "MANUAL_REVIEW", cashback: 0};
+  const claim = claimSnap.data() || {};
+  const voucher = voucherSnap.data() || {};
+  if (claim.status === "REDEEMED" && claim.transactionId === requestId) {
+    return {status: "REDEEMED", cashback: integer(current.voucherCashback) ?? 0};
+  }
+  if (claim.status !== "RESERVED" || claim.transactionId !== requestId) {
+    return {status: "MANUAL_REVIEW", cashback: 0};
+  }
+  const cashback = integer(current.voucherCashback) ?? 0;
+  const usedCount = integer(voucher.usedCount) ?? 0;
+  const reservedCount = integer(voucher.reservedCount) ?? 0;
+  const nextUsedCount = usedCount + 1;
+  const nextVoucherStatus = nextUsedCount >= (integer(voucher.totalQuota) ?? 0)
+    ? "EXHAUSTED" : String(voucher.status || "ACTIVE");
+  let userRef = null;
+  let userSnap = null;
+  let before = null;
+  let after = null;
+  if (cashback > 0) {
+    userRef = db.collection("users").doc(String(current.uid || ""));
+    userSnap = await tx.get(userRef);
+    if (!userSnap.exists) return {status: "MANUAL_REVIEW", cashback: 0};
+    before = integer((userSnap.data() || {}).balance);
+    if (before === null || before < 0 || !Number.isSafeInteger(before + cashback)) {
+      return {status: "MANUAL_REVIEW", cashback: 0};
+    }
+    after = before + cashback;
+  }
+  tx.update(claimRef, {
+    status: "REDEEMED",
+    redeemedAt: now,
+    updatedAt: now,
+  });
+  const discountIssued = (integer(current.voucherDiscount) ?? 0) +
+    (integer(current.voucherAdminFeeDiscount) ?? 0);
+  tx.update(voucherRef, {
+    usedCount: nextUsedCount,
+    reservedCount: Math.max(0, reservedCount - 1),
+    reservedBudget: Math.max(0, (integer(voucher.reservedBudget) ?? 0) -
+      (integer(current.voucherBudgetReservation) ?? 0)),
+    redeemedCount: (integer(voucher.redeemedCount) ?? 0) + 1,
+    cashbackIssued: (integer(voucher.cashbackIssued) ?? 0) + cashback,
+    discountIssued: (integer(voucher.discountIssued) ?? 0) + discountIssued,
+    status: nextVoucherStatus,
+    isActive: nextVoucherStatus === "ACTIVE",
+    updatedAt: now,
+  });
+  if (userRef) {
+    const ledgerRef = db.collection("balance_ledger").doc("voucher-cashback-" + requestId);
+    const mutasiRef = db.collection("mutasi_saldo").doc("voucher-cashback-" + requestId);
+    tx.update(userRef, {balance: after, updatedAt: now});
+    tx.create(ledgerRef, {
+      uid: current.uid, type: "CREDIT", amount: cashback, before, after,
+      reason: "Cashback voucher " + code, source: "VOUCHER_CASHBACK",
+      transactionId: requestId, createdAt: now,
+    });
+    tx.create(mutasiRef, {
+      uid: current.uid, tipe: "MASUK", nominal: cashback, saldoAwal: before,
+      saldoAkhir: after, keterangan: "Cashback voucher " + code,
+      sumber: "VOUCHER_CASHBACK", transactionId: requestId, waktu: now,
+    });
+  }
+  return {status: "REDEEMED", cashback};
+}
+
 async function processRequest(requestRef) {
   const snap = await requestRef.get();
   if (!snap.exists) return;
@@ -461,10 +665,32 @@ async function processRequest(requestRef) {
     return;
   }
 
+  let chargedPrice = trusted.price;
+  if (text(data.voucherCode) || text(data.voucherClaimId)) {
+    if (!text(data.voucherCode) || !text(data.voucherClaimId)) {
+      await finalize(requestRef, "FAILED", {status: "Gagal", rc: "VOUCHER", message: "Klaim voucher tidak lengkap"}, "Klaim voucher tidak lengkap");
+      return;
+    }
+    try {
+      const reservation = await reserveVoucherForRequest(
+        requestRef, {...data, uid, buyer_sku_code: sku}, userSnap.data() || {}, productData, sku, trusted.price,
+      );
+      chargedPrice = reservation.payable;
+    } catch (voucherError) {
+      await finalize(requestRef, "FAILED", {
+        status: "Gagal", rc: "VOUCHER", message: "Voucher tidak berlaku atau tidak dapat digunakan",
+      }, voucherError.message);
+      return;
+    }
+  } else {
+    await requestRef.update({
+      trustedPrice: trusted.price,
+      amount: trusted.price,
+      sellingPrice: trusted.price,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  }
   await requestRef.update({
-    trustedPrice: trusted.price,
-    amount: trusted.price,
-    sellingPrice: trusted.price,
     productName: productData.name || productData.nama || data.productName || sku,
     serverValidatedAt: admin.firestore.FieldValue.serverTimestamp(),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -473,12 +699,18 @@ async function processRequest(requestRef) {
   try {
     await consumePurchaseAuthorization(requestRef, {...data, uid, buyer_sku_code: sku, customerNo});
   } catch (authError) {
-    await requestRef.update({
-      status: "FAILED",
-      providerStatus: "PIN_REQUIRED",
-      providerMessage: "Otorisasi PIN tidak valid atau kedaluwarsa. Silakan ulangi pembelian.",
-      completedAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    await db.runTransaction(async (tx) => {
+      const latest = await tx.get(requestRef);
+      if (!latest.exists) return;
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      await settleVoucherFailure(tx, latest.data() || {}, requestRef.id, now);
+      tx.update(requestRef, {
+        status: "FAILED",
+        providerStatus: "PIN_REQUIRED",
+        providerMessage: "Otorisasi PIN tidak valid atau kedaluwarsa. Silakan ulangi pembelian.",
+        completedAt: now,
+        updatedAt: now,
+      });
     });
     await writeHistory(requestRef, "FAILED", {status: "Gagal", rc: "PIN_REQUIRED", message: "Otorisasi PIN tidak valid."});
     return;
@@ -506,7 +738,7 @@ async function processRequest(requestRef) {
   });
 
   try {
-    await debit(requestRef, uid, trusted.price, sku, customerNo);
+    await debit(requestRef, uid, chargedPrice, sku, customerNo);
   } catch (error) {
     const message = error.message === "INSUFFICIENT_BALANCE"
       ? "Saldo tidak mencukupi"
@@ -612,16 +844,18 @@ exports.processTransactionRequest = onDocumentCreated(
           latest.balanceRefunded !== true;
         const providerMayHaveReceived = Boolean(latest.providerSubmissionStartedAt);
 
-        if (balanceWasDebited && !providerMayHaveReceived) {
+        if (!providerMayHaveReceived) {
           try {
             await finalize(requestRef, "FAILED", {
               status: "Gagal", rc: "NOT_SENT",
-              message: "Transaksi gagal sebelum dikirim ke provider; saldo dikembalikan.",
+              message: balanceWasDebited
+                ? "Transaksi gagal sebelum dikirim ke provider; saldo dikembalikan."
+                : "Transaksi gagal sebelum dikirim ke provider.",
             }, "Gagal sebelum pengiriman ke provider");
             return;
           } catch (refundError) {
             await requestRef.update({
-              status: "REFUND_PENDING",
+              status: balanceWasDebited ? "REFUND_PENDING" : "FAILED",
               refundError: refundError.message,
               providerStatus: "NOT_SENT",
               updatedAt: admin.firestore.FieldValue.serverTimestamp(),
