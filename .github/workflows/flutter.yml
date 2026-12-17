@@ -103,6 +103,7 @@ jobs:
           node scripts/test-pricing-engine.js
           node --check pinFunctions.js
           node --check notificationBridge.js
+          node --check csFunctions.js
       - name: Set up Java 25 for Firebase Emulator
         uses: actions/setup-java@v4
         with:
