@@ -443,7 +443,7 @@ async function processRequest(requestRef) {
   }
   const trusted = await trustedPrice(product, (userSnap.data() || {}).member || "Silver");
   const productData = trusted ? trusted.data : {};
-  if (!trusted || productData.active !== true || productData.isTest === true) {
+  if (!trusted || productData.active !== true || productData.isTest === true || productData.providerAvailable === false) {
     await finalize(requestRef, "FAILED", {status: "Gagal", rc: "PRODUCT", message: "Produk tidak tersedia"}, "Produk tidak tersedia");
     return;
   }
