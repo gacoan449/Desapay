@@ -504,12 +504,23 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
         String valueAt(int index) => index < row.length ? (row[index]?.value?.toString() ?? '').trim() : '';
         final sku = valueAt(0);
         if (sku.isEmpty) continue;
+        final orderText = valueAt(7);
+        final promoText = valueAt(8);
+        final marginText = valueAt(10);
+        final displayOrder = orderText.isEmpty ? 0 : int.tryParse(orderText);
+        final promoPrice = promoText.isEmpty || promoText == '0' ? null : int.tryParse(promoText);
+        final margin = marginText.isEmpty ? null : int.tryParse(marginText);
+        if (displayOrder == null ||
+            (promoText.isNotEmpty && promoText != '0' && promoPrice == null) ||
+            (marginText.isNotEmpty && margin == null)) {
+          throw FormatException('Baris SKU $sku memiliki nilai angka yang tidak valid.');
+        }
         changes.add({
           'sku': sku,
           'label': valueAt(6),
-          'displayOrder': int.tryParse(valueAt(7)) ?? 0,
-          'promoPrice': valueAt(8).isEmpty || valueAt(8) == '0' ? null : int.tryParse(valueAt(8)),
-          'margin': valueAt(10).isEmpty ? null : int.tryParse(valueAt(10)),
+          'displayOrder': displayOrder,
+          'promoPrice': promoPrice,
+          'margin': margin,
         });
       }
       if (changes.isEmpty || changes.length > 150) {
@@ -631,6 +642,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                         DataColumn(label: Text('Brand')),
                         DataColumn(label: Text('Modal')),
                         DataColumn(label: Text('Harga Jual')),
+                        DataColumn(label: Text('Margin')),
                         DataColumn(label: Text('Status provider')),
                         DataColumn(label: Text('Aktif')),
                         DataColumn(label: Text('Label')),
@@ -652,6 +664,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                             DataCell(SelectableText((item['brand'] ?? '').toString())),
                             DataCell(Text(_money(item['cost']))),
                             DataCell(Text(_money(item['sellingPrice']))),
+                            DataCell(Text(_money(item['margin']))),
                             DataCell(Text(item['status'] == 'available' ? 'Tersedia' : 'Gangguan')),
                             DataCell(Switch(value: item['active'] == true, onChanged: _busy ? null : (v) => _setActive(item, v))),
                             DataCell(Text((item['label'] ?? '').toString())),
