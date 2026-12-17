@@ -123,6 +123,7 @@ async function fetchDigiflazzPriceList() {
 }
 
 function mapProviderProduct(row) {
+  if (!row || typeof row !== "object") return null;
   const sku = cleanText(row.buyer_sku_code, 120);
   const cost = safeInteger(row.price);
   if (!sku || sku.includes("/") || cost === null || cost < 0) return null;
@@ -303,16 +304,19 @@ exports.adminListPricingProducts = onCall({region: REGION, timeoutSeconds: 60}, 
   };
 });
 
+function effectiveRule(rule, now = Date.now()) {
+  if (!rule) return null;
+  const startsAtMs = safeInteger(rule.startsAtMs) ?? 0;
+  if (startsAtMs > now) return effectiveRule(rule.fallbackRule, now);
+  return rule;
+}
+
 async function getActiveRule(scope, key) {
   const ref = db.collection("pricing_rules").doc(ruleDocId(scope, key));
   const snap = await ref.get();
   if (!snap.exists) return null;
-  const rule = snap.data() || {};
-  const startsAtMs = safeInteger(rule.startsAtMs) ?? 0;
-  if (startsAtMs > Date.now()) {
-    return rule.fallbackRule ? {...rule.fallbackRule, _id: snap.id, _ref: ref} : null;
-  }
-  return {...rule, _id: snap.id, _ref: ref};
+  const rule = effectiveRule(snap.data() || {});
+  return rule ? {...rule, _id: snap.id, _ref: ref} : null;
 }
 
 async function resolveRule(product, sku, override = null) {
@@ -427,7 +431,13 @@ exports.activateScheduledPricing = onSchedule({
   timeoutSeconds: 300,
 }, async () => {
   const now = Date.now();
-  const snapshot = await db.collection("pricing_rules").limit(100).get();
+  const snapshot = await db.collection("pricing_rules")
+      .where("activatedAt", "==", null)
+      .where("startsAtMs", ">", 0)
+      .where("startsAtMs", "<=", now)
+      .orderBy("startsAtMs", "asc")
+      .limit(100)
+      .get();
   for (const doc of snapshot.docs) {
     const rule = doc.data() || {};
     const startsAtMs = safeInteger(rule.startsAtMs) ?? 0;
@@ -566,6 +576,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
         scope: "sku",
         key: snap.id,
         version,
+        activatedAt: null,
         updatedBy: actor.uid,
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       };
@@ -618,6 +629,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     scope,
     key,
     version,
+    activatedAt: null,
     updatedBy: actor.uid,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   };
