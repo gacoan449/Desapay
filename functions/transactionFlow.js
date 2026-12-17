@@ -438,9 +438,20 @@ async function reserveVoucherForRequest(requestRef, requestData, userData, produ
     const createdAt = userData.createdAt && typeof userData.createdAt.toMillis === "function"
       ? userData.createdAt.toMillis() : 0;
     const isNewUser = createdAt > 0 && Date.now() - createdAt <= 7 * 24 * 60 * 60 * 1000;
+    let kycStatus = userData.kycStatus || userData.statusKyc || "";
+    if (voucher.kycRequirement === "VERIFIED" || voucher.kycRequirement === "UNVERIFIED" || voucher.requireKyc === true) {
+      const kycSnap = await tx.get(db.collection("kyc").doc(String(requestData.uid)));
+      const kyc = kycSnap.exists ? (kycSnap.data() || {}) : {};
+      kycStatus = kyc.status || kyc.kycStatus || kyc.verificationStatus || kycStatus || "BELUM";
+    }
     const eligibility = isEligible(voucher, {
       subtotal,
-      user: {...userData, isNewUser},
+      user: {
+        ...userData,
+        member: userData.member || userData.memberLevel || userData.level || "Silver",
+        kycStatus,
+        isNewUser,
+      },
       product: {sku, category: String(productData.category || productData.type || ""), brand: String(productData.brand || "")},
     }, Date.now());
     if (!eligibility.eligible) throw new Error("VOUCHER_NOT_ELIGIBLE_" + eligibility.reason);
