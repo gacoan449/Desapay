@@ -10,7 +10,6 @@ import 'package:intl/intl.dart';
 
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
-import '../../services/pin_service.dart';
 
 class PpobGenericScreen extends StatefulWidget {
   final String kategori;
