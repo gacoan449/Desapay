@@ -11,7 +11,7 @@ const db = admin.firestore();
 const REGION = "asia-southeast2";
 const DIGIFLAZZ_USERNAME = defineSecret("DIGIFLAZZ_USERNAME");
 const DIGIFLAZZ_API_KEY = defineSecret("DIGIFLAZZ_API_KEY");
-const MAX_BULK_SKUS = 200;
+const MAX_BULK_SKUS = 150;
 const MAX_PAGE_SIZE = 50;
 
 function safeInteger(value) {
@@ -363,7 +363,7 @@ exports.adminPreviewPricing = onCall({region: REGION, timeoutSeconds: 60}, async
     : [];
   let docs = [];
   if (skus.length) {
-    if (skus.length > MAX_BULK_SKUS) throw new HttpsError("invalid-argument", "Maksimal 200 SKU per pratinjau.");
+    if (skus.length > MAX_BULK_SKUS) throw new HttpsError("invalid-argument", "Maksimal 150 SKU per pratinjau.");
     const refs = skus.map((sku) => db.collection("products").doc(sku));
     const snaps = await db.getAll(...refs);
     docs = snaps.filter((snap) => snap.exists);
@@ -438,7 +438,7 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
     ? [...new Set(data.skus.map((v) => cleanText(v, 120)).filter((v) => v && !v.includes("/")))]
     : [];
   if (!skus.length || skus.length > MAX_BULK_SKUS) {
-    throw new HttpsError("invalid-argument", "Daftar SKU pratinjau wajib dikirim (maksimal 200).");
+    throw new HttpsError("invalid-argument", "Daftar SKU pratinjau wajib dikirim (maksimal 150).");
   }
   const ruleRef = db.collection("pricing_rules").doc(ruleDocId(scope, key));
   const previousSnap = await ruleRef.get();
@@ -484,8 +484,22 @@ exports.adminApplyPricing = onCall({region: REGION, timeoutSeconds: 120}, async 
       actorUid: actor.uid,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
-    if (data.disableLossProducts === true && nextPrice && nextPrice.price <= (safeInteger(product.cost ?? product.price) ?? 0)) {
-      batch.update(snap.ref, {active: false, priceDisabledReason: "BELOW_COST", priceDisabledAt: admin.firestore.FieldValue.serverTimestamp()});
+    if (nextPrice && rule.startsAtMs <= Date.now()) {
+      const productPatch = {
+        sellingPrice: nextPrice.price,
+        selling_price: nextPrice.price,
+        margin: nextPrice.margin,
+        pricingRuleId: ruleRef.id,
+        pricingRuleVersion: version,
+        priceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      };
+      if (data.disableLossProducts === true &&
+          nextPrice.price <= (safeInteger(product.cost ?? product.price) ?? 0)) {
+        productPatch.active = false;
+        productPatch.priceDisabledReason = "BELOW_COST";
+        productPatch.priceDisabledAt = admin.firestore.FieldValue.serverTimestamp();
+      }
+      batch.set(snap.ref, productPatch, {merge: true});
     }
   }
   const auditRef = db.collection("audit_logs").doc();
