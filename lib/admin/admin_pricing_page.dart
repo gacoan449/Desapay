@@ -437,7 +437,10 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                   final canRollback = row['action'] == 'MARGIN_RULE_UPDATED';
                   return ListTile(
                     title: Text('${row['sku']} • ${row['action']}'),
-                    subtitle: Text('${_money(row['oldPrice'])} → ${_money(row['newPrice'])}'),
+                     subtitle: Text(
+                       '${_money(row['oldPrice'])} → ${_money(row['newPrice'])}'
+                       '${(row['warning'] ?? '').toString().isEmpty ? '' : '\n⚠ ${row['warning']}'}',
+                     ),
                     trailing: canRollback ? IconButton(
                       tooltip: 'Kembalikan aturan',
                       icon: const Icon(Icons.undo),
