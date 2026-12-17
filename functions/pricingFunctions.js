@@ -142,6 +142,29 @@ function mapProviderProduct(row) {
   };
 }
 
+async function computeMemberPriceMap(product, sku, override = null) {
+  const cost = safeInteger(product.cost ?? product.price);
+  if (cost === null || cost < 0) return null;
+  const resolved = await resolveRule(product, sku, override);
+  const levels = ["Silver", "Gold", "Platinum", "Diamond"];
+  const prices = {};
+  if (resolved) {
+    for (const level of levels) {
+      const price = calculatePrice(cost, resolved.rule, level);
+      if (price === null) return null;
+      prices[level] = price;
+    }
+    return prices;
+  }
+  const legacyPrice = safeInteger(product.sellingPrice ?? product.selling_price ??
+    product.hargaJual ?? product.harga_jual);
+  const legacyMargin = safeInteger(product.margin) ?? 0;
+  const price = legacyPrice !== null && legacyPrice > 0 ? legacyPrice : cost + legacyMargin;
+  if (!Number.isSafeInteger(price) || price <= 0) return null;
+  for (const level of levels) prices[level] = price;
+  return prices;
+}
+
 async function syncProducts(source = "manual") {
   const rows = await fetchDigiflazzPriceList();
   const mapped = rows.map(mapProviderProduct).filter(Boolean);
@@ -158,6 +181,7 @@ async function syncProducts(source = "manual") {
       const old = snap.exists ? snap.data() || {} : {};
       const oldCost = safeInteger(old.cost ?? old.price);
       const oldSellingPrice = safeInteger(old.sellingPrice ?? old.selling_price);
+      const oldMemberPrices = old.memberPrices || null;
       const preservedMargin = safeInteger(old.margin) ??
         (oldSellingPrice !== null && oldCost !== null ? oldSellingPrice - oldCost : 0);
       const baselinePrice = item.cost + preservedMargin;
@@ -176,19 +200,20 @@ async function syncProducts(source = "manual") {
         priceSyncSource: source,
         updatedAt: syncedAt,
       };
-      const computed = await computeProductPrice(next, item.sku);
-      if (computed) {
-        next.sellingPrice = computed.price;
-        next.selling_price = computed.price;
+      const memberPrices = await computeMemberPriceMap(next, item.sku);
+      if (memberPrices) {
+        next.memberPrices = memberPrices;
+        next.sellingPrice = memberPrices.Silver;
+        next.selling_price = memberPrices.Silver;
       }
       for (const key of Object.keys(next)) {
         if (next[key] === undefined) delete next[key];
       }
-      return {item, snap, old, oldCost, oldSellingPrice, next};
+      return {item, snap, old, oldCost, oldSellingPrice, oldMemberPrices, next};
     }));
     const batch = db.batch();
     for (const entry of prepared) {
-      const {item, snap, old, oldCost, oldSellingPrice, next} = entry;
+      const {item, snap, old, oldCost, oldSellingPrice, oldMemberPrices, next} = entry;
       const ref = db.collection("products").doc(item.sku);
       batch.set(ref, next, {merge: true});
       const oldAvailability = old.providerAvailable === true;
@@ -201,6 +226,8 @@ async function syncProducts(source = "manual") {
           newCost: item.cost,
           oldPrice: oldSellingPrice,
           newPrice: safeInteger(next.sellingPrice),
+          oldMemberPrices,
+          newMemberPrices: next.memberPrices || null,
           oldStatus: oldAvailability ? "available" : "unavailable",
           newStatus: item.providerAvailable ? "available" : "unavailable",
           actorUid: source === "manual" ? "admin" : "system",
