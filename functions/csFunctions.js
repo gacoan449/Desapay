@@ -109,17 +109,19 @@ exports.adminCsUpdateComplaint = onCall(
       if (status !== undefined) patch.status = status;
       if (priority !== undefined) patch.priority = priority;
       if (assigneeUid !== undefined) patch.assigneeUid = cleanText(assigneeUid, 128);
-      if (internalNote !== undefined) {
-        patch.internalNote = cleanText(internalNote, 2000);
-        patch.internalNoteAt = admin.firestore.FieldValue.serverTimestamp();
-        patch.internalNoteBy = request.auth.uid;
-      }
+      const noteText = internalNote !== undefined ? cleanText(internalNote, 2000, true) : null;
       const ref = db.collection("keluhan_pelanggan").doc(ticketId);
+      const noteRef = noteText ? ref.collection("catatan_internal").doc() : null;
       const auditRef = db.collection("audit_logs").doc();
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         if (!snap.exists) throw new HttpsError("not-found", "Keluhan tidak ditemukan.");
         tx.update(ref, patch);
+        if (noteRef) tx.create(noteRef, {
+          note: noteText,
+          createdBy: request.auth.uid,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
         tx.create(auditRef, {
           action: "CS_COMPLAINT_UPDATE",
           actorUid: request.auth.uid,
