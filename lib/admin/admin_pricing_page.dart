@@ -576,10 +576,9 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
     final picked = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['xlsx'],
-      withData: true,
     );
     if (picked.isEmpty) return;
-    final bytes = picked.first.bytes;
+    final bytes = await picked.first.readAsBytes();
     if (bytes == null) {
       setState(() => _error = 'File Excel tidak dapat dibaca.');
       return;
