@@ -315,10 +315,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                               dense: true,
                               title: Text('${row['sku']} • ${row['name'] ?? ''}'),
                               subtitle: Text(
-                                '${_money(row['oldPrice'])} → ${_money(row['newPrice'])}'
-                                '${tierSummary.isEmpty ? '' : '\n$tierSummary'}'
-                                '${(row['warning'] ?? '').toString().isEmpty ? '' : '\n⚠ ${row['warning']}'}',
-                              ),
+                    subtitle: Text('${_money(row['oldPrice'])} → ${_money(row['newPrice'])}'),
                             );
                           },
                         ),
