@@ -262,11 +262,27 @@ exports.adminSyncDigiflazzProducts = onCall({
   secrets: [DIGIFLAZZ_USERNAME, DIGIFLAZZ_API_KEY],
 }, async (request) => {
   const actor = await requireFinance(request);
+  const syncStateRef = db.collection("settings").doc("pricing_sync");
+  const force = request.data && request.data.force === true;
+  const lockOwner = crypto.randomUUID();
+  const now = Date.now();
+  const lockAcquired = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(syncStateRef);
+    const state = snap.exists ? snap.data() || {} : {};
+    const lockUntil = safeInteger(state.lockUntil) ?? 0;
+    if (lockUntil > now) return false;
+    tx.set(syncStateRef, {
+      lockOwner,
+      lockUntil: now + 3 * 60 * 1000,
+      lockStartedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, {merge: true});
+    return true;
+  });
+  if (!lockAcquired) return {success: true, skipped: true, reason: "in_progress"};
+
   try {
-    const syncStateRef = db.collection("settings").doc("pricing_sync");
     const syncStateSnap = await syncStateRef.get();
     const lastSyncAtMs = safeInteger(syncStateSnap.data() && syncStateSnap.data().lastSyncAtMs);
-    const force = request.data && request.data.force === true;
     if (!force && lastSyncAtMs !== null && Date.now() - lastSyncAtMs < 24 * 60 * 60 * 1000) {
       return {success: true, skipped: true, lastSyncAtMs};
     }
@@ -281,9 +297,18 @@ exports.adminSyncDigiflazzProducts = onCall({
   } catch (error) {
     logger.error("Admin Digiflazz product sync failed", error);
     throw new HttpsError("internal", "Sinkronisasi Digiflazz gagal; data lama tidak dihapus.");
+  } finally {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(syncStateRef);
+      if (!snap.exists || (snap.data() || {}).lockOwner !== lockOwner) return;
+      tx.set(syncStateRef, {
+        lockOwner: admin.firestore.FieldValue.delete(),
+        lockUntil: 0,
+        lockReleasedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, {merge: true});
+    });
   }
 });
-
 
 exports.adminListPricingProducts = onCall({region: REGION, timeoutSeconds: 60}, async (request) => {
   await requireFinance(request);
