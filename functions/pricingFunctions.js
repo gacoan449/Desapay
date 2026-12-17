@@ -191,7 +191,6 @@ async function syncProducts(source = "manual") {
         isTest: old.isTest === true,
         // Provider sync refreshes modal but preserves the configured margin amount/rules.
         margin: preservedMargin,
-        legacySellingPrice: safeInteger(old.legacySellingPrice) ?? (oldSellingPrice ?? baselinePrice),
         sellingPrice: baselinePrice,
         selling_price: baselinePrice,
         priceLabel: old.priceLabel || "",
@@ -201,6 +200,10 @@ async function syncProducts(source = "manual") {
         priceSyncSource: source,
         updatedAt: syncedAt,
       };
+      const activeRule = await resolveRule(next, item.sku);
+      next.legacySellingPrice = activeRule
+        ? (safeInteger(old.legacySellingPrice) ?? (oldSellingPrice ?? baselinePrice))
+        : baselinePrice;
       const memberPrices = await computeMemberPriceMap(next, item.sku);
       if (memberPrices) {
         next.memberPrices = memberPrices;
