@@ -447,8 +447,12 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
     });
 
     try {
-      final allProducts =
+      var allProducts =
           await FirestoreService.ambilProdukAktif();
+      allProducts = await FirestoreService.terapkanHargaKatalog(
+        allProducts,
+        await FirestoreService.ambilLevelMember(),
+      );
 
       final requestedCategory =
           _resolveRequestedCategory();
