@@ -48,7 +48,7 @@ Deno.serve(async (request) => {
     const { data, error } = await supabase.from("push_tokens")
       .select("token").eq("user_id", uid).limit(20);
     if (error) throw error;
-    const serviceAccount = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
+    const serviceAccount = Deno.env.get("FIREBASE_CS_SERVICE_ACCOUNT_JSON") || Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
     if (!serviceAccount) return json({ error: "push_not_configured" }, { status: 503 });
     let sent = 0;
     let removed = 0;
