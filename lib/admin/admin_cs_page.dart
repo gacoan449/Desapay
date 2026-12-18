@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
@@ -38,9 +37,18 @@ class _AdminCsPageState extends State<AdminCsPage> {
     super.dispose();
   }
 
-  Future<void> _call(String name, Map<String, dynamic> args) async {
-    await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-        .httpsCallable(name).call(args);
+  Future<Map<String, dynamic>> _call(String action, Map<String, dynamic> args) async {
+    if (!HybridBackendService.isConfigured) {
+      throw StateError('Backend Customer Support belum dikonfigurasi.');
+    }
+    final response = await HybridBackendService.client.functions.invoke(
+      'admin-cs',
+      body: {'action': action, ...args},
+    );
+    if (response.data is Map) {
+      return Map<String, dynamic>.from(response.data as Map);
+    }
+    throw StateError('Respons Customer Support tidak valid.');
   }
 
   Future<void> _replyTicket(Map<String, dynamic> ticket) async {
@@ -48,16 +56,16 @@ class _AdminCsPageState extends State<AdminCsPage> {
     if (message.isEmpty) return;
     setState(() => _busy = true);
     try {
-      await _call('adminCsReplyComplaint', {
+      final saved = await _call('reply', {
         'ticketId': _selectedId,
         'message': message,
       });
-      // Firestore notification is authoritative; push is best-effort through Supabase.
-      if (HybridBackendService.isConfigured) {
+      // Push is best-effort; the Firestore conversation remains authoritative.
+      if (HybridBackendService.isConfigured && (saved['uid'] ?? ticket['uid']) is String) {
         try {
           await HybridBackendService.client.functions.invoke(
             'send-complaint-push',
-            body: {'uid': ticket['uid'], 'ticketId': _selectedId},
+            body: {'uid': saved['uid'] ?? ticket['uid'], 'ticketId': _selectedId},
           );
         } catch (_) {
           _snack('Balasan tersimpan. Push belum terkirim; notifikasi tetap tersedia di aplikasi.');
@@ -77,7 +85,7 @@ class _AdminCsPageState extends State<AdminCsPage> {
     if (id == null) return;
     setState(() => _busy = true);
     try {
-      await _call('adminCsUpdateComplaint', {'ticketId': id, ...patch});
+      await _call('update', {'ticketId': id, ...patch});
       _snack('Keluhan berhasil diperbarui.');
     } catch (e) {
       _snack('Perubahan gagal disimpan.');
@@ -88,10 +96,9 @@ class _AdminCsPageState extends State<AdminCsPage> {
 
   Future<void> _loadContext(String ticketId) async {
     try {
-      final result = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminCsGetComplaintContext').call({'ticketId': ticketId});
-      if (mounted && result.data is Map && _selectedId == ticketId) {
-        setState(() { _contextId = ticketId; _context = Map<String, dynamic>.from(result.data as Map); });
+      final result = await _call('context', {'ticketId': ticketId});
+      if (mounted && _selectedId == ticketId) {
+        setState(() { _contextId = ticketId; _context = result; });
       }
     } catch (_) {
       if (mounted) _snack('Profil pengguna atau transaksi terkait tidak dapat dimuat.');
@@ -102,12 +109,10 @@ class _AdminCsPageState extends State<AdminCsPage> {
     if (_selectedId == null) return;
     setState(() => _busy = true);
     try {
-      final result = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminCsRecheckDigiflazzStatus').call({'ticketId': _selectedId});
-      final data = result.data is Map ? Map<String, dynamic>.from(result.data as Map) : <String, dynamic>{};
+      final data = await _call('recheck_provider', {'ticketId': _selectedId});
       _snack('Digiflazz: ${data['status'] ?? 'Tidak diketahui'} • ${data['message'] ?? ''}');
-    } on FirebaseFunctionsException catch (error) {
-      _snack(error.message ?? 'Cek status belum dapat dilakukan.');
+    } catch (_) {
+      _snack('Cek status Digiflazz belum tersedia. Pastikan kredensial provider telah dikonfigurasi di Supabase.');
     } catch (_) {
       _snack('Cek status Digiflazz gagal. Coba lagi setelah satu menit.');
     } finally {
@@ -134,7 +139,7 @@ class _AdminCsPageState extends State<AdminCsPage> {
     if (approved != true || value.isEmpty || _selectedId == null) return;
     setState(() => _busy = true);
     try {
-      await _call('adminCsRequestRefund', {'ticketId': _selectedId, 'reason': value});
+      await _call('refund_request', {'ticketId': _selectedId, 'reason': value});
       _snack('Permintaan refund dicatat untuk ditinjau. Saldo tidak diubah oleh CS.');
     } catch (_) {
       _snack('Pengajuan refund gagal. Pastikan transaksi terkait tersedia.');
@@ -145,10 +150,9 @@ class _AdminCsPageState extends State<AdminCsPage> {
 
   Future<void> _loadReport() async {
     try {
-      final result = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminCsComplaintReport').call();
-      if (mounted && result.data is Map) {
-        setState(() => _report = Map<String, dynamic>.from(result.data as Map));
+      final result = await _call('report', {});
+      if (mounted) {
+        setState(() => _report = result);
       }
     } catch (_) {
       _snack('Laporan belum dapat dimuat.');
