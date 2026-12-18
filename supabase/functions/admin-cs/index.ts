@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { firebaseUidFromVerifiedRequest } from "../_shared/firebase_uid.ts";
 
 const corsHeaders = {
@@ -182,7 +183,29 @@ Deno.serve(async (request) => {
         message, senderRole: "cs", senderUid: actorUid, createdAt: now,
       });
       await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, {
-        lastReplyAt: now, lastReplyBy: actorUid,
+        ...(ticket.firstReplyAt ? {} : { firstReplyAt: now }),
+        lastReply: message,
+        lastReplyAt: now,
+        lastRepliedBy: actorUid,
+        updatedAt: now,
+        status: ticket.status === "Pending" ? "Diproses" : ticket.status,
+      });
+      await createDoc("notifikasi", crypto.randomUUID(), {
+        uid: safeString(ticket.uid, 128),
+        tipe: "keluhan",
+        judul: "Balasan Customer Service",
+        pesan: "Ada balasan baru untuk keluhan Anda.",
+        status: "baru",
+        ticketId,
+        timestamp: now,
+      });
+      await createDoc("audit_logs", crypto.randomUUID(), {
+        action: "CS_COMPLAINT_REPLY",
+        actorUid,
+        actorRole: String(role),
+        resourcePath: `keluhan_pelanggan/${ticketId}`,
+        status: "SUCCESS",
+        createdAt: now,
       });
       return json({ success: true, uid: safeString(ticket.uid, 128), ticketId });
     }
@@ -205,10 +228,19 @@ Deno.serve(async (request) => {
         const note = safeString(input.internalNote, 2000);
         if (!note) return json({ error: "note_required" }, 400);
         await createDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}/catatan_internal`, crypto.randomUUID(), {
-          note, authorUid: actorUid, authorRole: String(role), createdAt: new Date().toISOString(),
+          note, createdBy: actorUid, createdAt: new Date().toISOString(),
         });
       }
       if (Object.keys(patch).length) await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, patch);
+      await createDoc("audit_logs", crypto.randomUUID(), {
+        action: "CS_COMPLAINT_UPDATE",
+        actorUid,
+        actorRole: String(role),
+        resourcePath: `keluhan_pelanggan/${ticketId}`,
+        status: "SUCCESS",
+        changes: Object.keys(patch),
+        createdAt: new Date().toISOString(),
+      });
       return json({ success: true });
     }
     if (action === "context") {
@@ -218,16 +250,22 @@ Deno.serve(async (request) => {
       const transaction = txId ? await getDoc(`transaction_requests/${encodeURIComponent(txId)}`) : null;
       return json({
         user: user ? {
-          name: safeString(user.nama || user.name || user.displayName, 120),
+          uid,
+          name: safeString(user.nama || user.name || user.displayName || ticket.namaUser || "Pengguna", 120),
           email: safeString(user.email, 160),
-          phone: safeString(user.phone || user.telepon, 40),
+          phone: safeString(user.phone || ticket.phoneUser, 40),
           member: safeString(user.member, 40),
           kycStatus: safeString(user.kycStatus, 40),
+          accountStatus: safeString(user.status, 40),
         } : null,
         transaction: transaction ? {
           id: txId,
-          productName: safeString(transaction.productName || transaction.sku, 160),
+          productName: safeString(transaction.productName || transaction.buyer_sku_code || transaction.sku, 160),
+          category: safeString(transaction.category, 80),
           status: safeString(transaction.status, 40),
+          amount: Number.isSafeInteger(transaction.trustedPrice) ? transaction.trustedPrice :
+            (Number.isSafeInteger(transaction.amount) ? transaction.amount : null),
+          createdAt: transaction.createdAt || null,
         } : null,
       });
     }
@@ -235,7 +273,10 @@ Deno.serve(async (request) => {
       const reason = safeString(input.reason, 500);
       const txId = safeString(ticket.transactionId, 150);
       if (!reason || !txId) return json({ error: "refund_requires_reason_and_transaction" }, 400);
-      if (ticket.refundRequest && typeof ticket.refundRequest === "object") {
+      const transaction = await getDoc(`transaction_requests/${encodeURIComponent(txId)}`);
+      if (!transaction || transaction.uid !== ticket.uid) return json({ error: "related_transaction_not_found" }, 404);
+      if (ticket.refundRequest && typeof ticket.refundRequest === "object" &&
+          ticket.refundRequest.status === "REQUESTED") {
         return json({ success: true, reused: true, status: "REQUESTED" });
       }
       const now = new Date().toISOString();
@@ -248,14 +289,93 @@ Deno.serve(async (request) => {
         if (!(error instanceof Error) || !error.message.includes("firestore_http_409")) throw error;
       }
       await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, {
-        refundRequest: { status: "REQUESTED", reason, requestedBy: actorUid, createdAt: now },
+        refundRequest: { status: "REQUESTED", reason, requestedBy: actorUid, requestedAt: now, transactionId: txId },
+        updatedAt: now,
+      });
+      await createDoc("audit_logs", crypto.randomUUID(), {
+        action: "CS_REFUND_REQUESTED",
+        actorUid,
+        actorRole: String(role),
+        resourcePath: `keluhan_pelanggan/${ticketId}`,
+        resourceId: txId,
+        reason,
+        status: "SUCCESS",
+        createdAt: now,
       });
       return json({ success: true, status: "REQUESTED", balanceChanged: false });
     }
     if (action === "recheck_provider") {
-      // Deliberately fail closed until provider credentials and the correct
-      // provider-specific status command are provisioned in Supabase.
-      return json({ error: "provider_recheck_not_configured" }, 503);
+      const txId = safeString(ticket.transactionId, 150);
+      if (!txId) return json({ error: "transaction_required" }, 400);
+      const txData = await getDoc(`transaction_requests/${encodeURIComponent(txId)}`);
+      if (!txData) return json({ error: "transaction_not_found" }, 404);
+      if (txData.uid !== ticket.uid) return json({ error: "transaction_owner_mismatch" }, 403);
+      const currentStatus = safeString(txData.status, 40).toUpperCase();
+      if (!["PROCESSING", "PENDING"].includes(currentStatus)) {
+        return json({ error: "transaction_not_pending" }, 409);
+      }
+      const providerRefId = safeString(txData.providerRefId, 150);
+      const sku = safeString(txData.buyer_sku_code || txData.sku, 150);
+      const customerNo = safeString(txData.customerNo || txData.customer_no, 100);
+      const type = safeString(txData.type || txData.category, 50).toLowerCase();
+      if (!providerRefId || !sku || !customerNo) return json({ error: "provider_reference_incomplete" }, 409);
+      if (type.includes("pasca") || type.includes("postpaid")) {
+        return json({ error: "postpaid_status_command_not_supported" }, 409);
+      }
+      const createdAt = Date.parse(String(txData.providerSubmissionStartedAt || txData.createdAt || ""));
+      const nowMs = Date.now();
+      if (!Number.isFinite(createdAt) || nowMs - createdAt > 90 * 24 * 60 * 60 * 1000) {
+        return json({ error: "transaction_too_old_or_missing_timestamp" }, 409);
+      }
+      if (nowMs - createdAt < 60_000) return json({ error: "wait_one_minute_after_submission" }, 429);
+      const username = Deno.env.get("DIGIFLAZZ_USERNAME") || "";
+      const apiKey = Deno.env.get("DIGIFLAZZ_API_KEY") || "";
+      if (!username || !apiKey) return json({ error: "digiflazz_credentials_not_configured_in_supabase" }, 503);
+      const lastManual = Date.parse(String(txData.lastProviderCheckAt || ""));
+      const lastScheduled = Date.parse(String(txData.lastReconciledAt || ""));
+      const last = Math.max(Number.isFinite(lastManual) ? lastManual : 0,
+        Number.isFinite(lastScheduled) ? lastScheduled : 0, createdAt);
+      if (nowMs - last < 60_000) return json({ error: "provider_check_rate_limited" }, 429);
+      const now = new Date(nowMs).toISOString();
+      await patchDoc(`transaction_requests/${encodeURIComponent(txId)}`, { lastProviderCheckAt: now });
+      const signature = createHash("md5").update(username + apiKey + providerRefId, "utf8").digest("hex");
+      const response = await fetch("https://api.digiflazz.com/v1/transaction", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify({ username, buyer_sku_code: sku, customer_no: customerNo, ref_id: providerRefId, sign: signature }),
+      });
+      if (!response.ok) return json({ error: "digiflazz_unavailable" }, 503);
+      const payload = await response.json();
+      const provider = payload && payload.data ? payload.data : payload;
+      const result = {
+        status: safeString(provider.status, 40),
+        rc: safeString(provider.rc, 40),
+        message: safeString(provider.message, 500),
+        sn: safeString(provider.sn, 200),
+      };
+      await patchDoc(`transaction_requests/${encodeURIComponent(txId)}`, {
+        providerCheckResult: { ...result, checkedAt: now, checkedBy: actorUid },
+        providerStatus: result.status || txData.providerStatus || null,
+        providerRc: result.rc || txData.providerRc || null,
+        providerMessage: result.message || txData.providerMessage || null,
+        providerSn: result.sn || txData.providerSn || null,
+        updatedAt: now,
+      });
+      await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, {
+        lastProviderCheck: { ...result, checkedAt: now },
+        updatedAt: now,
+      });
+      await createDoc("audit_logs", crypto.randomUUID(), {
+        action: "CS_DIGIFLAZZ_STATUS_CHECK",
+        actorUid,
+        actorRole: String(role),
+        resourcePath: `transaction_requests/${txId}`,
+        resourceId: txId,
+        status: "SUCCESS",
+        createdAt: now,
+      });
+      return json(result);
     }
     return json({ error: "unknown_action" }, 400);
   } catch {
