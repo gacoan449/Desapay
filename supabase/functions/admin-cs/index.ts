@@ -248,6 +248,7 @@ Deno.serve(async (request) => {
       const user = uid ? await getDoc(`users/${encodeURIComponent(uid)}`) : null;
       const txId = safeString(ticket.transactionId, 150);
       const transaction = txId ? await getDoc(`transaction_requests/${encodeURIComponent(txId)}`) : null;
+      const safeTransaction = transaction && transaction.uid === uid ? transaction : null;
       return json({
         user: user ? {
           uid,
@@ -258,14 +259,14 @@ Deno.serve(async (request) => {
           kycStatus: safeString(user.kycStatus, 40),
           accountStatus: safeString(user.status, 40),
         } : null,
-        transaction: transaction ? {
+        transaction: safeTransaction ? {
           id: txId,
-          productName: safeString(transaction.productName || transaction.buyer_sku_code || transaction.sku, 160),
-          category: safeString(transaction.category, 80),
-          status: safeString(transaction.status, 40),
-          amount: Number.isSafeInteger(transaction.trustedPrice) ? transaction.trustedPrice :
-            (Number.isSafeInteger(transaction.amount) ? transaction.amount : null),
-          createdAt: transaction.createdAt || null,
+          productName: safeString(safeTransaction.productName || safeTransaction.buyer_sku_code || safeTransaction.sku, 160),
+          category: safeString(safeTransaction.category, 80),
+          status: safeString(safeTransaction.status, 40),
+          amount: Number.isSafeInteger(safeTransaction.trustedPrice) ? safeTransaction.trustedPrice :
+            (Number.isSafeInteger(safeTransaction.amount) ? safeTransaction.amount : null),
+          createdAt: safeTransaction.createdAt || null,
         } : null,
       });
     }
