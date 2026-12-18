@@ -73,7 +73,12 @@ async function googleAccessToken(): Promise<string> {
 }
 function toFirestore(value: unknown): Record<string, unknown> {
   if (value === null) return { nullValue: null };
-  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "string") {
+    if (/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$/.test(value)) {
+      return { timestampValue: value };
+    }
+    return { stringValue: value };
+  }
   if (typeof value === "boolean") return { booleanValue: value };
   if (typeof value === "number" && Number.isInteger(value)) return { integerValue: String(value) };
   if (typeof value === "number") return { doubleValue: value };
@@ -123,6 +128,9 @@ async function patchDoc(path: string, data: Record<string, unknown>): Promise<vo
   const fields = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, toFirestore(v)]));
   const mask = Object.keys(data).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
   await fsRequest(`${path}?${mask}`, { method: "PATCH", body: JSON.stringify({ fields }) });
+}
+async function deleteDoc(path: string): Promise<void> {
+  await fsRequest(path, { method: "DELETE" });
 }
 async function listDocs(collection: string, limit = 500): Promise<Record<string, any>[]> {
   const data = await fsRequest(`${collection}?pageSize=${limit}`);
@@ -281,6 +289,7 @@ Deno.serve(async (request) => {
         return json({ success: true, reused: true, status: "REQUESTED" });
       }
       const now = new Date().toISOString();
+      const requestPath = `refund_requests/${encodeURIComponent(ticketId)}`;
       try {
         await createDoc("refund_requests", ticketId, {
           ticketId, transactionId: txId, uid: safeString(ticket.uid, 128),
@@ -288,6 +297,21 @@ Deno.serve(async (request) => {
         });
       } catch (error) {
         if (!(error instanceof Error) || !error.message.includes("firestore_http_409")) throw error;
+        const existing = await getDoc(requestPath);
+        if (existing) {
+          await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, {
+            refundRequest: {
+              status: "REQUESTED",
+              reason: safeString(existing.reason, 500),
+              requestedBy: safeString(existing.requestedBy, 128),
+              requestedAt: existing.createdAt,
+              transactionId: txId,
+            },
+            updatedAt: now,
+          });
+          return json({ success: true, reused: true, status: "REQUESTED", balanceChanged: false });
+        }
+        throw error;
       }
       await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, {
         refundRequest: { status: "REQUESTED", reason, requestedBy: actorUid, requestedAt: now, transactionId: txId },
@@ -338,45 +362,66 @@ Deno.serve(async (request) => {
         Number.isFinite(lastScheduled) ? lastScheduled : 0, createdAt);
       if (nowMs - last < 60_000) return json({ error: "provider_check_rate_limited" }, 429);
       const now = new Date(nowMs).toISOString();
-      await patchDoc(`transaction_requests/${encodeURIComponent(txId)}`, { lastProviderCheckAt: now });
-      const signature = createHash("md5").update(username + apiKey + providerRefId, "utf8").digest("hex");
-      const response = await fetch("https://api.digiflazz.com/v1/transaction", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: AbortSignal.timeout(15_000),
-        body: JSON.stringify({ username, buyer_sku_code: sku, customer_no: customerNo, ref_id: providerRefId, sign: signature }),
-      });
-      if (!response.ok) return json({ error: "digiflazz_unavailable" }, 503);
-      const payload = await response.json();
-      const provider = payload && payload.data ? payload.data : payload;
-      const result = {
-        status: safeString(provider.status, 40),
-        rc: safeString(provider.rc, 40),
-        message: safeString(provider.message, 500),
-        sn: safeString(provider.sn, 200),
-      };
-      await patchDoc(`transaction_requests/${encodeURIComponent(txId)}`, {
-        providerCheckResult: { ...result, checkedAt: now, checkedBy: actorUid },
-        providerStatus: result.status || txData.providerStatus || null,
-        providerRc: result.rc || txData.providerRc || null,
-        providerMessage: result.message || txData.providerMessage || null,
-        providerSn: result.sn || txData.providerSn || null,
-        updatedAt: now,
-      });
-      await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, {
-        lastProviderCheck: { ...result, checkedAt: now },
-        updatedAt: now,
-      });
-      await createDoc("audit_logs", crypto.randomUUID(), {
-        action: "CS_DIGIFLAZZ_STATUS_CHECK",
-        actorUid,
-        actorRole: String(role),
-        resourcePath: `transaction_requests/${txId}`,
-        resourceId: txId,
-        status: "SUCCESS",
-        createdAt: now,
-      });
-      return json(result);
+      const lockPath = `provider_check_locks/${encodeURIComponent(txId)}`;
+      try {
+        await createDoc("provider_check_locks", txId, { lockedAt: now, actorUid });
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes("firestore_http_409")) throw error;
+        const previousLock = await getDoc(lockPath);
+        const lockedAt = Date.parse(String(previousLock?.lockedAt || ""));
+        if (Number.isFinite(lockedAt) && nowMs - lockedAt < 60_000) {
+          return json({ error: "provider_check_already_running" }, 429);
+        }
+        await deleteDoc(lockPath);
+        try {
+          await createDoc("provider_check_locks", txId, { lockedAt: now, actorUid });
+        } catch {
+          return json({ error: "provider_check_already_running" }, 429);
+        }
+      }
+      try {
+        await patchDoc(`transaction_requests/${encodeURIComponent(txId)}`, { lastProviderCheckAt: now });
+        const signature = createHash("md5").update(username + apiKey + providerRefId, "utf8").digest("hex");
+        const response = await fetch("https://api.digiflazz.com/v1/transaction", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal: AbortSignal.timeout(15_000),
+          body: JSON.stringify({ username, buyer_sku_code: sku, customer_no: customerNo, ref_id: providerRefId, sign: signature }),
+        });
+        if (!response.ok) return json({ error: "digiflazz_unavailable" }, 503);
+        const payload = await response.json();
+        const provider = payload && payload.data ? payload.data : payload;
+        const result = {
+          status: safeString(provider.status, 40),
+          rc: safeString(provider.rc, 40),
+          message: safeString(provider.message, 500),
+          sn: safeString(provider.sn, 200),
+        };
+        await patchDoc(`transaction_requests/${encodeURIComponent(txId)}`, {
+          providerCheckResult: { ...result, checkedAt: now, checkedBy: actorUid },
+          providerStatus: result.status || txData.providerStatus || null,
+          providerRc: result.rc || txData.providerRc || null,
+          providerMessage: result.message || txData.providerMessage || null,
+          providerSn: result.sn || txData.providerSn || null,
+          updatedAt: now,
+        });
+        await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, {
+          lastProviderCheck: { ...result, checkedAt: now },
+          updatedAt: now,
+        });
+        await createDoc("audit_logs", crypto.randomUUID(), {
+          action: "CS_DIGIFLAZZ_STATUS_CHECK",
+          actorUid,
+          actorRole: String(role),
+          resourcePath: `transaction_requests/${txId}`,
+          resourceId: txId,
+          status: "SUCCESS",
+          createdAt: now,
+        });
+        return json(result);
+      } finally {
+        await deleteDoc(lockPath).catch(() => undefined);
+      }
     }
     return json({ error: "unknown_action" }, 400);
   } catch {
