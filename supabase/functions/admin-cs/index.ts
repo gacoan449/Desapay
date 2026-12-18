@@ -13,7 +13,7 @@ function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: corsHeaders });
 }
 function claims(request: Request): Record<string, unknown> | null {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const part = token.split(".")[1];
   if (!part) return null;
   try {
@@ -28,7 +28,7 @@ function b64url(value: Uint8Array | string): string {
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 function pemBytes(pem: string): Uint8Array {
-  const body = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\s/g, "");
+  const body = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
   const binary = atob(body);
   return Uint8Array.from(binary, (c) => c.charCodeAt(0));
 }
