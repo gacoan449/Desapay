@@ -112,9 +112,7 @@ class _AdminCsPageState extends State<AdminCsPage> {
       final data = await _call('recheck_provider', {'ticketId': _selectedId});
       _snack('Digiflazz: ${data['status'] ?? 'Tidak diketahui'} • ${data['message'] ?? ''}');
     } catch (_) {
-      _snack('Cek status Digiflazz belum tersedia. Pastikan kredensial provider telah dikonfigurasi di Supabase.');
-    } catch (_) {
-      _snack('Cek status Digiflazz gagal. Coba lagi setelah satu menit.');
+      _snack('Cek status Digiflazz gagal atau kredensial provider belum dikonfigurasi di Supabase.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
