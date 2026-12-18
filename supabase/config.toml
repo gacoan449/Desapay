@@ -18,3 +18,6 @@ verify_jwt = true
 
 [functions.send-complaint-push]
 verify_jwt = true
+
+[functions.admin-cs]
+verify_jwt = true
