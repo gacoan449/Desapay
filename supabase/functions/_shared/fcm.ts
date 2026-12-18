@@ -36,9 +36,12 @@ async function getAccessToken(account: ServiceAccount): Promise<string> {
     exp: now + 3600,
   })));
   const unsigned = `${header}.${claims}`;
+  const pkcs8 = pemToBytes(account.private_key);
+  const keyData = new ArrayBuffer(pkcs8.byteLength);
+  new Uint8Array(keyData).set(pkcs8);
   const key = await crypto.subtle.importKey(
     "pkcs8",
-    pemToBytes(account.private_key),
+    keyData,
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
     false,
     ["sign"],
