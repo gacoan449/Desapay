@@ -1,0 +1,264 @@
+import { firebaseUidFromVerifiedRequest } from "../_shared/firebase_uid.ts";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const DB_ROOT = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+
+function json(data: unknown, status = 200): Response {
+  return Response.json(data, { status, headers: corsHeaders });
+}
+function claims(request: Request): Record<string, unknown> | null {
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const part = token.split(".")[1];
+  if (!part) return null;
+  try {
+    const b64 = part.replaceAll("-", "+").replaceAll("_", "/");
+    return JSON.parse(atob(b64 + "=".repeat((4 - b64.length % 4) % 4)));
+  } catch { return null; }
+}
+function b64url(value: Uint8Array | string): string {
+  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+function pemBytes(pem: string): Uint8Array {
+  const body = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\s/g, "");
+  const binary = atob(body);
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+let cachedAccessToken: { value: string; expiresAt: number } | null = null;
+async function googleAccessToken(): Promise<string> {
+  if (cachedAccessToken && cachedAccessToken.expiresAt > Date.now() + 60_000) return cachedAccessToken.value;
+  const raw = Deno.env.get("FIREBASE_CS_SERVICE_ACCOUNT_JSON") ||
+    Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
+  if (!raw) throw new Error("firebase_service_account_not_configured");
+  const account = JSON.parse(raw);
+  if (!account.client_email || !account.private_key) throw new Error("invalid_service_account");
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const body = b64url(JSON.stringify({
+    iss: account.client_email,
+    scope: "https://www.googleapis.com/auth/datastore",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  }));
+  const unsigned = `${head}.${body}`;
+  const key = await crypto.subtle.importKey(
+    "pkcs8", pemBytes(account.private_key),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"],
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned),
+  ));
+  const assertion = `${unsigned}.${b64url(signature)}`;
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+  });
+  if (!response.ok) throw new Error("google_oauth_failed");
+  const token = await response.json();
+  cachedAccessToken = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
+  return token.access_token;
+}
+function toFirestore(value: unknown): Record<string, unknown> {
+  if (value === null) return { nullValue: null };
+  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (typeof value === "number" && Number.isInteger(value)) return { integerValue: String(value) };
+  if (typeof value === "number") return { doubleValue: value };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(toFirestore) } };
+  if (value && typeof value === "object" && !("seconds" in value)) {
+    return { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toFirestore(v)])) } };
+  }
+  return { stringValue: String(value) };
+}
+function fromFirestore(value: Record<string, any> | undefined): any {
+  if (!value) return null;
+  if ("stringValue" in value) return value.stringValue;
+  if ("integerValue" in value) return Number(value.integerValue);
+  if ("doubleValue" in value) return value.doubleValue;
+  if ("booleanValue" in value) return value.booleanValue;
+  if ("timestampValue" in value) return value.timestampValue;
+  if ("nullValue" in value) return null;
+  if ("arrayValue" in value) return (value.arrayValue.values || []).map(fromFirestore);
+  if ("mapValue" in value) return Object.fromEntries(Object.entries(value.mapValue.fields || {}).map(([k, v]) => [k, fromFirestore(v as any)]));
+  return null;
+}
+function decodeDoc(doc: Record<string, any>): Record<string, any> {
+  return Object.fromEntries(Object.entries(doc.fields || {}).map(([k, v]) => [k, fromFirestore(v as any)]));
+}
+async function fsRequest(path: string, init: RequestInit = {}): Promise<any> {
+  const token = await googleAccessToken();
+  const response = await fetch(`${DB_ROOT}/${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers || {}) },
+  });
+  if (response.status === 404) return null;
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`firestore_http_${response.status}`);
+  return payload;
+}
+async function getDoc(path: string): Promise<Record<string, any> | null> {
+  const doc = await fsRequest(path);
+  return doc ? decodeDoc(doc) : null;
+}
+async function createDoc(collection: string, id: string, data: Record<string, unknown>): Promise<void> {
+  const fields = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, toFirestore(v)]));
+  await fsRequest(`${collection}?documentId=${encodeURIComponent(id)}`, {
+    method: "POST", body: JSON.stringify({ fields }),
+  });
+}
+async function patchDoc(path: string, data: Record<string, unknown>): Promise<void> {
+  const fields = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, toFirestore(v)]));
+  const mask = Object.keys(data).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
+  await fsRequest(`${path}?${mask}`, { method: "PATCH", body: JSON.stringify({ fields }) });
+}
+async function listDocs(collection: string, limit = 500): Promise<Record<string, any>[]> {
+  const data = await fsRequest(`${collection}?pageSize=${limit}`);
+  return (data?.documents || []).map(decodeDoc);
+}
+function safeString(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const actorUid = firebaseUidFromVerifiedRequest(request);
+  const tokenClaims = claims(request);
+  if (!actorUid || !tokenClaims) return json({ error: "unauthorized" }, 401);
+  const role = tokenClaims.adminRole;
+  const firebase = tokenClaims.firebase && typeof tokenClaims.firebase === "object"
+    ? tokenClaims.firebase as Record<string, unknown> : {};
+  if (!["cs", "super_admin"].includes(String(role)) ||
+      (role === "super_admin" && firebase.sign_in_second_factor !== "totp")) {
+    return json({ error: "forbidden" }, 403);
+  }
+
+  let input: Record<string, any>;
+  try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  const action = safeString(input.action, 40);
+  const ticketId = safeString(input.ticketId, 150);
+  if (!action) return json({ error: "invalid_action" }, 400);
+
+  try {
+    if (action === "report") {
+      const docs = await listDocs("keluhan_pelanggan", 500);
+      const completed = docs.filter((d) => ["Selesai", "Ditolak"].includes(String(d.status))).length;
+      const responseTimes = docs.map((d) => {
+        const created = Date.parse(String(d.waktuMasuk || ""));
+        const replied = Date.parse(String(d.firstReplyAt || d.lastReplyAt || ""));
+        return Number.isFinite(created) && Number.isFinite(replied) && replied >= created
+          ? (replied - created) / 60_000 : null;
+      }).filter((v): v is number => v !== null);
+      return json({
+        sampleSize: docs.length,
+        completionRate: docs.length ? completed / docs.length : 0,
+        averageResponseMinutes: responseTimes.length
+          ? Math.round(responseTimes.reduce((a, b) => a + b, 0) / responseTimes.length) : null,
+        limited: docs.length >= 500,
+      });
+    }
+    if (!ticketId) return json({ error: "ticket_required" }, 400);
+    const ticket = await getDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`);
+    if (!ticket) return json({ error: "ticket_not_found" }, 404);
+
+    if (action === "reply") {
+      const message = safeString(input.message, 2000);
+      if (!message) return json({ error: "message_required" }, 400);
+      const now = new Date().toISOString();
+      const messageId = crypto.randomUUID();
+      await createDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}/percakapan`, messageId, {
+        message, senderRole: "cs", senderUid: actorUid, createdAt: now,
+      });
+      await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, {
+        lastReplyAt: now, lastReplyBy: actorUid,
+      });
+      return json({ success: true, uid: safeString(ticket.uid, 128), ticketId });
+    }
+    if (action === "update") {
+      const patch: Record<string, unknown> = {};
+      if (input.status !== undefined) {
+        if (!["Pending", "Diproses", "Selesai", "Ditolak"].includes(input.status)) return json({ error: "invalid_status" }, 400);
+        patch.status = input.status;
+      }
+      if (input.priority !== undefined) {
+        if (!["Rendah", "Normal", "Tinggi", "Urgent"].includes(input.priority)) return json({ error: "invalid_priority" }, 400);
+        patch.priority = input.priority;
+      }
+      if (input.assigneeUid !== undefined) {
+        const assignee = safeString(input.assigneeUid, 128);
+        if (!assignee) return json({ error: "invalid_assignee" }, 400);
+        patch.assigneeUid = assignee;
+      }
+      if (input.internalNote !== undefined) {
+        const note = safeString(input.internalNote, 2000);
+        if (!note) return json({ error: "note_required" }, 400);
+        await createDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}/catatan_internal`, crypto.randomUUID(), {
+          note, authorUid: actorUid, authorRole: String(role), createdAt: new Date().toISOString(),
+        });
+      }
+      if (Object.keys(patch).length) await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, patch);
+      return json({ success: true });
+    }
+    if (action === "context") {
+      const uid = safeString(ticket.uid, 128);
+      const user = uid ? await getDoc(`users/${encodeURIComponent(uid)}`) : null;
+      const txId = safeString(ticket.transactionId, 150);
+      const transaction = txId ? await getDoc(`transaction_requests/${encodeURIComponent(txId)}`) : null;
+      return json({
+        user: user ? {
+          name: safeString(user.nama || user.name || user.displayName, 120),
+          email: safeString(user.email, 160),
+          phone: safeString(user.phone || user.telepon, 40),
+          member: safeString(user.member, 40),
+          kycStatus: safeString(user.kycStatus, 40),
+        } : null,
+        transaction: transaction ? {
+          id: txId,
+          productName: safeString(transaction.productName || transaction.sku, 160),
+          status: safeString(transaction.status, 40),
+        } : null,
+      });
+    }
+    if (action === "refund_request") {
+      const reason = safeString(input.reason, 500);
+      const txId = safeString(ticket.transactionId, 150);
+      if (!reason || !txId) return json({ error: "refund_requires_reason_and_transaction" }, 400);
+      if (ticket.refundRequest && typeof ticket.refundRequest === "object") {
+        return json({ success: true, reused: true, status: "REQUESTED" });
+      }
+      const now = new Date().toISOString();
+      try {
+        await createDoc("refund_requests", ticketId, {
+          ticketId, transactionId: txId, uid: safeString(ticket.uid, 128),
+          reason, status: "REQUESTED", requestedBy: actorUid, createdAt: now,
+        });
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes("firestore_http_409")) throw error;
+      }
+      await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, {
+        refundRequest: { status: "REQUESTED", reason, requestedBy: actorUid, createdAt: now },
+      });
+      return json({ success: true, status: "REQUESTED", balanceChanged: false });
+    }
+    if (action === "recheck_provider") {
+      // Deliberately fail closed until provider credentials and the correct
+      // provider-specific status command are provisioned in Supabase.
+      return json({ error: "provider_recheck_not_configured" }, 503);
+    }
+    return json({ error: "unknown_action" }, 400);
+  } catch {
+    return json({ error: "customer_support_operation_failed" }, 503);
+  }
+});
