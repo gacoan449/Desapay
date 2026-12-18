@@ -171,8 +171,12 @@ class SaldoService implements ISaldoService {
 
         if (isTambah) {
           // Proteksi overflow integer.
-          if (nominal >
-              9223372036854775807 - saldoSekarang) {
+          // BigInt menjaga konstanta int64 tetap eksak saat
+          // file ini ikut dikompilasi untuk Admin Web (dart2js).
+          // Batas dan keputusan overflow tetap sama: signed int64 maksimum.
+          final maxInt64 = BigInt.parse('9223372036854775807');
+          if (BigInt.from(nominal) >
+              maxInt64 - BigInt.from(saldoSekarang)) {
             return const SaldoUpdateResult(
               isSuccess: false,
               message:
