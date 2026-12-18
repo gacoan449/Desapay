@@ -74,7 +74,7 @@ async function googleAccessToken(): Promise<string> {
 function toFirestore(value: unknown): Record<string, unknown> {
   if (value === null) return { nullValue: null };
   if (typeof value === "string") {
-    if (/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$/.test(value)) {
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value)) {
       return { timestampValue: value };
     }
     return { stringValue: value };
