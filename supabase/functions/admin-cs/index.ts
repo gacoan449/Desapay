@@ -50,8 +50,11 @@ async function googleAccessToken(): Promise<string> {
     exp: now + 3600,
   }));
   const unsigned = `${head}.${body}`;
+  const pkcs8 = pemBytes(account.private_key);
+  const keyData = new ArrayBuffer(pkcs8.byteLength);
+  new Uint8Array(keyData).set(pkcs8);
   const key = await crypto.subtle.importKey(
-    "pkcs8", pemBytes(account.private_key),
+    "pkcs8", keyData,
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"],
   );
   const signature = new Uint8Array(await crypto.subtle.sign(
