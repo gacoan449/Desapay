@@ -1,12 +1,12 @@
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../config/app_tokens.dart';
 import '../features/home/models/home_menu.dart';
+import '../services/hybrid_backend_service.dart';
 
 /// F7-3: CRUD terbatas untuk katalog menu layanan Beranda.
 class AdminMenuServicesPage extends StatefulWidget {
@@ -125,15 +125,20 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
     };
     final path =
         'home-menu-icons/$menuId/${DateTime.now().microsecondsSinceEpoch}.$extension';
-    final ref = FirebaseStorage.instance.ref(path);
-    await ref.putData(
+    if (!HybridBackendService.isConfigured) {
+      throw StateError('Supabase belum dikonfigurasi; ikon belum dapat diunggah.');
+    }
+    final storage = HybridBackendService.client.storage.from('home-menu-icons');
+    await storage.uploadBinary(
+      path,
       bytes,
-      SettableMetadata(
+      fileOptions: FileOptions(
         contentType: contentType,
-        cacheControl: 'public,max-age=86400',
+        cacheControl: '86400',
+        upsert: false,
       ),
     );
-    return ref.getDownloadURL();
+    return storage.getPublicUrl(path);
   }
 
   String _tokenForColor(AppTokens tokens, Color? color, String fallback) {
