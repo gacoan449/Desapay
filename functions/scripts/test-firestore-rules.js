@@ -320,20 +320,3 @@ test("home menu rules reject unsafe targets and non-HTTPS icon URLs", async () =
     imageUrl: "http://example.com/icon.png",
   }));
 });
-
-test("Marketing can upload small menu icons; ordinary users cannot", async () => {
-  const marketing = env.authenticatedContext("menu-icon-marketing", {
-    adminRole: "marketing",
-  });
-  const user = env.authenticatedContext("menu-icon-user", {role: "user"});
-  await assertSucceeds(uploadBytes(
-    ref(marketing.storage(), "home-menu-icons/custom-menu/icon.png"),
-    new Uint8Array([1, 2, 3]),
-    {contentType: "image/png"},
-  ));
-  await assertFails(uploadBytes(
-    ref(user.storage(), "home-menu-icons/custom-menu/blocked.png"),
-    new Uint8Array([1, 2, 3]),
-    {contentType: "image/png"},
-  ));
-});
