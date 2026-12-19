@@ -88,6 +88,43 @@ test("theme config requires Super Admin TOTP and valid HEX tokens", async () => 
   }));
 });
 
+
+test("F3 RBAC grants only role-scoped reads while writes remain server-only", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "pricing_rules/global"), {scope: "global"});
+    await setDoc(doc(context.firestore(), "price_history/entry-1"), {sku: "SKU1"});
+    await setDoc(doc(context.firestore(), "bank_mutations/bank-1"), {amount: 100});
+    await setDoc(doc(context.firestore(), "devices/device-1"), {uid: "device-owner"});
+    await setDoc(doc(context.firestore(), "vouchers/DRAFT-RBAC"), {isActive: false});
+    await setDoc(doc(context.firestore(), "transactions/tx-cs"), {uid: "customer-1"});
+  });
+  const finance = env.authenticatedContext("rbac-finance", {adminRole: "finance"}).firestore();
+  const marketing = env.authenticatedContext("rbac-marketing", {adminRole: "marketing"}).firestore();
+  const cs = env.authenticatedContext("rbac-cs", {adminRole: "cs"}).firestore();
+  const ops = env.authenticatedContext("rbac-ops", {adminRole: "ops"}).firestore();
+  const user = env.authenticatedContext("rbac-user", {role: "user"}).firestore();
+
+  await assertSucceeds(getDoc(doc(finance, "pricing_rules/global")));
+  await assertSucceeds(getDoc(doc(finance, "price_history/entry-1")));
+  await assertSucceeds(getDoc(doc(finance, "bank_mutations/bank-1")));
+  await assertFails(getDoc(doc(finance, "devices/device-1")));
+
+  await assertSucceeds(getDoc(doc(marketing, "vouchers/DRAFT-RBAC")));
+  await assertFails(getDoc(doc(marketing, "bank_mutations/bank-1")));
+
+  await assertSucceeds(getDoc(doc(cs, "transactions/tx-cs")));
+  await assertFails(getDoc(doc(cs, "pricing_rules/global")));
+
+  await assertSucceeds(getDoc(doc(ops, "devices/device-1")));
+  await assertFails(getDoc(doc(ops, "bank_mutations/bank-1")));
+
+  await assertFails(getDoc(doc(user, "pricing_rules/global")));
+  await assertFails(getDoc(doc(user, "price_history/entry-1")));
+  await assertFails(getDoc(doc(user, "vouchers/DRAFT-RBAC")));
+  await assertFails(setDoc(doc(finance, "pricing_rules/client-write"), {value: 1}));
+  await assertFails(setDoc(doc(marketing, "vouchers/client-write"), {isActive: true}));
+});
+
 test.after(async () => {
   if (env) await env.cleanup();
 });
