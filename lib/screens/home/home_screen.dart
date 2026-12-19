@@ -183,7 +183,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     if (mounted) {
-      setState(() {});
+      setState(() {
+        if (!widget.previewMode) _refreshHomeLayoutStream();
+      });
     }
   }
 
