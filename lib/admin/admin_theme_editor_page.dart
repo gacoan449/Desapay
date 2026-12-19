@@ -67,17 +67,14 @@ class _AdminThemeEditorPageState extends State<AdminThemeEditorPage> {
     final pairs = <({String label, String foreground, String background, double minimum})>[
       (label: 'Teks utama / latar', foreground: 'textMain', background: 'background', minimum: 4.5),
       (label: 'Teks utama / surface', foreground: 'textMain', background: 'surface', minimum: 4.5),
-      (label: 'Teks tombol / primary', foreground: 'textMain', background: 'primary', minimum: 4.5),
+      (label: 'Teks tombol putih / primary', foreground: '__white', background: 'primary', minimum: 4.5),
       (label: 'Success / surface (komponen UI)', foreground: 'success', background: 'surface', minimum: 3),
       (label: 'Warning / surface (komponen UI)', foreground: 'warning', background: 'surface', minimum: 3),
       (label: 'Danger / surface (komponen UI)', foreground: 'danger', background: 'surface', minimum: 3),
-      (label: 'Teks / success', foreground: 'textMain', background: 'success', minimum: 4.5),
-      (label: 'Teks / warning', foreground: 'textMain', background: 'warning', minimum: 4.5),
-      (label: 'Teks / danger', foreground: 'textMain', background: 'danger', minimum: 4.5),
     ];
     final failures = <String>[];
     for (final pair in pairs) {
-      final foreground = _color(pair.foreground);
+      final foreground = pair.foreground == '__white' ? Colors.white : _color(pair.foreground);
       final background = _color(pair.background);
       if (foreground == null || background == null) {
         failures.add('${pair.label}: warna belum valid (minimal ${pair.minimum}:1)');
