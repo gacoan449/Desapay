@@ -320,3 +320,23 @@ test("home menu rules reject unsafe targets and non-HTTPS icon URLs", async () =
     imageUrl: "http://example.com/icon.png",
   }));
 });
+
+
+test("Super Admin with TOTP can create valid home menus", async () => {
+  const superAdmin = env.authenticatedContext("menu-super-admin-totp", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "totp"},
+  });
+  await assertSucceeds(setDoc(
+    doc(superAdmin.firestore(), "home_menus/super-admin-menu"),
+    {
+      title: "Menu Admin",
+      iconKey: "grid",
+      badgeColor: "#F1F5F9",
+      iconColor: "#0A55D6",
+      target: "screen:belanjaku",
+      enabled: true,
+      order: 26,
+    },
+  ));
+});
