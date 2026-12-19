@@ -263,3 +263,77 @@ test("complaint may only link a transaction owned by the same user", async () =>
     transactionId: "other-tx",
   }));
 });
+
+
+test("Marketing can create and update valid home menus but cannot delete them", async () => {
+  const marketing = env.authenticatedContext("menu-marketing", {adminRole: "marketing"});
+  const menu = doc(marketing.firestore(), "home_menus/custom-menu");
+  await assertSucceeds(setDoc(menu, {
+    title: "Layanan Baru",
+    iconKey: "grid",
+    badgeColor: "#F1F5F9",
+    iconColor: "#0A55D6",
+    target: "ppob:Data",
+    enabled: true,
+    order: 25,
+  }));
+  await assertSucceeds(updateDoc(menu, {title: "Layanan Internet"}));
+  await assertFails(deleteDoc(menu));
+});
+
+test("ordinary users and Super Admin without TOTP cannot manage home menus", async () => {
+  const user = env.authenticatedContext("menu-ordinary-user", {role: "user"});
+  const noMfa = env.authenticatedContext("menu-admin-no-mfa", {
+    adminRole: "super_admin",
+  });
+  const payload = {
+    title: "Tidak Boleh",
+    iconKey: "grid",
+    badgeColor: "#F1F5F9",
+    iconColor: "#0A55D6",
+    target: "ppob:Data",
+    enabled: true,
+    order: 1,
+  };
+  await assertFails(setDoc(doc(user.firestore(), "home_menus/user-write"), payload));
+  await assertFails(setDoc(doc(noMfa.firestore(), "home_menus/no-mfa-write"), payload));
+});
+
+test("home menu rules reject unsafe targets and non-HTTPS icon URLs", async () => {
+  const marketing = env.authenticatedContext("menu-marketing-validation", {
+    adminRole: "marketing",
+  });
+  const db = marketing.firestore();
+  const base = {
+    title: "Layanan",
+    iconKey: "grid",
+    badgeColor: "#F1F5F9",
+    iconColor: "#0A55D6",
+    target: "screen:unknown",
+    enabled: true,
+    order: 1,
+  };
+  await assertFails(setDoc(doc(db, "home_menus/unsafe-target"), base));
+  await assertFails(setDoc(doc(db, "home_menus/unsafe-icon"), {
+    ...base,
+    target: "ppob:Data",
+    imageUrl: "http://example.com/icon.png",
+  }));
+});
+
+test("Marketing can upload small menu icons; ordinary users cannot", async () => {
+  const marketing = env.authenticatedContext("menu-icon-marketing", {
+    adminRole: "marketing",
+  });
+  const user = env.authenticatedContext("menu-icon-user", {role: "user"});
+  await assertSucceeds(uploadBytes(
+    ref(marketing.storage(), "home-menu-icons/custom-menu/icon.png"),
+    new Uint8Array([1, 2, 3]),
+    {contentType: "image/png"},
+  ));
+  await assertFails(uploadBytes(
+    ref(user.storage(), "home-menu-icons/custom-menu/blocked.png"),
+    new Uint8Array([1, 2, 3]),
+    {contentType: "image/png"},
+  ));
+});
