@@ -208,10 +208,10 @@ set search_path = pg_catalog, public
 as $$
 declare v_claims jsonb := auth.jwt();
 begin
-  if v_claims->>'iss' <> 'https://securetoken.google.com/desapay-9918f'
-    or v_claims->>'aud' <> 'desapay-9918f'
-    or v_claims->>'adminRole' <> 'super_admin'
-    or v_claims #>> '{firebase,sign_in_second_factor}' <> 'totp'
+  if (v_claims->>'iss') is distinct from 'https://securetoken.google.com/desapay-9918f'
+    or (v_claims->>'aud') is distinct from 'desapay-9918f'
+    or (v_claims->>'adminRole') is distinct from 'super_admin'
+    or (v_claims #>> '{firebase,sign_in_second_factor}') is distinct from 'totp'
     or coalesce(v_claims->>'sub','') = ''
   then raise exception 'forbidden: Firebase Super Admin with TOTP required' using errcode = '42501'; end if;
   return v_claims->>'sub';

@@ -39,20 +39,50 @@ end $$;
 -- Marketing is denied.
 select set_config('request.jwt.claims',
 '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"marketing-1","adminRole":"marketing"}', false);
-do $$ begin
+do $ declare v_state text; begin
   begin perform public.publish_page_layout('home',2,'marketing denied');
-    raise exception 'marketing unexpectedly published';
-  exception when insufficient_privilege then null; end;
-end $$;
+    raise exception 'marketing publish unexpectedly succeeded';
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate;
+    if v_state <> '42501' then
+      raise exception 'marketing publish must fail with SQLSTATE 42501, got %', v_state;
+    end if;
+  end;
+end $;
+do $ declare v_state text; begin
+  begin perform public.rollback_page_layout('home',1);
+    raise exception 'marketing rollback unexpectedly succeeded';
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate;
+    if v_state <> '42501' then
+      raise exception 'marketing rollback must fail with SQLSTATE 42501, got %', v_state;
+    end if;
+  end;
+end $;
 
 -- Ordinary user is denied.
 select set_config('request.jwt.claims',
 '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"user-1","adminRole":"user"}', false);
-do $$ begin
+do $ declare v_state text; begin
   begin perform public.publish_page_layout('home',2,'user denied');
-    raise exception 'ordinary user unexpectedly published';
-  exception when insufficient_privilege then null; end;
-end $$;
+    raise exception 'ordinary user publish unexpectedly succeeded';
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate;
+    if v_state <> '42501' then
+      raise exception 'ordinary user publish must fail with SQLSTATE 42501, got %', v_state;
+    end if;
+  end;
+end $;
+do $ declare v_state text; begin
+  begin perform public.rollback_page_layout('home',1);
+    raise exception 'ordinary user rollback unexpectedly succeeded';
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate;
+    if v_state <> '42501' then
+      raise exception 'ordinary user rollback must fail with SQLSTATE 42501, got %', v_state;
+    end if;
+  end;
+end $;
 
 -- Super Admin without TOTP is denied.
 select set_config('request.jwt.claims',
