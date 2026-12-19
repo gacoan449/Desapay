@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../screens/belanjaku/belanjaku_home_screen.dart';
+import 'layout_publish_panel.dart';
 
 /// F7-1/2 builder for the Belanjaku storefront only.
 /// Drafts are isolated in Supabase and are not published to the live storefront.
@@ -26,7 +27,8 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
   Set<String> _enabled = Set.of(_defaultSections);
   bool _loading = true;
   bool _saving = false;
-  int _version = 1;
+  bool _dirty = false;
+  int _version = 0;
   String? _loadError;
 
   SupabaseClient get _db => Supabase.instance.client;
@@ -125,6 +127,7 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }, onConflict: 'page_key');
       _version++;
+      _dirty = false;
       _notice('Draft Belanjaku v$_version tersimpan di Supabase. Belum dipublikasikan.');
     } catch (error) {
       _notice('Gagal menyimpan draft: $error');
@@ -186,6 +189,19 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
             children: [
               Row(children: [
                 const Expanded(child: Text('Builder Belanjaku', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800))),
+                TextButton.icon(
+                  onPressed: _saving ? null : () => setState(() {
+                    _title.text = 'Belanja mudah langsung di aplikasi';
+                    _subtitle.text = 'Sayur segar, frozen food, sembako, dan kebutuhan rumah tangga lainnya.';
+                    _primary.text = '#0756D8';
+                    _accent.text = '#0798EA';
+                    _sections = List.of(_defaultSections);
+                    _enabled = Set.of(_defaultSections);
+                    _dirty = true;
+                  }),
+                  icon: const Icon(Icons.restart_alt),
+                  label: const Text('Reset default'),
+                ),
                 FilledButton.icon(
                   onPressed: _saving ? null : _saveDraft,
                   icon: const Icon(Icons.save_outlined),
@@ -199,16 +215,17 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(_loadError!, style: const TextStyle(color: Colors.red)),
               ),
+              LayoutPublishPanel(pageKey: _pageKey, draftVersion: _version, hasUnsavedChanges: _dirty),
               const Divider(height: 24),
-              TextField(controller: _title, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Judul banner')),
+              TextField(controller: _title, onChanged: (_) => setState(() => _dirty = true), decoration: const InputDecoration(labelText: 'Judul banner')),
               const SizedBox(height: 10),
-              TextField(controller: _subtitle, onChanged: (_) => setState(() {}), maxLines: 2, decoration: const InputDecoration(labelText: 'Deskripsi banner')),
+              TextField(controller: _subtitle, onChanged: (_) => setState(() => _dirty = true), maxLines: 2, decoration: const InputDecoration(labelText: 'Deskripsi banner')),
               const SizedBox(height: 10),
               Row(children: [
-                Expanded(child: TextField(controller: _primary, onChanged: (_) => setState(() {}),
+                Expanded(child: TextField(controller: _primary, onChanged: (_) => setState(() => _dirty = true),
                     decoration: const InputDecoration(labelText: 'Warna utama HEX'))),
                 const SizedBox(width: 10),
-                Expanded(child: TextField(controller: _accent, onChanged: (_) => setState(() {}),
+                Expanded(child: TextField(controller: _accent, onChanged: (_) => setState(() => _dirty = true),
                     decoration: const InputDecoration(labelText: 'Warna aksen HEX'))),
               ]),
               const SizedBox(height: 14),
@@ -230,8 +247,10 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
                       value: _enabled.contains(key),
                       onChanged: (value) => setState(() {
                         if (value) {
+                          _dirty = true;
                           _enabled.add(key);
                         } else {
+                          _dirty = true;
                           _enabled.remove(key);
                         }
                       }),

@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../features/home/models/home_block.dart';
 import '../screens/home/home_screen.dart';
+import 'layout_publish_panel.dart';
 
 /// F7-1/2 editor draft beranda. Tidak melakukan publish ke pengguna.
 class AdminHomeLayoutPage extends StatefulWidget {
@@ -18,6 +19,8 @@ class _AdminHomeLayoutPageState extends State<AdminHomeLayoutPage> {
   HomeLayout _layout = HomeLayout.defaultLayout();
   bool _loading = true;
   bool _saving = false;
+  int _draftVersion = 0;
+  bool _dirty = false;
   String _audience = 'all';
   String _memberLevel = 'Gold';
   String? _loadError;
@@ -37,6 +40,8 @@ class _AdminHomeLayoutPageState extends State<AdminHomeLayoutPage> {
           .select('config,version')
           .eq('page_key', _pageKey)
           .maybeSingle();
+      final storedVersion = row?['version'];
+      if (storedVersion is num && storedVersion > 0) _draftVersion = storedVersion.toInt();
       if (row != null && row['config'] is Map) {
         final raw = Map<String, dynamic>.from(row['config'] as Map);
         final parsed = HomeLayout.fromMap(raw);
@@ -61,11 +66,13 @@ class _AdminHomeLayoutPageState extends State<AdminHomeLayoutPage> {
       await _db.from('page_layout_drafts').upsert({
         'page_key': _pageKey,
         'config': _layout.toMap(),
-        'version': _layout.version,
+        'version': _draftVersion + 1,
         'updated_by': user.uid,
         'updated_at': now.toIso8601String(),
       }, onConflict: 'page_key');
-      _notice('Draft Beranda berhasil disimpan di Supabase. Belum dipublikasikan.');
+      _draftVersion++;
+      _dirty = false;
+      _notice('Draft Beranda v$_draftVersion berhasil disimpan. Belum dipublikasikan.');
     } catch (error) {
       _notice('Gagal menyimpan draft: ' + error.toString());
     } finally {
@@ -91,10 +98,10 @@ class _AdminHomeLayoutPageState extends State<AdminHomeLayoutPage> {
     final blocks = _layout.blocks
         .map((block) => block.id == original.id ? replacement : block)
         .toList(growable: false);
-    setState(() => _layout = HomeLayout(
+    setState(() { _dirty = true; _layout = HomeLayout(
       version: _layout.version + 1,
       blocks: blocks,
-    ));
+    ); });
   }
 
   void _reorder(int oldIndex, int newIndex) {
@@ -102,7 +109,7 @@ class _AdminHomeLayoutPageState extends State<AdminHomeLayoutPage> {
     if (newIndex > oldIndex) newIndex--;
     final moved = blocks.removeAt(oldIndex);
     blocks.insert(newIndex, moved);
-    setState(() => _layout = HomeLayout(
+    setState(() { _dirty = true; _layout = HomeLayout(
       version: _layout.version + 1,
       blocks: [
         for (var index = 0; index < blocks.length; index++)
@@ -117,7 +124,7 @@ class _AdminHomeLayoutPageState extends State<AdminHomeLayoutPage> {
             endAt: blocks[index].endAt,
           ),
       ],
-    ));
+    ); });
   }
 
   Future<void> _edit(HomeBlock block) async {
@@ -307,7 +314,7 @@ class _AdminHomeLayoutPageState extends State<AdminHomeLayoutPage> {
           Row(children: [
             const Expanded(child: Text('Builder Beranda', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800))),
             TextButton.icon(
-              onPressed: () => setState(() => _layout = HomeLayout.defaultLayout()),
+              onPressed: () => setState(() { _layout = HomeLayout.defaultLayout(); _dirty = true; }),
               icon: const Icon(Icons.restart_alt),
               label: const Text('Reset'),
             ),
@@ -326,6 +333,7 @@ class _AdminHomeLayoutPageState extends State<AdminHomeLayoutPage> {
             padding: const EdgeInsets.only(top: 8),
             child: Text(_loadError!, style: const TextStyle(color: Colors.red)),
           ),
+          LayoutPublishPanel(pageKey: _pageKey, draftVersion: _draftVersion, hasUnsavedChanges: _dirty),
           const Divider(height: 24),
           ReorderableListView.builder(
             shrinkWrap: true,
