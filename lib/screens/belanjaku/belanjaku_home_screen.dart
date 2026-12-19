@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/belanjaku/product_model.dart';
+import '../../features/home/repositories/belanjaku_layout_repository.dart';
 import '../../services/belanjaku/cart_service.dart';
 import '../../services/belanjaku/product_service.dart';
 import '../../widgets/belanjaku/category_tile.dart';
@@ -23,6 +24,26 @@ class BelanjakuHomeScreen extends StatefulWidget {
 class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
   final search = TextEditingController();
   final products = BelanjakuProductService();
+  final _layoutRepository = BelanjakuLayoutRepository();
+  late Stream<Map<String, dynamic>> _layoutStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _layoutStream = widget.previewLayout == null
+        ? _layoutRepository.watchLayout().asBroadcastStream()
+        : Stream.value(widget.previewLayout!).asBroadcastStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant BelanjakuHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.previewLayout, widget.previewLayout)) {
+      _layoutStream = widget.previewLayout == null
+          ? _layoutRepository.watchLayout().asBroadcastStream()
+          : Stream.value(widget.previewLayout!).asBroadcastStream();
+    }
+  }
   String query = '';
 
   static const _defaultSections = [
@@ -66,16 +87,10 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
         backgroundColor: const Color(0xFFF5F8FC),
         appBar: AppBar(
           title: const Text('Belanjaku'),
-          flexibleSpace: StreamBuilder<
-              DocumentSnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance
-                .collection('settings')
-                .doc('belanjaku')
-                .snapshots(),
+          flexibleSpace: StreamBuilder<Map<String, dynamic>>(
+            stream: _layoutStream,
             builder: (context, snapshot) {
-              final layout = widget.previewLayout ?? Map<String, dynamic>.from(
-                snapshot.data?.data()?['homeLayout'] as Map? ?? const {},
-              );
+              final layout = snapshot.data ?? BelanjakuLayoutRepository.defaults();
               return Container(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -125,15 +140,10 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
             ),
           ],
         ),
-        body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('settings')
-              .doc('belanjaku')
-              .snapshots(),
+        body: StreamBuilder<Map<String, dynamic>>(
+          stream: _layoutStream,
           builder: (context, settingsSnapshot) {
-            final layout = widget.previewLayout ?? Map<String, dynamic>.from(
-              settingsSnapshot.data?.data()?['homeLayout'] as Map? ?? const {},
-            );
+            final layout = settingsSnapshot.data ?? BelanjakuLayoutRepository.defaults();
             final storedSections =
                 (layout['sections'] as List?)?.whereType<String>().toList();
             final sections = [

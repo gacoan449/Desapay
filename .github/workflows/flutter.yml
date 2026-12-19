@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "feature/f7-publish"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
@@ -199,3 +199,27 @@ jobs:
       - name: Deploy Admin Portal to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+  postgres-layout-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: desapay_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d desapay_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Test layout publication authorization, validation, and rollback
+        env:
+          PGPASSWORD: postgres
+        run: psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f functions/scripts/test-f7-layout-publish.sql

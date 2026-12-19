@@ -136,3 +136,33 @@ Contoh dokumen `banners/promo-desember`:
 ```
 
 Rules kanonis untuk ketiga path ini berada pada root `firestore.rules` di branch `feature/f2-home-engine` selama PR F2 belum digabung. Salin seluruh isi file rules dari branch tersebut ke Firebase Console hanya setelah pemeriksaan dan persetujuan rilis; jangan mengganti rules produksi dengan snippet parsial.
+
+
+## 6. Menu Layanan (F7-3)
+
+### Koleksi
+- Firestore: `home_menus/{menuId}`.
+- Field opsional: `id` (jika disimpan, nilainya harus sama dengan document ID).
+- Field wajib: `title` (string, 1–40), `iconKey` (string), `badgeColor` dan `iconColor` (HEX `#RRGGBB`), `target` (string), `enabled` (boolean), `order` (integer 0–10000).
+- Field opsional: `imageUrl` (HTTPS, maksimal 2048 karakter), `startAt` dan `endAt` (Timestamp atau null).
+- Target yang dapat dibuat melalui builder: `ppob:{kategori}` atau salah satu screen resmi `screen:pulsa`, `screen:belanjaku`, `screen:semua_layanan`, `screen:topup_saldo`, `screen:notifikasi`. URL eksternal tidak dibuat dari builder karena harus mengikuti host allowlist aplikasi.
+- Jika koleksi kosong, builder menampilkan 25 menu fallback lama. Saat pertama kali menyimpan, seluruh fallback ditulis agar menu lain tidak hilang.
+
+### Ikon
+- Ikon galeri memakai `iconKey` yang sudah tersedia di `HomeMenuIconRegistry`.
+- Ikon gambar disimpan di Supabase Storage bucket publik `home-menu-icons/{menuId}/{fileName}`.
+- Format PNG/JPG/WebP, maksimum 1 MB. URL publik HTTPS disimpan pada `imageUrl`.
+- Upload memakai Firebase ID token melalui `HybridBackendService` dan policy Storage memvalidasi issuer/audience Firebase serta role.
+- File ikon yang sudah diunggah tidak dihapus otomatis ketika diganti; path lama tetap aman dan tidak mengganggu ikon aktif.
+- Firebase Storage tidak digunakan untuk fitur ini agar tetap kompatibel dengan Firebase Spark.
+
+### Hak akses
+- Pengguna login: read katalog saja.
+- Marketing (custom claim `adminRole=marketing`): create/update menu di Firestore dan upload ikon ke Supabase Storage.
+- Super Admin: create/update dan upload ikon hanya dengan klaim TOTP.
+- Delete menu dan delete file ikon tidak tersedia; gunakan `enabled=false` untuk menyembunyikan menu.
+
+### Rules dan pengujian
+- Sumber kanonis: root `firestore.rules` untuk katalog menu dan `supabase/migrations/202612190001_f7_menu_icons_storage.sql` untuk bucket/policy ikon.
+- Emulator test Firestore mencakup marketing create/update, larangan delete, penolakan user biasa dan Super Admin tanpa TOTP, target tidak aman, serta URL ikon non-HTTPS.
+- Migrasi bucket/policy Supabase harus diterapkan dan diverifikasi sebelum upload ikon dipakai. Tidak ada perubahan atau deploy Firebase Storage rules.

@@ -13,6 +13,62 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_second_factor == "totp";
     }
 
+
+    function isMenuManager() {
+      return (signedIn() && request.auth.token.adminRole == "marketing") || isAdmin();
+    }
+    function validHomeMenu(data) {
+      return data.keys().hasOnly(["id","title","iconKey","badgeColor","iconColor","target","enabled","order","imageUrl","startAt","endAt","updatedBy","updatedAt"])
+      && data.keys().hasAll(["title","iconKey","badgeColor","iconColor","target","enabled","order","updatedBy","updatedAt"])
+      && (!("id" in data) || (data.id is string && data.id.size() >= 2 && data.id.size() <= 48))
+      && data.title is string && data.title.size() > 0 && data.title.size() <= 40
+      && data.iconKey is string && data.iconKey.size() > 0 && data.iconKey.size() <= 40
+      && data.badgeColor is string && data.badgeColor.matches('^#[0-9A-Fa-f]{6}$')
+      && data.iconColor is string && data.iconColor.matches('^#[0-9A-Fa-f]{6}$')
+      && data.target is string && data.target.size() <= 120
+      && (data.target.matches('^ppob:.{1,100}$') || data.target.matches('^screen:(pulsa|belanjaku|semua_layanan|topup_saldo|notifikasi)$'))
+      && data.enabled is bool && data.order is int && data.order >= 0 && data.order <= 10000
+      && data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedAt is timestamp
+      && (!("imageUrl" in data) || (data.imageUrl is string
+        && data.imageUrl.matches('^https://sukqrxsolvukqunrurfw[.]supabase[.]co/storage/v1/object/public/home-menu-icons/[A-Za-z0-9_-]{1,128}/[a-z0-9][a-z0-9_-]{1,47}/[A-Za-z0-9._-]+$')
+        && data.imageUrl.size() <= 2048))
+      && (!("startAt" in data) || data.startAt == null || data.startAt is timestamp)
+      && (!("endAt" in data) || data.endAt == null || data.endAt is timestamp);
+    }
+    function validBanner(data) {
+      return data.keys().hasOnly(["id","title","subtitle","badge","target","imageUrl","enabled","order","startAt","endAt","updatedBy","updatedAt"])
+      && data.keys().hasAll(["id","title","imageUrl","enabled","order","updatedBy","updatedAt"])
+      && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+      && data.title is string && data.title.size() > 0 && data.title.size() <= 80
+      && (!("subtitle" in data) || (data.subtitle is string && data.subtitle.size() <= 160))
+      && (!("badge" in data) || (data.badge is string && data.badge.size() <= 30))
+      && (!("target" in data) || (data.target is string && data.target.size() <= 120
+        && (data.target.matches('^ppob:.{1,100}$') || data.target.matches('^screen:(pulsa|belanjaku|semua_layanan|topup_saldo|notifikasi)$'))))
+      && data.imageUrl is string
+      && data.imageUrl.matches('^https://sukqrxsolvukqunrurfw[.]supabase[.]co/storage/v1/object/public/home-banners/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{2,128}/[A-Za-z0-9._-]+$')
+      && data.enabled is bool && data.order is int && data.order >= 0 && data.order <= 10000
+      && data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedAt is timestamp
+      && (!("startAt" in data) || data.startAt == null || data.startAt is timestamp)
+      && (!("endAt" in data) || data.endAt == null || data.endAt is timestamp)
+      && (!("startAt" in data) || data.startAt == null || !("endAt" in data) || data.endAt == null || data.startAt < data.endAt);
+    }
+    function validThemeConfig(data) {
+      return data.keys().hasOnly(["enabled","live","updatedBy","updatedAt"])
+        && data.enabled is bool && data.live is map
+        && data.live.keys().hasOnly(["enabled","tokens"])
+        && data.live.enabled is bool && data.live.tokens is map
+        && data.live.tokens.keys().hasOnly(["primary","secondary","background","surface","textMain","success","warning","danger","radiusCard"])
+        && (!("primary" in data.live.tokens) || (data.live.tokens.primary is string && data.live.tokens.primary.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("secondary" in data.live.tokens) || (data.live.tokens.secondary is string && data.live.tokens.secondary.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("background" in data.live.tokens) || (data.live.tokens.background is string && data.live.tokens.background.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("surface" in data.live.tokens) || (data.live.tokens.surface is string && data.live.tokens.surface.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("textMain" in data.live.tokens) || (data.live.tokens.textMain is string && data.live.tokens.textMain.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("success" in data.live.tokens) || (data.live.tokens.success is string && data.live.tokens.success.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("warning" in data.live.tokens) || (data.live.tokens.warning is string && data.live.tokens.warning.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("danger" in data.live.tokens) || (data.live.tokens.danger is string && data.live.tokens.danger.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("radiusCard" in data.live.tokens) || (data.live.tokens.radiusCard is number && data.live.tokens.radiusCard >= 0 && data.live.tokens.radiusCard <= 48));
+    }
+
     match /users/{uid} {
       allow read: if isOwner(uid) || isAdmin();
       allow create: if isOwner(uid)
@@ -172,7 +228,25 @@ service cloud.firestore {
     // Tema live: semua pengguna login boleh membaca; hanya admin dapat mengelola.
     match /app_config/theme {
       allow read: if signedIn();
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && validThemeConfig(request.resource.data)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Snapshot tema bersifat append-only: admin dapat membaca dan membuat, tidak mengubah/menghapus.
+    match /app_config_history/{historyId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['theme','updatedBy','updatedAt','note'])
+        && request.resource.data.theme is map
+        && validThemeConfig(request.resource.data.theme)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 120;
+      allow update, delete: if false;
     }
 
     // Konfigurasi beranda modular: user login hanya membaca; admin mengelola.
@@ -182,11 +256,30 @@ service cloud.firestore {
     }
     match /home_menus/{menuId} {
       allow read: if signedIn();
-      allow create, update, delete: if isAdmin();
+      allow create: if isMenuManager()
+        && validHomeMenu(request.resource.data)
+        && (!("id" in request.resource.data) || request.resource.data.id == menuId)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isMenuManager()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "id","title","iconKey","badgeColor","iconColor","target","enabled","order",
+          "imageUrl","startAt","endAt","updatedBy","updatedAt"
+        ])
+        && validHomeMenu(request.resource.data)
+        && (!("id" in request.resource.data) || request.resource.data.id == menuId)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
     match /banners/{bannerId} {
       allow read: if signedIn();
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isMenuManager()
+        && validBanner(request.resource.data)
+        && request.resource.data.id == bannerId
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
 
     match /{document=**} { allow read, write: if false; }

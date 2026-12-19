@@ -17,6 +17,9 @@ import 'admin_voucher_page.dart';
 import 'admin_cs_page.dart';
 import 'admin_home_layout_page.dart';
 import 'admin_belanjaku_layout_page.dart';
+import 'admin_menu_services_page.dart';
+import 'admin_theme_editor_page.dart';
+import 'admin_banner_editor_page.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -659,6 +662,7 @@ class _AdminShellState extends State<AdminShell> {
         _AdminNavItem('Menu Beranda', Icons.dashboard_outlined, 'Konten', {AdminRole.superAdmin}, 'menus'),
         _AdminNavItem('Builder Beranda', Icons.view_quilt_outlined, 'Konten', {AdminRole.superAdmin}, 'home_layout'),
         _AdminNavItem('Builder Belanjaku', Icons.storefront_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku_layout'),
+        _AdminNavItem('Tema Global', Icons.palette_outlined, 'Konten', {AdminRole.superAdmin}, 'theme_editor'),
         _AdminNavItem('Keluhan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.superAdmin}, 'complaints'),
         _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku'),
         _AdminNavItem('Audit Log', Icons.fact_check_outlined, 'Sistem', {AdminRole.superAdmin}, 'audit'),
@@ -669,7 +673,10 @@ class _AdminShellState extends State<AdminShell> {
     } else if (role == AdminRole.cs) {
       items.add(const _AdminNavItem('Layanan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.cs}, 'cs'));
     } else if (role == AdminRole.marketing) {
-      items.add(const _AdminNavItem('Marketing', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'marketing'));
+      items.addAll(const [
+        _AdminNavItem('Menu Layanan', Icons.apps_rounded, 'Konten', {AdminRole.marketing}, 'menus'),
+        _AdminNavItem('Marketing', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'marketing'),
+      ]);
     } else if (role == AdminRole.ops) {
       items.add(const _AdminNavItem('Manajemen Kurir', Icons.delivery_dining, 'Operasional', {AdminRole.ops}, 'couriers'));
       items.add(const _AdminNavItem('Operasional Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.ops}, 'ops'));
@@ -857,10 +864,11 @@ class _AdminShellState extends State<AdminShell> {
       'bank' => const AdminDashboardScreen(initialMenu: 6, embedded: true),
       'announcements' => const AdminDashboardScreen(initialMenu: 7, embedded: true),
       'promos' => const AdminVoucherPage(),
-      'banners' => AdminCursorTable(title: 'Banner', query: _adminDbBanners, initialSortField: 'order', columns: const {'__name__': 'ID', 'enabled': 'Aktif', 'order': 'Urutan', 'title': 'Judul', 'imageUrl': 'URL Gambar', 'target': 'Tujuan', 'badge': 'Badge'}),
-      'menus' => AdminCursorTable(title: 'Menu Layanan', query: _adminDbMenus, initialSortField: 'order', columns: const {'__name__': 'ID', 'title': 'Judul', 'iconKey': 'Ikon', 'enabled': 'Aktif', 'order': 'Urutan', 'target': 'Tujuan'}),
+      'banners' => const AdminBannerEditorPage(),
+      'menus' => const AdminMenuServicesPage(),
       'home_layout' => const AdminHomeLayoutPage(),
       'belanjaku_layout' => const AdminBelanjakuLayoutPage(),
+      'theme_editor' => const AdminThemeEditorPage(),
       'withdrawals' => const AdminDashboardScreen(initialMenu: 8, embedded: true),
       'complaints' => const AdminComplaintsPage(),
       _ => AdminModulePendingPage(title: item.label, role: widget.role),
@@ -1038,7 +1046,6 @@ class _MetricCard extends StatelessWidget {
 
 final _adminDbPromos = FirebaseFirestore.instance.collection('promos');
 final _adminDbBanners = FirebaseFirestore.instance.collection('banners');
-final _adminDbMenus = FirebaseFirestore.instance.collection('home_menus');
 
 class AdminCustomerUsersPage extends StatelessWidget {
   const AdminCustomerUsersPage({super.key});

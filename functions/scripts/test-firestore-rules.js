@@ -9,7 +9,7 @@ const {
   assertSucceeds,
   assertFails,
 } = require("@firebase/rules-unit-testing");
-const {doc, setDoc, updateDoc, deleteDoc, getDoc} = require("firebase/firestore");
+const {doc, setDoc, updateDoc, deleteDoc, getDoc, serverTimestamp} = require("firebase/firestore");
 const {ref, uploadBytes} = require("firebase/storage");
 
 const projectId = "demo-desapay-rules";
@@ -25,6 +25,67 @@ test.before(async () => {
     firestore: {rules},
     storage: {rules: fs.readFileSync(path.join(__dirname, "../../storage.rules"), "utf8")},
   });
+});
+
+
+test("Marketing can write valid scheduled banners but cannot use foreign image hosts", async () => {
+  const marketing = env.authenticatedContext("banner-marketing", {adminRole: "marketing"});
+  const db = marketing.firestore();
+  const valid = {
+    id: "banner-valid",
+    title: "Promo akhir pekan",
+    subtitle: "Diskon pilihan",
+    badge: "HEMAT",
+    target: "screen:belanjaku",
+    imageUrl: "https://sukqrxsolvukqunrurfw.supabase.co/storage/v1/object/public/home-banners/banner-marketing/banner-valid/123.webp",
+    enabled: true,
+    order: 1,
+    updatedBy: "banner-marketing",
+    updatedAt: serverTimestamp(),
+    startAt: new Date("2026-12-20T00:00:00Z"),
+    endAt: new Date("2026-12-27T23:59:59Z"),
+  };
+  await assertSucceeds(setDoc(doc(db, "banners/banner-valid"), valid));
+  await assertFails(setDoc(doc(db, "banners/banner-foreign"), {
+    ...valid,
+    id: "banner-foreign",
+    imageUrl: "https://example.com/banner.webp",
+  }));
+  await assertFails(setDoc(doc(db, "banners/banner-bad-window"), {
+    ...valid,
+    id: "banner-bad-window",
+    startAt: new Date("2026-12-28T00:00:00Z"),
+    endAt: new Date("2026-12-27T00:00:00Z"),
+  }));
+});
+
+test("theme config requires Super Admin TOTP and valid HEX tokens", async () => {
+  const superAdmin = env.authenticatedContext("theme-super-admin", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "totp"},
+  });
+  const marketing = env.authenticatedContext("theme-marketing", {adminRole: "marketing"});
+  const valid = {
+    enabled: true,
+    live: {enabled: true, tokens: {
+      primary: "#0756D8",
+      background: "#FFFFFF",
+      surface: "#F8FAFC",
+      textMain: "#111827",
+      success: "#16A34A",
+      warning: "#D97706",
+      danger: "#DC2626",
+      radiusCard: 20,
+    }},
+    updatedBy: "theme-super-admin",
+    updatedAt: serverTimestamp(),
+  };
+  await assertSucceeds(setDoc(doc(superAdmin.firestore(), "app_config/theme"), valid));
+  await assertFails(setDoc(doc(marketing.firestore(), "app_config/theme"), valid));
+  await assertFails(setDoc(doc(superAdmin.firestore(), "app_config/theme"), {
+    ...valid,
+    live: {enabled: true, tokens: {...valid.live.tokens, primary: "red"}},
+  }));
 });
 
 test.after(async () => {
@@ -262,4 +323,110 @@ test("complaint may only link a transaction owned by the same user", async () =>
     kategori: "transaksi_gagal", status: "Pending", waktuMasuk: new Date(),
     transactionId: "other-tx",
   }));
+});
+
+
+test("Marketing can create and update valid home menus but cannot delete them", async () => {
+  const marketing = env.authenticatedContext("menu-marketing", {adminRole: "marketing"});
+  const menu = doc(marketing.firestore(), "home_menus/custom-menu");
+  await assertSucceeds(setDoc(menu, {
+    title: "Layanan Baru",
+    iconKey: "grid",
+    badgeColor: "#F1F5F9",
+    iconColor: "#0A55D6",
+    target: "ppob:Data",
+    enabled: true,
+    order: 25,
+    updatedBy: "menu-marketing",
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(menu, {title: "Layanan Internet", updatedBy: "menu-marketing", updatedAt: serverTimestamp()}));
+  await assertFails(deleteDoc(menu));
+});
+
+test("ordinary users and Super Admin without TOTP cannot manage home menus", async () => {
+  const user = env.authenticatedContext("menu-ordinary-user", {role: "user"});
+  const noMfa = env.authenticatedContext("menu-admin-no-mfa", {
+    adminRole: "super_admin",
+  });
+  const payload = {
+    title: "Tidak Boleh",
+    iconKey: "grid",
+    badgeColor: "#F1F5F9",
+    iconColor: "#0A55D6",
+    target: "ppob:Data",
+    enabled: true,
+    order: 1,
+    updatedBy: "menu-ordinary-user",
+    updatedAt: serverTimestamp(),
+  };
+  await assertFails(setDoc(doc(user.firestore(), "home_menus/user-write"), payload));
+  await assertFails(setDoc(doc(noMfa.firestore(), "home_menus/no-mfa-write"), payload));
+});
+
+test("home menu document ID cannot differ from its stored ID", async () => {
+  const marketing = env.authenticatedContext("menu-marketing-id-check", {
+    adminRole: "marketing",
+  });
+  await assertFails(setDoc(
+    doc(marketing.firestore(), "home_menus/canonical-id"),
+    {
+      id: "different-id",
+      title: "Menu",
+      iconKey: "grid",
+      badgeColor: "#F1F5F9",
+      iconColor: "#0A55D6",
+      target: "screen:belanjaku",
+      enabled: true,
+      order: 1,
+      updatedBy: "menu-marketing-id-check",
+      updatedAt: serverTimestamp(),
+    },
+  ));
+});
+
+test("home menu rules reject unsafe targets and non-HTTPS icon URLs", async () => {
+  const marketing = env.authenticatedContext("menu-marketing-validation", {
+    adminRole: "marketing",
+  });
+  const db = marketing.firestore();
+  const base = {
+    title: "Layanan",
+    iconKey: "grid",
+    badgeColor: "#F1F5F9",
+    iconColor: "#0A55D6",
+    target: "screen:unknown",
+    enabled: true,
+    order: 1,
+    updatedBy: "menu-marketing-validation",
+    updatedAt: serverTimestamp(),
+  };
+  await assertFails(setDoc(doc(db, "home_menus/unsafe-target"), base));
+  await assertFails(setDoc(doc(db, "home_menus/unsafe-icon"), {
+    ...base,
+    target: "ppob:Data",
+    imageUrl: "http://example.com/icon.png",
+  }));
+});
+
+
+test("Super Admin with TOTP can create valid home menus", async () => {
+  const superAdmin = env.authenticatedContext("menu-super-admin-totp", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "totp"},
+  });
+  await assertSucceeds(setDoc(
+    doc(superAdmin.firestore(), "home_menus/super-admin-menu"),
+    {
+      title: "Menu Admin",
+      iconKey: "grid",
+      badgeColor: "#F1F5F9",
+      iconColor: "#0A55D6",
+      target: "screen:belanjaku",
+      enabled: true,
+      order: 26,
+      updatedBy: "menu-super-admin-totp",
+      updatedAt: serverTimestamp(),
+    },
+  ));
 });

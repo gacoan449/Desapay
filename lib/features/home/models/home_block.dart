@@ -174,6 +174,12 @@ class HomeLayout {
         'live': {'blocks': blocks.map((block) => block.toMap()).toList()},
       };
 
+  static const Set<String> supportedBlockTypes = {
+    'saldo_card', 'banner_carousel', 'quick_actions', 'menu_grid',
+    'announcement', 'promo_cards', 'service_highlights', 'member_badge',
+    'cs_button', 'promo_strip', 'flash_promo', 'voucher_strip', 'footer_cs',
+  };
+
   factory HomeLayout.fromMap(Map<String, dynamic> data) {
     final rawLive = data['live'];
     final Map<String, dynamic>? liveMap =
@@ -189,12 +195,12 @@ class HomeLayout {
         final blockMap = HomeBlock._stringKeyedMap(rawBlock);
         if (blockMap == null) continue;
         try {
-          blocks.add(
-            HomeBlock.fromMap(
-              blockMap,
-              documentId: 'home-block-$index',
-            ),
+          final parsed = HomeBlock.fromMap(
+            blockMap,
+            documentId: 'home-block-$index',
           );
+          if (!supportedBlockTypes.contains(parsed.type)) continue;
+          blocks.add(parsed);
         } on FormatException {
           // Abaikan entri konfigurasi rusak; blok lain tetap dapat tampil.
         }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../screens/belanjaku/belanjaku_home_screen.dart';
+import 'layout_publish_panel.dart';
 
 /// F7-1/2 builder for the Belanjaku storefront only.
 /// Drafts are isolated in Supabase and are not published to the live storefront.
@@ -26,7 +27,8 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
   Set<String> _enabled = Set.of(_defaultSections);
   bool _loading = true;
   bool _saving = false;
-  int _version = 1;
+  bool _dirty = false;
+  int _version = 0;
   String? _loadError;
 
   SupabaseClient get _db => Supabase.instance.client;
@@ -89,6 +91,71 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
     }
   }
 
+  void _applyConfig(Map<String, dynamic> config) {
+    _title.text = config['bannerTitle'] is String ? config['bannerTitle'] as String : 'Belanja mudah langsung di aplikasi';
+    _subtitle.text = config['bannerSubtitle'] is String ? config['bannerSubtitle'] as String : 'Sayur segar, frozen food, sembako, dan kebutuhan rumah tangga lainnya.';
+    _primary.text = config['primaryColor'] is String ? config['primaryColor'] as String : '#0756D8';
+    _accent.text = config['accentColor'] is String ? config['accentColor'] as String : '#0798EA';
+    final stored = (config['sections'] as List?)?.whereType<String>().toList() ?? _defaultSections;
+    _sections = [
+      ...stored.where(_defaultSections.contains).toSet(),
+      ..._defaultSections.where((item) => !stored.contains(item)),
+    ];
+    final enabled = (config['enabledSections'] as List?)?.whereType<String>();
+    _enabled = enabled == null
+        ? Set<String>.of(_defaultSections)
+        : enabled.toSet().intersection(_defaultSections.toSet());
+  }
+
+  Future<void> _reloadFromLive() async {
+    if (_saving) return;
+    if (_dirty) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Buang perubahan draft?'),
+          content: const Text('Memuat ulang layout live akan mengganti perubahan yang belum disimpan.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Muat ulang')),
+          ],
+        ),
+      );
+      if (discard != true) return;
+    }
+    setState(() { _saving = true; _loadError = null; });
+    try {
+      final row = await _db.from('page_layout_live')
+          .select('config,version').eq('page_key', _pageKey).maybeSingle();
+      final raw = row?['config'];
+      if (raw is! Map) {
+        _notice('Belum ada layout Belanjaku yang diterbitkan.');
+        return;
+      }
+      _applyConfig(Map<String, dynamic>.from(raw));
+      _dirty = false;
+      _notice('Layout live Belanjaku v${row?['version'] ?? '-'} dimuat ulang ke editor.');
+    } catch (error) {
+      _loadError = 'Gagal memuat layout live Belanjaku: $error';
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _resetToDefault() {
+    setState(() {
+      _applyConfig({
+        'bannerTitle': 'Belanja mudah langsung di aplikasi',
+        'bannerSubtitle': 'Sayur segar, frozen food, sembako, dan kebutuhan rumah tangga lainnya.',
+        'primaryColor': '#0756D8',
+        'accentColor': '#0798EA',
+        'sections': _defaultSections,
+        'enabledSections': _defaultSections,
+      });
+      _dirty = true;
+    });
+  }
+
   Color? _parseColor(String value) {
     final hex = value.trim().replaceFirst('#', '');
     if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(hex)) return null;
@@ -125,6 +192,7 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }, onConflict: 'page_key');
       _version++;
+      _dirty = false;
       _notice('Draft Belanjaku v$_version tersimpan di Supabase. Belum dipublikasikan.');
     } catch (error) {
       _notice('Gagal menyimpan draft: $error');
@@ -186,6 +254,16 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
             children: [
               Row(children: [
                 const Expanded(child: Text('Builder Belanjaku', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800))),
+                TextButton.icon(
+                  onPressed: _saving ? null : _resetToDefault,
+                  icon: const Icon(Icons.restart_alt),
+                  label: const Text('Reset ke default'),
+                ),
+                TextButton.icon(
+                  onPressed: _saving ? null : _reloadFromLive,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Muat ulang dari live'),
+                ),
                 FilledButton.icon(
                   onPressed: _saving ? null : _saveDraft,
                   icon: const Icon(Icons.save_outlined),
@@ -199,16 +277,17 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(_loadError!, style: const TextStyle(color: Colors.red)),
               ),
+              LayoutPublishPanel(pageKey: _pageKey, draftVersion: _version, hasUnsavedChanges: _dirty),
               const Divider(height: 24),
-              TextField(controller: _title, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Judul banner')),
+              TextField(controller: _title, onChanged: (_) => setState(() => _dirty = true), decoration: const InputDecoration(labelText: 'Judul banner')),
               const SizedBox(height: 10),
-              TextField(controller: _subtitle, onChanged: (_) => setState(() {}), maxLines: 2, decoration: const InputDecoration(labelText: 'Deskripsi banner')),
+              TextField(controller: _subtitle, onChanged: (_) => setState(() => _dirty = true), maxLines: 2, decoration: const InputDecoration(labelText: 'Deskripsi banner')),
               const SizedBox(height: 10),
               Row(children: [
-                Expanded(child: TextField(controller: _primary, onChanged: (_) => setState(() {}),
+                Expanded(child: TextField(controller: _primary, onChanged: (_) => setState(() => _dirty = true),
                     decoration: const InputDecoration(labelText: 'Warna utama HEX'))),
                 const SizedBox(width: 10),
-                Expanded(child: TextField(controller: _accent, onChanged: (_) => setState(() {}),
+                Expanded(child: TextField(controller: _accent, onChanged: (_) => setState(() => _dirty = true),
                     decoration: const InputDecoration(labelText: 'Warna aksen HEX'))),
               ]),
               const SizedBox(height: 14),
@@ -230,8 +309,10 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
                       value: _enabled.contains(key),
                       onChanged: (value) => setState(() {
                         if (value) {
+                          _dirty = true;
                           _enabled.add(key);
                         } else {
+                          _dirty = true;
                           _enabled.remove(key);
                         }
                       }),
