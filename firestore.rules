@@ -228,8 +228,25 @@ service cloud.firestore {
     // Tema live: semua pengguna login boleh membaca; hanya admin dapat mengelola.
     match /app_config/theme {
       allow read: if signedIn();
-      allow create, update: if isAdmin() && validThemeConfig(request.resource.data);
+      allow create, update: if isAdmin()
+        && validThemeConfig(request.resource.data)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // Snapshot tema bersifat append-only: admin dapat membaca dan membuat, tidak mengubah/menghapus.
+    match /app_config_history/{historyId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['theme','updatedBy','updatedAt','note'])
+        && request.resource.data.theme is map
+        && validThemeConfig(request.resource.data.theme)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 120;
+      allow update, delete: if false;
     }
 
     // Konfigurasi beranda modular: user login hanya membaca; admin mengelola.

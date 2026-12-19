@@ -84,6 +84,71 @@ class _AdminThemeEditorPageState extends State<AdminThemeEditorPage> {
     }
   }
 
+  Map<String, dynamic> _currentThemeData(double radius) => {
+    'enabled': true,
+    'live': {
+      'enabled': true,
+      'tokens': {
+        for (final key in _keys) key: _fields[key]!.text.trim().toUpperCase(),
+        'radiusCard': radius,
+      },
+    },
+  };
+
+  Future<void> _persistTheme(Map<String, dynamic> theme, {required String note}) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) throw StateError('Sesi admin tidak tersedia.');
+    final firestore = FirebaseFirestore.instance;
+    final themeRef = firestore.collection('app_config').doc('theme');
+    final historyRef = firestore.collection('app_config_history').doc();
+    final liveTheme = <String, dynamic>{
+      ...theme,
+      'updatedBy': uid,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    final batch = firestore.batch();
+    batch.set(historyRef, {
+      'theme': liveTheme,
+      'updatedBy': uid,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'note': note,
+    });
+    batch.set(themeRef, liveTheme);
+    await batch.commit();
+  }
+
+  Future<void> _resetToDefault() async {
+    final defaults = AppTokens.light;
+    final colors = <String, Color>{
+      'primary': defaults.primary, 'secondary': defaults.secondary,
+      'background': defaults.background, 'surface': defaults.surface,
+      'textMain': defaults.textMain, 'success': defaults.success,
+      'warning': defaults.warning, 'danger': defaults.danger,
+    };
+    setState(() {
+      for (final entry in colors.entries) {
+        _fields[entry.key]!.text = '#${entry.value.value.toRadixString(16).substring(2).toUpperCase()}';
+      }
+      _radius.text = defaults.radiusCard.toString();
+      _error = null;
+    });
+    await _save();
+  }
+
+  Future<void> _rollbackTheme(Map<String, dynamic> snapshot) async {
+    final theme = snapshot['theme'];
+    if (theme is! Map) return;
+    setState(() { _saving = true; _error = null; });
+    try {
+      await _persistTheme(Map<String, dynamic>.from(theme), note: 'Rollback tema');
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Rollback tema gagal: $error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _save() async {
     final radius = double.tryParse(_radius.text);
     if (_keys.any((key) => _color(key) == null) || radius == null || radius < 0 || radius > 48) {
@@ -96,18 +161,7 @@ class _AdminThemeEditorPageState extends State<AdminThemeEditorPage> {
     }
     setState(() { _saving = true; _error = null; });
     try {
-      await FirebaseFirestore.instance.collection('app_config').doc('theme').set({
-        'enabled': true,
-        'live': {
-          'enabled': true,
-          'tokens': {
-            for (final key in _keys) key: _fields[key]!.text.trim().toUpperCase(),
-            'radiusCard': radius,
-          },
-        },
-        'updatedBy': FirebaseAuth.instance.currentUser?.uid ?? '',
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      await _persistTheme(_currentThemeData(radius), note: 'Perubahan tema');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Token tema berhasil disimpan.')),
       );
@@ -157,8 +211,34 @@ class _AdminThemeEditorPageState extends State<AdminThemeEditorPage> {
         Text('Kontras WCAG AA: ${_contrast.toStringAsFixed(2)}:1 (minimal 4.5:1)',
           style: TextStyle(color: _contrast >= 4.5 ? Colors.green : Colors.red, fontWeight: FontWeight.w700)),
         if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_error!, style: const TextStyle(color: Colors.red))),
-        FilledButton.icon(onPressed: _saving || _contrast < 4.5 ? null : _save,
-          icon: const Icon(Icons.save), label: Text(_saving ? 'Menyimpan...' : 'Simpan tema')),
+        Wrap(spacing: 10, runSpacing: 8, children: [
+          FilledButton.icon(onPressed: _saving || _contrast < 4.5 ? null : _save,
+            icon: const Icon(Icons.save), label: Text(_saving ? 'Menyimpan...' : 'Simpan tema')),
+          OutlinedButton.icon(onPressed: _saving ? null : _resetToDefault,
+            icon: const Icon(Icons.restart_alt), label: const Text('Reset ke default')),
+        ]),
+        const SizedBox(height: 18),
+        const Text('Riwayat tema', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance.collection('app_config_history')
+              .orderBy('updatedAt', descending: true).limit(20).snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) return const Text('Riwayat tema belum dapat dimuat.');
+            if (!snapshot.hasData) return const LinearProgressIndicator();
+            if (snapshot.data!.docs.isEmpty) return const Text('Belum ada riwayat tema.');
+            return Column(children: [
+              for (final version in snapshot.data!.docs)
+                ListTile(
+                  title: Text(version.data()['note'] as String? ?? 'Snapshot tema'),
+                  subtitle: Text((version.data()['updatedAt'] as Timestamp?)?.toDate().toLocal().toString() ?? 'Waktu belum tersedia'),
+                  trailing: TextButton(
+                    onPressed: _saving ? null : () => _rollbackTheme(version.data()),
+                    child: const Text('Rollback'),
+                  ),
+                ),
+            ]);
+          },
+        ),
       ],
     );
   }
