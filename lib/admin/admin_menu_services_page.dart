@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
@@ -74,6 +75,8 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
           'imageUrl': menu.imageUrl,
         if (menu.startAt != null) 'startAt': Timestamp.fromDate(menu.startAt!),
         if (menu.endAt != null) 'endAt': Timestamp.fromDate(menu.endAt!),
+        'updatedBy': FirebaseAuth.instance.currentUser?.uid ?? '',
+        'updatedAt': FieldValue.serverTimestamp(),
       };
 
   Future<void> _persist(List<HomeMenu> items) async {
@@ -124,7 +127,7 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
       _ => throw StateError('Format ikon harus PNG, JPG, atau WebP.'),
     };
     final path =
-        'home-menu-icons/$menuId/${DateTime.now().microsecondsSinceEpoch}.$extension';
+        '${FirebaseAuth.instance.currentUser?.uid ?? ''}/$menuId/${DateTime.now().microsecondsSinceEpoch}.$extension';
     if (!HybridBackendService.isConfigured) {
       throw StateError('Supabase belum dikonfigurasi; ikon belum dapat diunggah.');
     }

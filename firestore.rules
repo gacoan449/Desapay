@@ -20,11 +20,11 @@ service cloud.firestore {
     function validHomeMenu(data) {
       return data.keys().hasOnly([
           "id", "title", "iconKey", "badgeColor", "iconColor", "target",
-          "enabled", "order", "imageUrl", "startAt", "endAt"
+          "enabled", "order", "imageUrl", "startAt", "endAt", "updatedBy", "updatedAt"
         ])
         && data.keys().hasAll([
           "title", "iconKey", "badgeColor", "iconColor", "target",
-          "enabled", "order"
+          "enabled", "order", "updatedBy", "updatedAt"
         ])
         && (!("id" in data) || (data.id is string && data.id.size() >= 2 && data.id.size() <= 48))
         && data.title is string && data.title.size() > 0 && data.title.size() <= 40
@@ -36,8 +36,10 @@ service cloud.firestore {
           || data.target.matches('^screen:(pulsa|belanjaku|semua_layanan|topup_saldo|notifikasi)$'))
         && data.enabled is bool
         && data.order is int && data.order >= 0 && data.order <= 10000
+        && data.updatedBy is string && data.updatedBy.size() > 0
+        && data.updatedAt is timestamp
         && (!("imageUrl" in data)
-          || (data.imageUrl is string && data.imageUrl.matches('^https://.+$')
+          || (data.imageUrl is string && data.imageUrl.matches('^https://sukqrxsolvukqunrurfw[.]supabase[.]co/storage/v1/object/public/home-menu-icons/[A-Za-z0-9_-]{1,128}/[a-z0-9][a-z0-9_-]{1,47}/[A-Za-z0-9._-]+$')
             && data.imageUrl.size() <= 2048))
         && (!("startAt" in data) || data.startAt == null || data.startAt is timestamp)
         && (!("endAt" in data) || data.endAt == null || data.endAt is timestamp);
@@ -214,11 +216,13 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if isMenuManager()
         && validHomeMenu(request.resource.data)
-        && (!("id" in request.resource.data) || request.resource.data.id == menuId);
+        && (!("id" in request.resource.data) || request.resource.data.id == menuId)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
       allow update: if isMenuManager()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           "id", "title", "iconKey", "badgeColor", "iconColor", "target",
-          "enabled", "order", "imageUrl", "startAt", "endAt"
+          "enabled", "order", "imageUrl", "startAt", "endAt", "updatedBy", "updatedAt"
         ])
         && validHomeMenu(request.resource.data)
         && (!("id" in request.resource.data) || request.resource.data.id == menuId);

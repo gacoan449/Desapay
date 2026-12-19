@@ -9,7 +9,7 @@ const {
   assertSucceeds,
   assertFails,
 } = require("@firebase/rules-unit-testing");
-const {doc, setDoc, updateDoc, deleteDoc, getDoc} = require("firebase/firestore");
+const {doc, setDoc, updateDoc, deleteDoc, getDoc, serverTimestamp} = require("firebase/firestore");
 const {ref, uploadBytes} = require("firebase/storage");
 
 const projectId = "demo-desapay-rules";
@@ -276,8 +276,10 @@ test("Marketing can create and update valid home menus but cannot delete them", 
     target: "ppob:Data",
     enabled: true,
     order: 25,
+    updatedBy: "menu-marketing",
+    updatedAt: serverTimestamp(),
   }));
-  await assertSucceeds(updateDoc(menu, {title: "Layanan Internet"}));
+  await assertSucceeds(updateDoc(menu, {title: "Layanan Internet", updatedBy: "menu-marketing", updatedAt: serverTimestamp()}));
   await assertFails(deleteDoc(menu));
 });
 
@@ -294,6 +296,8 @@ test("ordinary users and Super Admin without TOTP cannot manage home menus", asy
     target: "ppob:Data",
     enabled: true,
     order: 1,
+    updatedBy: "menu-ordinary-user",
+    updatedAt: serverTimestamp(),
   };
   await assertFails(setDoc(doc(user.firestore(), "home_menus/user-write"), payload));
   await assertFails(setDoc(doc(noMfa.firestore(), "home_menus/no-mfa-write"), payload));
@@ -314,6 +318,8 @@ test("home menu document ID cannot differ from its stored ID", async () => {
       target: "screen:belanjaku",
       enabled: true,
       order: 1,
+      updatedBy: "menu-marketing-id-check",
+      updatedAt: serverTimestamp(),
     },
   ));
 });
@@ -331,6 +337,8 @@ test("home menu rules reject unsafe targets and non-HTTPS icon URLs", async () =
     target: "screen:unknown",
     enabled: true,
     order: 1,
+    updatedBy: "menu-marketing-validation",
+    updatedAt: serverTimestamp(),
   };
   await assertFails(setDoc(doc(db, "home_menus/unsafe-target"), base));
   await assertFails(setDoc(doc(db, "home_menus/unsafe-icon"), {
@@ -356,6 +364,8 @@ test("Super Admin with TOTP can create valid home menus", async () => {
       target: "screen:belanjaku",
       enabled: true,
       order: 26,
+      updatedBy: "menu-super-admin-totp",
+      updatedAt: serverTimestamp(),
     },
   ));
 });
