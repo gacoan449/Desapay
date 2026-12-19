@@ -58,13 +58,40 @@ class _AdminThemeEditorPageState extends State<AdminThemeEditorPage> {
     return 0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue);
   }
 
-  double get _contrast {
-    final text = _color('textMain');
-    final bg = _color('background');
-    if (text == null || bg == null) return 0;
-    final a = _luminance(text), b = _luminance(bg);
+  double _contrastRatio(Color foreground, Color background) {
+    final a = _luminance(foreground), b = _luminance(background);
     return (a > b ? a + 0.05 : b + 0.05) / ((a > b ? b : a) + 0.05);
   }
+
+  List<String> get _contrastFailures {
+    final pairs = <({String label, String foreground, String background, double minimum})>[
+      (label: 'Teks utama / latar', foreground: 'textMain', background: 'background', minimum: 4.5),
+      (label: 'Teks utama / surface', foreground: 'textMain', background: 'surface', minimum: 4.5),
+      (label: 'Teks tombol / primary', foreground: 'textMain', background: 'primary', minimum: 4.5),
+      (label: 'Success / surface (komponen UI)', foreground: 'success', background: 'surface', minimum: 3),
+      (label: 'Warning / surface (komponen UI)', foreground: 'warning', background: 'surface', minimum: 3),
+      (label: 'Danger / surface (komponen UI)', foreground: 'danger', background: 'surface', minimum: 3),
+      (label: 'Teks / success', foreground: 'textMain', background: 'success', minimum: 4.5),
+      (label: 'Teks / warning', foreground: 'textMain', background: 'warning', minimum: 4.5),
+      (label: 'Teks / danger', foreground: 'textMain', background: 'danger', minimum: 4.5),
+    ];
+    final failures = <String>[];
+    for (final pair in pairs) {
+      final foreground = _color(pair.foreground);
+      final background = _color(pair.background);
+      if (foreground == null || background == null) {
+        failures.add('${pair.label}: warna belum valid (minimal ${pair.minimum}:1)');
+        continue;
+      }
+      final ratio = _contrastRatio(foreground, background);
+      if (ratio < pair.minimum) {
+        failures.add('${pair.label}: ${ratio.toStringAsFixed(2)}:1 (minimal ${pair.minimum}:1)');
+      }
+    }
+    return failures;
+  }
+
+  bool get _contrastValid => _contrastFailures.isEmpty;
 
   Future<void> _load() async {
     try {
@@ -155,8 +182,8 @@ class _AdminThemeEditorPageState extends State<AdminThemeEditorPage> {
       setState(() => _error = 'Semua warna wajib #RRGGBB dan radius harus 0–48.');
       return;
     }
-    if (_contrast < 4.5) {
-      setState(() => _error = 'Gagal WCAG AA: kontras teks/latar ${_contrast.toStringAsFixed(2)}:1, minimum 4.5:1.');
+    if (!_contrastValid) {
+      setState(() => _error = 'Penyimpanan diblokir. Perbaiki pasangan kontras berikut:\n- ${_contrastFailures.join('\n- ')}');
       return;
     }
     setState(() { _saving = true; _error = null; });
@@ -208,11 +235,20 @@ class _AdminThemeEditorPageState extends State<AdminThemeEditorPage> {
           ),
         )),
         const SizedBox(height: 8),
-        Text('Kontras WCAG AA: ${_contrast.toStringAsFixed(2)}:1 (minimal 4.5:1)',
-          style: TextStyle(color: _contrast >= 4.5 ? Colors.green : Colors.red, fontWeight: FontWeight.w700)),
+        Text(
+          _contrastValid
+              ? 'Semua pasangan warna memenuhi ambang kontras.'
+              : 'Kontras belum memenuhi standar; penyimpanan diblokir.',
+          style: TextStyle(color: _contrastValid ? Colors.green : Colors.red, fontWeight: FontWeight.w700),
+        ),
+        if (!_contrastValid)
+          ..._contrastFailures.map((failure) => Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('• $failure', style: const TextStyle(color: Colors.red)),
+          )),
         if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_error!, style: const TextStyle(color: Colors.red))),
         Wrap(spacing: 10, runSpacing: 8, children: [
-          FilledButton.icon(onPressed: _saving || _contrast < 4.5 ? null : _save,
+          FilledButton.icon(onPressed: _saving || !_contrastValid ? null : _save,
             icon: const Icon(Icons.save), label: Text(_saving ? 'Menyimpan...' : 'Simpan tema')),
           OutlinedButton.icon(onPressed: _saving ? null : _resetToDefault,
             icon: const Icon(Icons.restart_alt), label: const Text('Reset ke default')),
