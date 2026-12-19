@@ -32,7 +32,22 @@ import '../../services/voucher_device_identity.dart';
 
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    this.previewMode = false,
+    this.previewLayout,
+    this.previewIsNewUser = false,
+    this.previewIsKycPending = false,
+    this.previewMemberLevel = 'regular',
+  });
+
+  /// Preview memakai halaman dan renderer HomeScreen asli, tetapi seluruh
+  /// interaksi diblokir oleh pembungkus dashboard admin.
+  final bool previewMode;
+  final HomeLayout? previewLayout;
+  final bool previewIsNewUser;
+  final bool previewIsKycPending;
+  final String previewMemberLevel;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -48,7 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final Stream<List<HomeMenu>> _homeMenus;
   late final Stream<List<HomeBanner>> _homeBanners;
   final HomeLayoutRepository _homeLayoutRepository = HomeLayoutRepository();
-  late final Stream<HomeLayout> _homeLayout;
+  late Stream<HomeLayout> _homeLayout;
 
   final FirebaseFirestore _db =
       FirebaseFirestore.instance;
@@ -73,7 +88,21 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _homeMenus = _homeMenuRepository.watchMenus();
     _homeBanners = _homeBannerRepository.watchBanners();
-    _homeLayout = _homeLayoutRepository.watchLayout().asBroadcastStream();
+    _refreshHomeLayoutStream();
+  }
+
+  void _refreshHomeLayoutStream() {
+    _homeLayout = widget.previewLayout != null
+        ? Stream<HomeLayout>.value(widget.previewLayout!)
+        : _homeLayoutRepository.watchLayout().asBroadcastStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.previewLayout, widget.previewLayout)) {
+      _refreshHomeLayoutStream();
+    }
   }
 
   @override
@@ -715,7 +744,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     // ==================================================
                     // Satu renderer agar urutan seluruh blok konten mengikuti konfigurasi Firestore.
                     StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                      stream: _currentUser == null
+                      stream: widget.previewMode || _currentUser == null
                           ? const Stream<DocumentSnapshot<Map<String, dynamic>>>.empty()
                           : _db.collection('users').doc(_currentUser!.uid).snapshots(),
                       builder: (context, profileSnapshot) {
@@ -727,15 +756,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ? rawCreatedAt
                                 : null;
                         final now = DateTime.now();
-                        final isNewUser = createdAt != null &&
-                            !createdAt.isAfter(now) &&
-                            now.difference(createdAt) < const Duration(days: 7);
+                        final isNewUser = widget.previewMode
+                            ? widget.previewIsNewUser
+                            : createdAt != null &&
+                                !createdAt.isAfter(now) &&
+                                now.difference(createdAt) < const Duration(days: 7);
                         final kycStatus =
                             (profile['kycStatus'] ?? '').toString().trim().toUpperCase();
-                        final isKycPending =
-                            kycStatus == 'PENDING' || kycStatus == 'MENUNGGU';
-                        final memberLevel =
-                            (profile['member'] ?? 'regular').toString().trim().toLowerCase();
+                        final isKycPending = widget.previewMode
+                            ? widget.previewIsKycPending
+                            : kycStatus == 'PENDING' || kycStatus == 'MENUNGGU';
+                        final memberLevel = widget.previewMode
+                            ? widget.previewMemberLevel.trim().toLowerCase()
+                            : (profile['member'] ?? 'regular').toString().trim().toLowerCase();
 
                         return HomeLayoutView(
                           layout: _homeLayout,

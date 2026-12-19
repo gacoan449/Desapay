@@ -11,7 +11,10 @@ import 'product_detail_screen.dart';
 import 'product_list_screen.dart';
 
 class BelanjakuHomeScreen extends StatefulWidget {
-  const BelanjakuHomeScreen({super.key});
+  const BelanjakuHomeScreen({super.key, this.previewLayout});
+
+  /// In-memory layout used only by the admin preview; null keeps live Firestore behavior.
+  final Map<String, dynamic>? previewLayout;
 
   @override
   State<BelanjakuHomeScreen> createState() => _BelanjakuHomeScreenState();
@@ -70,7 +73,7 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
                 .doc('belanjaku')
                 .snapshots(),
             builder: (context, snapshot) {
-              final layout = Map<String, dynamic>.from(
+              final layout = widget.previewLayout ?? Map<String, dynamic>.from(
                 snapshot.data?.data()?['homeLayout'] as Map? ?? const {},
               );
               return Container(
@@ -128,7 +131,7 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
               .doc('belanjaku')
               .snapshots(),
           builder: (context, settingsSnapshot) {
-            final layout = Map<String, dynamic>.from(
+            final layout = widget.previewLayout ?? Map<String, dynamic>.from(
               settingsSnapshot.data?.data()?['homeLayout'] as Map? ?? const {},
             );
             final storedSections =
