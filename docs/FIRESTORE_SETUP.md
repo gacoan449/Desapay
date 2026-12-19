@@ -149,17 +149,19 @@ Rules kanonis untuk ketiga path ini berada pada root `firestore.rules` di branch
 
 ### Ikon
 - Ikon galeri memakai `iconKey` yang sudah tersedia di `HomeMenuIconRegistry`.
-- Ikon gambar disimpan di Firebase Storage `home-menu-icons/{menuId}/{fileName}`.
-- Format PNG/JPG/WebP, maksimum 1 MB. URL unduhan HTTPS disimpan pada `imageUrl`.
+- Ikon gambar disimpan di Supabase Storage bucket publik `home-menu-icons/{menuId}/{fileName}`.
+- Format PNG/JPG/WebP, maksimum 1 MB. URL publik HTTPS disimpan pada `imageUrl`.
+- Upload memakai Firebase ID token melalui `HybridBackendService` dan policy Storage memvalidasi issuer/audience Firebase serta role.
 - File ikon yang sudah diunggah tidak dihapus otomatis ketika diganti; path lama tetap aman dan tidak mengganggu ikon aktif.
+- Firebase Storage tidak digunakan untuk fitur ini agar tetap kompatibel dengan Firebase Spark.
 
 ### Hak akses
 - Pengguna login: read katalog saja.
-- Marketing (custom claim `adminRole=marketing`): create/update menu dan upload ikon.
-- Super Admin: create/update hanya dengan klaim TOTP.
+- Marketing (custom claim `adminRole=marketing`): create/update menu di Firestore dan upload ikon ke Supabase Storage.
+- Super Admin: create/update dan upload ikon hanya dengan klaim TOTP.
 - Delete menu dan delete file ikon tidak tersedia; gunakan `enabled=false` untuk menyembunyikan menu.
 
 ### Rules dan pengujian
-- Sumber kanonis: root `firestore.rules` dan `storage.rules`.
-- Emulator test mencakup marketing create/update, larangan delete, penolakan user biasa dan Super Admin tanpa TOTP, target tidak aman, URL ikon non-HTTPS, serta izin upload ikon.
-- Belum ada deploy rules Firebase pada tahap implementasi ini. Salin seluruh file rules hanya setelah review dan persetujuan rilis.
+- Sumber kanonis: root `firestore.rules` untuk katalog menu dan `supabase/migrations/202612190001_f7_menu_icons_storage.sql` untuk bucket/policy ikon.
+- Emulator test Firestore mencakup marketing create/update, larangan delete, penolakan user biasa dan Super Admin tanpa TOTP, target tidak aman, serta URL ikon non-HTTPS.
+- Migrasi bucket/policy Supabase harus diterapkan dan diverifikasi sebelum upload ikon dipakai. Tidak ada perubahan atau deploy Firebase Storage rules.
