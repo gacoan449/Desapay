@@ -27,6 +27,38 @@ test.before(async () => {
   });
 });
 
+
+test("Marketing can write valid scheduled banners but cannot use foreign image hosts", async () => {
+  const marketing = env.authenticatedContext("banner-marketing", {adminRole: "marketing"});
+  const db = marketing.firestore();
+  const valid = {
+    id: "banner-valid",
+    title: "Promo akhir pekan",
+    subtitle: "Diskon pilihan",
+    badge: "HEMAT",
+    target: "screen:belanjaku",
+    imageUrl: "https://sukqrxsolvukqunrurfw.supabase.co/storage/v1/object/public/home-banners/banner-marketing/banner-valid/123.webp",
+    enabled: true,
+    order: 1,
+    updatedBy: "banner-marketing",
+    updatedAt: serverTimestamp(),
+    startAt: new Date("2026-12-20T00:00:00Z"),
+    endAt: new Date("2026-12-27T23:59:59Z"),
+  };
+  await assertSucceeds(setDoc(doc(db, "banners/banner-valid"), valid));
+  await assertFails(setDoc(doc(db, "banners/banner-foreign"), {
+    ...valid,
+    id: "banner-foreign",
+    imageUrl: "https://example.com/banner.webp",
+  }));
+  await assertFails(setDoc(doc(db, "banners/banner-bad-window"), {
+    ...valid,
+    id: "banner-bad-window",
+    startAt: new Date("2026-12-28T00:00:00Z"),
+    endAt: new Date("2026-12-27T00:00:00Z"),
+  }));
+});
+
 test("theme config requires Super Admin TOTP and valid HEX tokens", async () => {
   const superAdmin = env.authenticatedContext("theme-super-admin", {
     adminRole: "super_admin",
@@ -55,11 +87,6 @@ test("theme config requires Super Admin TOTP and valid HEX tokens", async () => 
     live: {enabled: true, tokens: {...valid.live.tokens, primary: "red"}},
   }));
 });
-
-test.after(async () => {
-  if (env) await env.cleanup();
-});
-
 
 test.after(async () => {
   if (env) await env.cleanup();

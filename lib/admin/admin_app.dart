@@ -19,6 +19,7 @@ import 'admin_home_layout_page.dart';
 import 'admin_belanjaku_layout_page.dart';
 import 'admin_menu_services_page.dart';
 import 'admin_theme_editor_page.dart';
+import 'admin_banner_editor_page.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -863,7 +864,7 @@ class _AdminShellState extends State<AdminShell> {
       'bank' => const AdminDashboardScreen(initialMenu: 6, embedded: true),
       'announcements' => const AdminDashboardScreen(initialMenu: 7, embedded: true),
       'promos' => const AdminVoucherPage(),
-      'banners' => AdminCursorTable(title: 'Banner', query: _adminDbBanners, initialSortField: 'order', columns: const {'__name__': 'ID', 'enabled': 'Aktif', 'order': 'Urutan', 'title': 'Judul', 'imageUrl': 'URL Gambar', 'target': 'Tujuan', 'badge': 'Badge'}),
+      'banners' => const AdminBannerEditorPage(),
       'menus' => const AdminMenuServicesPage(),
       'home_layout' => const AdminHomeLayoutPage(),
       'belanjaku_layout' => const AdminBelanjakuLayoutPage(),

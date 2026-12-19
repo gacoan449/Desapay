@@ -12,39 +12,46 @@ service cloud.firestore {
         && request.auth.token.adminRole == "super_admin"
         && request.auth.token.firebase.sign_in_second_factor == "totp";
     }
-    // Menu layanan adalah domain Marketing; Super Admin tetap wajib TOTP.
+
+
     function isMenuManager() {
-      return (signedIn() && request.auth.token.adminRole == "marketing")
-        || isAdmin();
+      return (signedIn() && request.auth.token.adminRole == "marketing") || isAdmin();
     }
     function validHomeMenu(data) {
-      return data.keys().hasOnly([
-          "id", "title", "iconKey", "badgeColor", "iconColor", "target",
-          "enabled", "order", "imageUrl", "startAt", "endAt", "updatedBy", "updatedAt"
-        ])
-        && data.keys().hasAll([
-          "title", "iconKey", "badgeColor", "iconColor", "target",
-          "enabled", "order", "updatedBy", "updatedAt"
-        ])
-        && (!("id" in data) || (data.id is string && data.id.size() >= 2 && data.id.size() <= 48))
-        && data.title is string && data.title.size() > 0 && data.title.size() <= 40
-        && data.iconKey is string && data.iconKey.size() > 0 && data.iconKey.size() <= 40
-        && data.badgeColor is string && data.badgeColor.matches('^#[0-9A-Fa-f]{6}$')
-        && data.iconColor is string && data.iconColor.matches('^#[0-9A-Fa-f]{6}$')
-        && data.target is string && data.target.size() <= 120
-        && (data.target.matches('^ppob:.{1,100}$')
-          || data.target.matches('^screen:(pulsa|belanjaku|semua_layanan|topup_saldo|notifikasi)$'))
-        && data.enabled is bool
-        && data.order is int && data.order >= 0 && data.order <= 10000
-        && data.updatedBy is string && data.updatedBy.size() > 0
-        && data.updatedAt is timestamp
-        && (!("imageUrl" in data)
-          || (data.imageUrl is string && data.imageUrl.matches('^https://sukqrxsolvukqunrurfw[.]supabase[.]co/storage/v1/object/public/home-menu-icons/[A-Za-z0-9_-]{1,128}/[a-z0-9][a-z0-9_-]{1,47}/[A-Za-z0-9._-]+$')
-            && data.imageUrl.size() <= 2048))
-        && (!("startAt" in data) || data.startAt == null || data.startAt is timestamp)
-        && (!("endAt" in data) || data.endAt == null || data.endAt is timestamp);
+      return data.keys().hasOnly(["id","title","iconKey","badgeColor","iconColor","target","enabled","order","imageUrl","startAt","endAt","updatedBy","updatedAt"])
+      && data.keys().hasAll(["title","iconKey","badgeColor","iconColor","target","enabled","order","updatedBy","updatedAt"])
+      && (!("id" in data) || (data.id is string && data.id.size() >= 2 && data.id.size() <= 48))
+      && data.title is string && data.title.size() > 0 && data.title.size() <= 40
+      && data.iconKey is string && data.iconKey.size() > 0 && data.iconKey.size() <= 40
+      && data.badgeColor is string && data.badgeColor.matches('^#[0-9A-Fa-f]{6}$')
+      && data.iconColor is string && data.iconColor.matches('^#[0-9A-Fa-f]{6}$')
+      && data.target is string && data.target.size() <= 120
+      && (data.target.matches('^ppob:.{1,100}$') || data.target.matches('^screen:(pulsa|belanjaku|semua_layanan|topup_saldo|notifikasi)$'))
+      && data.enabled is bool && data.order is int && data.order >= 0 && data.order <= 10000
+      && data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedAt is timestamp
+      && (!("imageUrl" in data) || (data.imageUrl is string
+        && data.imageUrl.matches('^https://sukqrxsolvukqunrurfw[.]supabase[.]co/storage/v1/object/public/home-menu-icons/[A-Za-z0-9_-]{1,128}/[a-z0-9][a-z0-9_-]{1,47}/[A-Za-z0-9._-]+$')
+        && data.imageUrl.size() <= 2048))
+      && (!("startAt" in data) || data.startAt == null || data.startAt is timestamp)
+      && (!("endAt" in data) || data.endAt == null || data.endAt is timestamp);
     }
-
+    function validBanner(data) {
+      return data.keys().hasOnly(["id","title","subtitle","badge","target","imageUrl","enabled","order","startAt","endAt","updatedBy","updatedAt"])
+      && data.keys().hasAll(["id","title","imageUrl","enabled","order","updatedBy","updatedAt"])
+      && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+      && data.title is string && data.title.size() > 0 && data.title.size() <= 80
+      && (!("subtitle" in data) || (data.subtitle is string && data.subtitle.size() <= 160))
+      && (!("badge" in data) || (data.badge is string && data.badge.size() <= 30))
+      && (!("target" in data) || (data.target is string && data.target.size() <= 120
+        && (data.target.matches('^ppob:.{1,100}$') || data.target.matches('^screen:(pulsa|belanjaku|semua_layanan|topup_saldo|notifikasi)$'))))
+      && data.imageUrl is string
+      && data.imageUrl.matches('^https://sukqrxsolvukqunrurfw[.]supabase[.]co/storage/v1/object/public/home-banners/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{2,128}/[A-Za-z0-9._-]+$')
+      && data.enabled is bool && data.order is int && data.order >= 0 && data.order <= 10000
+      && data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedAt is timestamp
+      && (!("startAt" in data) || data.startAt == null || data.startAt is timestamp)
+      && (!("endAt" in data) || data.endAt == null || data.endAt is timestamp)
+      && (!("startAt" in data) || data.startAt == null || !("endAt" in data) || data.endAt == null || data.startAt < data.endAt);
+    }
     function validThemeConfig(data) {
       return data.keys().hasOnly(["enabled","live","updatedBy","updatedAt"])
         && data.enabled is bool && data.live is map
@@ -239,17 +246,23 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow update: if isMenuManager()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          "id", "title", "iconKey", "badgeColor", "iconColor", "target",
-          "enabled", "order", "imageUrl", "startAt", "endAt", "updatedBy", "updatedAt"
+          "id","title","iconKey","badgeColor","iconColor","target","enabled","order",
+          "imageUrl","startAt","endAt","updatedBy","updatedAt"
         ])
         && validHomeMenu(request.resource.data)
-        && (!("id" in request.resource.data) || request.resource.data.id == menuId);
-      // Menu dinonaktifkan dengan enabled=false; tidak dihapus dari katalog.
+        && (!("id" in request.resource.data) || request.resource.data.id == menuId)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
     match /banners/{bannerId} {
       allow read: if signedIn();
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isMenuManager()
+        && validBanner(request.resource.data)
+        && request.resource.data.id == bannerId
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
 
     match /{document=**} { allow read, write: if false; }
