@@ -103,6 +103,21 @@ do $$ begin
 end $$;
 select public.publish_page_layout('home',2,'CI publication test');
 
+-- Even a correctly authenticated TOTP admin cannot write an invalid live snapshot directly.
+do $ declare v_state text; begin
+  begin
+    update public.page_layout_live
+      set config='{"version":1,"live":{"blocks":[{"id":"bad","type":"unknown_block","enabled":true,"order":1,"config":{}}]}}'
+      where page_key='home';
+    raise exception 'direct invalid live update unexpectedly succeeded';
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate;
+    if v_state <> '23514' then
+      raise exception 'direct invalid live update must fail with CHECK violation 23514, got %', v_state;
+    end if;
+  end;
+end $;
+
 -- Published history snapshots cannot be modified or deleted.
 do $$ begin
   begin update public.page_layout_history set note='tampered' where page_key='home' and version=1;

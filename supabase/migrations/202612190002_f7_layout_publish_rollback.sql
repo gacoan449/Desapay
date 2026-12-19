@@ -199,6 +199,19 @@ exception when others then
 end;
 $$;
 
+-- Defense in depth: validate every persisted live/history snapshot, including direct SQL writes.
+alter table public.page_layout_live
+  drop constraint if exists page_layout_live_config_schema_check;
+alter table public.page_layout_live
+  add constraint page_layout_live_config_schema_check
+  check (public.is_valid_page_layout(page_key, config));
+
+alter table public.page_layout_history
+  drop constraint if exists page_layout_history_config_schema_check;
+alter table public.page_layout_history
+  add constraint page_layout_history_config_schema_check
+  check (public.is_valid_page_layout(page_key, config));
+
 create or replace function public.assert_firebase_totp_super_admin()
 returns text
 language plpgsql
