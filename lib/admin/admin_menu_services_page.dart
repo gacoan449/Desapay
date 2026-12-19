@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
 
 import '../config/app_tokens.dart';
 import '../features/home/models/home_menu.dart';
@@ -103,15 +104,13 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
     if (!RegExp(r'^[a-z0-9][a-z0-9_-]{1,47}$').hasMatch(menuId)) {
       throw StateError('Isi ID menu yang valid sebelum mengunggah ikon.');
     }
-    final picked = await FilePicker.platform.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
-      withData: true,
     );
-    if (picked == null || picked.files.isEmpty) return null;
-    final file = picked.files.single;
-    final Uint8List? bytes = file.bytes;
-    if (bytes == null || bytes.isEmpty) {
+    if (file == null) return null;
+    final Uint8List bytes = await file.readAsBytes();
+    if (bytes.isEmpty) {
       throw StateError('File gambar tidak dapat dibaca oleh perangkat.');
     }
     if (bytes.length > 1024 * 1024) {
