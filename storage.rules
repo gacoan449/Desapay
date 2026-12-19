@@ -20,6 +20,11 @@ service firebase.storage {
         && request.auth.token.firebase.sign_in_second_factor == "totp";
     }
 
+    function isMenuManager() {
+      return isAdmin()
+        || (signedIn() && request.auth.token.adminRole == "marketing");
+    }
+
 
     // =========================================================
     // KYC
@@ -169,6 +174,16 @@ service firebase.storage {
       allow delete: if isAdmin();
     }
 
+
+    // Menu layanan: ikon publik hanya dapat dibaca pengguna login;
+    // upload dibatasi ke Marketing atau Super Admin yang sudah TOTP.
+    match /home-menu-icons/{menuId}/{fileName} {
+      allow read: if signedIn();
+      allow create, update: if isMenuManager()
+        && request.resource.size <= 1 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp)');
+      allow delete: if false;
+    }
 
     // User attachments for support tickets: owner-only upload, CS/admin read.
     match /complaint-attachments/{uid}/{ticketId}/{fileName} {
