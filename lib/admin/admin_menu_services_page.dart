@@ -61,6 +61,7 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
       '#${color.value.toRadixString(16).substring(2).toUpperCase()}';
 
   Map<String, dynamic> _toMap(HomeMenu menu) => {
+        'id': menu.id,
         'title': menu.title,
         'iconKey': menu.iconKey,
         'badgeColor': _hex(menu.badgeColor),
@@ -512,7 +513,7 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
         final items = <HomeMenu>[];
         for (final doc in snapshot.data?.docs ?? const []) {
           try {
-            items.add(HomeMenu.fromMap(doc.data(), documentId: doc.id));
+            items.add(HomeMenu.fromMap({...doc.data(), 'id': doc.id}, documentId: doc.id));
           } on FormatException {
             // Data rusak dilewati tanpa memutus pengelolaan menu lain.
           }
