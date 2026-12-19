@@ -26,6 +26,7 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
   Set<String> _enabled = Set.of(_defaultSections);
   bool _loading = true;
   bool _saving = false;
+  int _version = 1;
   String? _loadError;
 
   SupabaseClient get _db => Supabase.instance.client;
@@ -49,10 +50,14 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
     try {
       final row = await _db
           .from('page_layout_drafts')
-          .select('config')
+          .select('config,version')
           .eq('page_key', _pageKey)
           .maybeSingle();
       final raw = row?['config'];
+      final storedVersion = row?['version'];
+      if (storedVersion is num && storedVersion > 0) {
+        _version = storedVersion.toInt();
+      }
       if (raw is Map) {
         final config = Map<String, dynamic>.from(raw);
         _title.text = config['bannerTitle'] is String
@@ -115,11 +120,12 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
       await _db.from('page_layout_drafts').upsert({
         'page_key': _pageKey,
         'config': _config,
-        'version': 1,
+        'version': _version + 1,
         'updated_by': user.uid,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }, onConflict: 'page_key');
-      _notice('Draft Belanjaku tersimpan di Supabase. Belum dipublikasikan.');
+      _version++;
+      _notice('Draft Belanjaku v$_version tersimpan di Supabase. Belum dipublikasikan.');
     } catch (error) {
       _notice('Gagal menyimpan draft: $error');
     } finally {
