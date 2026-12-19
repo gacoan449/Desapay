@@ -14,8 +14,8 @@ service cloud.firestore {
     }
     // Menu layanan adalah domain Marketing; Super Admin tetap wajib TOTP.
     function isMenuManager() {
-      return isAdmin()
-        || (signedIn() && request.auth.token.adminRole == "marketing");
+      return (signedIn() && request.auth.token.adminRole == "marketing")
+        || isAdmin();
     }
     function validHomeMenu(data) {
       return data.keys().hasOnly([
