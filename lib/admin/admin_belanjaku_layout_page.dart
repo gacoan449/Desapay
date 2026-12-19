@@ -194,9 +194,9 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
                 child: Text(_loadError!, style: const TextStyle(color: Colors.red)),
               ),
               const Divider(height: 24),
-              TextField(controller: _title, decoration: const InputDecoration(labelText: 'Judul banner')),
+              TextField(controller: _title, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Judul banner')),
               const SizedBox(height: 10),
-              TextField(controller: _subtitle, maxLines: 2, decoration: const InputDecoration(labelText: 'Deskripsi banner')),
+              TextField(controller: _subtitle, onChanged: (_) => setState(() {}), maxLines: 2, decoration: const InputDecoration(labelText: 'Deskripsi banner')),
               const SizedBox(height: 10),
               Row(children: [
                 Expanded(child: TextField(controller: _primary, onChanged: (_) => setState(() {}),
