@@ -142,6 +142,7 @@ Rules kanonis untuk ketiga path ini berada pada root `firestore.rules` di branch
 
 ### Koleksi
 - Firestore: `home_menus/{menuId}`.
+- Field opsional: `id` (jika disimpan, nilainya harus sama dengan document ID).
 - Field wajib: `title` (string, 1–40), `iconKey` (string), `badgeColor` dan `iconColor` (HEX `#RRGGBB`), `target` (string), `enabled` (boolean), `order` (integer 0–10000).
 - Field opsional: `imageUrl` (HTTPS, maksimal 2048 karakter), `startAt` dan `endAt` (Timestamp atau null).
 - Target yang dapat dibuat melalui builder: `ppob:{kategori}` atau salah satu screen resmi `screen:pulsa`, `screen:belanjaku`, `screen:semua_layanan`, `screen:topup_saldo`, `screen:notifikasi`. URL eksternal tidak dibuat dari builder karena harus mengikuti host allowlist aplikasi.
