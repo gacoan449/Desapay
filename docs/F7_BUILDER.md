@@ -67,3 +67,22 @@ Referensi resmi: [Supabase Firebase Auth integration](https://supabase.com/docs/
 - Tidak ada merge PR atau deploy yang dilakukan oleh pekerjaan ini.
 - Firebase Spark dan Supabase Free tetap menjadi batas biaya; tidak ada Edge Function F7 baru.
 - Fallback Firestore dipertahankan untuk kompatibilitas saat data live Supabase belum tersedia.
+
+## Konfigurasi lingkungan (staging dan produksi)
+
+Semua nilai identitas proyek yang dipakai RLS harus disesuaikan per lingkungan; jangan menyalin kredensial atau service-role key ke aplikasi.
+
+| Lingkungan | Firebase Project ID | Supabase Project Ref |
+|---|---|---|
+| Staging | `<FIREBASE_STAGING_PROJECT_ID>` | `<SUPABASE_STAGING_PROJECT_REF>` |
+| Produksi | `desapay-9918f` | `sukqrxsolvukqunrurfw` |
+
+Langkah penggantian saat menyiapkan staging:
+1. Buat proyek Firebase dan Supabase staging yang terpisah; aktifkan Firebase Authentication sebagai third-party auth di Supabase.
+2. Ganti issuer `https://securetoken.google.com/desapay-9918f` dan audience `desapay-9918f` pada seluruh policy/function RLS di migration layout, menu Storage, dan banner Storage dengan nilai Firebase staging.
+3. Set `project_id` pada `supabase/config.toml` ke ref Supabase staging, lalu gunakan URL dan publishable key staging pada konfigurasi build staging.
+4. Terapkan migration pada proyek staging secara manual setelah review. Jangan menjalankan deploy dari pekerjaan F7 ini.
+5. Untuk produksi, gunakan pasangan nilai produksi pada tabel di atas. Jangan pernah memakai JWT Firebase staging untuk membaca atau menulis data produksi, atau sebaliknya.
+6. Simpan URL/key publishable sebagai konfigurasi publik aplikasi; jangan masukkan service-role/secret key ke Flutter, web, GitHub artifacts, atau dokumentasi.
+
+Catatan workflow: trigger `feature/f7-publish` sengaja dipertahankan selama branch ini belum di-merge agar setiap commit tetap mendapat CI. Hapus branch tersebut dari trigger push hanya setelah merge selesai; pekerjaan ini tidak melakukan merge.
