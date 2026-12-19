@@ -10,7 +10,7 @@ Dokumen ini mencatat rancangan dan status implementasi F7. Status **implemented*
 | Layout Belanjaku | Supabase Postgres `page_layout_drafts` + RPC publish | Supabase `page_layout_live` → cache lokal → Firestore `settings/belanjaku.homeLayout` → default | Hanya etalase Belanjaku; bukan halaman transaksi. |
 | Menu layanan Beranda | Firestore `home_menus` | Firestore `home_menus` | Metadata aktor/waktu dipaksa oleh Firestore Rules. |
 | Banner Beranda | Firestore `banners` | Firestore `banners` | Aplikasi menerapkan `enabled`, `startAt`, dan `endAt`. |
-| Tema global | Firestore `app_config/theme` | ThemeController + cache lokal | Token diterapkan ke ThemeData; editor memblokir simpan bila kontras teks/latar di bawah WCAG AA 4.5:1. |
+| Tema global | Firestore `app_config/theme` | ThemeController + cache lokal | Token kustom berlaku pada lightTheme; darkTheme mempertahankan AppTokens.dark dan hanya menerima aksen dengan kontras minimal 3:1. Editor memblokir simpan untuk pasangan teks/warna di bawah WCAG AA 4.5:1 dan komponen UI di bawah 3:1. |
 | Ikon menu | Supabase Storage bucket `home-menu-icons` | URL publik bucket | Maksimum 1 MiB; PNG/JPEG/WebP; objek dikelompokkan berdasarkan UID pengunggah. |
 | Gambar banner | Supabase Storage bucket `home-banners` | URL publik bucket | Maksimum 2 MiB; PNG/JPEG/WebP; bucket terpisah dari ikon menu. |
 
@@ -20,17 +20,17 @@ Firebase tetap menjadi penyedia identitas. Tidak ada Edge Function baru untuk F7
 
 | Tahap | Status kode pada branch ini | Batasan / bukti yang masih diperlukan |
 |---|---|---|
-| F7-1 Builder Beranda | Implemented | Draft Supabase dan preview widget HomeScreen; perlu uji token admin nyata. |
-| F7-2 Builder Belanjaku | Implemented | Draft Supabase dan preview widget Belanjaku; perlu uji token admin nyata. |
-| F7-3 Menu layanan | Implemented | Editor Firestore dan upload ikon Supabase Storage; emulator rules harus lulus pada commit akhir. |
-| F7-4 Tema global | Implemented | ThemeController membaca token tambahan; perlu uji visual di perangkat dan web. |
-| F7-5 Editor tema | Implemented | Editor + kontras WCAG AA; perlu uji editor dengan sesi Super Admin TOTP. |
-| F7-6 Banner | Implemented | Editor dan bucket terpisah; perlu uji upload, aturan Storage, jadwal, dan tampilan pengguna. |
-| F7-7 Publikasi layout | Implemented pada kode | SQL migration/RPC belum diterapkan ke proyek Supabase; perlu uji publish dengan Firebase JWT sungguhan. |
-| F7-8 Konsumsi layout live | Implemented pada kode | Perlu smoke test di aplikasi Android dan Admin Web setelah migration diterapkan. |
-| F7-9 Riwayat dan rollback | Implemented pada kode | Riwayat append-only dan RPC rollback; perlu uji rollback end-to-end di proyek uji sebelum rilis. |
+| F7-1 Builder Beranda | Kode tersedia di branch | Draft Supabase, preview widget HomeScreen, kontrol publish/riwayat; uji token Firebase Super Admin nyata dan publish masih gerbang rilis. |
+| F7-2 Builder Belanjaku | Kode tersedia di branch | Draft Supabase, preview widget Belanjaku, reset default dan muat ulang live; uji token nyata dan publish masih gerbang rilis. |
+| F7-3 Menu layanan | Kode dan rules tersedia | Editor menu + ikon Storage, host URL dibatasi, metadata aktor/waktu dipaksa; emulator perlu hijau pada SHA final dan upload token nyata belum diuji. |
+| F7-4 Tema global | Kode tersedia | Token kustom hanya memengaruhi lightTheme; darkTheme memakai AppTokens.dark dengan aksen terpilih bila kontras ≥3:1. Perlu tes visual perangkat/web. |
+| F7-5 Editor tema | Kode tersedia | Editor, preview, simpan dengan pemeriksaan pasangan kontras, riwayat append-only, rollback, dan reset default. Perlu uji sesi Super Admin TOTP nyata. |
+| F7-6 Banner | Kode dan rules tersedia | Editor, bucket terpisah, validasi MIME/ukuran dan jadwal; emulator dan upload token nyata di SHA final masih harus diverifikasi. |
+| F7-7 Publikasi layout | SQL/RPC dan constraint tersedia | Claim dicek NULL-aman; expected_version, allowlist, validasi config, dan CHECK live/history ada. SECURITY INVOKER tetap memerlukan policy INSERT RLS pada page_layout_live; karena itu insert policy Super Admin+TOTP dipertahankan, bukan mengklaim RPC dapat melewatinya. Migration belum diterapkan ke proyek. |
+| F7-8 Konsumsi layout live | Kode tersedia | Supabase → cache → Firestore → default untuk Beranda/Belanjaku; blok tidak dikenal diabaikan. Fallback perlu tes Flutter dan smoke test setelah migration. |
+| F7-9 Riwayat dan rollback | SQL/RPC dan UI tersedia | Snapshot layout append-only, rollback membuat versi baru; tema juga punya riwayat append-only dan rollback. End-to-end masih perlu diuji pada staging. |
 
-**F7 belum dinyatakan selesai/siap terbit.** Status akhir menunggu CI seluruh branch hijau, migration diterapkan melalui persetujuan terpisah, dan smoke test dengan akun uji.
+**F7 belum dinyatakan selesai/siap terbit.** Kode dan tes yang ada di branch bukan bukti runtime produksi. Status akhir menunggu CI pada SHA final (termasuk PostgreSQL), migration diterapkan melalui persetujuan terpisah, dan smoke test end-to-end dengan akun uji.
 
 ## Konfigurasi Supabase — Firebase sebagai Third-Party Auth
 
@@ -55,7 +55,7 @@ Referensi resmi: [Supabase Firebase Auth integration](https://supabase.com/docs/
 - [ ] Config layout rusak/tipe blok tak dikenal tidak membuat aplikasi crash; fallback berlapis berjalan.
 - [ ] Upload ikon dan banner diuji dengan token nyata; MIME/ukuran/UID folder diverifikasi; pengelola tidak dapat mengubah objek milik UID lain.
 - [ ] Firestore Rules menolak imageUrl dari host selain bucket proyek, metadata `updatedBy` palsu, dan `updatedAt` bukan server time.
-- [ ] Tema lolos pemeriksaan kontras 4.5:1 untuk teks utama terhadap latar; penyimpanan di bawah ambang harus ditolak.
+- [ ] Tema lolos pemeriksaan kontras semua pasangan: teks/latar, teks/surface, teks/primary, teks/status ≥4.5:1; success/warning/danger terhadap surface ≥3:1; penyimpanan di bawah ambang harus ditolak.
 - [ ] Jadwal banner dan layout diuji pada waktu sebelum, di dalam, dan setelah jendela tayang.
 - [ ] Android Release dan Admin Web diuji manual; pengguna biasa melihat layout baru setelah aplikasi memuat ulang/refresh.
 - [ ] Rollback menghasilkan versi live baru dan tidak menghapus snapshot historis.
