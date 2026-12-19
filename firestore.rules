@@ -19,13 +19,14 @@ service cloud.firestore {
     }
     function validHomeMenu(data) {
       return data.keys().hasOnly([
-          "title", "iconKey", "badgeColor", "iconColor", "target",
+          "id", "title", "iconKey", "badgeColor", "iconColor", "target",
           "enabled", "order", "imageUrl", "startAt", "endAt"
         ])
         && data.keys().hasAll([
           "title", "iconKey", "badgeColor", "iconColor", "target",
           "enabled", "order"
         ])
+        && (!("id" in data) || (data.id is string && data.id.size() >= 2 && data.id.size() <= 48))
         && data.title is string && data.title.size() > 0 && data.title.size() <= 40
         && data.iconKey is string && data.iconKey.size() > 0 && data.iconKey.size() <= 40
         && data.badgeColor is string && data.badgeColor.matches('^#[0-9A-Fa-f]{6}$')
@@ -211,13 +212,16 @@ service cloud.firestore {
     }
     match /home_menus/{menuId} {
       allow read: if signedIn();
-      allow create: if isMenuManager() && validHomeMenu(request.resource.data);
+      allow create: if isMenuManager()
+        && validHomeMenu(request.resource.data)
+        && (!("id" in request.resource.data) || request.resource.data.id == menuId);
       allow update: if isMenuManager()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           "title", "iconKey", "badgeColor", "iconColor", "target",
           "enabled", "order", "imageUrl", "startAt", "endAt"
         ])
-        && validHomeMenu(request.resource.data);
+        && validHomeMenu(request.resource.data)
+        && (!("id" in request.resource.data) || request.resource.data.id == menuId);
       // Menu dinonaktifkan dengan enabled=false; tidak dihapus dari katalog.
       allow delete: if false;
     }
