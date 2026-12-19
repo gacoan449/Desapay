@@ -217,7 +217,7 @@ service cloud.firestore {
         && (!("id" in request.resource.data) || request.resource.data.id == menuId);
       allow update: if isMenuManager()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          "title", "iconKey", "badgeColor", "iconColor", "target",
+          "id", "title", "iconKey", "badgeColor", "iconColor", "target",
           "enabled", "order", "imageUrl", "startAt", "endAt"
         ])
         && validHomeMenu(request.resource.data)
