@@ -45,6 +45,23 @@ service cloud.firestore {
         && (!("endAt" in data) || data.endAt == null || data.endAt is timestamp);
     }
 
+    function validThemeConfig(data) {
+      return data.keys().hasOnly(["enabled","live","updatedBy","updatedAt"])
+        && data.enabled is bool && data.live is map
+        && data.live.keys().hasOnly(["enabled","tokens"])
+        && data.live.enabled is bool && data.live.tokens is map
+        && data.live.tokens.keys().hasOnly(["primary","secondary","background","surface","textMain","success","warning","danger","radiusCard"])
+        && (!("primary" in data.live.tokens) || (data.live.tokens.primary is string && data.live.tokens.primary.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("secondary" in data.live.tokens) || (data.live.tokens.secondary is string && data.live.tokens.secondary.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("background" in data.live.tokens) || (data.live.tokens.background is string && data.live.tokens.background.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("surface" in data.live.tokens) || (data.live.tokens.surface is string && data.live.tokens.surface.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("textMain" in data.live.tokens) || (data.live.tokens.textMain is string && data.live.tokens.textMain.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("success" in data.live.tokens) || (data.live.tokens.success is string && data.live.tokens.success.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("warning" in data.live.tokens) || (data.live.tokens.warning is string && data.live.tokens.warning.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("danger" in data.live.tokens) || (data.live.tokens.danger is string && data.live.tokens.danger.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("radiusCard" in data.live.tokens) || (data.live.tokens.radiusCard is number && data.live.tokens.radiusCard >= 0 && data.live.tokens.radiusCard <= 48));
+    }
+
     match /users/{uid} {
       allow read: if isOwner(uid) || isAdmin();
       allow create: if isOwner(uid)
@@ -204,7 +221,8 @@ service cloud.firestore {
     // Tema live: semua pengguna login boleh membaca; hanya admin dapat mengelola.
     match /app_config/theme {
       allow read: if signedIn();
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin() && validThemeConfig(request.resource.data);
+      allow delete: if false;
     }
 
     // Konfigurasi beranda modular: user login hanya membaca; admin mengelola.

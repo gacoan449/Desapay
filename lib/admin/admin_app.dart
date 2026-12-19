@@ -18,6 +18,7 @@ import 'admin_cs_page.dart';
 import 'admin_home_layout_page.dart';
 import 'admin_belanjaku_layout_page.dart';
 import 'admin_menu_services_page.dart';
+import 'admin_theme_editor_page.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -660,6 +661,7 @@ class _AdminShellState extends State<AdminShell> {
         _AdminNavItem('Menu Beranda', Icons.dashboard_outlined, 'Konten', {AdminRole.superAdmin}, 'menus'),
         _AdminNavItem('Builder Beranda', Icons.view_quilt_outlined, 'Konten', {AdminRole.superAdmin}, 'home_layout'),
         _AdminNavItem('Builder Belanjaku', Icons.storefront_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku_layout'),
+        _AdminNavItem('Tema Global', Icons.palette_outlined, 'Konten', {AdminRole.superAdmin}, 'theme_editor'),
         _AdminNavItem('Keluhan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.superAdmin}, 'complaints'),
         _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku'),
         _AdminNavItem('Audit Log', Icons.fact_check_outlined, 'Sistem', {AdminRole.superAdmin}, 'audit'),
@@ -865,6 +867,7 @@ class _AdminShellState extends State<AdminShell> {
       'menus' => const AdminMenuServicesPage(),
       'home_layout' => const AdminHomeLayoutPage(),
       'belanjaku_layout' => const AdminBelanjakuLayoutPage(),
+      'theme_editor' => const AdminThemeEditorPage(),
       'withdrawals' => const AdminDashboardScreen(initialMenu: 8, embedded: true),
       'complaints' => const AdminComplaintsPage(),
       _ => AdminModulePendingPage(title: item.label, role: widget.role),

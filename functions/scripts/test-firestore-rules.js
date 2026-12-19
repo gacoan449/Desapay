@@ -27,6 +27,40 @@ test.before(async () => {
   });
 });
 
+test("theme config requires Super Admin TOTP and valid HEX tokens", async () => {
+  const superAdmin = env.authenticatedContext("theme-super-admin", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "totp"},
+  });
+  const marketing = env.authenticatedContext("theme-marketing", {adminRole: "marketing"});
+  const valid = {
+    enabled: true,
+    live: {enabled: true, tokens: {
+      primary: "#0756D8",
+      background: "#FFFFFF",
+      surface: "#F8FAFC",
+      textMain: "#111827",
+      success: "#16A34A",
+      warning: "#D97706",
+      danger: "#DC2626",
+      radiusCard: 20,
+    }},
+    updatedBy: "theme-super-admin",
+    updatedAt: serverTimestamp(),
+  };
+  await assertSucceeds(setDoc(doc(superAdmin.firestore(), "app_config/theme"), valid));
+  await assertFails(setDoc(doc(marketing.firestore(), "app_config/theme"), valid));
+  await assertFails(setDoc(doc(superAdmin.firestore(), "app_config/theme"), {
+    ...valid,
+    live: {enabled: true, tokens: {...valid.live.tokens, primary: "red"}},
+  }));
+});
+
+test.after(async () => {
+  if (env) await env.cleanup();
+});
+
+
 test.after(async () => {
   if (env) await env.cleanup();
 });
