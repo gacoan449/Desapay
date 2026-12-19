@@ -63,7 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final Stream<List<HomeMenu>> _homeMenus;
   late final Stream<List<HomeBanner>> _homeBanners;
   final HomeLayoutRepository _homeLayoutRepository = HomeLayoutRepository();
-  late final Stream<HomeLayout> _homeLayout;
+  late Stream<HomeLayout> _homeLayout;
 
   final FirebaseFirestore _db =
       FirebaseFirestore.instance;
@@ -88,9 +88,21 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _homeMenus = _homeMenuRepository.watchMenus();
     _homeBanners = _homeBannerRepository.watchBanners();
+    _refreshHomeLayoutStream();
+  }
+
+  void _refreshHomeLayoutStream() {
     _homeLayout = widget.previewLayout != null
         ? Stream<HomeLayout>.value(widget.previewLayout!)
         : _homeLayoutRepository.watchLayout().asBroadcastStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.previewLayout, widget.previewLayout)) {
+      _refreshHomeLayoutStream();
+    }
   }
 
   @override
