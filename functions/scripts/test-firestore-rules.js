@@ -299,6 +299,25 @@ test("ordinary users and Super Admin without TOTP cannot manage home menus", asy
   await assertFails(setDoc(doc(noMfa.firestore(), "home_menus/no-mfa-write"), payload));
 });
 
+test("home menu document ID cannot differ from its stored ID", async () => {
+  const marketing = env.authenticatedContext("menu-marketing-id-check", {
+    adminRole: "marketing",
+  });
+  await assertFails(setDoc(
+    doc(marketing.firestore(), "home_menus/canonical-id"),
+    {
+      id: "different-id",
+      title: "Menu",
+      iconKey: "grid",
+      badgeColor: "#F1F5F9",
+      iconColor: "#0A55D6",
+      target: "screen:belanjaku",
+      enabled: true,
+      order: 1,
+    },
+  ));
+});
+
 test("home menu rules reject unsafe targets and non-HTTPS icon URLs", async () => {
   const marketing = env.authenticatedContext("menu-marketing-validation", {
     adminRole: "marketing",
