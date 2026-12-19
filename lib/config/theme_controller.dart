@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,6 +21,13 @@ class ThemeController extends ChangeNotifier {
   })  : _firestore = firestore,
         _auth = auth,
         _preferences = preferences;
+
+  @visibleForTesting
+  ThemeController.withConfiguredTokensForTest(Map<String, dynamic> tokens)
+      : _firestore = null,
+        _auth = null {
+    _applyTokens(tokens);
+  }
 
   static const _cacheKey = 'desapay.theme.v1';
   final FirebaseFirestore? _firestore;
