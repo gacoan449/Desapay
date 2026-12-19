@@ -46,9 +46,28 @@ class ThemeController extends ChangeNotifier {
     tokens: AppTokens.light.copyWith(primary: _primary, secondary: _secondary, background: _background, surface: _surface, textMain: _textMain, success: _success, warning: _warning, danger: _danger, radiusCard: _radiusCard),
   );
 
+  static bool _hasDarkUiContrast(Color foreground, Color background) {
+    final a = foreground.computeLuminance();
+    final b = background.computeLuminance();
+    final lighter = a > b ? a : b;
+    final darker = a > b ? b : a;
+    return (lighter + 0.05) / (darker + 0.05) >= 3.0;
+  }
+
+  Color _darkAccent(Color configured, Color fallback) =>
+      _hasDarkUiContrast(configured, AppTokens.dark.background)
+          ? configured
+          : fallback;
+
   ThemeData get darkTheme => TemaDesaPay.buildTheme(
     brightness: Brightness.dark,
-    tokens: AppTokens.dark.copyWith(primary: _primary, secondary: _secondary, background: _background, surface: _surface, textMain: _textMain, success: _success, warning: _warning, danger: _danger, radiusCard: _radiusCard),
+    tokens: AppTokens.dark.copyWith(
+      primary: _darkAccent(_primary, AppTokens.dark.primary),
+      secondary: _darkAccent(_secondary, AppTokens.dark.secondary),
+      success: _darkAccent(_success, AppTokens.dark.success),
+      warning: _darkAccent(_warning, AppTokens.dark.warning),
+      danger: _darkAccent(_danger, AppTokens.dark.danger),
+    ),
   );
 
   Future<void> start() async {
