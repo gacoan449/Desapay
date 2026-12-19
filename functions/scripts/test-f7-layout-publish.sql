@@ -39,7 +39,7 @@ end $$;
 -- Marketing is denied.
 select set_config('request.jwt.claims',
 '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"marketing-1","adminRole":"marketing"}', false);
-do $ declare v_state text; begin
+do $$ declare v_state text; begin
   begin perform public.publish_page_layout('home',2,'marketing denied');
     raise exception 'marketing publish unexpectedly succeeded';
   exception when others then
@@ -48,8 +48,8 @@ do $ declare v_state text; begin
       raise exception 'marketing publish must fail with SQLSTATE 42501, got %', v_state;
     end if;
   end;
-end $;
-do $ declare v_state text; begin
+end $$;
+do $$ declare v_state text; begin
   begin perform public.rollback_page_layout('home',1);
     raise exception 'marketing rollback unexpectedly succeeded';
   exception when others then
@@ -58,12 +58,12 @@ do $ declare v_state text; begin
       raise exception 'marketing rollback must fail with SQLSTATE 42501, got %', v_state;
     end if;
   end;
-end $;
+end $$;
 
 -- Ordinary user is denied.
 select set_config('request.jwt.claims',
 '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"user-1","adminRole":"user"}', false);
-do $ declare v_state text; begin
+do $$ declare v_state text; begin
   begin perform public.publish_page_layout('home',2,'user denied');
     raise exception 'ordinary user publish unexpectedly succeeded';
   exception when others then
@@ -72,8 +72,8 @@ do $ declare v_state text; begin
       raise exception 'ordinary user publish must fail with SQLSTATE 42501, got %', v_state;
     end if;
   end;
-end $;
-do $ declare v_state text; begin
+end $$;
+do $$ declare v_state text; begin
   begin perform public.rollback_page_layout('home',1);
     raise exception 'ordinary user rollback unexpectedly succeeded';
   exception when others then
@@ -82,7 +82,7 @@ do $ declare v_state text; begin
       raise exception 'ordinary user rollback must fail with SQLSTATE 42501, got %', v_state;
     end if;
   end;
-end $;
+end $$;
 
 -- Super Admin without TOTP is denied.
 select set_config('request.jwt.claims',
@@ -104,7 +104,7 @@ end $$;
 select public.publish_page_layout('home',2,'CI publication test');
 
 -- Even a correctly authenticated TOTP admin cannot write an invalid live snapshot directly.
-do $ declare v_state text; begin
+do $$ declare v_state text; begin
   begin
     update public.page_layout_live
       set config='{"version":1,"live":{"blocks":[{"id":"bad","type":"unknown_block","enabled":true,"order":1,"config":{}}]}}'
@@ -116,7 +116,7 @@ do $ declare v_state text; begin
       raise exception 'direct invalid live update must fail with CHECK violation 23514, got %', v_state;
     end if;
   end;
-end $;
+end $$;
 
 -- Published history snapshots cannot be modified or deleted.
 do $$ begin
