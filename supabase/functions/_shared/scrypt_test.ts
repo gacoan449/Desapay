@@ -1,4 +1,6 @@
-import { scrypt } from "npm:scrypt-js@3.0.1";
+import scryptJs from "npm:scrypt-js@3.0.1";
+
+const { scrypt } = scryptJs;
 
 const PIN = "482951";
 const SALT = "0123456789abcdef0123456789abcdef";
