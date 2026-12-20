@@ -64,12 +64,20 @@ class TransaksiService implements ITransaksiService {
     final String generatedRefId = "DESAPAY-${DateTime.now().microsecondsSinceEpoch}";
 
     // PIN diverifikasi server dan token otorisasi hanya dapat dipakai sekali.
-    final authorizationId = await PinService().authorizePurchase(
-      pin: pin,
-      requestId: generatedRefId,
-      sku: produk.kode,
-      customerNo: nomorTujuan.trim(),
-    );
+    late final String authorizationId;
+    try {
+      authorizationId = await PinService().authorizePurchase(
+        pin: pin,
+        requestId: generatedRefId,
+        sku: produk.kode,
+        customerNo: nomorTujuan.trim(),
+      );
+    } on StateError catch (error) {
+      return HasilEksekusiTransaksi(
+        isSukses: false,
+        pesan: error.message.toString(),
+      );
+    }
 
     // Saldo dan transaksi ditangani atomik oleh backend. Tidak ada debit/refund
     // dari client, sehingga aplikasi tidak dapat memalsukan atau menggandakan saldo.

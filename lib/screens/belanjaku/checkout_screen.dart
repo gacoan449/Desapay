@@ -128,6 +128,8 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       if (mounted) Navigator.pop(context, true);
     } on FirebaseFunctionsException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Pesanan gagal diproses.')));
+    } on StateError catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pesanan gagal diproses. Coba lagi.')));
     } finally { if (mounted) setState(() => submitting = false); }
@@ -169,7 +171,8 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       const SizedBox(height: 16),
       const Text('Metode Pembayaran', style: TextStyle(fontWeight: FontWeight.w800)),
       RadioListTile<String>(value: 'COD', groupValue: payment, onChanged: (v) => setState(() => payment = v!), title: const Text('Bayar saat barang diterima (COD)'), contentPadding: EdgeInsets.zero),
-      RadioListTile<String>(value: 'BALANCE', groupValue: payment, onChanged: (v) => setState(() => payment = v!), title: const Text('Saldo DesaPay'), subtitle: const Text('Saldo dipotong di server hanya jika pesanan berhasil dibuat.'), contentPadding: EdgeInsets.zero),
+      // Keep legacy Firestore balance debit unavailable until Supabase migration is complete.
+      RadioListTile<String>(value: 'BALANCE', groupValue: payment, onChanged: null, title: const Text('Saldo DesaPay'), subtitle: const Text('Sementara belum tersedia. Pembayaran saldo Belanjaku menunggu integrasi aman dengan backend PIN dan ledger Supabase.'), contentPadding: EdgeInsets.zero),
       const SizedBox(height: 16),
       const Text('Ringkasan Belanja', style: TextStyle(fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),

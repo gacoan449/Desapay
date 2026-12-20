@@ -83,10 +83,13 @@ Deno.serve(async (request) => {
   let input: Record<string, unknown>;
   try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
   const action = input.action;
-  if (!["create", "change", "verify", "authorize_withdrawal"].includes(String(action))) return json({ error: "invalid_action" }, 400);
+  if (!["status", "create", "change", "verify", "authorize_withdrawal"].includes(String(action))) return json({ error: "invalid_action" }, 400);
   const uid = claims.sub;
   try {
     const security = await getSecurity(uid);
+    if (action === "status") {
+      return json({ hasPin: Boolean(security?.pin_hash), lockedUntil: security?.locked_until ?? null });
+    }
     if (action === "create") {
       if (!validPin(input.pin) || weakPin(input.pin)) return json({ error: "pin_must_be_six_digits_and_not_weak" }, 400);
       if (security?.pin_hash) return json({ error: "pin_already_set" }, 409);
