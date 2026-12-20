@@ -171,6 +171,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       const SizedBox(height: 16),
       const Text('Metode Pembayaran', style: TextStyle(fontWeight: FontWeight.w800)),
       RadioListTile<String>(value: 'COD', groupValue: payment, onChanged: (v) => setState(() => payment = v!), title: const Text('Bayar saat barang diterima (COD)'), contentPadding: EdgeInsets.zero),
+      // Keep legacy Firestore balance debit unavailable until Supabase migration is complete.
       RadioListTile<String>(value: 'BALANCE', groupValue: payment, onChanged: null, title: const Text('Saldo DesaPay'), subtitle: const Text('Sementara belum tersedia. Pembayaran saldo Belanjaku menunggu integrasi aman dengan backend PIN dan ledger Supabase.'), contentPadding: EdgeInsets.zero),
       const SizedBox(height: 16),
       const Text('Ringkasan Belanja', style: TextStyle(fontWeight: FontWeight.w800)),
