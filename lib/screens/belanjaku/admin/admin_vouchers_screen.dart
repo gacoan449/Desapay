@@ -177,7 +177,7 @@ class _VoucherEditorState extends State<_VoucherEditor> {
         'maxDiscount':
             _discountType == 'PERCENT' ? int.parse(_maximumDiscount.text) : 0,
         'usageLimit': int.parse(_usageLimit.text),
-        'usedCount': widget.voucher?.data()['usedCount'] ?? 0,
+        if (widget.voucher == null) 'usedCount': 0,
         'startsAt': Timestamp.fromDate(_startsAt),
         'endsAt': Timestamp.fromDate(_endsAt),
         'isActive': _active,
