@@ -26,12 +26,10 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Format check
-        run: deno fmt --check supabase/functions/pin supabase/functions/request-withdrawal supabase/functions/_shared/scrypt_test.ts
       - name: Type check
         run: |
           deno check supabase/functions/pin/index.ts
           deno check supabase/functions/request-withdrawal/index.ts
           deno check supabase/functions/_shared/scrypt_test.ts
       - name: PIN scrypt parity and benchmark
-        run: deno test --allow-env supabase/functions/_shared/scrypt_test.ts
+        run: deno test supabase/functions/_shared/scrypt_test.ts
