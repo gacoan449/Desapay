@@ -172,6 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // ============================================================
   Future<void> _onRefresh() async {
     HapticFeedback.mediumImpact();
+    HomeMenuGrid.invalidateCatalogCache();
 
     try {
       await Future.wait([

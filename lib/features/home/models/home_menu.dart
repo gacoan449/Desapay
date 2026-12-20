@@ -116,13 +116,19 @@ bool homeMenuHasActiveCategory(HomeMenu menu, Set<String> activeCategories) {
 
   String normalize(String value) {
     final raw = value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    return switch (raw) {
-      'data' => 'paketdata',
-      'pln' => 'tokenpln',
-      'telpondansms' || 'telpsms' => 'telponsms',
-      'games' => 'game',
-      _ => raw,
-    };
+    if (raw == 'data' || raw == 'internet') return 'paketdata';
+    if (raw == 'pln' || raw == 'tokenpln') return 'tokenpln';
+    if (raw == 'telpondansms' ||
+        raw == 'telpsms' ||
+        raw == 'paketsmstelepon') {
+      return 'telponsms';
+    }
+    if (raw == 'emoney' || raw == 'ewallet' || raw == 'wallet') {
+      return 'emoney';
+    }
+    if (raw == 'games' || raw == 'topupgame') return 'game';
+    if (raw == 'samsat') return 'esamsat';
+    return raw;
   }
 
   final targetCategory = normalize(menu.target.substring(5));

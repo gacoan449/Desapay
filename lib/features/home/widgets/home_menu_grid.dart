@@ -6,6 +6,10 @@ import '../models/home_menu.dart';
 import '../navigation/home_deep_link.dart';
 
 class HomeMenuGrid extends StatefulWidget {
+  static void invalidateCatalogCache() {
+    _HomeMenuGridState._activeCategoriesCache = null;
+  }
+
   const HomeMenuGrid({super.key, required this.menus, this.activeCategories});
 
   final Stream<List<HomeMenu>> menus;
@@ -31,6 +35,15 @@ class _HomeMenuGridState extends State<HomeMenuGrid> {
           .where((category) => category.isNotEmpty)
           .toSet();
     });
+  }
+
+  Future<void> _openMenu(BuildContext context, HomeMenu item) async {
+    final opened = await HomeDeepLink.open(context, item.target);
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Layanan ini belum aktif atau tujuan menu tidak valid.')),
+      );
+    }
   }
 
   void _retry() {
@@ -105,7 +118,7 @@ class _HomeMenuGridState extends State<HomeMenuGrid> {
                         badgeColor: item.badgeColor,
                         iconColor: item.iconColor,
                         imageUrl: item.imageUrl,
-                        onTap: () => HomeDeepLink.open(context, item.target),
+                        onTap: () => _openMenu(context, item),
                       );
                     }).toList(growable: false),
                   ),
