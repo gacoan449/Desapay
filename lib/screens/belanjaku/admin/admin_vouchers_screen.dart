@@ -166,25 +166,39 @@ class _VoucherEditorState extends State<_VoucherEditor> {
     setState(() => _saving = true);
     try {
       final now = FieldValue.serverTimestamp();
-      await FirebaseFirestore.instance
+      final voucherRef = FirebaseFirestore.instance
           .collection('belanjaku_vouchers')
-          .doc(code)
-          .set({
-        'code': code,
-        'discountType': _discountType,
-        'value': int.parse(_value.text),
-        'minSubtotal': int.parse(_minimum.text),
-        'maxDiscount':
-            _discountType == 'PERCENT' ? int.parse(_maximumDiscount.text) : 0,
-        'usageLimit': int.parse(_usageLimit.text),
-        'usedCount': widget.voucher?.data()['usedCount'] ?? 0,
-        'startsAt': Timestamp.fromDate(_startsAt),
-        'endsAt': Timestamp.fromDate(_endsAt),
-        'isActive': _active,
-        'updatedAt': now,
-        if (widget.voucher == null) 'createdAt': now,
-      }, SetOptions(merge: true));
+          .doc(code);
+      await FirebaseFirestore.instance.runTransaction((transaction) async {
+        if (widget.voucher == null) {
+          final existing = await transaction.get(voucherRef);
+          if (existing.exists) {
+            throw StateError('Kode voucher sudah digunakan. Gunakan kode lain.');
+          }
+        }
+        transaction.set(voucherRef, {
+          'code': code,
+          'discountType': _discountType,
+          'value': int.parse(_value.text),
+          'minSubtotal': int.parse(_minimum.text),
+          'maxDiscount':
+              _discountType == 'PERCENT' ? int.parse(_maximumDiscount.text) : 0,
+          'usageLimit': int.parse(_usageLimit.text),
+          if (widget.voucher == null) 'usedCount': 0,
+          'startsAt': Timestamp.fromDate(_startsAt),
+          'endsAt': Timestamp.fromDate(_endsAt),
+          'isActive': _active,
+          'updatedAt': now,
+          if (widget.voucher == null) 'createdAt': now,
+        }, SetOptions(merge: true));
+      });
       if (mounted) Navigator.pop(context);
+    } on StateError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
     } on FirebaseException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
