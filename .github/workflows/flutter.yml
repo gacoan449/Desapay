@@ -34,6 +34,8 @@ jobs:
       - name: Type-check Supabase Edge Functions
         run: |
           deno check supabase/functions/admin-cs/index.ts
+          deno check supabase/functions/_shared/firebase_jwt.ts
+          deno test supabase/functions/_shared/firebase_jwt_test.ts
           deno check supabase/functions/send-complaint-push/index.ts
           deno check supabase/functions/register-device/index.ts
           deno check supabase/functions/unregister-device/index.ts
