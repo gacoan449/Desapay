@@ -75,6 +75,39 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('$category: ringkasan pembayaran tetap terbaca pada layar 360px',
+        (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(360, 640),
+            textScaler: TextScaler.linear(1.3),
+          ),
+          child: MaterialApp(
+            home: PpobGenericScreen(
+              kategori: category,
+              productLoader: () async => [demoProduct(category)],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Nama Produk Demo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Total Pembayaran'), findsOneWidget);
+      expect(find.text('Rp 11.500'), findsOneWidget);
+      expect(tester.getSize(find.text('Total Pembayaran')).width,
+          greaterThan(80));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('$category: menampilkan satu produk pada layar 320x568',
         (tester) async {
       configureNarrowViewport(tester);
