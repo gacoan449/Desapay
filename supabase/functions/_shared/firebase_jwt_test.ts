@@ -76,7 +76,7 @@ Deno.test("accepts a correctly signed Firebase ID token for the configured proje
 Deno.test("rejects a tampered signature", async () => {
   const token = await signedToken();
   const parts = token.split(".");
-  parts[2] = `${parts[2].slice(0, -1)}${parts[2].endsWith("A") ? "B" : "A"}`;
+  parts[2] = `${parts[2].startsWith("A") ? "B" : "A"}${parts[2].slice(1)}`;
   const claims = await verifyFirebaseIdToken(parts.join("."), {
     projectId: PROJECT_ID,
     fetcher: mockFetcher(),
