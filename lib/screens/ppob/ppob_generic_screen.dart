@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
 import '../../widgets/voucher_picker.dart';
+import '../../widgets/ppob_bottom_payment_bar.dart';
 
 class PpobGenericScreen extends StatefulWidget {
   final String kategori;
@@ -1450,7 +1451,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   Widget _buildTargetField() {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _tokens.field,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
@@ -1675,7 +1676,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   )
                 : null,
         filled: true,
-        fillColor: Colors.white,
+        fillColor: _tokens.field,
         border: OutlineInputBorder(
           borderRadius:
               BorderRadius.circular(16),
@@ -2103,153 +2104,15 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
 
   Widget _buildBottomPayment() {
-    final selected =
-        _selectedProductData;
+    final selected = _selectedProductData;
+    final harga = selected == null ? 0 : _parseDouble(selected['harga']);
 
-    final harga = selected == null
-        ? 0
-        : _parseDouble(
-            selected['harga'],
-          );
-
-    return Align(
-      alignment:
-          Alignment.bottomCenter,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          padding:
-              const EdgeInsets.fromLTRB(
-            20,
-            12,
-            20,
-            12,
-          ),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius:
-                const BorderRadius.vertical(
-              top: Radius.circular(22),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black
-                    .withOpacity(0.08),
-                blurRadius: 20,
-                offset:
-                    const Offset(0, -7),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment
-                          .start,
-                  mainAxisSize:
-                      MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Total Pembayaran',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color:
-                            _tokens.textSub,
-                        fontWeight:
-                            FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _formatRupiah(harga),
-                      style:
-                          TextStyle(
-                        fontSize: 17,
-                        color:
-                            _tokens.primary,
-                        fontWeight:
-                            FontWeight.w900,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(
-                height: 48,
-                child: ElevatedButton(
-                  onPressed:
-                      _selectedSku == null ||
-                              _isProcessingTransaction
-                          ? null
-                          : _prosesTransaksi,
-                  style:
-                      ElevatedButton.styleFrom(
-                    backgroundColor:
-                        _tokens.primary,
-                    disabledBackgroundColor:
-                        Colors.grey.shade300,
-                    foregroundColor:
-                        Colors.white,
-                    disabledForegroundColor:
-                        Colors.grey.shade500,
-                    elevation: 0,
-                    padding:
-                        const EdgeInsets
-                            .symmetric(
-                      horizontal: 22,
-                    ),
-                    shape:
-                        RoundedRectangleBorder(
-                      borderRadius:
-                          BorderRadius
-                              .circular(15),
-                    ),
-                  ),
-                  child:
-                      _isProcessingTransaction
-                          ? const SizedBox(
-                              width: 21,
-                              height: 21,
-                              child:
-                                  CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color:
-                                    Colors.white,
-                              ),
-                            )
-                          : Row(
-                              mainAxisSize:
-                                  MainAxisSize
-                                      .min,
-                              children: [
-                                Text(
-                                  'Lanjutkan',
-                                  style:
-                                      TextStyle(
-                                    fontWeight:
-                                        FontWeight
-                                            .w800,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                const SizedBox(
-                                  width: 7,
-                                ),
-                                Icon(
-                                  Icons
-                                      .arrow_forward_rounded,
-                                  size: 18,
-                                ),
-                              ],
-                            ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return PpobBottomPaymentBar(
+      amountLabel: _formatRupiah(harga),
+      isProcessing: _isProcessingTransaction,
+      onPressed: _selectedSku == null || _isProcessingTransaction
+          ? null
+          : _prosesTransaksi,
     );
   }
 
