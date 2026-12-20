@@ -79,6 +79,14 @@ class SemuaLayananScreen extends StatelessWidget {
     );
   }
 
+  double _serviceTileAspectRatio(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final tileWidth = (width - 40 - (12 * 3)) / 4;
+    final tileHeight = 54 + 8 + (24 * textScale) + 8;
+    return tileWidth / tileHeight;
+  }
+
   Widget _buildKategoriSection(
     BuildContext context, {
     required AppTokens tokens,
@@ -103,11 +111,11 @@ class SemuaLayananScreen extends StatelessWidget {
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 4,
               crossAxisSpacing: 12,
               mainAxisSpacing: 20,
-              childAspectRatio: 0.85,
+              childAspectRatio: _serviceTileAspectRatio(context),
             ),
             itemCount: layanan.length,
             itemBuilder: (context, index) {

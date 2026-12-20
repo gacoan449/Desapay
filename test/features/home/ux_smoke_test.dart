@@ -53,6 +53,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Detail Transaksi'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('SN-TEST-001'), 180);
     expect(find.text('SN-TEST-001'), findsOneWidget);
     expect(find.text('Salin'), findsOneWidget);
     expect(find.text('Bagikan'), findsOneWidget);
