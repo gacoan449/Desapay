@@ -82,6 +82,7 @@ export async function verifyFirebaseIdToken(
   if (!header || !claims || !signature || header.alg !== "RS256" ||
       typeof header.kid !== "string" || !header.kid ||
       (Array.isArray(header.crit) && header.crit.length > 0)) return null;
+  const keyId = header.kid as string;
 
   if (claims.iss !== `https://securetoken.google.com/${projectId}` ||
       claims.aud !== projectId ||
@@ -100,7 +101,7 @@ export async function verifyFirebaseIdToken(
 
   try {
     const findKey = (available: JsonWebKey[]) => available.find((key) =>
-      (key as JsonWebKey & {kid?: string; alg?: string; use?: string}).kid === header.kid &&
+      (key as JsonWebKey & {kid?: string; alg?: string; use?: string}).kid === keyId &&
       key.kty === "RSA" &&
       ((key as JsonWebKey & {alg?: string}).alg === undefined ||
         (key as JsonWebKey & {alg?: string}).alg === "RS256") &&
