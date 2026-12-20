@@ -44,6 +44,7 @@ jobs:
           supabase functions deploy register-device --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy unregister-device --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy send-complaint-push --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy send-announcement --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy admin-cs --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy pin --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy request-withdrawal --project-ref "$SUPABASE_PROJECT_REF" --yes
