@@ -125,6 +125,48 @@ test("F3 RBAC grants only role-scoped reads while writes remain server-only", as
   await assertFails(setDoc(doc(marketing, "vouchers/client-write"), {isActive: true}));
 });
 
+test("TOTP admin can manage vouchers while users only read active vouchers", async () => {
+  const admin = env.authenticatedContext("voucher-admin", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "totp"},
+  }).firestore();
+  const user = env.authenticatedContext("voucher-user", {role: "user"}).firestore();
+  const voucher = {
+    code: "SAFE10", title: "Diskon aman", description: "Promo untuk pengguna",
+    discountType: "AMOUNT", value: 1000, maxDiscount: 5000, cashbackCap: 1000,
+    minSubtotal: 0, budget: 0, startsAtMs: 0, endsAtMs: 0,
+    totalQuota: 100, perUserQuota: 1, status: "ACTIVE", isActive: true,
+    skus: [], categories: [], brands: [], memberLevels: [], kycRequirement: "ANY",
+    requireKyc: false, newUsersOnly: false, daysOfWeek: [],
+    claimedCount: 0, usedCount: 0, reservedCount: 0, reservedBudget: 0,
+    redeemedCount: 0, cashbackIssued: 0, discountIssued: 0,
+    createdAt: serverTimestamp(), createdBy: "voucher-admin",
+    updatedAt: serverTimestamp(), updatedBy: "voucher-admin",
+  };
+  await assertSucceeds(setDoc(doc(admin, "vouchers/SAFE10"), voucher));
+  await assertSucceeds(getDoc(doc(user, "vouchers/SAFE10")));
+  await assertFails(setDoc(doc(user, "vouchers/USERWRITE"), voucher));
+  await assertSucceeds(updateDoc(doc(admin, "vouchers/SAFE10"), {
+    status: "PAUSED", isActive: false, updatedAt: serverTimestamp(), updatedBy: "voucher-admin",
+  }));
+});
+
+test("published announcements are visible to users and inactive drafts remain private", async () => {
+  const admin = env.authenticatedContext("announcement-admin", {
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "totp"},
+  }).firestore();
+  const user = env.authenticatedContext("announcement-user", {role: "user"}).firestore();
+  await assertSucceeds(setDoc(doc(admin, "announcements/live"), {
+    title: "Info DesaPay", message: "Layanan normal", active: true, createdAt: serverTimestamp(),
+  }));
+  await assertSucceeds(setDoc(doc(admin, "announcements/draft"), {
+    title: "Draft", message: "Belum dipublikasikan", active: false, createdAt: serverTimestamp(),
+  }));
+  await assertSucceeds(getDoc(doc(user, "announcements/live")));
+  await assertFails(getDoc(doc(user, "announcements/draft")));
+});
+
 test.after(async () => {
   if (env) await env.cleanup();
 });
