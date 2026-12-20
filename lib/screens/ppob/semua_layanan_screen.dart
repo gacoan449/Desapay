@@ -84,7 +84,7 @@ class SemuaLayananScreen extends StatelessWidget {
     final width = reportedWidth > 0 ? reportedWidth : 360.0;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     final tileWidth = (width - 40 - (12 * 3)) / 4;
-    final tileHeight = 54 + 8 + (24 * textScale) + 8;
+    final tileHeight = 54 + 8 + (30 * textScale) + 16;
     return tileWidth / tileHeight;
   }
 
