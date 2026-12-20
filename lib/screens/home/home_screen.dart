@@ -772,7 +772,20 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? widget.previewMemberLevel.trim().toLowerCase()
                             : (profile['member'] ?? 'regular').toString().trim().toLowerCase();
 
-                        return HomeLayoutView(
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (profileSnapshot.hasError)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                                child: Row(
+                                  children: [
+                                    const Expanded(child: Text('Info profil belum dapat dimuat. Bagian beranda lainnya tetap tersedia.', style: TextStyle(fontSize: 12))),
+                                    TextButton(onPressed: () => setState(() {}), child: const Text('Coba lagi')),
+                                  ],
+                                ),
+                              ),
+                            HomeLayoutView(
                           layout: _homeLayout,
                           registry: HomeBlockRegistry.withDefaults(
                         builders: {
@@ -1054,6 +1067,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           isNewUser: isNewUser,
                           isKycPending: isKycPending,
                           memberLevel: memberLevel.isEmpty ? 'regular' : memberLevel,
+                            ),
+                          ],
                         );
                       },
                     ),
@@ -1075,6 +1090,17 @@ class _HomeScreenState extends State<HomeScreen> {
       stream: FirebaseFirestore.instance.collection('vouchers')
           .where('isActive', isEqualTo: true).limit(20).snapshots(),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Row(
+              children: [
+                const Expanded(child: Text('Promo belum dapat dimuat.', style: TextStyle(fontSize: 12))),
+                TextButton(onPressed: () => setState(() {}), child: const Text('Coba lagi')),
+              ],
+            ),
+          );
+        }
         if (!snapshot.hasData) return const SizedBox.shrink();
         final now = DateTime.now().millisecondsSinceEpoch;
         final vouchers = snapshot.data!.docs.where((doc) {

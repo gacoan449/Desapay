@@ -125,6 +125,12 @@ class _BantuanCsScreenState extends State<BuatKeluhanScreen> {
             stream: FirebaseFirestore.instance.collection('transaction_requests')
                 .where('uid', isEqualTo: user.uid).limit(20).snapshots(),
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Row(children: [
+                  const Expanded(child: Text('Daftar transaksi terkait gagal dimuat.')),
+                  TextButton(onPressed: () => setState(() {}), child: const Text('Coba lagi')),
+                ]);
+              }
               final docs = snapshot.data?.docs ?? [];
               return DropdownButtonFormField<String?>(
                 value: _transactionId,
@@ -256,7 +262,7 @@ class KeluhanDetailScreen extends StatelessWidget {
             Padding(padding: const EdgeInsets.only(bottom: 12), child: FutureBuilder(
               future: FirebaseStorage.instance.ref(path).getData(5 * 1024 * 1024),
               builder: (context, snapshot) {
-                if (snapshot.hasError) return const Text('Lampiran tidak dapat ditampilkan.');
+                if (snapshot.hasError) return const Text('Lampiran tidak dapat ditampilkan. Buka kembali detail untuk mencoba lagi.');
                 if (!snapshot.hasData) return const LinearProgressIndicator();
                 return Image.memory(snapshot.data!, height: 180, width: double.infinity, fit: BoxFit.contain);
               },
@@ -267,7 +273,17 @@ class KeluhanDetailScreen extends StatelessWidget {
           stream: FirebaseFirestore.instance.collection('keluhan_pelanggan')
               .doc(ticketId).collection('percakapan').orderBy('createdAt').snapshots(),
           builder: (context, snapshot) {
-            if (snapshot.hasError) return const Text('Percakapan belum dapat dimuat.');
+            if (snapshot.hasError) {
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Percakapan belum dapat dimuat.'),
+                TextButton(
+                  onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(
+                    builder: (_) => KeluhanDetailScreen(ticketId: ticketId, data: data),
+                  )),
+                  child: const Text('Coba lagi'),
+                ),
+              ]);
+            }
             if (!snapshot.hasData) return const LinearProgressIndicator();
             if (snapshot.data!.docs.isEmpty) return const Text('Belum ada balasan dari CS.');
             return Column(children: [
