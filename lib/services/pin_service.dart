@@ -116,6 +116,22 @@ class PinService {
     return token;
   }
 
+  /// Legacy PPOB orders still consume PIN authorization documents in Firestore.
+  /// The wallet PIN is now stored in Supabase, so issuing a Firestore token here
+  /// would split the PIN authority and could authorize against stale credentials.
+  /// Keep PPOB PIN authorization fail-closed until its order backend is migrated.
+  Future<String> authorizePurchase({
+    required String pin,
+    required String requestId,
+    required String sku,
+    required String customerNo,
+  }) async {
+    throw StateError(
+      'Transaksi PPOB sementara dinonaktifkan. '
+      'Otorisasi PIN belum terintegrasi dengan aman ke backend transaksi.',
+    );
+  }
+
   /// Belanjaku still verifies legacy Firestore authorization records. The new
   /// wallet PIN is stored and verified by Supabase, so do not bridge these
   /// incompatible authorization systems or silently fall back to old PIN data.
