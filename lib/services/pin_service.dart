@@ -13,14 +13,18 @@ class PinService {
   final SupabaseClient _client = Supabase.instance.client;
 
   Future<Map<String, dynamic>> _invoke(Map<String, dynamic> body) async {
-    final response = await _client.functions.invoke('pin', body: body);
-    final data = response.data;
+    try {
+      final response = await _client.functions.invoke('pin', body: body);
+      final data = response.data;
     if (response.status < 200 || response.status >= 300 || data is! Map) {
       throw StateError(_message(data));
     }
     final result = Map<String, dynamic>.from(data);
     if (result['error'] != null) throw StateError(_message(result));
-    return result;
+      return result;
+    } on FunctionException catch (error) {
+      throw StateError(_message(error.details));
+    }
   }
 
   String _message(dynamic data) {
