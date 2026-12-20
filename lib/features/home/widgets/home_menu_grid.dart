@@ -104,8 +104,15 @@ class _HomeMenuGridState extends State<HomeMenuGrid> {
                     ),
                   ),
                 if (visible.isNotEmpty)
-                  GridView.count(
-                    crossAxisCount: 4,
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final textScale = MediaQuery.textScalerOf(context).scale(1);
+                      final targetTileWidth = 88 * textScale.clamp(1.0, 1.6);
+                      final columns = (constraints.maxWidth / targetTileWidth)
+                          .floor()
+                          .clamp(2, 4);
+                      return GridView.count(
+                    crossAxisCount: columns,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     mainAxisSpacing: 22,
@@ -121,6 +128,8 @@ class _HomeMenuGridState extends State<HomeMenuGrid> {
                         onTap: () => _openMenu(context, item),
                       );
                     }).toList(growable: false),
+                      );
+                    },
                   ),
               ],
             );

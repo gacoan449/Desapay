@@ -38,49 +38,66 @@ class _BelanjakuCartScreenState extends State<BelanjakuCartScreen> {
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final item = cart.items[index];
-                      return ListTile(
-                        leading: item.product.imageUrl.isEmpty
-                            ? const CircleAvatar(
-                                child: Icon(Icons.shopping_basket_outlined),
-                              )
-                            : CircleAvatar(
-                                backgroundImage: NetworkImage(item.product.imageUrl),
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                item.product.imageUrl.isEmpty
+                                    ? const CircleAvatar(child: Icon(Icons.shopping_basket_outlined))
+                                    : CircleAvatar(backgroundImage: NetworkImage(item.product.imageUrl)),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(item.product.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                      const SizedBox(height: 4),
+                                      Text(_rp(item.product.price) + ' / ' + item.product.unit),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                                    padding: EdgeInsets.zero,
+                                    onPressed: () => setState(() {
+                                      cart.setQuantity(item.product.id, item.quantity - 1);
+                                      widget.onCartChanged();
+                                    }),
+                                    icon: const Icon(Icons.remove_circle_outline),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    child: Text(item.quantity.toString()),
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                                    padding: EdgeInsets.zero,
+                                    onPressed: item.quantity < item.product.stock
+                                        ? () => setState(() {
+                                              cart.setQuantity(item.product.id, item.quantity + 1);
+                                              widget.onCartChanged();
+                                            })
+                                        : null,
+                                    icon: const Icon(Icons.add_circle_outline),
+                                  ),
+                                ],
                               ),
-                        title: Text(item.product.name),
-                        subtitle: Text(
-                          _rp(item.product.price) + ' / ' + item.product.unit,
-                        ),
-                        trailing: SizedBox(
-                          width: 116,
-                          child: Row(
-                            children: [
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                onPressed: () => setState(() {
-                                  cart.setQuantity(
-                                    item.product.id,
-                                    item.quantity - 1,
-                                  );
-                                  widget.onCartChanged();
-                                }),
-                                icon: const Icon(Icons.remove_circle_outline),
-                              ),
-                              Text(item.quantity.toString()),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                onPressed: item.quantity < item.product.stock
-                                    ? () => setState(() {
-                                          cart.setQuantity(
-                                            item.product.id,
-                                            item.quantity + 1,
-                                          );
-                                          widget.onCartChanged();
-                                        })
-                                    : null,
-                                icon: const Icon(Icons.add_circle_outline),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       );
                     },

@@ -184,9 +184,11 @@ class _HomeBannerCarouselState extends State<HomeBannerCarousel> {
               ),
             ),
             const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(_items.length, (index) {
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(_items.length, (index) {
                 final active = index == _index;
                 return AnimatedContainer(
                   duration: const Duration(milliseconds: 250),
@@ -198,7 +200,8 @@ class _HomeBannerCarouselState extends State<HomeBannerCarousel> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                 );
-              }),
+                }),
+              ),
             ),
           ],
         );
