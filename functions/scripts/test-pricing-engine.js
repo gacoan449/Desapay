@@ -140,14 +140,28 @@ test("scheduled rule falls back before activation and becomes effective at start
   assert.equal(helpers.effectiveRule(scheduled, now + 1000).value, 5000);
 });
 
-test("finance access accepts finance and TOTP Super Admin only", () => {
-  assert.equal(helpers.validateFinanceToken({adminRole: "finance"}), "finance");
-  assert.equal(helpers.validateFinanceToken({adminRole: "super_admin", firebase: {sign_in_second_factor: "totp"}}), "super_admin");
-  for (const adminRole of ["cs", "marketing", "ops", "user", undefined]) {
-    assert.equal(helpers.validateFinanceToken({adminRole}), null);
+test("finance and Super Admin both require TOTP MFA", () => {
+  assert.equal(helpers.validateFinanceToken({
+    adminRole: "finance",
+    firebase: {sign_in_second_factor: "totp"},
+  }), "finance");
+  assert.equal(helpers.validateFinanceToken({
+    adminRole: "super_admin",
+    firebase: {sign_in_second_factor: "totp"},
+  }), "super_admin");
+  for (const claims of [
+    {adminRole: "finance"},
+    {adminRole: "finance", firebase: {sign_in_second_factor: "phone"}},
+    {adminRole: "super_admin"},
+    {adminRole: "super_admin", firebase: {sign_in_second_factor: "phone"}},
+    {adminRole: "cs"},
+    {adminRole: "marketing"},
+    {adminRole: "ops"},
+    {adminRole: "user"},
+    {},
+  ]) {
+    assert.equal(helpers.validateFinanceToken(claims), null);
   }
-  assert.equal(helpers.validateFinanceToken({adminRole: "super_admin"}), null);
-  assert.equal(helpers.validateFinanceToken({adminRole: "super_admin", firebase: {sign_in_second_factor: "phone"}}), null);
 });
 
 test("rollback rejects when current rule version changed", () => {
