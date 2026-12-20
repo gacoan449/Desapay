@@ -88,7 +88,11 @@ class AdminAuthGate extends StatelessWidget {
         'Akun ini belum memiliki custom claim adminRole yang sah.',
       );
     }
-    if ((role == AdminRole.superAdmin || role == AdminRole.finance) &&
+    // Keep the CS role aligned when the CS/F6 module becomes active.
+    if ((role == AdminRole.superAdmin ||
+            role == AdminRole.finance ||
+            role == AdminRole.ops ||
+            role == AdminRole.marketing) &&
         !mfaVerified) {
       return _AdminIdentity.mfaRequired(role);
     }
