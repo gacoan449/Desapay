@@ -115,4 +115,20 @@ class PinService {
     }
     return token;
   }
+
+  /// Belanjaku still verifies legacy Firestore authorization records. The new
+  /// wallet PIN is stored and verified by Supabase, so do not bridge these
+  /// incompatible authorization systems or silently fall back to old PIN data.
+  /// Keep the checkout fail-closed until its backend is migrated separately.
+  Future<String> authorizeBelanjaku({
+    required String pin,
+    required String requestId,
+    required String fingerprint,
+  }) async {
+    throw StateError(
+      'Pembayaran saldo Belanjaku sementara dinonaktifkan. '
+      'Otorisasi PIN Belanjaku belum terintegrasi dengan aman.',
+    );
+  }
+
 }

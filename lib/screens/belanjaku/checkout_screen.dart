@@ -128,6 +128,8 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       if (mounted) Navigator.pop(context, true);
     } on FirebaseFunctionsException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Pesanan gagal diproses.')));
+    } on StateError catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pesanan gagal diproses. Coba lagi.')));
     } finally { if (mounted) setState(() => submitting = false); }
