@@ -195,6 +195,7 @@ declare
   v_authorization public.pin_authorizations%rowtype;
   v_account public.accounts%rowtype;
   v_withdrawal public.withdrawal_requests%rowtype;
+  v_fee_amount bigint := 0;
 begin
   if p_amount <= 0 or p_amount > 100000000
     or p_user_id is null or length(p_user_id) not between 1 and 128
@@ -250,7 +251,7 @@ begin
   if v_account.account_status <> 'active' then
     raise exception 'wallet_account_not_active' using errcode = '42501';
   end if;
-  if v_account.ledger_balance - v_account.reserved_balance < p_amount + 0 then
+  if v_account.ledger_balance - v_account.reserved_balance < p_amount + v_fee_amount then
     raise exception 'insufficient_available_balance' using errcode = '22003';
   end if;
 
@@ -260,7 +261,7 @@ begin
     destination_account, destination_account_name, destination_fingerprint,
     request_fingerprint, idempotency_key
   ) values (
-    p_user_id, p_amount, 0, p_destination_type, btrim(p_destination_name),
+    p_user_id, p_amount, v_fee_amount, p_destination_type, btrim(p_destination_name),
     regexp_replace(btrim(p_destination_account), '\\s+', '', 'g'),
     btrim(p_destination_account_name), p_destination_fingerprint,
     p_request_fingerprint, p_idempotency_key
