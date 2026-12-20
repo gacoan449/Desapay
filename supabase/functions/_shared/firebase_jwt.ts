@@ -108,6 +108,7 @@ export async function verifyFirebaseIdToken(
       ((key as JsonWebKey & {use?: string}).use === undefined ||
         (key as JsonWebKey & {use?: string}).use === "sig")
     );
+    let keys = await loadJwks(fetcher, fetcher === fetch);
     let jwk = findKey(keys);
     // Refresh once when a token references a key not present in the cached set.
     if (!jwk) {
@@ -123,10 +124,11 @@ export async function verifyFirebaseIdToken(
       false,
       ["verify"],
     );
+    const signatureBuffer = new Uint8Array(signature).buffer as ArrayBuffer;
     const valid = await crypto.subtle.verify(
       "RSASSA-PKCS1-v1_5",
       publicKey,
-      signature,
+      signatureBuffer,
       new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
     );
     return valid ? claims : null;
