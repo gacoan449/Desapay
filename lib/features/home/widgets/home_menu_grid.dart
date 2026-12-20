@@ -6,9 +6,10 @@ import '../models/home_menu.dart';
 import '../navigation/home_deep_link.dart';
 
 class HomeMenuGrid extends StatefulWidget {
-  const HomeMenuGrid({super.key, required this.menus});
+  const HomeMenuGrid({super.key, required this.menus, this.activeCategories});
 
   final Stream<List<HomeMenu>> menus;
+  final Future<Set<String>>? activeCategories;
 
   @override
   State<HomeMenuGrid> createState() => _HomeMenuGridState();
@@ -19,6 +20,7 @@ class _HomeMenuGridState extends State<HomeMenuGrid> {
   int _retryKey = 0;
 
   Future<Set<String>> _activeCategories() {
+    if (widget.activeCategories != null) return widget.activeCategories!;
     return _activeCategoriesCache ??= FirestoreService.ambilProdukAktif().then((products) {
       return products
           .where((product) =>
