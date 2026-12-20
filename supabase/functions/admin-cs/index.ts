@@ -137,7 +137,7 @@ function safeString(value: unknown, max: number): string {
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const tokenClaims = await verifyFirebaseIdToken(bearer, {projectId: PROJECT_ID});
   if (!tokenClaims) return json({ error: "unauthorized" }, 401);
   if (!isAllowedAdminCsClaims(tokenClaims)) return json({ error: "forbidden" }, 403);
