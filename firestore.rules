@@ -25,7 +25,8 @@ service cloud.firestore {
         "claimedCount","usedCount","reservedCount","reservedBudget","redeemedCount",
         "cashbackIssued","discountIssued","createdAt","createdBy","updatedAt","updatedBy"
       ])
-      && data.code == code && code.matches('^[A-Z0-9-]{3,24} is string && data.title.size() > 0 && data.title.size() <= 120
+      && data.code == code && code.matches('^[A-Z0-9-]{3,24}$')
+      && data.title is string && data.title.size() > 0 && data.title.size() <= 120
       && data.description is string && data.description.size() <= 500
       && data.discountType in ["AMOUNT","PERCENT","CASHBACK","FREE_ADMIN_FEE"]
       && data.value is int && data.value >= 0
