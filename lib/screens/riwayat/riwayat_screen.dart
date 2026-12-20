@@ -254,7 +254,12 @@ class TransaksiDetailScreen extends StatelessWidget {
   }
 
   Future<void> _share(BuildContext context) async {
-    await Share.share(_shareText(), subject: 'Struk Transaksi DesaPay');
+    await SharePlus.instance.share(
+      ShareParams(
+        text: _shareText(),
+        subject: 'Struk Transaksi DesaPay',
+      ),
+    );
   }
 
   @override
