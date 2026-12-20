@@ -120,7 +120,7 @@ class _DesaPayAppState extends State<DesaPayApp> {
       debugShowCheckedModeBanner: false,
       theme: _themeController.lightTheme,
       darkTheme: _themeController.darkTheme,
-      themeMode: ThemeMode.system,
+      themeMode: ThemeMode.light,
       routes: kDebugMode
           ? {'/debug/design-system': (_) => const DpComponentCatalogScreen()}
           : const {},
