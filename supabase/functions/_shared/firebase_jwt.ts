@@ -80,7 +80,8 @@ export async function verifyFirebaseIdToken(
   const claims = decodeJsonSegment(parts[1]) as FirebaseJwtClaims | null;
   const signature = decodeBase64Url(parts[2]);
   if (!header || !claims || !signature || header.alg !== "RS256" ||
-      typeof header.kid !== "string" || !header.kid) return null;
+      typeof header.kid !== "string" || !header.kid ||
+      (Array.isArray(header.crit) && header.crit.length > 0)) return null;
 
   if (claims.iss !== `https://securetoken.google.com/${projectId}` ||
       claims.aud !== projectId ||
@@ -90,7 +91,10 @@ export async function verifyFirebaseIdToken(
       claims.iat > now + CLOCK_SKEW_SECONDS ||
       typeof claims.auth_time !== "number" || !Number.isFinite(claims.auth_time) ||
       claims.auth_time > now + CLOCK_SKEW_SECONDS ||
-      (typeof claims.nbf === "number" && claims.nbf > now + CLOCK_SKEW_SECONDS)) {
+      claims.auth_time > claims.iat + CLOCK_SKEW_SECONDS ||
+      claims.exp <= claims.iat ||
+      ("nbf" in claims && (typeof claims.nbf !== "number" ||
+        !Number.isFinite(claims.nbf) || claims.nbf > now + CLOCK_SKEW_SECONDS))) {
     return null;
   }
 
