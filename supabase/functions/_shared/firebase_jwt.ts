@@ -2,7 +2,6 @@ const FIREBASE_SECURE_TOKEN_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const CLOCK_SKEW_SECONDS = 60;
 const MAX_TOKEN_LENGTH = 16_384;
-const DEFAULT_JWKS_TTL_MS = 60 * 60 * 1000;
 
 type FirebaseJwtClaims = Record<string, unknown> & {
   sub: string;
