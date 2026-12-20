@@ -42,6 +42,7 @@ jobs:
           deno test supabase/functions/_shared/scrypt_test.ts
           deno test supabase/functions/_shared/scrypt_compat_test.ts
           deno check supabase/functions/send-complaint-push/index.ts
+          deno check supabase/functions/send-announcement/index.ts
           deno check supabase/functions/register-device/index.ts
           deno check supabase/functions/unregister-device/index.ts
           deno check supabase/functions/health/index.ts

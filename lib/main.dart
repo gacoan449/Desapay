@@ -17,6 +17,7 @@ import 'config/theme_controller.dart';
 import 'design_system/dp_component_catalog_screen.dart';
 import 'firebase_options.dart';
 import 'services/hybrid_backend_service.dart';
+import 'services/notification_navigation.dart';
 
 import 'screens/splash/splash_screen.dart';
 import 'screens/login/login_screen.dart';
@@ -103,6 +104,9 @@ class _DesaPayAppState extends State<DesaPayApp> {
     super.initState();
     _themeController = ThemeController();
     if (widget.firebaseReady) unawaited(_themeController.start());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      NotificationNavigation.flushPending();
+    });
   }
 
   @override
@@ -117,6 +121,8 @@ class _DesaPayAppState extends State<DesaPayApp> {
       animation: _themeController,
       builder: (context, _) => MaterialApp(
       title: 'DesaPay',
+      navigatorKey: NotificationNavigation.navigatorKey,
+      scaffoldMessengerKey: NotificationNavigation.scaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: _themeController.lightTheme,
       darkTheme: _themeController.darkTheme,

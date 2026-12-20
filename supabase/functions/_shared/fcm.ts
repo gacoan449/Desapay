@@ -69,6 +69,7 @@ export async function sendFcm(
   title: string,
   body: string,
   transactionId: string,
+  extraData: Record<string, string> = {},
 ): Promise<{ ok: boolean; unregistered: boolean }> {
   const account = JSON.parse(serviceAccountJson) as ServiceAccount;
   if (!account.project_id || !account.client_email || !account.private_key) {
@@ -82,7 +83,7 @@ export async function sendFcm(
       message: {
         token: deviceToken,
         notification: { title, body },
-        data: { transactionId },
+        data: { transactionId, ...extraData },
         android: { priority: "high" },
       },
     }),

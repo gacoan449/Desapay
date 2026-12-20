@@ -1814,24 +1814,33 @@ class _AdminDashboardScreenState
               }
 
               try {
-                await FirestoreService
+                final delivery = await FirestoreService
                     .tambahPengumuman(
-                  title:
-                      title.text.trim(),
-                  message:
-                      message.text.trim(),
+                  title: title.text.trim(),
+                  message: message.text.trim(),
                   active: true,
                 );
 
                 if (!mounted) return;
-
                 Navigator.pop(context);
-
                 await loadAnnouncements();
 
-                _msg(
-                  'Pengumuman berhasil dipublikasikan.',
-                );
+                final sent = delivery['pushSent'] is num
+                    ? (delivery['pushSent'] as num).toInt()
+                    : 0;
+                final failed = delivery['pushFailed'] is num
+                    ? (delivery['pushFailed'] as num).toInt()
+                    : 0;
+                final pushError = delivery['pushError'];
+                if (pushError != null) {
+                  _msg('Pengumuman tersimpan, tetapi push gagal. Periksa konfigurasi FCM/Supabase: $pushError');
+                } else if (sent == 0) {
+                  _msg('Pengumuman tersimpan. Belum ada perangkat pengguna yang berhasil menerima push. Pastikan pengguna sudah login dan mengizinkan notifikasi.');
+                } else if (failed > 0) {
+                  _msg('Pengumuman tersimpan. Push terkirim ke $sent perangkat; $failed perangkat gagal.');
+                } else {
+                  _msg('Pengumuman terkirim ke $sent perangkat pengguna.');
+                }
               } catch (e) {
                 if (!mounted) return;
 

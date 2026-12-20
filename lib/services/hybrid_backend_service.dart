@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
 import '../firebase_options.dart';
+import 'notification_navigation.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -19,6 +20,8 @@ class HybridBackendService {
 
   static StreamSubscription<User?>? _authSubscription;
   static StreamSubscription<String>? _tokenSubscription;
+  static StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
+  static StreamSubscription<RemoteMessage>? _openedMessageSubscription;
   static bool _initialized = false;
 
   static const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
@@ -65,8 +68,19 @@ class HybridBackendService {
     if (_initialized) return;
     _initialized = true;
 
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    _foregroundMessageSubscription = FirebaseMessaging.onMessage.listen(
+      NotificationNavigation.showForegroundMessage,
+    );
+    _openedMessageSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
+      NotificationNavigation.openFromMessage,
+    );
+    unawaited(FirebaseMessaging.instance.getInitialMessage().then((message) {
+      if (message != null) NotificationNavigation.openFromMessage(message);
+    }));
+
     if (!isConfigured) {
-      debugPrint('Supabase belum dikonfigurasi; Firebase Auth tetap aktif.');
+      debugPrint('Supabase belum dikonfigurasi; Firebase Auth dan listener FCM tetap aktif.');
       return;
     }
 
@@ -76,7 +90,6 @@ class HybridBackendService {
       accessToken: () async => FirebaseAuth.instance.currentUser?.getIdToken(),
     );
 
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
       if (user != null) unawaited(_registerCurrentDevice());
     });
@@ -117,8 +130,12 @@ class HybridBackendService {
   static Future<void> dispose() async {
     await _authSubscription?.cancel();
     await _tokenSubscription?.cancel();
+    await _foregroundMessageSubscription?.cancel();
+    await _openedMessageSubscription?.cancel();
     _authSubscription = null;
     _tokenSubscription = null;
+    _foregroundMessageSubscription = null;
+    _openedMessageSubscription = null;
     _initialized = false;
   }
 }
