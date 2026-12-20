@@ -158,7 +158,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: HomeLayoutView(
-          layout: layout,
+          layout: Stream<HomeLayout>.value(layout),
           registry: registry,
           isNewUser: false,
           isKycPending: false,
