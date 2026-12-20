@@ -17,12 +17,16 @@
 ## PostgreSQL tests
 `functions/scripts/test-wallet-foundation.sql` covers balance/version constraints, idempotency uniqueness, append-only UPDATE/DELETE trigger (including table-owner attempts), own-user SELECT and cross-user isolation, client write denial, and server-only table grants/RLS/no-policy checks. The CI PostgreSQL service runs this alongside the existing F7 SQL test.
 
-## scrypt compatibility gate — MUST PASS before PIN migration
-The existing Firebase Functions implementation calls Node `crypto.scryptSync(pin, salt, 64)` with default `N=16384, r=8, p=1`. The existing salt is a hex-looking string passed as a string, therefore its bytes are UTF-8 bytes of that text; it is NOT decoded from hex.
+## scrypt compatibility, runtime performance, and Free Tier gate
+The existing Firebase Functions implementation calls Node `crypto.scryptSync(pin, salt, 64)` with `N=16384, r=8, p=1`. The existing salt is a hex-looking string passed as a string, therefore its bytes are UTF-8 bytes of that text; it is NOT decoded from hex.
 
 - Node reference test: `functions/scripts/test-scrypt-compat.js`.
-- Deno test: `supabase/functions/_shared/scrypt_compat_test.ts`, using pinned `scrypt-js@3.0.1`.
+- Deno tests: `supabase/functions/_shared/scrypt_compat_test.ts`, using the exact pinned import `npm:scrypt-js@3.0.1` (not a floating version).
 - Both compare against the same fixed 64-byte reference vector and check wrong-PIN and UTF-8-vs-hex salt behavior.
+- CI measurement from Deno 2.9.9 / GitHub-hosted Linux runner: one `scrypt-js@3.0.1` derivation at these parameters took **104 ms** in the initial compatibility run. This is a runner measurement, not a guarantee for Supabase production hardware. A follow-up CI test also measures `node:crypto.scryptSync` under Deno Node compatibility; record its measured duration in the PR checks before selecting the implementation.
+- Supabase currently documents a **2-second CPU time limit per Edge Function worker** on Free and a 256 MB memory limit. One measured ~104 ms pure-JS derivation is below that CPU ceiling, but the margin must be rechecked under real Edge Runtime load and concurrent requests; do not assume CI timings are production timings.
+- Supabase Edge Functions run on Deno and document Node built-in API compatibility. `node:crypto` is therefore a viable candidate to test, but do not assume that a CI Deno runtime benchmark proves the exact hosted Edge Runtime implementation or performance. Prefer the native Node-compatible crypto implementation only after its parity test and a hosted-runtime smoke/latency check; use async `crypto.scrypt` where available to avoid blocking the event loop. If native scrypt is unavailable or not performant in the hosted Edge Runtime, the pinned pure-JS implementation is the fallback, subject to the CPU budget.
+- Before PR #36, add a controlled benchmark with representative concurrency and include the whole verification path (Firebase token checks, DB lookup, scrypt, lockout checks), not only the KDF. Apply rate limits and per-user lockout; never increase KDF parameters or concurrency blindly on Free.
 - This is an acceptance test only. Existing PIN hashes remain in Firestore and are not copied or rewritten in this PR. Do not migrate PINs until CI proves compatibility and a separately reviewed migration plan preserves every existing hash.
 
 ## Firestore dry-run / reconciliation procedure (later operator run; not executed here)
