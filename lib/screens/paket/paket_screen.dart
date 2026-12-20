@@ -323,13 +323,10 @@ class _PaketScreenState extends State<PaketScreen> {
                                     if ((produk["promoPrice"] as num?) != null && (produk["promoPrice"] as num) > jual)
                                       Text("Rp ${rupiah((produk["promoPrice"] as num).toInt())}",
                                           style: const TextStyle(fontSize: 11, color: Colors.grey, decoration: TextDecoration.lineThrough)),
-                                    Flexible(child: Text(
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-"Rp ${rupiah(jual)}",
+                                    Text(
+                                      "Rp ${rupiah(jual)}",
                                       style: TextStyle(color: WarnaDesaPay.primary, fontWeight: FontWeight.bold, fontSize: 16),
-                    ),)
+                                    ),
                                     const SizedBox(height: 4),
                                     Text(
                                       "SKU: ${produk["sku"]}",
@@ -396,10 +393,24 @@ class _PaketScreenState extends State<PaketScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Expanded(child: const Text("Total Tagihan", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),)
-                  Text(
-                    "Rp ${rupiah(jual)}",
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: WarnaDesaPay.primary),
+                  const Expanded(
+                    child: Text(
+                      "Total Tagihan",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      "Rp ${rupiah(jual)}",
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: WarnaDesaPay.primary),
+                    ),
                   )
                 ],
               ),

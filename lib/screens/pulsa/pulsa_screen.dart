@@ -467,23 +467,31 @@ class _PulsaScreenState extends State<PulsaScreen> {
                 mainAxisAlignment:
                     MainAxisAlignment.spaceBetween,
                 children: [
-                  Expanded(child: const Text(
-                    "Total Pembayaran",
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),)
+                  Expanded(
+                    child: const Text(
+                      "Total Pembayaran",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                   ),
-                  Flexible(child: Text(
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      "Rp ${rupiah(produk['sellingPrice'])}",
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
-"Rp ${rupiah(produk['sellingPrice'])}",
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: WarnaDesaPay.primary,
-                    ),)
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: WarnaDesaPay.primary,
+                      ),
+                    ),
                   ),
                 ],
               ),

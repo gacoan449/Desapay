@@ -468,12 +468,8 @@ class _EwalletScreenState extends State<EwalletScreen> {
                                   if ((produk['promoPrice'] as num?) != null && (produk['promoPrice'] as num) > jual)
                                     Text("Rp ${_formatCurrency((produk['promoPrice'] as num).toInt())}",
                                         style: const TextStyle(fontSize: 11, color: Colors.grey, decoration: TextDecoration.lineThrough)),
-                                  Flexible(child: Text(
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-"Rp ${_formatCurrency(jual)}",
-                                      style: TextStyle(color: _tokens.primary, fontWeight: FontWeight.bold, fontSize: 16)),)
+                                  Text("Rp ${_formatCurrency(jual)}",
+                                      style: TextStyle(color: _tokens.primary, fontWeight: FontWeight.bold, fontSize: 16)),
                                 ],
                               ),
                             ),
@@ -517,8 +513,25 @@ class _EwalletScreenState extends State<EwalletScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Expanded(child: Text("Total Pembayaran", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),)
-                  Text("Rp ${_formatCurrency(jual)}", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _tokens.primary))
+                  Expanded(
+                    child: Text(
+                      "Total Pembayaran",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      "Rp ${_formatCurrency(jual)}",
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _tokens.primary),
+                    ),
+                  )
                 ],
               ),
               const SizedBox(height: 24),
