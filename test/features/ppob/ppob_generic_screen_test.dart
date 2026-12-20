@@ -64,7 +64,8 @@ void main() {
       expect(find.text('Coba lagi'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.scrollUntilVisible(find.text('Coba lagi'), 160);
+      await tester.ensureVisible(find.text('Coba lagi'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Coba lagi'));
       await tester.pumpAndSettle();
 
