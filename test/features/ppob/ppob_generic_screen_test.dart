@@ -3,73 +3,85 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:desapay/screens/ppob/ppob_generic_screen.dart';
 
-void main() {
-  Widget buildScreen(
-    Future<List<Map<String, dynamic>>> Function() loader,
-  ) {
-    return MaterialApp(
+const categories = <String>[
+  'Pulsa',
+  'Paket Data',
+  'PLN',
+  'E-Money',
+  'Streaming',
+];
+
+Widget buildScreen(
+  String category,
+  Future<List<Map<String, dynamic>>> Function() loader,
+) {
+  return MediaQuery(
+    data: const MediaQueryData(
+      size: Size(320, 568),
+      textScaler: TextScaler.linear(1.3),
+    ),
+    child: MaterialApp(
       home: PpobGenericScreen(
-        kategori: 'Pulsa',
+        kategori: category,
         productLoader: loader,
       ),
-    );
+    ),
+  );
+}
+
+Map<String, dynamic> demoProduct(String category) => {
+      'sku': 'DEMO-001',
+      'name': 'Nama Produk Demo',
+      'brand': 'Operator Demo',
+      'category': category,
+      'selling_price': 11500,
+      'active': true,
+      'providerAvailable': true,
+    };
+
+void main() {
+  for (final category in categories) {
+    testWidgets('$category: keadaan kosong berbeda dari error dan dapat dicoba ulang',
+        (tester) async {
+      var attempts = 0;
+      await tester.pumpWidget(buildScreen(category, () async {
+        attempts++;
+        if (attempts == 1) throw StateError('offline');
+        return <Map<String, dynamic>>[];
+      }));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Gagal memuat produk'), findsOneWidget);
+      expect(find.text('Produk belum tersedia'), findsNothing);
+      expect(find.text('Coba lagi'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Coba lagi'));
+      await tester.pumpAndSettle();
+
+      expect(attempts, 2);
+      expect(find.text('Produk belum tersedia'), findsOneWidget);
+      expect(find.text('Gagal memuat produk'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('$category: menampilkan satu produk pada layar 320x568',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildScreen(category, () async => [
+            demoProduct(category),
+          ]));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nama Produk Demo'), findsOneWidget);
+      expect(find.textContaining('Rp'), findsWidgets);
+      expect(find.text('Produk belum tersedia'), findsNothing);
+      expect(find.text('Gagal memuat produk'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   }
-
-  testWidgets('katalog PPOB membedakan kondisi kosong dari error', (tester) async {
-    await tester.pumpWidget(buildScreen(() async => <Map<String, dynamic>>[]));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Produk belum tersedia'), findsOneWidget);
-    expect(find.text('Gagal memuat produk'), findsNothing);
-    expect(tester.takeException(), isNull);
-
-    await tester.pumpWidget(buildScreen(() async {
-      throw StateError('offline');
-    }));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Gagal memuat produk'), findsOneWidget);
-    expect(find.text('Produk belum tersedia'), findsNothing);
-    expect(find.text('Coba lagi'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('katalog PPOB menampilkan satu produk aktif', (tester) async {
-    await tester.pumpWidget(buildScreen(() async => [
-      {
-        'sku': 'TSEL10',
-        'name': 'Pulsa Telkomsel 10.000',
-        'brand': 'Telkomsel',
-        'category': 'Pulsa',
-        'selling_price': 11500,
-        'active': true,
-        'providerAvailable': true,
-      },
-    ]));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Pulsa Telkomsel 10.000'), findsOneWidget);
-    expect(find.textContaining('Rp'), findsWidgets);
-    expect(find.text('Produk belum tersedia'), findsNothing);
-    expect(find.text('Gagal memuat produk'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('aksi coba lagi memuat ulang katalog setelah error', (tester) async {
-    var attempts = 0;
-    await tester.pumpWidget(buildScreen(() async {
-      attempts++;
-      if (attempts == 1) throw StateError('offline');
-      return <Map<String, dynamic>>[];
-    }));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Coba lagi'));
-    await tester.pumpAndSettle();
-
-    expect(attempts, 2);
-    expect(find.text('Produk belum tersedia'), findsOneWidget);
-    expect(find.text('Gagal memuat produk'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
 }
