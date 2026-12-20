@@ -908,37 +908,67 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   }
 
   Future<Map<String, int>> _load() async {
+    final db = FirebaseFirestore.instance;
     final now = DateTime.now();
-    final start = DateTime(now.year, now.month, now.day);
-    final end = start.add(const Duration(days: 1));
-    final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-        .httpsCallable('adminGetDailyKpis');
-    final response = await callable.call({
-      'startAtMs': start.millisecondsSinceEpoch,
-      'endAtMs': end.millisecondsSinceEpoch,
-    });
-    final raw = response.data;
+    final start = Timestamp.fromDate(DateTime(now.year, now.month, now.day));
+    final end = Timestamp.fromDate(DateTime(now.year, now.month, now.day + 1));
     final metrics = <String, int>{};
-    if (raw is Map) {
-      for (final entry in raw.entries) {
-        if (entry.key == 'role') continue;
-        final value = entry.value;
-        if (value is num) metrics[entry.key.toString()] = value.round();
+
+    // Admin dashboard uses Firestore reads directly. This project deliberately
+    // does not depend on deployed Firebase callable functions / Blaze.
+    if (widget.role == AdminRole.finance || widget.role == AdminRole.superAdmin) {
+      final day = await db.collection('transactions')
+          .where('createdAt', isGreaterThanOrEqualTo: start)
+          .where('createdAt', isLessThan: end)
+          .limit(2000)
+          .get();
+      var failed = 0;
+      var omzet = 0;
+      var margin = 0;
+      var fee = 0;
+      for (final doc in day.docs) {
+        final row = doc.data();
+        if (row['status'] == 'FAILED') failed++;
+        if (row['status'] == 'SUCCESS') {
+          if (row['amount'] is num) omzet += (row['amount'] as num).round();
+          if (row['margin'] is num) margin += (row['margin'] as num).round();
+          if (row['fee'] is num) fee += (row['fee'] as num).round();
+        }
       }
+      metrics['transactionCount'] = day.size;
+      metrics['failedCount'] = failed;
+      metrics['omzet'] = omzet;
+      metrics['marginNet'] = margin - fee;
+      final withdrawals = await db.collection('withdrawal_requests')
+          .where('status', isEqualTo: 'PENDING').count().get();
+      metrics['withdrawalsPending'] = withdrawals.count ?? 0;
     }
 
-    if (widget.role == AdminRole.finance || widget.role == AdminRole.superAdmin) {
-      try {
-        final balanceResponse = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-            .httpsCallable('digiflazzCekSaldo').call();
-        final data = balanceResponse.data;
-        if (data is Map && data['data'] is Map) {
-          final deposit = data['data']['deposit'];
-          metrics['digiflazzBalance'] = int.tryParse(deposit.toString()) ?? 0;
-        }
-      } catch (_) {
-        // Saldo modal tetap ditandai tidak tersedia; KPI lain tetap dapat dibaca.
-      }
+    if (widget.role == AdminRole.cs || widget.role == AdminRole.superAdmin) {
+      final results = await Future.wait([
+        db.collection('keluhan_pelanggan')
+            .where('status', isEqualTo: 'Pending').count().get(),
+        db.collection('users')
+            .where('kycStatus', isEqualTo: 'Pending').count().get(),
+      ]);
+      metrics['complaintsNew'] = results[0].count ?? 0;
+      metrics['kycPending'] = results[1].count ?? 0;
+    }
+
+    if (widget.role == AdminRole.marketing || widget.role == AdminRole.superAdmin) {
+      final results = await Future.wait([
+        db.collection('promos').count().get(),
+        db.collection('banners').count().get(),
+      ]);
+      metrics['promosTotal'] = results[0].count ?? 0;
+      metrics['bannersTotal'] = results[1].count ?? 0;
+    }
+
+    if (widget.role == AdminRole.ops || widget.role == AdminRole.superAdmin) {
+      final pending = await db.collection('belanjaku_orders')
+          .where('status', whereIn: ['CONFIRMED', 'ASSIGNED', 'PREPARING'])
+          .count().get();
+      metrics['belanjakuOrdersPending'] = pending.count ?? 0;
     }
     return metrics;
   }
@@ -960,7 +990,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
           const Text('Ringkasan operasional',
               style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
-          const Text('KPI dihitung di server melalui agregasi Firestore; browser tidak mengunduh seluruh transaksi.'),
+          const Text('KPI dibaca langsung dari Firestore sesuai role; dashboard tidak membutuhkan Firebase Cloud Functions.'),
           const SizedBox(height: 22),
           FutureBuilder<Map<String, int>>(
             future: _metrics,
@@ -1016,7 +1046,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             child: Padding(
               padding: EdgeInsets.all(18),
               child: Text(
-                'Omzet dan margin hanya menghitung transaksi SUCCESS pada tanggal lokal dashboard. Saldo Digiflazz diambil langsung dari callable server. KPI yang tampil mengikuti hak akses role.',
+                'Omzet dan margin hanya menghitung transaksi SUCCESS pada tanggal lokal dashboard. Saldo modal Digiflazz tidak ditampilkan di ringkasan ini karena kredensial provider tidak boleh diakses langsung dari browser. KPI yang tampil mengikuti hak akses role.',
                 style: TextStyle(height: 1.45),
               ),
             ),
