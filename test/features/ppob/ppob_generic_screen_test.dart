@@ -11,6 +11,13 @@ const categories = <String>[
   'Streaming',
 ];
 
+void configureNarrowViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(320, 568);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
 Widget buildScreen(
   String category,
   Future<List<Map<String, dynamic>>> Function() loader,
@@ -43,6 +50,7 @@ void main() {
   for (final category in categories) {
     testWidgets('$category: keadaan kosong berbeda dari error dan dapat dicoba ulang',
         (tester) async {
+      configureNarrowViewport(tester);
       var attempts = 0;
       await tester.pumpWidget(buildScreen(category, () async {
         attempts++;
@@ -56,6 +64,7 @@ void main() {
       expect(find.text('Coba lagi'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
+      await tester.scrollUntilVisible(find.text('Coba lagi'), 160);
       await tester.tap(find.text('Coba lagi'));
       await tester.pumpAndSettle();
 
@@ -67,10 +76,7 @@ void main() {
 
     testWidgets('$category: menampilkan satu produk pada layar 320x568',
         (tester) async {
-      tester.view.physicalSize = const Size(320, 568);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      configureNarrowViewport(tester);
 
       await tester.pumpWidget(buildScreen(category, () async => [
             demoProduct(category),

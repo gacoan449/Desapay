@@ -1315,9 +1315,10 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   if (_brands.length > 1)
                     _buildBrandFilter(),
                   const SizedBox(height: 18),
-                  Row(
-                    mainAxisAlignment:
-                        MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    runSpacing: 6,
                     children: [
                       Text(
                         'Pilih Produk',
@@ -1527,8 +1528,9 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
 
   Widget _buildPromoBanner() {
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
     return Container(
-      height: 104,
+      height: textScale > 1.1 ? 126 : 104,
       width: double.infinity,
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -1608,6 +1610,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                         CrossAxisAlignment.start,
                     mainAxisAlignment:
                         MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         'PROMO DESAPAY',
@@ -1635,6 +1638,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                       const SizedBox(height: 3),
                       Text(
                         'Pilih layanan • cek harga • lanjutkan',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: Colors.white
                               .withOpacity(0.72),
@@ -1927,7 +1932,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
         crossAxisCount: 2,
         crossAxisSpacing: 11,
         mainAxisSpacing: 11,
-        childAspectRatio: 1.42,
+        childAspectRatio:
+            MediaQuery.textScalerOf(context).scale(1) > 1.1 ? 0.72 : 1.05,
       ),
       itemCount:
           _filteredProducts.length,
