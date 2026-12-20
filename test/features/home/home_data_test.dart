@@ -5,6 +5,7 @@ import 'package:desapay/features/home/models/home_block.dart';
 import 'package:desapay/features/home/models/home_banner.dart';
 import 'package:desapay/features/home/rendering/home_block_registry.dart';
 import 'package:desapay/features/home/widgets/home_layout_view.dart';
+import 'package:desapay/features/home/widgets/home_menu_grid.dart';
 
 void main() {
   group('HomeMenu', () {
@@ -40,11 +41,78 @@ void main() {
       }), throwsFormatException);
     });
 
-    test('menolak menu tanpa target dan menyediakan fallback 25 menu', () {
+    test('kategori PPOB kosong disembunyikan, menu non-PPOB tetap tampil', () {
+      final paketData = HomeMenu.fromMap({
+        'id': 'paket-data',
+        'title': 'Paket Data',
+        'target': 'ppob:Data',
+      });
+      final semua = HomeMenu.fromMap({
+        'id': 'semua',
+        'title': 'Semua',
+        'target': 'screen:semua_layanan',
+      });
+      expect(homeMenuHasActiveCategory(paketData, <String>{}), isFalse);
+      expect(homeMenuHasActiveCategory(paketData, {'Paket Data'}), isTrue);
+      expect(homeMenuHasActiveCategory(semua, <String>{}), isTrue);
+    });
+
+    test('menolak menu tanpa target dan fallback hanya berisi layanan yang didukung', () {
       expect(() => HomeMenu.fromMap({'title':'A'}), throwsFormatException);
-      expect(HomeMenuDefaults.build(), hasLength(25));
+      final defaults = HomeMenuDefaults.build();
+      expect(defaults, hasLength(21));
+      final ids = defaults.map((menu) => menu.id).toSet();
+      expect(ids, isNot(contains('pln-pasca')));
+      expect(ids, isNot(contains('pdam')));
+      expect(ids, isNot(contains('bpjs')));
+      expect(ids, isNot(contains('tv')));
+      expect(ids, contains('semua'));
       expect(HomeMenuIconRegistry.resolve('missing'), Icons.grid_view_rounded);
     });
+  });
+
+  testWidgets('HomeMenuGrid menyaring kategori kosong dan membuka tujuan Semua', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(320, 568),
+          textScaler: TextScaler.linear(1.3),
+        ),
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: HomeMenuGrid(
+                menus: Stream.value([
+                HomeMenu.fromMap({
+                  'id': 'paket-data',
+                  'title': 'Paket Data',
+                  'target': 'ppob:Data',
+                }),
+                HomeMenu.fromMap({
+                  'id': 'semua',
+                  'title': 'Semua',
+                  'target': 'screen:semua_layanan',
+                }),
+              ]),
+                activeCategories: Future.value(<String>{}),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Paket Data'), findsNothing);
+    expect(find.text('Semua'), findsOneWidget);
+    await tester.tap(find.text('Semua'));
+    await tester.pumpAndSettle();
+    expect(find.text('Semua Produk & Layanan'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   group('HomeBanner', () {

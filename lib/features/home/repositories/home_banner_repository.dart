@@ -22,8 +22,9 @@ class HomeBannerRepository {
       }
       items.sort((a, b) => a.order.compareTo(b.order));
       return snapshot.docs.isEmpty ? HomeBannerDefaults.build() : items;
-    }).handleError((Object error) {
+    }).handleError((Object error, StackTrace stackTrace) {
       debugPrint('Gagal memuat banner: $error');
+      Error.throwWithStackTrace(error, stackTrace);
     });
   }
   Future<void> refresh() async {

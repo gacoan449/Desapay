@@ -16,10 +16,14 @@ class PpobGenericScreen extends StatefulWidget {
   final String kategori;
   final String? brandFilter;
 
+  /// Loader injection for deterministic widget tests; production uses Firestore.
+  final Future<List<Map<String, dynamic>>> Function()? productLoader;
+
   const PpobGenericScreen({
     super.key,
     required this.kategori,
     this.brandFilter,
+    this.productLoader,
   });
 
   @override
@@ -40,6 +44,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
 
   bool _isLoadingData = true;
   bool _isProcessingTransaction = false;
+  bool _hasLoadError = false;
 
   String? _selectedSku;
   String _selectedBrand = 'Semua';
@@ -445,15 +450,19 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
 
     setState(() {
       _isLoadingData = true;
+      _hasLoadError = false;
     });
 
     try {
-      var allProducts =
-          await FirestoreService.ambilProdukAktif();
-      allProducts = await FirestoreService.terapkanHargaKatalog(
-        allProducts,
-        await FirestoreService.ambilLevelMember(),
-      );
+      var allProducts = widget.productLoader != null
+          ? await widget.productLoader!()
+          : await FirestoreService.ambilProdukAktif();
+      if (widget.productLoader == null) {
+        allProducts = await FirestoreService.terapkanHargaKatalog(
+          allProducts,
+          await FirestoreService.ambilLevelMember(),
+        );
+      }
 
       final requestedCategory =
           _resolveRequestedCategory();
@@ -515,12 +524,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
 
       setState(() {
         _isLoadingData = false;
+        _hasLoadError = true;
       });
-
-      _showMessage(
-        'Gagal memuat produk.',
-        danger: true,
-      );
     }
   }
 
@@ -1310,9 +1315,10 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   if (_brands.length > 1)
                     _buildBrandFilter(),
                   const SizedBox(height: 18),
-                  Row(
-                    mainAxisAlignment:
-                        MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    runSpacing: 6,
                     children: [
                       Text(
                         'Pilih Produk',
@@ -1350,6 +1356,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   const SizedBox(height: 12),
                   if (_isLoadingData)
                     _buildLoading()
+                  else if (_hasLoadError)
+                    _buildLoadErrorState()
                   else if (_filteredProducts.isEmpty)
                     _buildEmptyState()
                   else
@@ -1520,8 +1528,9 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
 
   Widget _buildPromoBanner() {
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
     return Container(
-      height: 104,
+      height: textScale > 1.1 ? 126 : 104,
       width: double.infinity,
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -1601,6 +1610,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                         CrossAxisAlignment.start,
                     mainAxisAlignment:
                         MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         'PROMO DESAPAY',
@@ -1628,6 +1638,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                       const SizedBox(height: 3),
                       Text(
                         'Pilih layanan • cek harga • lanjutkan',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: Colors.white
                               .withOpacity(0.72),
@@ -1794,6 +1806,47 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   }
 
   // ==========================================================
+  // LOAD ERROR
+  // ==========================================================
+
+  Widget _buildLoadErrorState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 40),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        children: [
+          Icon(Icons.cloud_off_rounded, color: _tokens.danger, size: 38),
+          const SizedBox(height: 12),
+          Text(
+            'Gagal memuat produk',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+              color: _tokens.textMain,
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            'Periksa koneksi internet lalu coba muat ulang katalog.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: _tokens.textSub),
+          ),
+          const SizedBox(height: 18),
+          OutlinedButton.icon(
+            onPressed: _fetchProdukDariFirestore,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Coba lagi'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================================
   // EMPTY
   // ==========================================================
 
@@ -1875,11 +1928,12 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       physics:
           const NeverScrollableScrollPhysics(),
       gridDelegate:
-          const SliverGridDelegateWithFixedCrossAxisCount(
+          SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
         crossAxisSpacing: 11,
         mainAxisSpacing: 11,
-        childAspectRatio: 1.42,
+        childAspectRatio:
+            MediaQuery.textScalerOf(context).scale(1) > 1.1 ? 0.72 : 1.05,
       ),
       itemCount:
           _filteredProducts.length,
@@ -2118,11 +2172,12 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       child: SafeArea(
         top: false,
         child: Container(
+          width: double.infinity,
           padding:
               const EdgeInsets.fromLTRB(
-            20,
+            16,
             12,
-            20,
+            16,
             12,
           ),
           decoration: BoxDecoration(
@@ -2164,6 +2219,9 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     const SizedBox(height: 2),
                     Text(
                       _formatRupiah(harga),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
                       style:
                           TextStyle(
                         fontSize: 17,
@@ -2195,10 +2253,11 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     disabledForegroundColor:
                         Colors.grey.shade500,
                     elevation: 0,
+                    minimumSize: const Size(108, 48),
                     padding:
                         const EdgeInsets
                             .symmetric(
-                      horizontal: 22,
+                      horizontal: 14,
                     ),
                     shape:
                         RoundedRectangleBorder(
@@ -2226,6 +2285,9 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                               children: [
                                 Text(
                                   'Lanjutkan',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
                                   style:
                                       TextStyle(
                                     fontWeight:

@@ -27,7 +27,7 @@ class MenuItem extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: badgeColor,
               borderRadius: BorderRadius.circular(16),
@@ -46,7 +46,7 @@ class MenuItem extends StatelessWidget {
                   )
                 : Icon(icon, color: iconColor, size: 28),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             title,
             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),

@@ -17,6 +17,7 @@ import '../../features/home/models/home_menu.dart';
 import '../../features/home/models/home_banner.dart';
 import '../../features/home/widgets/home_banner_carousel.dart';
 import '../../features/home/models/home_block.dart';
+import '../../features/home/navigation/home_deep_link.dart';
 import '../../features/home/repositories/home_layout_repository.dart';
 import '../../features/home/rendering/home_block_registry.dart';
 import '../../features/home/widgets/home_layout_view.dart';
@@ -171,6 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // ============================================================
   Future<void> _onRefresh() async {
     HapticFeedback.mediumImpact();
+    HomeMenuGrid.invalidateCatalogCache();
 
     try {
       await Future.wait([
@@ -460,9 +462,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               context,
                               snapshot,
                             ) {
-                              final int saldo =
-                                  snapshot.data ??
-                                      0;
+                              final int saldo = snapshot.data ?? 0;
+                              final bool saldoError = snapshot.hasError;
 
                               return Row(
                                 children: [
@@ -487,9 +488,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                         Text(
                                       _isSaldoHidden
                                           ? '••••••'
-                                          : _formatRupiah(
-                                              saldo,
-                                            ),
+                                          : saldoError
+                                              ? 'Tidak tersedia'
+                                              : _formatRupiah(saldo),
                                       maxLines:
                                           1,
                                       overflow:
@@ -512,6 +513,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                   const SizedBox(
                                     width: 8,
                                   ),
+                                  if (saldoError)
+                                    IconButton(
+                                      tooltip: 'Coba muat saldo lagi',
+                                      onPressed: () => setState(() {}),
+                                      icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                                    ),
                                   CustomBounce(
                                     onTap:
                                         () {
@@ -772,7 +779,20 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? widget.previewMemberLevel.trim().toLowerCase()
                             : (profile['member'] ?? 'regular').toString().trim().toLowerCase();
 
-                        return HomeLayoutView(
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (profileSnapshot.hasError)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                                child: Row(
+                                  children: [
+                                    const Expanded(child: Text('Info profil belum dapat dimuat. Bagian beranda lainnya tetap tersedia.', style: TextStyle(fontSize: 12))),
+                                    TextButton(onPressed: () => setState(() {}), child: const Text('Coba lagi')),
+                                  ],
+                                ),
+                              ),
+                            HomeLayoutView(
                           layout: _homeLayout,
                           registry: HomeBlockRegistry.withDefaults(
                         builders: {
@@ -910,6 +930,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                   builder: (context, snapshot) {
                                                                     var textBerjalan =
                                                                         'Selamat datang di DesaPay • Transaksi cepat dan aman.';
+                                                                    if (snapshot.hasError) {
+                                                                      textBerjalan = 'Pengumuman belum dapat dimuat.';
+                                                                    }
                                                                     if (snapshot.hasData &&
                                                                         snapshot.data!.docs.isNotEmpty) {
                                                                       final raw = snapshot.data!.docs.first.data();
@@ -920,6 +943,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                           textBerjalan = pesan.trim();
                                                                         }
                                                                       }
+                                                                    }
+                                                                    if (snapshot.hasError) {
+                                                                      return Row(children: [
+                                                                        Expanded(child: Text(textBerjalan, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _tokens.textMain))),
+                                                                        TextButton(onPressed: () => setState(() {}), child: const Text('Coba lagi')),
+                                                                      ]);
                                                                     }
                                                                     return Text(
                                                                       textBerjalan,
@@ -981,6 +1010,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                   _modernPromoCard(
                                                                     width: 250,
                                                                     title: 'Pulsa & Data',
+                                                                    target: 'screen:pulsa',
                                                                     subtitle: 'Transaksi kapan saja tanpa ribet',
                                                                     smallText: 'DESAPAY • CEPAT',
                                                                     icon: Icons.phone_android_rounded,
@@ -989,8 +1019,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                   ),
                                                                   _modernPromoCard(
                                                                     width: 250,
-                                                                    title: 'Bayar Tagihan',
-                                                                    subtitle: 'PLN, internet, air, BPJS & lainnya',
+                                                                    title: 'Layanan Tersedia',
+                                                                    target: 'screen:semua_layanan',
+                                                                    subtitle: 'Jelajahi produk digital yang tersedia',
                                                                     smallText: 'SEMUA DALAM SATU APP',
                                                                     icon: Icons.receipt_long_rounded,
                                                                     startColor: const Color(0xFF0F766E),
@@ -999,6 +1030,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                   _modernPromoCard(
                                                                     width: 250,
                                                                     title: 'Top Up Digital',
+                                                                    target: 'screen:semua_layanan',
                                                                     subtitle: 'Game, e-wallet dan voucher digital',
                                                                     smallText: 'PRAKTIS & AMAN',
                                                                     icon: Icons.account_balance_wallet_rounded,
@@ -1048,6 +1080,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           isNewUser: isNewUser,
                           isKycPending: isKycPending,
                           memberLevel: memberLevel.isEmpty ? 'regular' : memberLevel,
+                            ),
+                          ],
                         );
                       },
                     ),
@@ -1069,6 +1103,17 @@ class _HomeScreenState extends State<HomeScreen> {
       stream: FirebaseFirestore.instance.collection('vouchers')
           .where('isActive', isEqualTo: true).limit(20).snapshots(),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Row(
+              children: [
+                const Expanded(child: Text('Promo belum dapat dimuat.', style: TextStyle(fontSize: 12))),
+                TextButton(onPressed: () => setState(() {}), child: const Text('Coba lagi')),
+              ],
+            ),
+          );
+        }
         if (!snapshot.hasData) return const SizedBox.shrink();
         final now = DateTime.now().millisecondsSinceEpoch;
         final vouchers = snapshot.data!.docs.where((doc) {
@@ -1230,14 +1275,12 @@ class _HomeScreenState extends State<HomeScreen> {
     required String title,
     required String subtitle,
     required String smallText,
+    String? target,
     required IconData icon,
     required Color startColor,
     required Color endColor,
   }) {
-    return CustomBounce(
-      onTap: () {},
-      child:
-          Container(
+    final card = Container(
         width: width,
         margin:
             const EdgeInsets
@@ -1397,7 +1440,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-      ),
+    );
+    if (target == null) return card;
+    return CustomBounce(
+      onTap: () => HomeDeepLink.open(context, target),
+      child: card,
     );
   }
 

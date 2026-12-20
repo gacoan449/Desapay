@@ -16,6 +16,7 @@ class Transaksi {
   final StatusTransaksi status;
   final DateTime? waktu;
   final String metodePembayaran;
+  final String? serialNumber;
 
   const Transaksi({
     this.id,
@@ -28,6 +29,7 @@ class Transaksi {
     required this.status,
     this.waktu,
     required this.metodePembayaran,
+    this.serialNumber,
   });
 
   /// Factory untuk memparsing dokumen dari Firestore Snapshot secara aman (Type-Safe)
@@ -69,6 +71,7 @@ class Transaksi {
       status: statusEnum,
       waktu: waktuParsed,
       metodePembayaran: (data['metodePembayaran'] ?? data['paymentMethod'] ?? 'SALDO').toString(),
+      serialNumber: (data['sn'] ?? data['providerSn'] ?? data['serialNumber'])?.toString(),
     );
   }
 

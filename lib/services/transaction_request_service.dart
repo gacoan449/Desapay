@@ -119,13 +119,30 @@ class TransactionRequestService {
     required Future<void> Function() onPriceChanged,
   }) async {
     var priceChanged = false;
+    var retryGeneration = 0;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('transaction_requests').doc(requestId).snapshots(),
-        builder: (context, snapshot) {
-          final data = snapshot.data?.data() ?? <String, dynamic>{};
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) =>
+            StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          key: ValueKey(retryGeneration),
+          stream: FirebaseFirestore.instance.collection('transaction_requests').doc(requestId).snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return AlertDialog(
+                title: const Text('Status belum dapat dimuat'),
+                content: const Text('Koneksi ke riwayat transaksi terputus.'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup')),
+                  FilledButton(
+                    onPressed: () => setDialogState(() => retryGeneration++),
+                    child: const Text('Coba lagi'),
+                  ),
+                ],
+              );
+            }
+            final data = snapshot.data?.data() ?? <String, dynamic>{};
           final status = (data['status'] ?? 'WAITING').toString().toUpperCase();
           final rc = (data['providerRc'] ?? data['rc'] ?? '').toString();
           final message = rc == 'PRICE_CHANGED'
@@ -164,8 +181,9 @@ class TransactionRequestService {
                 Text('Permintaan sedang diverifikasi. Mohon tunggu.', textAlign: TextAlign.center),
               ],
             ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
     if (priceChanged) await onPriceChanged();

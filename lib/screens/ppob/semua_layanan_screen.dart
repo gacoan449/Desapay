@@ -54,12 +54,9 @@ class SemuaLayananScreen extends StatelessWidget {
             context,
             tokens: tokens,
             judul: "Tagihan & Gaya Hidup",
-            layanan: [
-              _ItemData("Listrik PLN", Icons.bolt_rounded, const Color(0xFFFFFBEB), const Color(0xFFD97706)),
-              _ItemData("PDAM Air", Icons.water_drop_rounded, const Color(0xFFECFEFF), tokens.secondary),
-              _ItemData("BPJS", Icons.health_and_safety_rounded, const Color(0xFFF0FDF4), const Color(0xFF16A34A)),
-              _ItemData("TV Kabel", Icons.tv_rounded, const Color(0xFFFAF5FF), const Color(0xFF9333EA)),
-            ],
+            // Inquiry/pembayaran pascabayar belum tersedia; jangan arahkan pengguna
+            // ke form yang pasti berakhir ditolak.
+            layanan: [],
           ),
           Container(height: 8, color: tokens.background),
           _buildKategoriSection(
@@ -82,12 +79,22 @@ class SemuaLayananScreen extends StatelessWidget {
     );
   }
 
+  double _serviceTileAspectRatio(BuildContext context) {
+    final reportedWidth = MediaQuery.sizeOf(context).width;
+    final width = reportedWidth > 0 ? reportedWidth : 360.0;
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final tileWidth = (width - 40 - (12 * 3)) / 4;
+    final tileHeight = 54 + 8 + (30 * textScale) + 16;
+    return tileWidth / tileHeight;
+  }
+
   Widget _buildKategoriSection(
     BuildContext context, {
     required AppTokens tokens,
     required String judul,
     required List<_ItemData> layanan,
   }) {
+    if (layanan.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -105,11 +112,11 @@ class SemuaLayananScreen extends StatelessWidget {
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 4,
               crossAxisSpacing: 12,
               mainAxisSpacing: 20,
-              childAspectRatio: 0.85,
+              childAspectRatio: _serviceTileAspectRatio(context),
             ),
             itemCount: layanan.length,
             itemBuilder: (context, index) {

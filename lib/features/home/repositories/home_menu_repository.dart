@@ -25,8 +25,9 @@ class HomeMenuRepository {
         return order != 0 ? order : a.id.compareTo(b.id);
       });
       return snapshot.docs.isEmpty ? HomeMenuDefaults.build() : menus;
-    }).handleError((Object error) {
+    }).handleError((Object error, StackTrace stackTrace) {
       debugPrint('Gagal memuat home_menus; gunakan daftar default: $error');
+      Error.throwWithStackTrace(error, stackTrace);
     });
   }
   Future<void> refresh() async {
