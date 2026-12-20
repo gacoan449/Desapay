@@ -1,4 +1,5 @@
 import scryptJs from "npm:scrypt-js@3.0.1";
+import { scryptSync } from "node:crypto";
 
 const scrypt = (scryptJs as unknown as {
   scrypt: (password: Uint8Array, salt: Uint8Array, N: number, r: number, p: number, dkLen: number) => Promise<Uint8Array>;
@@ -15,7 +16,8 @@ function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-Deno.test("Deno scrypt matches the Node.js reference (N=16384,r=8,p=1,dkLen=64)", async () => {
+Deno.test("Deno scrypt-js matches the Node.js reference (N=16384,r=8,p=1,dkLen=64)", async () => {
+  const started = performance.now();
   const derived = await scrypt(
     new TextEncoder().encode(PIN),
     new TextEncoder().encode(SALT_TEXT),
@@ -24,8 +26,20 @@ Deno.test("Deno scrypt matches the Node.js reference (N=16384,r=8,p=1,dkLen=64)"
     1,
     64,
   );
+  const elapsedMs = performance.now() - started;
+  console.log(`BENCHMARK scrypt-js one verification: ${elapsedMs.toFixed(2)} ms (Deno CI runner)`);
   if (hex(derived) !== NODE_REFERENCE_HEX) {
     throw new Error("Deno scrypt output differs from Node crypto.scryptSync reference");
+  }
+});
+
+Deno.test("Deno native node:crypto scryptSync is available and matches the same reference", () => {
+  const started = performance.now();
+  const derived = scryptSync(PIN, SALT_TEXT, 64, { N: 16_384, r: 8, p: 1 });
+  const elapsedMs = performance.now() - started;
+  console.log(`BENCHMARK node:crypto scryptSync one verification: ${elapsedMs.toFixed(2)} ms (Deno CI runner)`);
+  if (derived.toString("hex") !== NODE_REFERENCE_HEX) {
+    throw new Error("Deno node:crypto scryptSync differs from the Node.js reference");
   }
 });
 
