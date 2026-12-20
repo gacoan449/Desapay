@@ -80,7 +80,8 @@ class SemuaLayananScreen extends StatelessWidget {
   }
 
   double _serviceTileAspectRatio(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
+    final reportedWidth = MediaQuery.sizeOf(context).width;
+    final width = reportedWidth > 0 ? reportedWidth : 360.0;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     final tileWidth = (width - 40 - (12 * 3)) / 4;
     final tileHeight = 54 + 8 + (24 * textScale) + 8;

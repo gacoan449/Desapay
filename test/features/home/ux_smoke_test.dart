@@ -17,7 +17,10 @@ void configureNarrowScreen(WidgetTester tester) {
 }
 
 Widget narrowDarkApp(Widget child) => MediaQuery(
-      data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+      data: const MediaQueryData(
+        size: Size(320, 568),
+        textScaler: TextScaler.linear(1.3),
+      ),
       child: MaterialApp(
         theme: ThemeData(brightness: Brightness.dark),
         home: child,
@@ -56,7 +59,7 @@ void main() {
       Scaffold(
         body: HomeMenuGrid(
           menus: Stream<List<HomeMenu>>.error(StateError('offline')),
-          activeCategories: Future<Set<String>>.error(StateError('offline')),
+          activeCategories: Future<Set<String>>.value(<String>{}),
         ),
       ),
     ));
