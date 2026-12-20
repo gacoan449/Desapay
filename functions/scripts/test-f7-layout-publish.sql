@@ -18,7 +18,7 @@ set role authenticated;
 
 -- Admin A creates the draft.
 select set_config('request.jwt.claims',
-'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"admin-a","adminRole":"super_admin","firebase":{"sign_in_second_factor":"totp"}}', false);
+'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"authenticated","sub":"admin-a","adminRole":"super_admin","firebase":{"sign_in_second_factor":"totp"}}', false);
 insert into public.page_layout_drafts(page_key,config,version,updated_by)
 values ('home',
 '{"version":1,"live":{"blocks":[{"id":"saldo","type":"saldo_card","enabled":true,"order":10,"config":{},"audience":"all"}]}}',
@@ -27,7 +27,7 @@ on conflict(page_key) do update set config=excluded.config,version=1,updated_by=
 
 -- A second TOTP Super Admin can update the same row; USING must not bind updated_by.
 select set_config('request.jwt.claims',
-'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"admin-b","adminRole":"super_admin","firebase":{"sign_in_second_factor":"totp"}}', false);
+'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"authenticated","sub":"admin-b","adminRole":"super_admin","firebase":{"sign_in_second_factor":"totp"}}', false);
 update public.page_layout_drafts set updated_by='admin-b', version=2
 where page_key='home';
 do $$ begin
@@ -38,7 +38,7 @@ end $$;
 
 -- Marketing is denied.
 select set_config('request.jwt.claims',
-'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"marketing-1","adminRole":"marketing"}', false);
+'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"authenticated","sub":"marketing-1","adminRole":"marketing"}', false);
 do $$ declare v_state text; begin
   begin perform public.publish_page_layout('home',2,'marketing denied');
     raise exception 'marketing publish unexpectedly succeeded';
@@ -62,7 +62,7 @@ end $$;
 
 -- Ordinary user is denied.
 select set_config('request.jwt.claims',
-'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"user-1","adminRole":"user"}', false);
+'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"authenticated","sub":"user-1","adminRole":"user"}', false);
 do $$ declare v_state text; begin
   begin perform public.publish_page_layout('home',2,'user denied');
     raise exception 'ordinary user publish unexpectedly succeeded';
@@ -86,7 +86,7 @@ end $$;
 
 -- Super Admin without TOTP is denied.
 select set_config('request.jwt.claims',
-'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"admin-no-totp","adminRole":"super_admin","firebase":{"sign_in_second_factor":"phone"}}', false);
+'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"authenticated","sub":"admin-no-totp","adminRole":"super_admin","firebase":{"sign_in_second_factor":"phone"}}', false);
 do $$ begin
   begin perform public.publish_page_layout('home',2,'no TOTP denied');
     raise exception 'Super Admin without TOTP unexpectedly published';
@@ -95,7 +95,7 @@ end $$;
 
 -- TOTP admin publishes. A stale expected version is rejected.
 select set_config('request.jwt.claims',
-'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"admin-b","adminRole":"super_admin","firebase":{"sign_in_second_factor":"totp"}}', false);
+'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"authenticated","sub":"admin-b","adminRole":"super_admin","firebase":{"sign_in_second_factor":"totp"}}', false);
 do $$ begin
   begin perform public.publish_page_layout('home',1,'stale');
     raise exception 'stale expected_version unexpectedly accepted';
@@ -117,6 +117,35 @@ do $$ declare v_state text; begin
     end if;
   end;
 end $$;
+
+-- A TOTP Super Admin with the authenticated Postgres role can read history.
+do $$ declare v_count integer; begin
+  select count(*) into v_count from public.page_layout_history where page_key='home';
+  if v_count < 1 then raise exception 'TOTP Super Admin could not read page_layout_history'; end if;
+end $$;
+
+-- An ordinary authenticated Firebase user is allowed to connect, but RLS hides admin history.
+select set_config('request.jwt.claims',
+'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"authenticated","sub":"user-1","adminRole":"user"}', false);
+do $$ declare v_count integer; begin
+  select count(*) into v_count from public.page_layout_history where page_key='home';
+  if v_count <> 0 then raise exception 'ordinary user unexpectedly read page_layout_history'; end if;
+end $$;
+
+-- The anon Postgres role has no table grant; do not repair this by granting anon access.
+reset role;
+set role anon;
+select set_config('request.jwt.claims',
+'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"anon","sub":"anonymous"}', false);
+do $$ begin
+  begin perform count(*) from public.page_layout_history;
+    raise exception 'anon unexpectedly read page_layout_history';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set role authenticated;
+select set_config('request.jwt.claims',
+'{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"authenticated","sub":"admin-b","adminRole":"super_admin","firebase":{"sign_in_second_factor":"totp"}}', false);
 
 -- Published history snapshots cannot be modified or deleted.
 do $$ begin

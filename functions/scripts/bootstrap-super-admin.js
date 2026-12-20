@@ -5,6 +5,7 @@
 // GOOGLE_APPLICATION_CREDENTIALS=/secure/service-account.json node functions/scripts/bootstrap-super-admin.js FIREBASE_AUTH_UID
 
 const admin = require("firebase-admin");
+const {withSupabaseAuthenticatedRole} = require("./supabase_role_claims");
 
 async function main() {
   const uid = process.argv[2];
@@ -32,11 +33,11 @@ async function main() {
   const profile = await admin.firestore().collection("users").doc(uid).get();
   if (!profile.exists) throw new Error("Profil users/{uid} tidak ditemukan.");
   const existing = user.customClaims || {};
-  await admin.auth().setCustomUserClaims(uid, {
+  await admin.auth().setCustomUserClaims(uid, withSupabaseAuthenticatedRole({
     ...existing,
     admin: true,
     adminRole: "super_admin",
-  });
+  }));
   await admin.firestore().collection("users").doc(uid).set({
     role: "admin",
     adminRole: "super_admin",

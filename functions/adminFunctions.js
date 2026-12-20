@@ -3,6 +3,7 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {onDocumentWrittenWithAuthContext} = require("firebase-functions/v2/firestore");
 const admin = require("firebase-admin");
+const {withSupabaseAuthenticatedRole} = require("./scripts/supabase_role_claims");
 
 const db = admin.firestore();
 const ROLE_VALUES = new Set(["super_admin", "finance", "cs", "marketing", "ops", "user"]);
@@ -106,7 +107,7 @@ exports.adminSetRole = onCall({region: "asia-southeast2", timeoutSeconds: 30}, a
   const previousRole = typeof previousClaims.adminRole === "string"
     ? previousClaims.adminRole
     : "user";
-  const nextClaims = {...previousClaims};
+  const nextClaims = withSupabaseAuthenticatedRole(previousClaims);
   if (role === "user") {
     delete nextClaims.adminRole;
     delete nextClaims.admin;
