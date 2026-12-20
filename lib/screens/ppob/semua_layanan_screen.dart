@@ -54,12 +54,9 @@ class SemuaLayananScreen extends StatelessWidget {
             context,
             tokens: tokens,
             judul: "Tagihan & Gaya Hidup",
-            layanan: [
-              _ItemData("Listrik PLN", Icons.bolt_rounded, const Color(0xFFFFFBEB), const Color(0xFFD97706)),
-              _ItemData("PDAM Air", Icons.water_drop_rounded, const Color(0xFFECFEFF), tokens.secondary),
-              _ItemData("BPJS", Icons.health_and_safety_rounded, const Color(0xFFF0FDF4), const Color(0xFF16A34A)),
-              _ItemData("TV Kabel", Icons.tv_rounded, const Color(0xFFFAF5FF), const Color(0xFF9333EA)),
-            ],
+            // Inquiry/pembayaran pascabayar belum tersedia; jangan arahkan pengguna
+            // ke form yang pasti berakhir ditolak.
+            layanan: [],
           ),
           Container(height: 8, color: tokens.background),
           _buildKategoriSection(
@@ -88,6 +85,7 @@ class SemuaLayananScreen extends StatelessWidget {
     required String judul,
     required List<_ItemData> layanan,
   }) {
+    if (layanan.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
