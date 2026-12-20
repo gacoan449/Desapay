@@ -16,7 +16,7 @@ function json(data: unknown, init: ResponseInit = {}): Response {
 }
 
 function claimsFromRequest(request: Request): Record<string, unknown> | null {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   try {
