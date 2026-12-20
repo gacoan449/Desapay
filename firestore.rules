@@ -25,7 +25,376 @@ service cloud.firestore {
         "claimedCount","usedCount","reservedCount","reservedBudget","redeemedCount",
         "cashbackIssued","discountIssued","createdAt","createdBy","updatedAt","updatedBy"
       ])
-      && data.code == code
+      && data.code == code && code.matches('^[A-Z0-9-]{3,24} is string && data.title.size() > 0 && data.title.size() <= 120
+      && data.description is string && data.description.size() <= 500
+      && data.discountType in ["AMOUNT","PERCENT","CASHBACK","FREE_ADMIN_FEE"]
+      && data.value is int && data.value >= 0
+      && (data.discountType == "FREE_ADMIN_FEE" || data.value >= 1)
+      && (data.discountType != "PERCENT" || (data.value <= 100 && data.maxDiscount is int && data.maxDiscount >= 1))
+      && (data.discountType != "CASHBACK" || (data.cashbackCap is int && data.cashbackCap >= 1))
+      && data.minSubtotal is int && data.minSubtotal >= 0
+      && data.budget is int && data.budget >= 0
+      && data.startsAtMs is int && data.endsAtMs is int
+      && (data.startsAtMs == 0 || data.endsAtMs == 0 || data.endsAtMs > data.startsAtMs)
+      && data.totalQuota is int && data.totalQuota >= 1
+      && data.perUserQuota is int && data.perUserQuota >= 1 && data.perUserQuota <= data.totalQuota
+      && data.status in ["DRAFT","SCHEDULED","ACTIVE","PAUSED","COMPLETED","EXPIRED","EXHAUSTED","ARCHIVED"]
+      && data.isActive is bool && data.isActive == (data.status == "ACTIVE")
+      && data.skus is list && data.skus.size() <= 100
+      && data.categories is list && data.categories.size() <= 100
+      && data.brands is list && data.brands.size() <= 100
+      && data.memberLevels is list && data.memberLevels.size() <= 100
+      && data.daysOfWeek is list && data.daysOfWeek.size() <= 7
+      && data.kycRequirement in ["ANY","VERIFIED","UNVERIFIED"]
+      && data.requireKyc is bool && data.newUsersOnly is bool
+      && data.claimedCount is int && data.claimedCount >= 0
+      && data.usedCount is int && data.usedCount >= 0
+      && data.reservedCount is int && data.reservedCount >= 0
+      && data.reservedBudget is int && data.reservedBudget >= 0
+      && data.redeemedCount is int && data.redeemedCount >= 0
+      && data.cashbackIssued is int && data.cashbackIssued >= 0
+      && data.discountIssued is int && data.discountIssued >= 0
+      && data.createdAt is timestamp && data.createdBy is string
+      && data.updatedAt is timestamp && data.updatedBy is string;
+    }
+    function isOps() { return hasAdminRole("ops"); }
+    function isStaffReader() {
+      return isAdmin() || isCs() || isFinance() || isMarketing() || isOps();
+    }
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.adminRole == "super_admin"
+        && request.auth.token.firebase.sign_in_second_factor == "totp";
+    }
+
+
+    function isMenuManager() { return isMarketing() || isAdmin(); }
+    function validHomeMenu(data) {
+      return data.keys().hasOnly(["id","title","iconKey","badgeColor","iconColor","target","enabled","order","imageUrl","startAt","endAt","updatedBy","updatedAt"])
+      && data.keys().hasAll(["title","iconKey","badgeColor","iconColor","target","enabled","order","updatedBy","updatedAt"])
+      && (!("id" in data) || (data.id is string && data.id.size() >= 2 && data.id.size() <= 48))
+      && data.title is string && data.title.size() > 0 && data.title.size() <= 40
+      && data.iconKey is string && data.iconKey.size() > 0 && data.iconKey.size() <= 40
+      && data.badgeColor is string && data.badgeColor.matches('^#[0-9A-Fa-f]{6}$')
+      && data.iconColor is string && data.iconColor.matches('^#[0-9A-Fa-f]{6}$')
+      && data.target is string && data.target.size() <= 120
+      && (data.target.matches('^ppob:.{1,100}$') || data.target.matches('^screen:(pulsa|belanjaku|semua_layanan|topup_saldo|notifikasi)$'))
+      && data.enabled is bool && data.order is int && data.order >= 0 && data.order <= 10000
+      && data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedAt is timestamp
+      && (!("imageUrl" in data) || (data.imageUrl is string
+        && data.imageUrl.matches('^https://sukqrxsolvukqunrurfw[.]supabase[.]co/storage/v1/object/public/home-menu-icons/[A-Za-z0-9_-]{1,128}/[a-z0-9][a-z0-9_-]{1,47}/[A-Za-z0-9._-]+$')
+        && data.imageUrl.size() <= 2048))
+      && (!("startAt" in data) || data.startAt == null || data.startAt is timestamp)
+      && (!("endAt" in data) || data.endAt == null || data.endAt is timestamp);
+    }
+    function validBanner(data) {
+      return data.keys().hasOnly(["id","title","subtitle","badge","target","imageUrl","enabled","order","startAt","endAt","updatedBy","updatedAt"])
+      && data.keys().hasAll(["id","title","imageUrl","enabled","order","updatedBy","updatedAt"])
+      && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+      && data.title is string && data.title.size() > 0 && data.title.size() <= 80
+      && (!("subtitle" in data) || (data.subtitle is string && data.subtitle.size() <= 160))
+      && (!("badge" in data) || (data.badge is string && data.badge.size() <= 30))
+      && (!("target" in data) || (data.target is string && data.target.size() <= 120
+        && (data.target.matches('^ppob:.{1,100}$') || data.target.matches('^screen:(pulsa|belanjaku|semua_layanan|topup_saldo|notifikasi)$'))))
+      && data.imageUrl is string
+      && data.imageUrl.matches('^https://sukqrxsolvukqunrurfw[.]supabase[.]co/storage/v1/object/public/home-banners/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{2,128}/[A-Za-z0-9._-]+$')
+      && data.enabled is bool && data.order is int && data.order >= 0 && data.order <= 10000
+      && data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedAt is timestamp
+      && (!("startAt" in data) || data.startAt == null || data.startAt is timestamp)
+      && (!("endAt" in data) || data.endAt == null || data.endAt is timestamp)
+      && (!("startAt" in data) || data.startAt == null || !("endAt" in data) || data.endAt == null || data.startAt < data.endAt);
+    }
+    function validThemeConfig(data) {
+      return data.keys().hasOnly(["enabled","live","updatedBy","updatedAt"])
+        && data.enabled is bool && data.live is map
+        && data.live.keys().hasOnly(["enabled","tokens"])
+        && data.live.enabled is bool && data.live.tokens is map
+        && data.live.tokens.keys().hasOnly(["primary","secondary","background","surface","textMain","success","warning","danger","radiusCard"])
+        && (!("primary" in data.live.tokens) || (data.live.tokens.primary is string && data.live.tokens.primary.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("secondary" in data.live.tokens) || (data.live.tokens.secondary is string && data.live.tokens.secondary.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("background" in data.live.tokens) || (data.live.tokens.background is string && data.live.tokens.background.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("surface" in data.live.tokens) || (data.live.tokens.surface is string && data.live.tokens.surface.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("textMain" in data.live.tokens) || (data.live.tokens.textMain is string && data.live.tokens.textMain.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("success" in data.live.tokens) || (data.live.tokens.success is string && data.live.tokens.success.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("warning" in data.live.tokens) || (data.live.tokens.warning is string && data.live.tokens.warning.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("danger" in data.live.tokens) || (data.live.tokens.danger is string && data.live.tokens.danger.matches('^#[0-9A-Fa-f]{6}$')))
+        && (!("radiusCard" in data.live.tokens) || (data.live.tokens.radiusCard is number && data.live.tokens.radiusCard >= 0 && data.live.tokens.radiusCard <= 48));
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin() || isCs() || isFinance();
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          "uid", "nama", "name", "displayName", "email", "phone",
+          "balance", "poin", "member", "role", "fotoProfil", "fotoKtp",
+          "fotoSelfie", "photoUrl", "ktpUrl", "selfieUrl", "kycStatus",
+          "status", "createdAt", "updatedAt"
+        ])
+        && request.resource.data.uid == uid
+        && request.resource.data.balance == 0
+        && request.resource.data.poin == 0
+        && request.resource.data.member == "Silver"
+        && request.resource.data.role == "user"
+        && request.resource.data.kycStatus == "BELUM"
+        && request.resource.data.status == "Aktif"
+        && request.resource.data.fotoKtp == ""
+        && request.resource.data.fotoSelfie == ""
+        && request.resource.data.ktpUrl == ""
+        && request.resource.data.selfieUrl == "";
+      allow update: if (isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "nama", "name", "displayName", "email", "phone", "fotoProfil",
+          "fotoKtp", "fotoSelfie", "photoUrl", "ktpUrl", "selfieUrl",
+          "kycStatus", "status", "updatedAt", "member"
+        ])) || (isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "name", "displayName", "photoUrl", "phone", "email", "updatedAt",
+          "nama", "fotoProfil", "fotoKtp", "fotoSelfie", "ktpUrl", "selfieUrl",
+          "securityUpdatedAt", "kycStatus"
+        ])
+        && (!(resource.data.kycStatus == "Terverifikasi"
+          || resource.data.kycStatus == "TERVERIFIKASI"
+          || resource.data.kycStatus == "APPROVED")
+          || !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            "fotoKtp", "fotoSelfie", "ktpUrl", "selfieUrl"
+          ]))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(["kycStatus"])
+          || (request.resource.data.kycStatus == "Pending"
+            && resource.data.kycStatus != "Terverifikasi"
+            && resource.data.kycStatus != "TERVERIFIKASI"
+            && resource.data.kycStatus != "APPROVED"
+            && request.resource.data.fotoKtp is string
+            && request.resource.data.fotoKtp.size() > 0
+            && request.resource.data.fotoSelfie is string
+            && request.resource.data.fotoSelfie.size() > 0)));
+      allow delete: if isAdmin();
+    }
+
+    match /keluhan_pelanggan/{ticketId} {
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == "Pending"
+        && request.resource.data.pesan is string
+        && request.resource.data.pesan.size() > 0
+        && request.resource.data.pesan.size() <= 2000
+        && request.resource.data.kategori in ["transaksi_gagal", "saldo", "akun", "lainnya"]
+        && request.resource.data.keys().hasOnly([
+          "uid", "namaUser", "phoneUser", "pesan", "status", "waktuMasuk",
+          "kategori", "transactionId", "attachmentPaths"
+        ])
+        && (!("transactionId" in request.resource.data)
+          || (request.resource.data.transactionId is string
+            && exists(/databases/$(database)/documents/transaction_requests/$(request.resource.data.transactionId))
+            && get(/databases/$(database)/documents/transaction_requests/$(request.resource.data.transactionId)).data.uid == request.auth.uid))
+        && (!("attachmentPaths" in request.resource.data)
+          || (request.resource.data.attachmentPaths is list
+            && request.resource.data.attachmentPaths.size() <= 3));
+      allow read: if isAdmin() || isCs() || (signedIn() && resource.data.uid == request.auth.uid);
+      // All staff mutations go through authenticated callable functions.
+      allow update, delete: if false;
+
+      match /percakapan/{messageId} {
+        allow read: if isAdmin() || isCs()
+          || (signedIn() && get(/databases/$(database)/documents/keluhan_pelanggan/$(ticketId)).data.uid == request.auth.uid);
+        allow create, update, delete: if false;
+      }
+      match /catatan_internal/{noteId} {
+        allow read: if isAdmin() || isCs();
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /transaction_requests/{requestId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == "WAITING" && request.resource.data.pinAuthorizationId is string && request.resource.data.pinAuthorizationId.size() == 64 && ((request.resource.data.buyer_sku_code is string && request.resource.data.buyer_sku_code.size() > 0) || (request.resource.data.sku is string && request.resource.data.sku.size() > 0)) && request.resource.data.customerNo is string && request.resource.data.customerNo.size() > 0 && request.resource.data.keys().hasOnly(["requestId", "transactionId", "uid", "type", "sku", "buyer_sku_code", "productName", "category", "brand", "customerNo", "customer_no", "operator", "amount", "sellingPrice", "expectedPrice", "cost", "margin", "paymentMethod", "status", "isTest", "testMode", "digiflazzSent", "source", "categoryScreen", "pinAuthorizationId", "voucherCode", "voucherClaimId", "createdAt", "updatedAt"]);
+      allow update, delete: if false;
+    }
+
+    match /user_security/{uid} { allow read, write: if false; }
+    match /pin_authorizations/{authorizationId} { allow read, write: if false; }
+
+    match /withdrawal_requests/{requestId} { allow read: if isAdmin() || isFinance() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /balance_ledger/{ledgerId} { allow read: if isAdmin() || isFinance() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /mutasi_saldo/{mutasiId} { allow read: if isAdmin() || isFinance() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /topup_transactions/{transactionId} { allow read: if isAdmin() || isFinance() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /transactions/{transactionId} { allow read: if isAdmin() || isFinance() || isCs() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /notifications/{notificationId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /notifikasi/{notificationId} { allow read: if isAdmin() || (signedIn() && (resource.data.uid == request.auth.uid || resource.data.uid == "global")); allow create, update, delete: if false; }
+    match /products/{productId} { allow read: if signedIn(); allow create, update, delete: if false; }
+    match /pricing_rules/{ruleId} { allow read: if isAdmin() || isFinance(); allow create, update, delete: if false; }
+    match /price_history/{historyId} { allow read: if isAdmin() || isFinance(); allow create, update, delete: if false; }
+    match /kyc/{uid} { allow read: if isOwner(uid) || isAdmin(); allow create, update, delete: if false; }
+    match /promos/{promoId} { allow read: if signedIn(); allow create, update, delete: if false; }
+    match /vouchers/{voucherCode} {
+      allow read: if isAdmin() || isMarketing()
+        || (signedIn() && resource.data.isActive == true && resource.data.status == "ACTIVE");
+      allow create: if (isAdmin() || isMarketingTotp())
+        && validVoucher(request.resource.data, voucherCode)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.claimedCount == 0
+        && request.resource.data.usedCount == 0
+        && request.resource.data.reservedCount == 0
+        && request.resource.data.reservedBudget == 0
+        && request.resource.data.redeemedCount == 0
+        && request.resource.data.cashbackIssued == 0
+        && request.resource.data.discountIssued == 0;
+      allow update: if (isAdmin() || isMarketingTotp())
+        && validVoucher(request.resource.data, voucherCode)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "title","description","discountType","value","maxDiscount","budget","cashbackCap",
+          "minSubtotal","startsAtMs","endsAtMs","totalQuota","perUserQuota","status","isActive",
+          "skus","categories","brands","memberLevels","kycRequirement","requireKyc","newUsersOnly",
+          "daysOfWeek","startMinute","endMinute","updatedAt","updatedBy"
+        ])
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.claimedCount == resource.data.claimedCount
+        && request.resource.data.usedCount == resource.data.usedCount
+        && request.resource.data.reservedCount == resource.data.reservedCount
+        && request.resource.data.reservedBudget == resource.data.reservedBudget
+        && request.resource.data.redeemedCount == resource.data.redeemedCount
+        && request.resource.data.cashbackIssued == resource.data.cashbackIssued
+        && request.resource.data.discountIssued == resource.data.discountIssued;
+      allow delete: if false;
+    }
+    match /voucher_claims/{claimId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow create, update, delete: if false; }
+    match /settings/{settingId} { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }
+    match /app_config/system { allow read: if signedIn(); allow create, update, delete: if isAdmin(); }
+    match /audit_logs/{logId} { allow read: if isAdmin(); allow create, update, delete: if false; }
+    match /devices/{deviceId} { allow read: if isAdmin() || isOps(); allow create, update, delete: if isAdmin(); }
+    match /bank_mutations/{mutationId} { allow read: if isAdmin() || isFinance(); allow create, update, delete: if isAdmin(); }
+    match /announcements/{announcementId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.active == true);
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(["title","message","active","createdAt"])
+        && request.resource.data.title is string && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.message is string && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 1000
+        && request.resource.data.active is bool
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["title","message","active"])
+        && request.resource.data.title is string && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.message is string && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 1000
+        && request.resource.data.active is bool;
+      allow delete: if isAdmin();
+    }
+    // Belanjaku: katalog produk fisik terpisah dari produk PPOB.
+    match /belanjaku_products/{productId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /belanjaku_delivery_areas/{areaId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /belanjaku_vouchers/{voucherCode} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /belanjaku_product_interests/{interestId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.productId is string
+        && request.resource.data.areaId is string
+        && request.resource.data.areaName is string
+        && request.resource.data.keys().hasOnly([
+          "uid", "productId", "productName", "areaId", "areaName", "createdAt"
+        ]);
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.productId == resource.data.productId
+        && request.resource.data.keys().hasOnly([
+          "uid", "productId", "productName", "areaId", "areaName", "createdAt"
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    match /belanjaku_orders/{orderId} {
+      allow read: if isAdmin() || isOps() || (signedIn() && (resource.data.uid == request.auth.uid || resource.data.courierUid == request.auth.uid));
+      // Writes remain server-only; state changes go through callable functions.
+      allow create, update, delete: if false;
+    }
+
+    match /belanjaku_analytics/{summaryId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Tema live: semua pengguna login boleh membaca; hanya admin dapat mengelola.
+    match /app_config/theme {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        && validThemeConfig(request.resource.data)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Snapshot tema bersifat append-only: admin dapat membaca dan membuat, tidak mengubah/menghapus.
+    match /app_config_history/{historyId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['theme','updatedBy','updatedAt','note'])
+        && request.resource.data.theme is map
+        && validThemeConfig(request.resource.data.theme)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 120;
+      allow update, delete: if false;
+    }
+
+    // Konfigurasi beranda modular: user login hanya membaca; admin mengelola.
+    match /app_config/home_layout {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /home_menus/{menuId} {
+      allow read: if signedIn();
+      allow create: if isMenuManager()
+        && validHomeMenu(request.resource.data)
+        && (!("id" in request.resource.data) || request.resource.data.id == menuId)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isMenuManager()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "id","title","iconKey","badgeColor","iconColor","target","enabled","order",
+          "imageUrl","startAt","endAt","updatedBy","updatedAt"
+        ])
+        && validHomeMenu(request.resource.data)
+        && (!("id" in request.resource.data) || request.resource.data.id == menuId)
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /banners/{bannerId} {
+      allow read: if signedIn();
+      allow create, update: if isMenuManager()
+        && validBanner(request.resource.data)
+        && request.resource.data.id == bannerId
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
+)
       && data.title is string && data.title.size() > 0 && data.title.size() <= 120
       && data.description is string && data.description.size() <= 500
       && data.discountType in ["AMOUNT","PERCENT","CASHBACK","FREE_ADMIN_FEE"]
@@ -227,7 +596,7 @@ service cloud.firestore {
     match /kyc/{uid} { allow read: if isOwner(uid) || isAdmin(); allow create, update, delete: if false; }
     match /promos/{promoId} { allow read: if signedIn(); allow create, update, delete: if false; }
     match /vouchers/{voucherCode} {
-      allow read: if isAdmin() || isMarketingTotp()
+      allow read: if isAdmin() || isMarketing()
         || (signedIn() && resource.data.isActive == true && resource.data.status == "ACTIVE");
       allow create: if (isAdmin() || isMarketingTotp())
         && validVoucher(request.resource.data, voucherCode)
