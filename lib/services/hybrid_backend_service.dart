@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
 import '../firebase_options.dart';
+import 'notification_navigation.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -19,6 +20,8 @@ class HybridBackendService {
 
   static StreamSubscription<User?>? _authSubscription;
   static StreamSubscription<String>? _tokenSubscription;
+  static StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
+  static StreamSubscription<RemoteMessage>? _openedMessageSubscription;
   static bool _initialized = false;
 
   static const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
