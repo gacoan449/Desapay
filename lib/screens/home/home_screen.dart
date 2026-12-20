@@ -17,6 +17,7 @@ import '../../features/home/models/home_menu.dart';
 import '../../features/home/models/home_banner.dart';
 import '../../features/home/widgets/home_banner_carousel.dart';
 import '../../features/home/models/home_block.dart';
+import '../../features/home/navigation/home_deep_link.dart';
 import '../../features/home/repositories/home_layout_repository.dart';
 import '../../features/home/rendering/home_block_registry.dart';
 import '../../features/home/widgets/home_layout_view.dart';
@@ -981,6 +982,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                   _modernPromoCard(
                                                                     width: 250,
                                                                     title: 'Pulsa & Data',
+                                                                    target: 'screen:pulsa',
                                                                     subtitle: 'Transaksi kapan saja tanpa ribet',
                                                                     smallText: 'DESAPAY • CEPAT',
                                                                     icon: Icons.phone_android_rounded,
@@ -989,8 +991,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                   ),
                                                                   _modernPromoCard(
                                                                     width: 250,
-                                                                    title: 'Bayar Tagihan',
-                                                                    subtitle: 'PLN, internet, air, BPJS & lainnya',
+                                                                    title: 'Layanan Tersedia',
+                                                                    target: 'screen:semua_layanan',
+                                                                    subtitle: 'Jelajahi produk digital yang tersedia',
                                                                     smallText: 'SEMUA DALAM SATU APP',
                                                                     icon: Icons.receipt_long_rounded,
                                                                     startColor: const Color(0xFF0F766E),
@@ -999,6 +1002,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                   _modernPromoCard(
                                                                     width: 250,
                                                                     title: 'Top Up Digital',
+                                                                    target: 'screen:semua_layanan',
                                                                     subtitle: 'Game, e-wallet dan voucher digital',
                                                                     smallText: 'PRAKTIS & AMAN',
                                                                     icon: Icons.account_balance_wallet_rounded,
@@ -1230,14 +1234,12 @@ class _HomeScreenState extends State<HomeScreen> {
     required String title,
     required String subtitle,
     required String smallText,
+    String? target,
     required IconData icon,
     required Color startColor,
     required Color endColor,
   }) {
-    return CustomBounce(
-      onTap: () {},
-      child:
-          Container(
+    final card = Container(
         width: width,
         margin:
             const EdgeInsets
@@ -1396,8 +1398,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ],
-        ),
-      ),
+        );
+    if (target == null) return card;
+    return CustomBounce(
+      onTap: () => HomeDeepLink.open(context, target),
+      child: card,
     );
   }
 
