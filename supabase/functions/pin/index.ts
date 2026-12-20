@@ -1,4 +1,6 @@
-import { scrypt } from "npm:scrypt-js@3.0.1";
+import scryptJs from "npm:scrypt-js@3.0.1";
+
+const { scrypt } = scryptJs;
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
