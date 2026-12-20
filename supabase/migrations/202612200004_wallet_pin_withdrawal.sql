@@ -7,7 +7,7 @@ alter table public.accounts
 alter table public.user_security
   add column if not exists pin_version bigint not null default 0 check (pin_version >= 0);
 grant select, update on public.accounts to service_role;
-grant select, update on public.user_security to service_role;
+grant select, insert, update on public.user_security to service_role;
 alter table public.accounts
   drop constraint if exists accounts_account_status_check;
 alter table public.accounts
