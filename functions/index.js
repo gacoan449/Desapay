@@ -404,7 +404,7 @@ async function checkAdmin(
     const role = authUser.customClaims && authUser.customClaims.adminRole;
     if (typeof role !== "string" || !allowedRoles.includes(role)) return false;
     if (token.adminRole !== role) return false;
-    if (role === "super_admin") {
+    if (role === "finance" || role === "super_admin") {
       const firebaseClaims = token.firebase || {};
       if (firebaseClaims.sign_in_second_factor !== "totp") return false;
     }

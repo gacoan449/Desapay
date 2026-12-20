@@ -33,11 +33,13 @@ async function requireAdminRole(request, allowedRoles) {
   if (!allowedRoles.includes(role)) {
     throw new HttpsError("permission-denied", "Role tidak memiliki akses.");
   }
-  if (role === "super_admin") {
+  if (role === "finance" || role === "super_admin") {
     const firebase = token.firebase || {};
-    if (typeof firebase.sign_in_second_factor !== "string" ||
-        !firebase.sign_in_second_factor) {
-      throw new HttpsError("permission-denied", "Super Admin wajib menggunakan MFA.");
+    if (firebase.sign_in_second_factor !== "totp") {
+      throw new HttpsError(
+        "permission-denied",
+        "Admin Finance dan Super Admin wajib menggunakan TOTP MFA.",
+      );
     }
   }
 }
