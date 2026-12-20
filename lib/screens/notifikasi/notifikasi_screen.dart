@@ -56,7 +56,7 @@ class _CustomBounceState extends State<CustomBounce> with SingleTickerProviderSt
 }
 
 class NotifikasiScreen extends StatefulWidget {
-  const NotifikasiScreen({super.key});
+  final int initialTab;\n\n  const NotifikasiScreen({super.key, this.initialTab = 0});
 
   @override
   State<NotifikasiScreen> createState() => _NotifikasiScreenState();
@@ -69,7 +69,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(\n      length: 3,\n      vsync: this,\n      initialIndex: widget.initialTab < 0 ? 0 : (widget.initialTab > 2 ? 2 : widget.initialTab),\n    );
   }
 
   @override
@@ -122,12 +122,108 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
           _buildStreamNotifikasi(kategori: 'transaksi'),
 
           // TAB 2: PROMO & INFO (Membaca koleksi 'notifikasi' jenis info/promo dari Firestore)
-          _buildStreamNotifikasi(kategori: 'promo'),
+          _buildPromoAndAnnouncements(),
 
           // TAB 3: Balasan dan pembaruan tiket bantuan.
           _buildStreamNotifikasi(kategori: 'keluhan'),
         ],
       ),
+    );
+  }
+
+  Widget _buildPromoAndAnnouncements() {
+    return Column(
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Pengumuman DesaPay',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+          ),
+        ),
+        Expanded(flex: 3, child: _buildStreamAnnouncements()),
+        const Divider(height: 1),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Promo & Info',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+          ),
+        ),
+        Expanded(flex: 2, child: _buildStreamNotifikasi(kategori: 'promo')),
+      ],
+    );
+  }
+
+  Widget _buildStreamAnnouncements() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('announcements')
+          .where('active', isEqualTo: true)
+          .orderBy('createdAt', descending: true)
+          .limit(50)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Text(
+              'Pengumuman belum dapat dimuat.',
+              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+            ),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator(color: WarnaDesaPay.primary));
+        }
+        final docs = snapshot.data!.docs;
+        if (docs.isEmpty) {
+          return Center(
+            child: Text(
+              'Belum ada pengumuman aktif.',
+              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+            ),
+          );
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+          itemCount: docs.length,
+          itemBuilder: (context, index) {
+            final data = docs[index].data();
+            final title = (data['title'] ?? 'Pengumuman DesaPay').toString();
+            final message = (data['message'] ?? '').toString();
+            final createdAt = data['createdAt'];
+            final time = createdAt is Timestamp
+                ? DateFormat('dd MMM yyyy, HH:mm').format(createdAt.toDate())
+                : 'Baru saja';
+            return _NotifCard(
+              icon: Icons.campaign_rounded,
+              color: Colors.blue.shade700,
+              title: title,
+              subtitle: message,
+              time: time,
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: Text(title),
+                  content: SingleChildScrollView(child: Text(message)),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Tutup'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
