@@ -512,6 +512,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                   const SizedBox(
                                     width: 8,
                                   ),
+                                  if (saldoError)
+                                    IconButton(
+                                      tooltip: 'Coba muat saldo lagi',
+                                      onPressed: () => setState(() {}),
+                                      icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                                    ),
                                   CustomBounce(
                                     onTap:
                                         () {
@@ -936,6 +942,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                           textBerjalan = pesan.trim();
                                                                         }
                                                                       }
+                                                                    }
+                                                                    if (snapshot.hasError) {
+                                                                      return Row(children: [
+                                                                        Expanded(child: Text(textBerjalan, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _tokens.textMain))),
+                                                                        TextButton(onPressed: () => setState(() {}), child: const Text('Coba lagi')),
+                                                                      ]);
                                                                     }
                                                                     return Text(
                                                                       textBerjalan,

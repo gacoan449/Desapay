@@ -262,7 +262,12 @@ class KeluhanDetailScreen extends StatelessWidget {
             Padding(padding: const EdgeInsets.only(bottom: 12), child: FutureBuilder(
               future: FirebaseStorage.instance.ref(path).getData(5 * 1024 * 1024),
               builder: (context, snapshot) {
-                if (snapshot.hasError) return const Text('Lampiran tidak dapat ditampilkan. Buka kembali detail untuk mencoba lagi.');
+                if (snapshot.hasError) return TextButton(
+                  onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(
+                    builder: (_) => KeluhanDetailScreen(ticketId: ticketId, data: data),
+                  )),
+                  child: const Text('Lampiran gagal dimuat. Coba lagi'),
+                );
                 if (!snapshot.hasData) return const LinearProgressIndicator();
                 return Image.memory(snapshot.data!, height: 180, width: double.infinity, fit: BoxFit.contain);
               },
