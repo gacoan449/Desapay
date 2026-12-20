@@ -901,7 +901,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                 child: StreamBuilder<QuerySnapshot>(
                                                                   stream: _db
                                                                       .collection('announcements')
-                                                                      .orderBy('timestamp', descending: true)
+                                                                      .where('active', isEqualTo: true)
+                                                                      .orderBy('createdAt', descending: true)
                                                                       .limit(1)
                                                                       .snapshots(),
                                                                   builder: (context, snapshot) {
@@ -911,7 +912,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                         snapshot.data!.docs.isNotEmpty) {
                                                                       final raw = snapshot.data!.docs.first.data();
                                                                       if (raw is Map<String, dynamic>) {
-                                                                        final pesan = raw['pesan'];
+                                                                        final pesan = raw['message'] ?? raw['pesan'];
                                                                         if (pesan is String &&
                                                                             pesan.trim().isNotEmpty) {
                                                                           textBerjalan = pesan.trim();
