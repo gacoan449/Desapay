@@ -35,7 +35,11 @@ jobs:
         run: |
           deno check supabase/functions/admin-cs/index.ts
           deno check supabase/functions/_shared/firebase_jwt.ts
+          deno check supabase/functions/pin/index.ts
+          deno check supabase/functions/request-withdrawal/index.ts
           deno test supabase/functions/_shared/firebase_jwt_test.ts
+          deno test supabase/functions/_shared/firebase_request_auth_test.ts
+          deno test supabase/functions/_shared/scrypt_test.ts
           deno test supabase/functions/_shared/scrypt_compat_test.ts
           deno check supabase/functions/send-complaint-push/index.ts
           deno check supabase/functions/register-device/index.ts
@@ -229,3 +233,4 @@ jobs:
         run: |
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f functions/scripts/test-f7-layout-publish.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f functions/scripts/test-wallet-foundation.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f functions/scripts/test-wallet-pin-withdrawal.sql

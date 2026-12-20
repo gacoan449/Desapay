@@ -1,0 +1,43 @@
+name: Supabase Wallet PIN & Withdrawal CI
+
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/pin/**"
+      - "supabase/functions/request-withdrawal/**"
+      - "supabase/functions/_shared/scrypt_test.ts"
+      - "supabase/functions/_shared/firebase_request_auth.ts"
+      - "supabase/functions/_shared/firebase_request_auth_test.ts"
+      - "supabase/migrations/**"
+      - "supabase/config.toml"
+      - ".github/workflows/supabase-wallet.yml"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/pin/**"
+      - "supabase/functions/request-withdrawal/**"
+      - "supabase/functions/_shared/scrypt_test.ts"
+      - "supabase/functions/_shared/firebase_request_auth.ts"
+      - "supabase/functions/_shared/firebase_request_auth_test.ts"
+      - "supabase/migrations/**"
+      - "supabase/config.toml"
+
+jobs:
+  deno:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type check
+        run: |
+          deno check supabase/functions/pin/index.ts
+          deno check supabase/functions/request-withdrawal/index.ts
+          deno check supabase/functions/_shared/scrypt_test.ts
+          deno check supabase/functions/_shared/firebase_request_auth.ts
+          deno check supabase/functions/_shared/firebase_request_auth_test.ts
+      - name: PIN scrypt parity and benchmark
+        run: |
+          deno test supabase/functions/_shared/scrypt_test.ts
+          deno test supabase/functions/_shared/firebase_request_auth_test.ts
