@@ -461,9 +461,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               context,
                               snapshot,
                             ) {
-                              final int saldo =
-                                  snapshot.data ??
-                                      0;
+                              final int saldo = snapshot.data ?? 0;
+                              final bool saldoError = snapshot.hasError;
 
                               return Row(
                                 children: [
@@ -488,9 +487,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                         Text(
                                       _isSaldoHidden
                                           ? '••••••'
-                                          : _formatRupiah(
-                                              saldo,
-                                            ),
+                                          : saldoError
+                                              ? 'Tidak tersedia'
+                                              : _formatRupiah(saldo),
                                       maxLines:
                                           1,
                                       overflow:
@@ -911,6 +910,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                   builder: (context, snapshot) {
                                                                     var textBerjalan =
                                                                         'Selamat datang di DesaPay • Transaksi cepat dan aman.';
+                                                                    if (snapshot.hasError) {
+                                                                      textBerjalan = 'Pengumuman belum dapat dimuat.';
+                                                                    }
                                                                     if (snapshot.hasData &&
                                                                         snapshot.data!.docs.isNotEmpty) {
                                                                       final raw = snapshot.data!.docs.first.data();

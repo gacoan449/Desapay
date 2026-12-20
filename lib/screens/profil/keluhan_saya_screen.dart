@@ -201,7 +201,7 @@ class KeluhanSayaScreen extends StatelessWidget {
         stream: FirebaseFirestore.instance.collection('keluhan_pelanggan')
             .where('uid', isEqualTo: user.uid).snapshots(),
         builder: (context, snapshot) {
-          if (snapshot.hasError) return const Center(child: Text('Gagal memuat keluhan. Coba lagi.'));
+          if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [const Text('Gagal memuat keluhan.'), const SizedBox(height: 8), OutlinedButton(onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const KeluhanSayaScreen())), child: const Text('Coba lagi'))]));
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
           final docs = snapshot.data!.docs.toList()
             ..sort((a, b) {

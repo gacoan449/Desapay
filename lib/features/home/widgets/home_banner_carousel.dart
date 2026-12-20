@@ -21,6 +21,7 @@ class _HomeBannerCarouselState extends State<HomeBannerCarousel> {
   late final PageController _controller;
   Timer? _timer;
   int _index = 0;
+  int _retryKey = 0;
   List<HomeBanner> _items = HomeBannerDefaults.build();
 
   @override
@@ -48,17 +49,28 @@ class _HomeBannerCarouselState extends State<HomeBannerCarousel> {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<HomeBanner>>(
+      key: ValueKey(_retryKey),
       stream: widget.banners,
       builder: (context, snapshot) {
         if (snapshot.hasData) {
           _items = snapshot.data!;
           if (_index >= _items.length) _index = 0;
         }
-        if (_items.isEmpty) return const SizedBox.shrink();
+        if (_items.isEmpty && !snapshot.hasError) return const SizedBox.shrink();
 
         return Column(
           children: [
-            SizedBox(
+            if (snapshot.hasError)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Row(
+                  children: [
+                    const Expanded(child: Text('Banner gagal dimuat. Coba lagi.', style: TextStyle(fontSize: 12))),
+                    TextButton(onPressed: () => setState(() => _retryKey++), child: const Text('Coba lagi')),
+                  ],
+                ),
+              ),
+            if (_items.isNotEmpty) SizedBox(
               height: 168,
               child: PageView.builder(
                 controller: _controller,

@@ -45,6 +45,7 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
     }
   }
   String query = '';
+  int _retryKey = 0;
 
   static const _defaultSections = [
     'banner',
@@ -88,6 +89,7 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
         appBar: AppBar(
           title: const Text('Belanjaku'),
           flexibleSpace: StreamBuilder<Map<String, dynamic>>(
+            key: ValueKey('appbar-layout-$_retryKey'),
             stream: _layoutStream,
             builder: (context, snapshot) {
               final layout = snapshot.data ?? BelanjakuLayoutRepository.defaults();
@@ -141,6 +143,7 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
           ],
         ),
         body: StreamBuilder<Map<String, dynamic>>(
+          key: ValueKey('body-layout-$_retryKey'),
           stream: _layoutStream,
           builder: (context, settingsSnapshot) {
             final layout = settingsSnapshot.data ?? BelanjakuLayoutRepository.defaults();
@@ -164,6 +167,7 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
                 'Sayur segar, frozen food, sembako, dan kebutuhan rumah tangga lainnya.';
 
             return StreamBuilder<List<BelanjakuProduct>>(
+              key: ValueKey('products-$_retryKey'),
               stream: products.watchActiveProducts(),
               builder: (context, snapshot) {
                 final productList = (snapshot.data ?? const <BelanjakuProduct>[])
@@ -177,6 +181,8 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
                 return ListView(
                   padding: const EdgeInsets.only(bottom: 24),
                   children: [
+                    if (settingsSnapshot.hasError)
+                      _retryNotice('Pengaturan Belanjaku gagal dimuat. Menampilkan tampilan bawaan.'),
                     Container(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
                       decoration: BoxDecoration(
@@ -217,6 +223,16 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
               },
             );
           },
+        ),
+      );
+
+  Widget _retryNotice(String message) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+        child: Row(
+          children: [
+            Expanded(child: Text(message, style: const TextStyle(fontSize: 12))),
+            TextButton(onPressed: () => setState(() => _retryKey++), child: const Text('Coba lagi')),
+          ],
         ),
       );
 
@@ -346,10 +362,7 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
             ),
           ),
           if (snapshot.hasError)
-            const Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('Katalog belum dapat dimuat. Periksa koneksi atau coba lagi.'),
-            ),
+            _retryNotice('Katalog belum dapat dimuat. Periksa koneksi atau coba lagi.'),
           if (!snapshot.hasError && !snapshot.hasData)
             const Padding(
               padding: EdgeInsets.all(28),
@@ -409,9 +422,10 @@ class _BelanjakuHomeScreenState extends State<BelanjakuHomeScreen> {
             .where('isActive', isEqualTo: true)
             .snapshots(),
         builder: (context, snapshot) {
-          if (!snapshot.hasData || snapshot.hasError) {
-            return const SizedBox.shrink();
+          if (snapshot.hasError) {
+            return _retryNotice('Voucher Belanjaku gagal dimuat.');
           }
+          if (!snapshot.hasData) return const SizedBox.shrink();
           final now = DateTime.now();
           final vouchers = snapshot.data!.docs.where((doc) {
             final data = doc.data();
