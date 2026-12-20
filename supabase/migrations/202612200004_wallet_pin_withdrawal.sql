@@ -250,7 +250,7 @@ begin
   if v_account.account_status <> 'active' then
     raise exception 'wallet_account_not_active' using errcode = '42501';
   end if;
-  if v_account.ledger_balance - v_account.reserved_balance < p_amount then
+  if v_account.ledger_balance - v_account.reserved_balance < p_amount + 0 then
     raise exception 'insufficient_available_balance' using errcode = '22003';
   end if;
 
