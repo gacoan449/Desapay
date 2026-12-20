@@ -59,9 +59,9 @@ async function loadJwks(fetcher: typeof fetch, useCache: boolean): Promise<JsonW
   }
 
   const cacheControl = response.headers.get("cache-control") || "";
-  const match = cacheControl.match(/max-age=(\\d+)/i);
+  const match = cacheControl.match(/max-age=(\d+)/i);
   const ttlSeconds = match ? Math.min(Math.max(Number(match[1]), 60), 21_600) : 3600;
-  if (useCache) cachedJwks = {keys: data.keys, expiresAt: now + ttlSeconds * 1000};
+  if (fetcher === fetch) cachedJwks = {keys: data.keys, expiresAt: now + ttlSeconds * 1000};
   return data.keys;
 }
 
@@ -95,8 +95,7 @@ export async function verifyFirebaseIdToken(
   }
 
   try {
-    const keys = await loadJwks(fetcher, fetcher === fetch);
-    const jwk = keys.find((key) =>
+    const findKey = (available: JsonWebKey[]) => available.find((key) =>
       (key as JsonWebKey & {kid?: string; alg?: string; use?: string}).kid === header.kid &&
       key.kty === "RSA" &&
       ((key as JsonWebKey & {alg?: string}).alg === undefined ||
@@ -104,6 +103,12 @@ export async function verifyFirebaseIdToken(
       ((key as JsonWebKey & {use?: string}).use === undefined ||
         (key as JsonWebKey & {use?: string}).use === "sig")
     );
+    let jwk = findKey(keys);
+    // Refresh once when a token references a key not present in the cached set.
+    if (!jwk) {
+      keys = await loadJwks(fetcher, false);
+      jwk = findKey(keys);
+    }
     if (!jwk) return null;
 
     const publicKey = await crypto.subtle.importKey(
