@@ -17,6 +17,8 @@ on:
       - "supabase/functions/pin/**"
       - "supabase/functions/request-withdrawal/**"
       - "supabase/functions/_shared/scrypt_test.ts"
+      - "supabase/functions/_shared/firebase_request_auth.ts"
+      - "supabase/functions/_shared/firebase_request_auth_test.ts"
       - "supabase/migrations/**"
       - "supabase/config.toml"
 
@@ -33,6 +35,7 @@ jobs:
           deno check supabase/functions/pin/index.ts
           deno check supabase/functions/request-withdrawal/index.ts
           deno check supabase/functions/_shared/scrypt_test.ts
+          deno check supabase/functions/_shared/firebase_request_auth.ts
           deno check supabase/functions/_shared/firebase_request_auth_test.ts
       - name: PIN scrypt parity and benchmark
         run: deno test supabase/functions/_shared/scrypt_test.ts
