@@ -1,0 +1,143 @@
+import { scrypt } from "npm:scrypt-js@3.0.1";
+import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+
+const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const N = 16_384, R = 8, P = 1, KEY_BYTES = 64;
+const encoder = new TextEncoder();
+
+function json(data: unknown, status = 200): Response {
+  return Response.json(data, { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+function randomHex(size: number): string {
+  const bytes = new Uint8Array(size); crypto.getRandomValues(bytes); return hex(bytes);
+}
+async function sha256(value: string): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value))));
+}
+async function derive(pin: string, salt: string): Promise<string> {
+  const out = await scrypt(encoder.encode(pin), encoder.encode(salt), N, R, P, KEY_BYTES);
+  return hex(out);
+}
+function validPin(value: unknown): value is string { return typeof value === "string" && /^\d{6}$/.test(value); }
+function weakPin(pin: string): boolean {
+  return /^(\d)\1{5}$/.test(pin) || pin === "123456" || pin === "654321";
+}
+function normalizeDestination(input: Record<string, unknown>) {
+  const value = {
+    type: typeof input.destinationType === "string" ? input.destinationType.trim().toLowerCase() : "",
+    name: typeof input.destinationName === "string" ? input.destinationName.trim() : "",
+    account: typeof input.destinationAccount === "string" ? input.destinationAccount.trim().replace(/\s+/g, "") : "",
+    accountName: typeof input.destinationAccountName === "string" ? input.destinationAccountName.trim() : "",
+  };
+  if (!/^[a-z0-9_-]{2,32}$/.test(value.type) || value.name.length < 1 || value.name.length > 80 ||
+      value.account.length < 3 || value.account.length > 120 || value.accountName.length < 1 || value.accountName.length > 100) {
+    throw new Error("invalid_destination");
+  }
+  return value;
+}
+async function rest(path: string, init: RequestInit = {}) {
+  if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("wallet_backend_not_configured");
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}`,
+      "content-type": "application/json", ...(init.headers || {}),
+    },
+  });
+  const body = await response.text();
+  if (!response.ok) throw new Error(`wallet_backend_http_${response.status}`);
+  return body ? JSON.parse(body) : null;
+}
+async function getSecurity(uid: string) {
+  const rows = await rest(`user_security?user_id=eq.${encodeURIComponent(uid)}&select=user_id,pin_salt,pin_hash,failed_attempts,locked_until,pin_version`);
+  return Array.isArray(rows) ? rows[0] ?? null : null;
+}
+async function verifyPin(uid: string, pin: string, security: Record<string, unknown>) {
+  const lockedUntil = security.locked_until ? Date.parse(String(security.locked_until)) : 0;
+  if (Number.isFinite(lockedUntil) && lockedUntil > Date.now()) throw new Error("pin_locked");
+  const salt = String(security.pin_salt || "");
+  const expected = String(security.pin_hash || "");
+  if (!salt || !/^[a-f0-9]{128}$/i.test(expected)) throw new Error("pin_not_set");
+  const actual = await derive(pin, salt);
+  const ok = actual.length === expected.length && actual === expected;
+  const result = await rest("rpc/record_pin_attempt", {
+    method: "POST", body: JSON.stringify({ p_user_id: uid, p_valid: ok }),
+  });
+  if (!ok || !result?.ok) throw new Error(result?.reason === "locked" ? "pin_locked" : "invalid_pin");
+  return Number(security.pin_version || 0);
+}
+
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok");
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const match = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i);
+  if (!match) return json({ error: "unauthorized" }, 401);
+  const claims = await verifyFirebaseIdToken(match[1], { projectId: PROJECT_ID });
+  if (!claims) return json({ error: "unauthorized" }, 401);
+  let input: Record<string, unknown>;
+  try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  const action = input.action;
+  if (!["create", "change", "verify", "authorize_withdrawal"].includes(String(action))) return json({ error: "invalid_action" }, 400);
+  const uid = claims.sub;
+  try {
+    const security = await getSecurity(uid);
+    if (action === "create") {
+      if (!validPin(input.pin) || weakPin(input.pin)) return json({ error: "pin_must_be_six_digits_and_not_weak" }, 400);
+      if (security?.pin_hash) return json({ error: "pin_already_set" }, 409);
+      const salt = randomHex(16);
+      const hash = await derive(input.pin, salt);
+      const saved = await rest("rpc/save_user_pin", {
+        method: "POST",
+        body: JSON.stringify({ p_user_id: uid, p_salt: salt, p_hash: hash, p_expected_version: 0, p_create: true }),
+      });
+      if (!saved?.ok) return json({ error: "pin_already_set_or_conflict" }, 409);
+      return json({ success: true });
+    }
+    if (!validPin(input.pin)) return json({ error: "invalid_pin_format" }, 400);
+    if (!security?.pin_hash) return json({ error: "pin_not_set" }, 409);
+    const version = await verifyPin(uid, input.pin, security);
+    if (action === "verify") return json({ success: true });
+    if (action === "change") {
+      if (!validPin(input.newPin) || weakPin(input.newPin) || input.newPin === input.pin) {
+        return json({ error: "new_pin_invalid_or_weak" }, 400);
+      }
+      const salt = randomHex(16), hash = await derive(input.newPin, salt);
+      const saved = await rest("rpc/save_user_pin", {
+        method: "POST",
+        body: JSON.stringify({ p_user_id: uid, p_salt: salt, p_hash: hash, p_expected_version: version, p_create: false }),
+      });
+      if (!saved?.ok) return json({ error: "pin_update_conflict" }, 409);
+      return json({ success: true });
+    }
+    const amount = input.amount;
+    if (!Number.isSafeInteger(amount) || Number(amount) <= 0 || Number(amount) > 100_000_000) {
+      return json({ error: "invalid_amount" }, 400);
+    }
+    const destination = normalizeDestination(input);
+    const destinationFingerprint = await sha256(JSON.stringify(destination));
+    const token = randomHex(32);
+    const tokenHash = await sha256(token);
+    const expiresAt = new Date(Date.now() + 120_000).toISOString();
+    await rest("pin_authorizations", {
+      method: "POST", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        token_hash: tokenHash, user_id: uid, purpose: "withdrawal",
+        amount: Number(amount), destination_fingerprint: destinationFingerprint,
+        expires_at: expiresAt,
+      }),
+    });
+    return json({ success: true, authorizationToken: token, expiresAt });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "pin_operation_failed";
+    if (message === "pin_locked") return json({ error: message }, 423);
+    if (message === "pin_not_set") return json({ error: message }, 409);
+    if (message === "invalid_pin") return json({ error: message }, 401);
+    if (message === "invalid_destination") return json({ error: message }, 400);
+    return json({ error: "pin_operation_failed" }, 503);
+  }
+});
