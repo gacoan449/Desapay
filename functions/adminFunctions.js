@@ -3,6 +3,8 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {onDocumentWrittenWithAuthContext} = require("firebase-functions/v2/firestore");
 const admin = require("firebase-admin");
+const functions = require("firebase-functions/v1");
+const {withSupabaseAuthenticatedRole} = require("./scripts/supabase_role_claims");
 
 const db = admin.firestore();
 const ROLE_VALUES = new Set(["super_admin", "finance", "cs", "marketing", "ops", "user"]);
@@ -104,7 +106,7 @@ exports.adminSetRole = onCall({region: "asia-southeast2", timeoutSeconds: 30}, a
   const previousRole = typeof previousClaims.adminRole === "string"
     ? previousClaims.adminRole
     : "user";
-  const nextClaims = {...previousClaims};
+  const nextClaims = withSupabaseAuthenticatedRole(previousClaims);
   if (role === "user") {
     delete nextClaims.adminRole;
     delete nextClaims.admin;
@@ -300,4 +302,18 @@ auditedAdminPaths.forEach((documentPath, index) => {
       {document: documentPath, region: "asia-southeast2", retry: true},
       auditAdminFirestoreWrite,
     );
+});
+
+
+// Firebase ID tokens used by Supabase Data API must carry the Postgres role.
+// This claim grants only the authenticated database role; RLS still decides access.
+exports.provisionSupabaseAuthenticatedRole = functions.auth.user().onCreate(async (user) => {
+  const authUser = await admin.auth().getUser(user.uid);
+  const existing = authUser.customClaims || {};
+  if (existing.role === "authenticated") return null;
+  await admin.auth().setCustomUserClaims(
+    user.uid,
+    withSupabaseAuthenticatedRole(existing),
+  );
+  return null;
 });
