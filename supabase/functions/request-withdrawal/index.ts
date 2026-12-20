@@ -1,4 +1,4 @@
-import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
