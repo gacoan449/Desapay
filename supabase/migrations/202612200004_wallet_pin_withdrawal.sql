@@ -3,7 +3,7 @@
 -- no legacy balances are imported, and no cutover state is changed.
 
 alter table public.accounts
-  add column if not exists account_status text not null default 'active';
+  add column if not exists account_status text not null default 'pending';
 alter table public.user_security
   add column if not exists pin_version bigint not null default 0 check (pin_version >= 0);
 grant select, update on public.accounts to service_role;
@@ -12,7 +12,7 @@ alter table public.accounts
   drop constraint if exists accounts_account_status_check;
 alter table public.accounts
   add constraint accounts_account_status_check
-  check (account_status in ('active', 'suspended', 'closed'));
+  check (account_status in ('pending', 'active', 'suspended', 'closed'));
 
 create table if not exists public.withdrawal_requests (
   id uuid primary key default gen_random_uuid(),
