@@ -110,6 +110,25 @@ class HomeMenuDefaults {
       .toList(growable: false);
 }
 
+/// Menyembunyikan menu PPOB jika katalog aktif tidak memiliki kategori target.
+bool homeMenuHasActiveCategory(HomeMenu menu, Set<String> activeCategories) {
+  if (!menu.target.startsWith('ppob:')) return true;
+
+  String normalize(String value) {
+    final raw = value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return switch (raw) {
+      'data' => 'paketdata',
+      'pln' => 'tokenpln',
+      'telpondansms' || 'telpsms' => 'telponsms',
+      'games' => 'game',
+      _ => raw,
+    };
+  }
+
+  final targetCategory = normalize(menu.target.substring(5));
+  return activeCategories.any((category) => normalize(category) == targetCategory);
+}
+
 class HomeMenuIconRegistry {
   static const Map<String, IconData> _icons = {
     'shopping_cart': Icons.shopping_cart_rounded,

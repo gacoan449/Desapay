@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../services/firestore_service.dart';
 import '../../../widgets/menu_item.dart';
 import '../models/home_menu.dart';
 import '../navigation/home_deep_link.dart';
@@ -14,64 +15,101 @@ class HomeMenuGrid extends StatefulWidget {
 }
 
 class _HomeMenuGridState extends State<HomeMenuGrid> {
+  static Future<Set<String>>? _activeCategoriesCache;
   int _retryKey = 0;
+
+  Future<Set<String>> _activeCategories() {
+    return _activeCategoriesCache ??= FirestoreService.ambilProdukAktif().then((products) {
+      return products
+          .where((product) =>
+              product['active'] == true &&
+              product['providerAvailable'] != false &&
+              product['isTest'] != true)
+          .map((product) => (product['category'] ?? '').toString().trim())
+          .where((category) => category.isNotEmpty)
+          .toSet();
+    });
+  }
+
+  void _retry() {
+    setState(() {
+      _retryKey++;
+      _activeCategoriesCache = null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<HomeMenu>>(
-      key: ValueKey(_retryKey),
-      stream: widget.menus,
-      builder: (context, snapshot) {
-        final items = snapshot.hasData && !snapshot.hasError
-            ? snapshot.data!
-            : HomeMenuDefaults.build();
-        final visible = items.where((item) => item.enabled).toList()
-          ..sort((a, b) => a.order.compareTo(b.order));
-        if (visible.isEmpty && !snapshot.hasError) {
-          return const SizedBox.shrink();
-        }
+    return FutureBuilder<Set<String>>(
+      key: ValueKey('catalog-$_retryKey'),
+      future: _activeCategories(),
+      builder: (context, catalogSnapshot) {
+        final catalogReady = catalogSnapshot.hasData && !catalogSnapshot.hasError;
+        final activeCategories = catalogSnapshot.data ?? const <String>{};
+        return StreamBuilder<List<HomeMenu>>(
+          key: ValueKey('menus-$_retryKey'),
+          stream: widget.menus,
+          builder: (context, snapshot) {
+            final items = snapshot.hasData && !snapshot.hasError
+                ? snapshot.data!
+                : HomeMenuDefaults.build();
+            final visible = items.where((item) {
+              if (!item.enabled) return false;
+              return !catalogReady || homeMenuHasActiveCategory(item, activeCategories);
+            }).toList()
+              ..sort((a, b) => a.order.compareTo(b.order));
 
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (snapshot.hasError)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Menu layanan gagal dimuat. Menampilkan menu bawaan.',
-                        style: TextStyle(fontSize: 12),
-                      ),
+            if (visible.isEmpty &&
+                !snapshot.hasError &&
+                !catalogSnapshot.hasError) {
+              return const SizedBox.shrink();
+            }
+
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (snapshot.hasError || catalogSnapshot.hasError)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            catalogSnapshot.hasError
+                                ? 'Katalog layanan gagal diperiksa. Menu ditampilkan sementara.'
+                                : 'Menu layanan gagal dimuat. Menampilkan menu bawaan.',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _retry,
+                          child: const Text('Coba lagi'),
+                        ),
+                      ],
                     ),
-                    TextButton(
-                      onPressed: () => setState(() => _retryKey++),
-                      child: const Text('Coba lagi'),
-                    ),
-                  ],
-                ),
-              ),
-            if (visible.isNotEmpty)
-              GridView.count(
-                crossAxisCount: 4,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 22,
-                crossAxisSpacing: 8,
-                padding: EdgeInsets.zero,
-                children: visible.map((item) {
-                  return MenuItem(
-                    icon: HomeMenuIconRegistry.resolve(item.iconKey),
-                    title: item.title,
-                    badgeColor: item.badgeColor,
-                    iconColor: item.iconColor,
-                    imageUrl: item.imageUrl,
-                    onTap: () => HomeDeepLink.open(context, item.target),
-                  );
-                }).toList(growable: false),
-              ),
-          ],
+                  ),
+                if (visible.isNotEmpty)
+                  GridView.count(
+                    crossAxisCount: 4,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 22,
+                    crossAxisSpacing: 8,
+                    padding: EdgeInsets.zero,
+                    children: visible.map((item) {
+                      return MenuItem(
+                        icon: HomeMenuIconRegistry.resolve(item.iconKey),
+                        title: item.title,
+                        badgeColor: item.badgeColor,
+                        iconColor: item.iconColor,
+                        imageUrl: item.imageUrl,
+                        onTap: () => HomeDeepLink.open(context, item.target),
+                      );
+                    }).toList(growable: false),
+                  ),
+              ],
+            );
+          },
         );
       },
     );

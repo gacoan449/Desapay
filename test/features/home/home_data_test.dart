@@ -40,6 +40,22 @@ void main() {
       }), throwsFormatException);
     });
 
+    test('kategori PPOB kosong disembunyikan, menu non-PPOB tetap tampil', () {
+      final paketData = HomeMenu.fromMap({
+        'id': 'paket-data',
+        'title': 'Paket Data',
+        'target': 'ppob:Data',
+      });
+      final semua = HomeMenu.fromMap({
+        'id': 'semua',
+        'title': 'Semua',
+        'target': 'screen:semua_layanan',
+      });
+      expect(homeMenuHasActiveCategory(paketData, <String>{}), isFalse);
+      expect(homeMenuHasActiveCategory(paketData, {'Paket Data'}), isTrue);
+      expect(homeMenuHasActiveCategory(semua, <String>{}), isTrue);
+    });
+
     test('menolak menu tanpa target dan fallback hanya berisi layanan yang didukung', () {
       expect(() => HomeMenu.fromMap({'title':'A'}), throwsFormatException);
       final defaults = HomeMenuDefaults.build();
