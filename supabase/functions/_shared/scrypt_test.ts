@@ -5,13 +5,9 @@ const SALT = "0123456789abcdef0123456789abcdef";
 const EXPECTED = "c5feab3f975b3d6f42923621c7f38696780621eb27ab75d38d8bcb0987c1d3fb563998e27bc5bfe7b32983e7aa5ae08c68eff108a55a926d486e3b4bba6951d7";
 const encoder = new TextEncoder();
 
-function derive(pin: string, salt: Uint8Array): Promise<string> {
-  return new Promise((resolve, reject) => {
-    scrypt(encoder.encode(pin), salt, 16_384, 8, 1, 64, (error, _progress, key) => {
-      if (error) reject(error);
-      else if (key) resolve(Array.from(key, (b) => b.toString(16).padStart(2, "0")).join(""));
-    });
-  });
+async function derive(pin: string, salt: Uint8Array): Promise<string> {
+  const key = await scrypt(encoder.encode(pin), salt, 16_384, 8, 1, 64);
+  return Array.from(key, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 Deno.test("scrypt-js matches Node crypto.scrypt reference vector and reports runtime", async () => {
