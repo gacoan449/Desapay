@@ -38,10 +38,19 @@ async function main() {
       }
       wouldUpdate++;
       if (apply) {
-        // Preserve every existing custom claim, including adminRole and TOTP-related data.
+        // Re-read immediately before writing so recent adminRole changes are not
+        // overwritten by the earlier listUsers page snapshot.
+        const currentUser = await admin.auth().getUser(listedUser.uid);
+        const currentClaims = currentUser.customClaims || {};
+        if (currentClaims.role === "authenticated") {
+          alreadyCorrect++;
+          wouldUpdate--;
+          continue;
+        }
+        // Preserve every existing custom claim, including adminRole and TOTP evidence.
         await admin.auth().setCustomUserClaims(
           listedUser.uid,
-          withSupabaseAuthenticatedRole(claims),
+          withSupabaseAuthenticatedRole(currentClaims),
         );
         updated++;
       }
