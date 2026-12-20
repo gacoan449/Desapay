@@ -1,4 +1,7 @@
-import 'package:cloud_functions/cloud_functions.dart';
+import 'dart:math';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,7 +13,7 @@ class AdminVoucherPage extends StatefulWidget {
 }
 
 class _AdminVoucherPageState extends State<AdminVoucherPage> {
-  final _functions = FirebaseFunctions.instanceFor(region: 'asia-southeast2');
+  final _db = FirebaseFirestore.instance;
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -26,18 +29,25 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final response = await _functions.httpsCallable('adminListVouchers').call();
-      final data = Map<String, dynamic>.from(response.data as Map);
-      final reportResponse = await _functions.httpsCallable('adminGetVoucherReport').call();
-      _report = Map<String, dynamic>.from(reportResponse.data as Map);
-      final raw = data['items'];
-      _items = raw is List
-          ? raw.map((item) => Map<String, dynamic>.from(item as Map)).toList()
-          : <Map<String, dynamic>>[];
-    } on FirebaseFunctionsException catch (e) {
-      _error = e.message ?? 'Gagal memuat voucher.';
-    } catch (_) {
-      _error = 'Gagal memuat voucher.';
+      final snapshot = await _db.collection('vouchers').orderBy('updatedAt', descending: true).limit(500).get();
+      _items = snapshot.docs.map((doc) => <String, dynamic>{...doc.data(), 'code': doc.id}).toList();
+      _report = {
+        'vouchers': _items.length,
+        'claimed': _items.fold<int>(0, (sum, item) => sum + _intValue('${item['claimedCount'] ?? 0}')),
+        'redeemed': _items.fold<int>(0, (sum, item) => sum + _intValue('${item['redeemedCount'] ?? 0}')),
+        'cashbackIssued': _items.fold<int>(0, (sum, item) => sum + _intValue('${item['cashbackIssued'] ?? 0}')),
+        'discountIssued': _items.fold<int>(0, (sum, item) => sum + _intValue('${item['discountIssued'] ?? 0}')),
+        'budget': _items.fold<int>(0, (sum, item) => sum + _intValue('${item['budget'] ?? 0}')),
+        'budgetRemaining': _items.fold<int>(0, (sum, item) {
+          final budget = _intValue('${item['budget'] ?? 0}');
+          final spent = _intValue('${item['cashbackIssued'] ?? 0}') + _intValue('${item['discountIssued'] ?? 0}');
+          final reserved = _intValue('${item['reservedBudget'] ?? 0}');
+          return sum + (budget > 0 ? max(0, budget - spent - reserved) : 0);
+        }),
+        'totalPromoCost': _items.fold<int>(0, (sum, item) => sum + _intValue('${item['cashbackIssued'] ?? 0}') + _intValue('${item['discountIssued'] ?? 0}')),
+      };
+    } catch (e) {
+      _error = 'Gagal memuat voucher dari Firestore: $e';
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -200,37 +210,68 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
         throw StateError('Lengkapi kode, nama, nilai, dan kuota dengan benar.');
       }
       setState(() => _saving = true);
-      await _functions.httpsCallable('adminUpsertVoucher').call({
-        'voucher': {
-          'code': code.text.trim().toUpperCase(),
-          'title': title.text.trim(),
-          'description': description.text.trim(),
-          'discountType': selectedType,
-          'value': numericValue,
-          'maxDiscount': _intValue(maxDiscount.text, fallback: 5000),
-          'cashbackCap': _intValue(cashbackCap.text, fallback: numericValue),
-          'minSubtotal': _intValue(minSubtotal.text),
-          'budget': _intValue(budget.text),
-          'startsAtMs': startAtMs.value,
-          'endsAtMs': endAtMs.value,
-          'totalQuota': _intValue(totalQuota.text),
-          'perUserQuota': _intValue(perUserQuota.text),
-          'skus': csv(skus.text),
-          'categories': csv(categories.text),
-          'memberLevels': csv(levels.text),
-          'brands': csv(brands.text),
-          'kycRequirement': kycRequirement.value,
-          'daysOfWeek': csvInts(days.text),
-          if (startMinute.text.trim().isNotEmpty) 'startMinute': _intValue(startMinute.text),
-          if (endMinute.text.trim().isNotEmpty) 'endMinute': _intValue(endMinute.text),
-          'requireKyc': requireKyc.value,
-          'newUsersOnly': newUsersOnly.value,
-          'status': selectedStatus,
-        },
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) throw StateError('Sesi admin berakhir. Login kembali.');
+      final voucherCode = code.text.trim().toUpperCase();
+      final quotaValue = _intValue(totalQuota.text);
+      final perUserValue = _intValue(perUserQuota.text);
+      if (!RegExp(r'^[A-Z0-9-]{3,24}$').hasMatch(voucherCode) ||
+          (selectedType == 'PERCENT' && (numericValue > 100 || _intValue(maxDiscount.text) < 1)) ||
+          (selectedType == 'CASHBACK' && _intValue(cashbackCap.text, fallback: numericValue) < 1) ||
+          _intValue(minSubtotal.text) < 0 || _intValue(budget.text) < 0 ||
+          (startAtMs.value > 0 && endAtMs.value > 0 && endAtMs.value <= startAtMs.value) ||
+          perUserValue > quotaValue ||
+          (startMinute.text.trim().isNotEmpty && (_intValue(startMinute.text) < 0 || _intValue(startMinute.text) > 1439)) ||
+          (endMinute.text.trim().isNotEmpty && (_intValue(endMinute.text) < 1 || _intValue(endMinute.text) > 1440)) ||
+          (startMinute.text.trim().isNotEmpty && endMinute.text.trim().isNotEmpty && _intValue(endMinute.text) <= _intValue(startMinute.text))) {
+        throw StateError('Konfigurasi voucher tidak valid. Periksa kode, nilai, kuota, anggaran, dan jadwal.');
+      }
+      final voucherData = <String, dynamic>{
+        'title': title.text.trim(), 'description': description.text.trim(),
+        'discountType': selectedType, 'value': numericValue,
+        'maxDiscount': _intValue(maxDiscount.text, fallback: 5000),
+        'cashbackCap': _intValue(cashbackCap.text, fallback: numericValue),
+        'minSubtotal': _intValue(minSubtotal.text), 'budget': _intValue(budget.text),
+        'startsAtMs': startAtMs.value, 'endsAtMs': endAtMs.value,
+        'totalQuota': quotaValue, 'perUserQuota': perUserValue,
+        'skus': csv(skus.text), 'categories': csv(categories.text),
+        'memberLevels': csv(levels.text), 'brands': csv(brands.text),
+        'kycRequirement': kycRequirement.value, 'daysOfWeek': csvInts(days.text),
+        if (startMinute.text.trim().isNotEmpty) 'startMinute': _intValue(startMinute.text),
+        if (endMinute.text.trim().isNotEmpty) 'endMinute': _intValue(endMinute.text),
+        'requireKyc': requireKyc.value, 'newUsersOnly': newUsersOnly.value,
+      };
+      setState(() => _saving = true);
+      final ref = _db.collection('vouchers').doc(voucherCode);
+      await _db.runTransaction((transaction) async {
+        final snapshot = await transaction.get(ref);
+        final previous = snapshot.data() ?? <String, dynamic>{};
+        final used = _intValue('${previous['usedCount'] ?? 0}');
+        final reserved = _intValue('${previous['reservedCount'] ?? 0}');
+        final reservedBudget = _intValue('${previous['reservedBudget'] ?? 0}');
+        final spent = _intValue('${previous['discountIssued'] ?? 0}') + _intValue('${previous['cashbackIssued'] ?? 0}');
+        final newBudget = _intValue('${voucherData['budget']}');
+        if (snapshot.exists && newBudget > 0 && newBudget < spent + reservedBudget) {
+          throw StateError('Anggaran lebih kecil dari biaya yang sudah terpakai dan direservasi.');
+        }
+        if (snapshot.exists && quotaValue < used + reserved) {
+          throw StateError('Kuota lebih kecil dari voucher terpakai atau sedang diproses.');
+        }
+        final effectiveStatus = used >= quotaValue ? 'EXHAUSTED' : selectedStatus;
+        transaction.set(ref, {
+          ...voucherData, 'code': voucherCode, 'status': effectiveStatus,
+          'isActive': effectiveStatus == 'ACTIVE',
+          'claimedCount': _intValue('${previous['claimedCount'] ?? 0}'),
+          'usedCount': used, 'reservedCount': reserved, 'reservedBudget': reservedBudget,
+          'redeemedCount': _intValue('${previous['redeemedCount'] ?? 0}'),
+          'cashbackIssued': _intValue('${previous['cashbackIssued'] ?? 0}'),
+          'discountIssued': _intValue('${previous['discountIssued'] ?? 0}'),
+          'createdAt': snapshot.exists ? previous['createdAt'] : FieldValue.serverTimestamp(),
+          'createdBy': snapshot.exists ? previous['createdBy'] : uid,
+          'updatedAt': FieldValue.serverTimestamp(), 'updatedBy': uid,
+        }, SetOptions(merge: true));
       });
       await _load();
-    } on FirebaseFunctionsException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Voucher gagal disimpan.')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
@@ -245,32 +286,33 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
   }
 
   Future<void> _setVoucherStatus(Map<String, dynamic> item, String status) async {
-    final voucher = Map<String, dynamic>.from(item)
-      ..remove('claimedCount')
-      ..remove('usedCount')
-
-      ..remove('reservedCount')
-      ..remove('reservedBudget')
-      ..remove('redeemedCount')
-      ..remove('cashbackIssued')
-      ..remove('discountIssued')
-      ..remove('isActive');
-    voucher['status'] = status;
+    final code = (item['code'] ?? '').toString().toUpperCase();
+    final ref = _db.collection('vouchers').doc(code);
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
     setState(() => _saving = true);
     try {
-      await _functions.httpsCallable('adminUpsertVoucher').call({'voucher': voucher});
+      await _db.runTransaction((transaction) async {
+        final snapshot = await transaction.get(ref);
+        if (!snapshot.exists) throw StateError('Voucher tidak ditemukan.');
+        final data = snapshot.data()!;
+        final used = _intValue('${data['usedCount'] ?? 0}');
+        final quota = _intValue('${data['totalQuota'] ?? 0}');
+        final effective = used >= quota ? 'EXHAUSTED' : status;
+        transaction.update(ref, {'status': effective, 'isActive': effective == 'ACTIVE',
+          'updatedAt': FieldValue.serverTimestamp(), 'updatedBy': uid});
+      });
       await _load();
-    } on FirebaseFunctionsException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Status voucher gagal diubah.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Status voucher gagal diubah: $e')));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
   Future<void> _generateCodes(Map<String, dynamic> item, {int defaultCount = 1}) async {
-    final prefixController = TextEditingController(
-      text: (item['code'] ?? '').toString().replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase().substring(0, ((item['code'] ?? '').toString().replaceAll(RegExp(r'[^A-Za-z0-9]'), '').length).clamp(0, 6).toInt()),
-    );
+    final rawPrefix = (item['code'] ?? '').toString().replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
+    final prefixController = TextEditingController(text: rawPrefix.substring(0, min(6, rawPrefix.length)));
     final countController = TextEditingController(text: defaultCount.toString());
     try {
       final confirmed = await showDialog<bool>(
@@ -288,33 +330,49 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
         ),
       );
       if (confirmed != true) return;
-      final template = Map<String, dynamic>.from(item)
-        ..remove('code')
-        ..remove('claimedCount')
-        ..remove('usedCount')
-
-        ..remove('reservedCount')
-        ..remove('reservedBudget')
-        ..remove('redeemedCount')
-        ..remove('cashbackIssued')
-        ..remove('discountIssued')
-        ..remove('isActive')
-        ..['status'] = 'DRAFT';
+      final prefix = prefixController.text.trim().toUpperCase();
+      final count = _intValue(countController.text);
+      if (!RegExp(r'^[A-Z0-9]{2,10}$').hasMatch(prefix) || count < 1 || count > 200) {
+        throw StateError('Prefix harus 2-10 huruf/angka dan jumlah 1-200.');
+      }
       setState(() => _saving = true);
-      final response = await _functions.httpsCallable('adminGenerateVoucherCodes').call({
-        'prefix': prefixController.text.trim().toUpperCase(),
-        'count': _intValue(countController.text),
-        'template': template,
-      });
-      final result = Map<String, dynamic>.from(response.data as Map);
-      final codes = (result['codes'] as List).map((code) => code.toString()).join('\n');
-      await Clipboard.setData(ClipboardData(text: codes));
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${result['count']} kode unik dibuat dan disalin ke clipboard.')),
-      );
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) throw StateError('Sesi admin berakhir. Login kembali.');
+      final template = Map<String, dynamic>.from(item)
+        ..remove('code') ..remove('claimedCount') ..remove('usedCount')
+        ..remove('reservedCount') ..remove('reservedBudget') ..remove('redeemedCount')
+        ..remove('cashbackIssued') ..remove('discountIssued') ..remove('isActive')
+        ..remove('createdAt') ..remove('createdBy') ..remove('updatedAt') ..remove('updatedBy')
+        ..['status'] = 'DRAFT';
+      final random = Random.secure();
+      final codes = <String>[];
+      final refs = <DocumentReference<Map<String, dynamic>>>[];
+      for (var i = 0; i < count; i++) {
+        String candidate;
+        var attempts = 0;
+        do {
+          final suffix = List.generate(8, (_) => random.nextInt(16).toRadixString(16)).join().toUpperCase();
+          candidate = '$prefix$suffix';
+          attempts++;
+          if (attempts > 30) throw StateError('Tidak dapat membuat kode unik. Coba ulangi.');
+        } while (codes.contains(candidate) || (await _db.collection('vouchers').doc(candidate).get()).exists);
+        codes.add(candidate);
+        refs.add(_db.collection('vouchers').doc(candidate));
+      }
+      final batch = _db.batch();
+      for (final ref in refs) {
+        batch.set(ref, {...template, 'code': ref.id, 'status': 'DRAFT', 'isActive': false,
+          'claimedCount': 0, 'usedCount': 0, 'reservedCount': 0, 'reservedBudget': 0,
+          'redeemedCount': 0, 'cashbackIssued': 0, 'discountIssued': 0,
+          'createdBy': uid, 'updatedBy': uid,
+          'createdAt': FieldValue.serverTimestamp(), 'updatedAt': FieldValue.serverTimestamp()});
+      }
+      await batch.commit();
+      await Clipboard.setData(ClipboardData(text: codes.join('\\n')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${codes.length} kode unik dibuat dan disalin.')));
       await _load();
-    } on FirebaseFunctionsException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Gagal membuat kode voucher.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal membuat kode voucher: $e')));
     } finally {
       if (mounted) setState(() => _saving = false);
       prefixController.dispose();
