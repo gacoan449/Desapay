@@ -1,74 +1,84 @@
-import 'package:cloud_functions/cloud_functions.dart';
+import 'dart:math';
 
-/// Pemanggil Cloud Functions untuk alur penarikan saldo DesaPay.
-/// requestId harus dibuat sekali per percobaan baru dan dipakai ulang
-/// jika request yang sama diulang setelah timeout.
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'pin_service.dart';
+
 class WithdrawalService {
-  WithdrawalService({FirebaseFunctions? functions})
-      : _functions = functions ??
-            FirebaseFunctions.instanceFor(
-              region: 'asia-southeast2',
-            );
+  WithdrawalService({SupabaseClient? client, PinService? pinService})
+      : _client = client ?? Supabase.instance.client,
+        _pinService = pinService ?? PinService();
 
-  final FirebaseFunctions _functions;
+  final SupabaseClient _client;
+  final PinService _pinService;
+
+  String newIdempotencyKey() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(24, (_) => random.nextInt(256));
+    return bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+  }
 
   Future<Map<String, dynamic>> requestWithdrawal({
-    required String requestId,
+    required String pin,
     required int amount,
     required String destinationType,
     required String destinationName,
     required String destinationAccount,
     required String destinationAccountName,
+    required String idempotencyKey,
   }) async {
-    final HttpsCallableResult<dynamic> result =
-        await _functions.httpsCallable('requestWithdrawal').call(
-      <String, dynamic>{
-        'request_id': requestId,
+    final authorizationToken = await _pinService.authorizeWithdrawal(
+      pin: pin,
+      amount: amount,
+      destinationType: destinationType,
+      destinationName: destinationName,
+      destinationAccount: destinationAccount,
+      destinationAccountName: destinationAccountName,
+    );
+    final response = await _client.functions.invoke(
+      'request-withdrawal',
+      body: {
         'amount': amount,
-        'destination_type': destinationType,
-        'destination_name': destinationName,
-        'destination_account': destinationAccount,
-        'destination_account_name': destinationAccountName,
+        'destinationType': destinationType,
+        'destinationName': destinationName,
+        'destinationAccount': destinationAccount,
+        'destinationAccountName': destinationAccountName,
+        'authorizationToken': authorizationToken,
+        'idempotencyKey': idempotencyKey,
       },
     );
-
-    final dynamic data = result.data;
-    if (data is! Map) {
-      throw StateError('Respons penarikan tidak valid.');
+    final data = response.data;
+    if (response.status < 200 || response.status >= 300 || data is! Map) {
+      throw StateError(_friendlyError(data));
     }
-
-    return Map<String, dynamic>.from(data);
+    final result = Map<String, dynamic>.from(data);
+    if (result['error'] != null) throw StateError(_friendlyError(result));
+    return result;
   }
 
-  Future<Map<String, dynamic>> reviewWithdrawal({
-    required String requestId,
-    required String action,
-    String reason = '',
-  }) async {
-    final String normalizedAction = action.trim().toUpperCase();
-    if (normalizedAction != 'APPROVE' &&
-        normalizedAction != 'REJECT') {
-      throw ArgumentError.value(
-        action,
-        'action',
-        'Gunakan APPROVE atau REJECT.',
-      );
+  String _friendlyError(dynamic data) {
+    final code = data is Map ? data['error']?.toString() : null;
+    switch (code) {
+      case 'insufficient_balance':
+        return 'Saldo tersedia tidak mencukupi.';
+      case 'account_not_active':
+        return 'Akun saldo belum aktif untuk penarikan. Hubungi CS DesaPay.';
+      case 'pin_authorization_invalid':
+        return 'Otorisasi PIN kedaluwarsa atau sudah digunakan. Ulangi proses dengan PIN.';
+      case 'idempotency_conflict':
+        return 'Permintaan sebelumnya berbeda. Periksa riwayat sebelum mengulang.';
+      case 'unauthorized':
+        return 'Sesi login tidak valid. Silakan login kembali.';
+      default:
+        return 'Penarikan belum dapat diproses. Periksa riwayat sebelum mencoba ulang.';
     }
+  }
 
-    final HttpsCallableResult<dynamic> result =
-        await _functions.httpsCallable('adminReviewWithdrawal').call(
-      <String, dynamic>{
-        'request_id': requestId,
-        'action': normalizedAction,
-        'reason': reason,
-      },
-    );
-
-    final dynamic data = result.data;
-    if (data is! Map) {
-      throw StateError('Respons review penarikan tidak valid.');
-    }
-
-    return Map<String, dynamic>.from(data);
+  Future<List<Map<String, dynamic>>> getMyWithdrawals() async {
+    final rows = await _client
+        .from('withdrawal_requests')
+        .select('id,amount,destination_name,destination_account,status,created_at,fee_amount')
+        .order('created_at', ascending: false)
+        .limit(50);
+    return rows.map((row) => Map<String, dynamic>.from(row)).toList();
   }
 }
