@@ -262,7 +262,7 @@ begin
     request_fingerprint, idempotency_key
   ) values (
     p_user_id, p_amount, v_fee_amount, p_destination_type, btrim(p_destination_name),
-    regexp_replace(btrim(p_destination_account), '\\s+', '', 'g'),
+    btrim(p_destination_account),
     btrim(p_destination_account_name), p_destination_fingerprint,
     p_request_fingerprint, p_idempotency_key
   ) returning * into v_withdrawal;
