@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { firebaseUidFromVerifiedRequest } from "../_shared/firebase_uid.ts";
+import { isAllowedAdminCsClaims, verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,15 +11,6 @@ const DB_ROOT = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/data
 
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: corsHeaders });
-}
-function claims(request: Request): Record<string, unknown> | null {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  const part = token.split(".")[1];
-  if (!part) return null;
-  try {
-    const b64 = part.replaceAll("-", "+").replaceAll("_", "/");
-    return JSON.parse(atob(b64 + "=".repeat((4 - b64.length % 4) % 4)));
-  } catch { return null; }
 }
 function b64url(value: Uint8Array | string): string {
   const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
@@ -146,16 +137,12 @@ function safeString(value: unknown, max: number): string {
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  const actorUid = firebaseUidFromVerifiedRequest(request);
-  const tokenClaims = claims(request);
-  if (!actorUid || !tokenClaims) return json({ error: "unauthorized" }, 401);
-  const role = tokenClaims.adminRole;
-  const firebase = tokenClaims.firebase && typeof tokenClaims.firebase === "object"
-    ? tokenClaims.firebase as Record<string, unknown> : {};
-  if (!["cs", "super_admin"].includes(String(role)) ||
-      (role === "super_admin" && firebase.sign_in_second_factor !== "totp")) {
-    return json({ error: "forbidden" }, 403);
-  }
+  const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const tokenClaims = await verifyFirebaseIdToken(bearer, {projectId: PROJECT_ID});
+  if (!tokenClaims) return json({ error: "unauthorized" }, 401);
+  if (!isAllowedAdminCsClaims(tokenClaims)) return json({ error: "forbidden" }, 403);
+  const actorUid = tokenClaims.sub as string;
+  const role = tokenClaims.adminRole as string;
 
   let input: Record<string, any>;
   try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
