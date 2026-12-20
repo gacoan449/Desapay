@@ -323,10 +323,13 @@ class _PaketScreenState extends State<PaketScreen> {
                                     if ((produk["promoPrice"] as num?) != null && (produk["promoPrice"] as num) > jual)
                                       Text("Rp ${rupiah((produk["promoPrice"] as num).toInt())}",
                                           style: const TextStyle(fontSize: 11, color: Colors.grey, decoration: TextDecoration.lineThrough)),
-                                    Text(
-                                      "Rp ${rupiah(jual)}",
+                                    Flexible(child: Text(
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+"Rp ${rupiah(jual)}",
                                       style: TextStyle(color: WarnaDesaPay.primary, fontWeight: FontWeight.bold, fontSize: 16),
-                                    ),
+                    ),)
                                     const SizedBox(height: 4),
                                     Text(
                                       "SKU: ${produk["sku"]}",
@@ -393,7 +396,7 @@ class _PaketScreenState extends State<PaketScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text("Total Tagihan", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                  Expanded(child: const Text("Total Tagihan", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),)
                   Text(
                     "Rp ${rupiah(jual)}",
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: WarnaDesaPay.primary),

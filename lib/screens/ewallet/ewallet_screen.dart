@@ -468,8 +468,12 @@ class _EwalletScreenState extends State<EwalletScreen> {
                                   if ((produk['promoPrice'] as num?) != null && (produk['promoPrice'] as num) > jual)
                                     Text("Rp ${_formatCurrency((produk['promoPrice'] as num).toInt())}",
                                         style: const TextStyle(fontSize: 11, color: Colors.grey, decoration: TextDecoration.lineThrough)),
-                                  Text("Rp ${_formatCurrency(jual)}",
-                                      style: TextStyle(color: _tokens.primary, fontWeight: FontWeight.bold, fontSize: 16)),
+                                  Flexible(child: Text(
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+"Rp ${_formatCurrency(jual)}",
+                                      style: TextStyle(color: _tokens.primary, fontWeight: FontWeight.bold, fontSize: 16)),)
                                 ],
                               ),
                             ),
@@ -513,7 +517,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text("Total Pembayaran", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                  Expanded(child: Text("Total Pembayaran", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),)
                   Text("Rp ${_formatCurrency(jual)}", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _tokens.primary))
                 ],
               ),

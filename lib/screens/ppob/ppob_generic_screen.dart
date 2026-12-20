@@ -2172,11 +2172,12 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       child: SafeArea(
         top: false,
         child: Container(
+          width: double.infinity,
           padding:
               const EdgeInsets.fromLTRB(
-            20,
+            16,
             12,
-            20,
+            16,
             12,
           ),
           decoration: BoxDecoration(
@@ -2218,6 +2219,9 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     const SizedBox(height: 2),
                     Text(
                       _formatRupiah(harga),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
                       style:
                           TextStyle(
                         fontSize: 17,
@@ -2249,10 +2253,11 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                     disabledForegroundColor:
                         Colors.grey.shade500,
                     elevation: 0,
+                    minimumSize: const Size(108, 48),
                     padding:
                         const EdgeInsets
                             .symmetric(
-                      horizontal: 22,
+                      horizontal: 14,
                     ),
                     shape:
                         RoundedRectangleBorder(
@@ -2280,6 +2285,9 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                               children: [
                                 Text(
                                   'Lanjutkan',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
                                   style:
                                       TextStyle(
                                     fontWeight:
