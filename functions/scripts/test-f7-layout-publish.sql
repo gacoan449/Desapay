@@ -119,29 +119,29 @@ do $$ declare v_state text; begin
 end $$;
 
 -- A TOTP Super Admin with the authenticated Postgres role can read history.
-do $ declare v_count integer; begin
+do $$ declare v_count integer; begin
   select count(*) into v_count from public.page_layout_history where page_key='home';
   if v_count < 1 then raise exception 'TOTP Super Admin could not read page_layout_history'; end if;
-end $;
+end $$;
 
 -- An ordinary authenticated Firebase user is allowed to connect, but RLS hides admin history.
 select set_config('request.jwt.claims',
 '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"authenticated","sub":"user-1","adminRole":"user"}', false);
-do $ declare v_count integer; begin
+do $$ declare v_count integer; begin
   select count(*) into v_count from public.page_layout_history where page_key='home';
   if v_count <> 0 then raise exception 'ordinary user unexpectedly read page_layout_history'; end if;
-end $;
+end $$;
 
 -- The anon Postgres role has no table grant; do not repair this by granting anon access.
 reset role;
 set role anon;
 select set_config('request.jwt.claims',
 '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","role":"anon","sub":"anonymous"}', false);
-do $ begin
+do $$ begin
   begin perform count(*) from public.page_layout_history;
     raise exception 'anon unexpectedly read page_layout_history';
   exception when insufficient_privilege then null; end;
-end $;
+end $$;
 reset role;
 set role authenticated;
 select set_config('request.jwt.claims',
