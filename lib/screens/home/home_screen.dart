@@ -1398,7 +1398,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ],
-        );
+        ),
+    );
     if (target == null) return card;
     return CustomBounce(
       onTap: () => HomeDeepLink.open(context, target),
