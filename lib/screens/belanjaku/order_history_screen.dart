@@ -33,7 +33,12 @@ class BelanjakuOrderHistoryScreen extends StatelessWidget {
                         const Text('Riwayat pesanan belum dapat dimuat.'),
                         const SizedBox(height: 8),
                         OutlinedButton(
-                          onPressed: () => (context as Element).markNeedsBuild(),
+                          onPressed: () => Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const BelanjakuOrderHistoryScreen(),
+                            ),
+                          ),
                           child: const Text('Coba lagi'),
                         ),
                       ],
