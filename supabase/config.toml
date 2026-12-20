@@ -10,11 +10,12 @@ verify_jwt = false
 [functions.health]
 verify_jwt = true
 
+# Firebase RS256 tokens are verified cryptographically inside each handler.
 [functions.register-device]
-verify_jwt = true
+verify_jwt = false
 
 [functions.unregister-device]
-verify_jwt = true
+verify_jwt = false
 
 [functions.send-complaint-push]
 verify_jwt = true
