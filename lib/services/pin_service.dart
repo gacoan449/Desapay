@@ -1,44 +1,67 @@
-import 'package:cloud_functions/cloud_functions.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// PIN dikelola sepenuhnya oleh Cloud Functions; hash dan penghitung percobaan
-/// tidak pernah dibaca atau ditulis langsung oleh aplikasi.
+class PinStatus {
+  const PinStatus({required this.hasPin, this.lockedUntil});
+  final bool hasPin;
+  final DateTime? lockedUntil;
+  bool get isLocked => lockedUntil != null && lockedUntil!.isAfter(DateTime.now());
+}
+
+/// PIN hashes never enter Flutter. Firebase ID tokens are supplied by the
+/// Supabase client accessToken callback and verified inside the Edge Function.
 class PinService {
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-  final FirebaseFunctions _functions =
-      FirebaseFunctions.instanceFor(region: 'asia-southeast2');
+  final SupabaseClient _client = Supabase.instance.client;
 
-  bool _validPin(String pin) => RegExp(r'^\\d{6}$').hasMatch(pin);
-  bool _weakPin(String pin) =>
-      RegExp(r'^(\\d)\\1{5}$').hasMatch(pin) ||
-      pin == '123456' ||
-      pin == '654321';
+  Future<Map<String, dynamic>> _invoke(Map<String, dynamic> body) async {
+    final response = await _client.functions.invoke('pin', body: body);
+    final data = response.data;
+    if (response.status < 200 || response.status >= 300 || data is! Map) {
+      throw StateError(_message(data));
+    }
+    final result = Map<String, dynamic>.from(data);
+    if (result['error'] != null) throw StateError(_message(result));
+    return result;
+  }
 
-  Future<bool> hasPin() async {
-    if (_auth.currentUser == null) return false;
-    try {
-      final result = await _functions.httpsCallable('pinHasPin').call();
-      return result.data is Map && result.data['hasPin'] == true;
-    } catch (_) {
-      return false;
+  String _message(dynamic data) {
+    final code = data is Map ? data['error']?.toString() : null;
+    switch (code) {
+      case 'pin_locked':
+        return 'PIN terkunci sementara selama 15 menit karena terlalu banyak percobaan salah.';
+      case 'invalid_pin':
+        return 'PIN yang dimasukkan salah.';
+      case 'pin_not_set':
+        return 'PIN transaksi belum dibuat.';
+      case 'pin_already_set':
+      case 'pin_already_set_or_conflict':
+        return 'PIN sudah dibuat. Silakan gunakan menu ubah PIN.';
+      case 'pin_update_conflict':
+        return 'PIN berubah di perangkat lain. Muat ulang lalu coba lagi.';
+      case 'unauthorized':
+        return 'Sesi login tidak valid. Silakan login kembali.';
+      default:
+        return 'Layanan PIN belum dapat dihubungi. Coba lagi beberapa saat.';
     }
   }
 
-  Future<String?> createPin({
-    required String pin,
-    required String confirmation,
-  }) async {
-    if (_auth.currentUser == null) return 'Silakan login kembali.';
-    if (!_validPin(pin)) return 'PIN harus terdiri dari 6 digit angka.';
+  Future<PinStatus> getStatus() async {
+    final data = await _invoke({'action': 'status'});
+    final raw = data['lockedUntil'];
+    return PinStatus(
+      hasPin: data['hasPin'] == true,
+      lockedUntil: raw is String ? DateTime.tryParse(raw) : null,
+    );
+  }
+
+  Future<bool> hasPin() async => (await getStatus()).hasPin;
+
+  Future<String?> createPin({required String pin, required String confirmation}) async {
     if (pin != confirmation) return 'Konfirmasi PIN tidak cocok.';
-    if (_weakPin(pin)) return 'PIN terlalu mudah ditebak.';
     try {
-      await _functions.httpsCallable('pinCreate').call({'pin': pin});
+      await _invoke({'action': 'create', 'pin': pin});
       return null;
-    } on FirebaseFunctionsException catch (e) {
-      return e.message ?? 'Gagal membuat PIN.';
-    } catch (_) {
-      return 'Tidak dapat terhubung ke layanan PIN. Coba lagi.';
+    } catch (error) {
+      return error.toString().replaceFirst('Bad state: ', '');
     }
   }
 
@@ -47,75 +70,45 @@ class PinService {
     required String newPin,
     required String confirmation,
   }) async {
-    if (_auth.currentUser == null) return 'Silakan login kembali.';
-    if (!_validPin(oldPin) || !_validPin(newPin)) {
-      return 'PIN harus terdiri dari 6 digit angka.';
-    }
     if (newPin != confirmation) return 'Konfirmasi PIN tidak cocok.';
-    if (oldPin == newPin) return 'PIN baru harus berbeda dari PIN lama.';
-    if (_weakPin(newPin)) return 'PIN terlalu mudah ditebak.';
     try {
-      await _functions.httpsCallable('pinChange').call({
-        'oldPin': oldPin,
-        'newPin': newPin,
-      });
+      await _invoke({'action': 'change', 'pin': oldPin, 'newPin': newPin});
       return null;
-    } on FirebaseFunctionsException catch (e) {
-      return e.message ?? 'Gagal mengubah PIN.';
-    } catch (_) {
-      return 'Tidak dapat terhubung ke layanan PIN. Coba lagi.';
+    } catch (error) {
+      return error.toString().replaceFirst('Bad state: ', '');
     }
   }
 
   Future<bool> verifyPin(String pin) async {
-    if (_auth.currentUser == null || !_validPin(pin)) return false;
     try {
-      await _functions.httpsCallable('pinVerify').call({'pin': pin});
+      await _invoke({'action': 'verify', 'pin': pin});
       return true;
-    } on FirebaseFunctionsException {
+    } catch (_) {
       return false;
     }
   }
 
-  /// Otorisasi terikat ke requestId, SKU dan nomor tujuan; hanya bisa dipakai
-  /// sekali oleh backend dan kedaluwarsa dalam lima menit.
-  Future<String> authorizePurchase({
+  Future<String> authorizeWithdrawal({
     required String pin,
-    required String requestId,
-    required String sku,
-    required String customerNo,
+    required int amount,
+    required String destinationType,
+    required String destinationName,
+    required String destinationAccount,
+    required String destinationAccountName,
   }) async {
-    if (_auth.currentUser == null) throw Exception('Silakan login kembali.');
-    if (!_validPin(pin)) throw Exception('PIN harus terdiri dari 6 digit angka.');
-    final result = await _functions.httpsCallable('pinAuthorizePurchase').call({
+    final data = await _invoke({
+      'action': 'authorize_withdrawal',
       'pin': pin,
-      'requestId': requestId,
-      'sku': sku,
-      'customerNo': customerNo,
+      'amount': amount,
+      'destinationType': destinationType,
+      'destinationName': destinationName,
+      'destinationAccount': destinationAccount,
+      'destinationAccountName': destinationAccountName,
     });
-    final data = result.data;
-    if (data is! Map || data['authorizationId'] is! String) {
-      throw Exception('Otorisasi PIN tidak valid.');
+    final token = data['authorizationToken'];
+    if (token is! String || token.length != 64) {
+      throw StateError('Otorisasi PIN tidak valid.');
     }
-    return data['authorizationId'] as String;
-  }
-
-  Future<String> authorizeBelanjaku({
-    required String pin,
-    required String requestId,
-    required String fingerprint,
-  }) async {
-    if (_auth.currentUser == null) throw Exception('Silakan login kembali.');
-    if (!_validPin(pin)) throw Exception('PIN harus terdiri dari 6 digit angka.');
-    final result = await _functions.httpsCallable('pinAuthorizeBelanjaku').call({
-      'pin': pin,
-      'requestId': requestId,
-      'fingerprint': fingerprint,
-    });
-    final data = result.data;
-    if (data is! Map || data['authorizationId'] is! String) {
-      throw Exception('Otorisasi PIN tidak valid.');
-    }
-    return data['authorizationId'] as String;
+    return token;
   }
 }
