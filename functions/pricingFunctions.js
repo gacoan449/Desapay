@@ -429,7 +429,7 @@ async function resolveRule(product, sku, override = null) {
 function validateFinanceToken(token) {
   const role = token && token.adminRole;
   if (!["finance", "super_admin"].includes(role)) return null;
-  if (role === "super_admin" && ((token.firebase || {}).sign_in_second_factor !== "totp")) return null;
+  if ((token.firebase || {}).sign_in_second_factor !== "totp") return null;
   return role;
 }
 
