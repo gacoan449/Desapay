@@ -56,13 +56,13 @@ async function main() {
     alreadyCorrect,
     wouldUpdate,
     updated,
-  }) + "\\n");
+  }) + "\n");
   await admin.app().delete();
 }
 
 if (require.main === module) {
   main().catch((error) => {
-    process.stderr.write(String(error.message || error) + "\\n");
+    process.stderr.write(String(error.message || error) + "\n");
     process.exitCode = 1;
   });
 }
