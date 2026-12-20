@@ -40,9 +40,16 @@ void main() {
       }), throwsFormatException);
     });
 
-    test('menolak menu tanpa target dan menyediakan fallback 25 menu', () {
+    test('menolak menu tanpa target dan fallback hanya berisi layanan yang didukung', () {
       expect(() => HomeMenu.fromMap({'title':'A'}), throwsFormatException);
-      expect(HomeMenuDefaults.build(), hasLength(25));
+      final defaults = HomeMenuDefaults.build();
+      expect(defaults, hasLength(21));
+      final ids = defaults.map((menu) => menu.id).toSet();
+      expect(ids, isNot(contains('pln-pasca')));
+      expect(ids, isNot(contains('pdam')));
+      expect(ids, isNot(contains('bpjs')));
+      expect(ids, isNot(contains('tv')));
+      expect(ids, contains('semua'));
       expect(HomeMenuIconRegistry.resolve('missing'), Icons.grid_view_rounded);
     });
   });
@@ -151,7 +158,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: HomeLayoutView(
-          layout: Stream<HomeLayout>.value(layout),
+          layout: layout,
           registry: registry,
           isNewUser: false,
           isKycPending: false,
