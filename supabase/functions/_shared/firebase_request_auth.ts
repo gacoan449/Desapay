@@ -5,7 +5,7 @@ export async function firebaseAuthGate(
   projectId: string,
   fetcher: typeof fetch = fetch,
 ): Promise<{ claims: Record<string, unknown> | null; response: Response | null }> {
-  const match = request.headers.get("authorization")?.match(/^Bearer\\s+(.+)$/i);
+  const match = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i);
   if (!match) {
     return {
       claims: null,
