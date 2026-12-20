@@ -20,8 +20,12 @@ async function sha256(value: string): Promise<string> {
   return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value))));
 }
 async function derive(pin: string, salt: string): Promise<string> {
-  const out = await scrypt(encoder.encode(pin), encoder.encode(salt), N, R, P, KEY_BYTES);
-  return hex(out);
+  return await new Promise((resolve, reject) => {
+    scrypt(encoder.encode(pin), encoder.encode(salt), N, R, P, KEY_BYTES, (error, _progress, key) => {
+      if (error) reject(error);
+      else if (key) resolve(hex(key));
+    });
+  });
 }
 function validPin(value: unknown): value is string { return typeof value === "string" && /^\d{6}$/.test(value); }
 function weakPin(pin: string): boolean {
