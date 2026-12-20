@@ -19,12 +19,14 @@ verify_jwt = true
 [functions.send-complaint-push]
 verify_jwt = true
 
-# Supabase gateway cannot validate Firebase RS256 ID tokens for this function.
-# admin-cs performs full Firebase signature + issuer/audience/time verification internally.
+# Supabase gateway cannot validate Firebase RS256 ID tokens for these functions.
+# Each handler performs full Firebase signature + issuer/audience/time verification.
+[functions.send-announcement]
+verify_jwt = false
+
 [functions.admin-cs]
 verify_jwt = false
 
-# These endpoints validate Firebase RS256 ID tokens in their handlers.
 [functions.pin]
 verify_jwt = false
 
