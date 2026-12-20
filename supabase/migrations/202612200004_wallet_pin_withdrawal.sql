@@ -24,7 +24,9 @@ create table if not exists public.withdrawal_requests (
   destination_account_name text not null check (length(btrim(destination_account_name)) between 1 and 100),
   destination_fingerprint text not null check (destination_fingerprint ~ '^[a-f0-9]{64}$'),
   request_fingerprint text not null check (request_fingerprint ~ '^[a-f0-9]{64}$'),
-  idempotency_key text not null unique check (length(idempotency_key) between 16 and 128),
+  idempotency_key text not null check (length(idempotency_key) between 16 and 128),
+  fee_amount bigint not null default 0 check (fee_amount >= 0),
+  unique (user_id, idempotency_key),
   status text not null default 'REQUESTED'
     check (status in ('REQUESTED', 'APPROVED', 'PAID', 'REJECTED', 'CANCELLED')),
   review_note text,
@@ -113,401 +115,63 @@ revoke all on function public.record_pin_attempt(text, boolean) from public, ano
 grant execute on function public.record_pin_attempt(text, boolean) to service_role;
 
 create or replace function public.save_user_pin(
-  p_user_id text, p_salt text, p_hash text, p_expected_version bigint, p_create boolean
+  p_user_id text,
+  p_salt text,
+  p_hash text,
+  p_expected_version bigint,
+  p_create boolean
 ) returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $
-declare v_security public.user_security%rowtype;
+as $$
+declare
+  v_security public.user_security%rowtype;
 begin
   if p_user_id is null or length(p_user_id) not between 1 and 128
-    or p_salt !~ '^[a-f0-9]{32}
-
-create or replace function public.reserve_withdrawal(
-  p_user_id text,
-  p_amount bigint,
-  p_destination_type text,
-  p_destination_name text,
-  p_destination_account text,
-  p_destination_account_name text,
-  p_destination_fingerprint text,
-  p_request_fingerprint text,
-  p_idempotency_key text,
-  p_authorization_hash text
-) returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_existing public.withdrawal_requests%rowtype;
-  v_authorization public.pin_authorizations%rowtype;
-  v_account public.accounts%rowtype;
-  v_withdrawal public.withdrawal_requests%rowtype;
-begin
-  if p_amount <= 0 or p_amount > 100000000
-    or p_user_id is null or length(p_user_id) not between 1 and 128
-    or p_idempotency_key !~ '^[A-Za-z0-9_-]{16,128}$'
-    or p_destination_fingerprint !~ '^[a-f0-9]{64}$'
-    or p_request_fingerprint !~ '^[a-f0-9]{64}$'
-    or p_authorization_hash !~ '^[a-f0-9]{64}$' then
-    raise exception 'invalid_withdrawal_request' using errcode = '22023';
-  end if;
-
-  select * into v_existing
-  from public.withdrawal_requests
-  where idempotency_key = p_idempotency_key
-  for update;
-  if found then
-    if v_existing.user_id <> p_user_id
-      or v_existing.request_fingerprint <> p_request_fingerprint then
-      raise exception 'idempotency_conflict' using errcode = '23505';
-    end if;
-    return jsonb_build_object(
-      'success', true, 'reused', true, 'withdrawal_id', v_existing.id,
-      'status', v_existing.status, 'amount', v_existing.amount
-    );
-  end if;
-
-  select * into v_authorization
-  from public.pin_authorizations
-  where token_hash = p_authorization_hash
-  for update;
-  if not found or v_authorization.user_id <> p_user_id
-    or v_authorization.purpose <> 'withdrawal'
-    or v_authorization.amount <> p_amount
-    or v_authorization.destination_fingerprint <> p_destination_fingerprint
-    or v_authorization.expires_at <= now()
-    or v_authorization.consumed_at is not null then
-    raise exception 'pin_authorization_invalid_or_consumed' using errcode = '42501';
-  end if;
-
-  select * into v_account
-  from public.accounts
-  where user_id = p_user_id
-  for update;
-  if not found then
-    raise exception 'wallet_account_not_found' using errcode = 'P0002';
-  end if;
-  if v_account.account_status <> 'active' then
-    raise exception 'wallet_account_not_active' using errcode = '42501';
-  end if;
-  if v_account.ledger_balance - v_account.reserved_balance < p_amount then
-    raise exception 'insufficient_available_balance' using errcode = '22003';
-  end if;
-
-  insert into public.withdrawal_requests (
-    user_id, amount, destination_type, destination_name,
-    destination_account, destination_account_name, destination_fingerprint,
-    request_fingerprint, idempotency_key
-  ) values (
-    p_user_id, p_amount, left(btrim(p_destination_type),32),
-    left(btrim(p_destination_name),80), left(btrim(p_destination_account),120),
-    left(btrim(p_destination_account_name),100), p_destination_fingerprint,
-    p_request_fingerprint, p_idempotency_key
-  ) returning * into v_withdrawal;
-
-  update public.accounts
-  set reserved_balance = reserved_balance + p_amount,
-      version = version + 1,
-      updated_at = now()
-  where user_id = p_user_id;
-
-  update public.pin_authorizations
-  set consumed_at = now()
-  where token_hash = p_authorization_hash;
-
-  return jsonb_build_object(
-    'success', true, 'reused', false, 'withdrawal_id', v_withdrawal.id,
-    'status', v_withdrawal.status, 'amount', v_withdrawal.amount
-  );
-end;
-$$;
-revoke all on function public.reserve_withdrawal(text,bigint,text,text,text,text,text,text,text,text)
-  from public, anon, authenticated;
-grant execute on function public.reserve_withdrawal(text,bigint,text,text,text,text,text,text,text,text)
-  to service_role;
-grant all on public.withdrawal_requests, public.pin_authorizations to service_role;
-
-create or replace function public.resolve_withdrawal(
-  p_withdrawal_id uuid,
-  p_outcome text,
-  p_actor_uid text,
-  p_idempotency_key text,
-  p_note text default ''
-) returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_request public.withdrawal_requests%rowtype;
-  v_account public.accounts%rowtype;
-begin
-  if p_outcome not in ('PAID','REJECTED')
-    or p_idempotency_key !~ '^[A-Za-z0-9_-]{16,128}$'
-    or p_actor_uid is null or length(p_actor_uid) not between 1 and 128 then
-    raise exception 'invalid_withdrawal_resolution' using errcode = '22023';
-  end if;
-
-  select * into v_request from public.withdrawal_requests
-  where id = p_withdrawal_id for update;
-  if not found then raise exception 'withdrawal_not_found' using errcode = 'P0002'; end if;
-  if v_request.status = p_outcome then
-    return jsonb_build_object('success', true, 'reused', true, 'status', v_request.status);
-  end if;
-  if v_request.status <> 'REQUESTED' then
-    raise exception 'withdrawal_not_resolvable' using errcode = '55000';
-  end if;
-
-  select * into v_account from public.accounts
-  where user_id = v_request.user_id for update;
-  if not found or v_account.reserved_balance < v_request.amount then
-    raise exception 'withdrawal_reservation_inconsistent' using errcode = '55000';
-  end if;
-
-  if p_outcome = 'PAID' then
-    update public.accounts
-    set ledger_balance = ledger_balance - v_request.amount,
-        reserved_balance = reserved_balance - v_request.amount,
-        version = version + 1, updated_at = now()
-    where user_id = v_request.user_id;
-    insert into public.wallet_ledger (
-      user_id, amount, entry_type, reference_type, reference_id, idempotency_key, metadata
-    ) values (
-      v_request.user_id, -v_request.amount, 'WITHDRAWAL_PAID',
-      'withdrawal', v_request.id::text, p_idempotency_key,
-      jsonb_build_object('actor_uid',p_actor_uid)
-    );
-  else
-    update public.accounts
-    set reserved_balance = reserved_balance - v_request.amount,
-        version = version + 1, updated_at = now()
-    where user_id = v_request.user_id;
-  end if;
-
-  update public.withdrawal_requests
-  set status = p_outcome, review_note = left(coalesce(p_note,''),500),
-      reviewed_by = p_actor_uid, reviewed_at = now(),
-      paid_at = case when p_outcome='PAID' then now() else null end,
-      updated_at = now()
-  where id = p_withdrawal_id;
-
-  return jsonb_build_object('success', true, 'reused', false, 'status', p_outcome);
-end;
-$$;
-revoke all on function public.resolve_withdrawal(uuid,text,text,text,text)
-  from public, anon, authenticated;
-grant execute on function public.resolve_withdrawal(uuid,text,text,text,text)
-  to service_role;
-grant insert, select on public.wallet_ledger to service_role;
-
--- Keep all privileged RPCs server-only. Existing wallet_ledger append-only trigger remains authoritative.
- or p_hash !~ '^[a-f0-9]{128}
-
-create or replace function public.reserve_withdrawal(
-  p_user_id text,
-  p_amount bigint,
-  p_destination_type text,
-  p_destination_name text,
-  p_destination_account text,
-  p_destination_account_name text,
-  p_destination_fingerprint text,
-  p_request_fingerprint text,
-  p_idempotency_key text,
-  p_authorization_hash text
-) returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_existing public.withdrawal_requests%rowtype;
-  v_authorization public.pin_authorizations%rowtype;
-  v_account public.accounts%rowtype;
-  v_withdrawal public.withdrawal_requests%rowtype;
-begin
-  if p_amount <= 0 or p_amount > 100000000
-    or p_user_id is null or length(p_user_id) not between 1 and 128
-    or p_idempotency_key !~ '^[A-Za-z0-9_-]{16,128}$'
-    or p_destination_fingerprint !~ '^[a-f0-9]{64}$'
-    or p_request_fingerprint !~ '^[a-f0-9]{64}$'
-    or p_authorization_hash !~ '^[a-f0-9]{64}$' then
-    raise exception 'invalid_withdrawal_request' using errcode = '22023';
-  end if;
-
-  select * into v_existing
-  from public.withdrawal_requests
-  where idempotency_key = p_idempotency_key
-  for update;
-  if found then
-    if v_existing.user_id <> p_user_id
-      or v_existing.request_fingerprint <> p_request_fingerprint then
-      raise exception 'idempotency_conflict' using errcode = '23505';
-    end if;
-    return jsonb_build_object(
-      'success', true, 'reused', true, 'withdrawal_id', v_existing.id,
-      'status', v_existing.status, 'amount', v_existing.amount
-    );
-  end if;
-
-  select * into v_authorization
-  from public.pin_authorizations
-  where token_hash = p_authorization_hash
-  for update;
-  if not found or v_authorization.user_id <> p_user_id
-    or v_authorization.purpose <> 'withdrawal'
-    or v_authorization.amount <> p_amount
-    or v_authorization.destination_fingerprint <> p_destination_fingerprint
-    or v_authorization.expires_at <= now()
-    or v_authorization.consumed_at is not null then
-    raise exception 'pin_authorization_invalid_or_consumed' using errcode = '42501';
-  end if;
-
-  select * into v_account
-  from public.accounts
-  where user_id = p_user_id
-  for update;
-  if not found then
-    raise exception 'wallet_account_not_found' using errcode = 'P0002';
-  end if;
-  if v_account.account_status <> 'active' then
-    raise exception 'wallet_account_not_active' using errcode = '42501';
-  end if;
-  if v_account.ledger_balance - v_account.reserved_balance < p_amount then
-    raise exception 'insufficient_available_balance' using errcode = '22003';
-  end if;
-
-  insert into public.withdrawal_requests (
-    user_id, amount, destination_type, destination_name,
-    destination_account, destination_account_name, destination_fingerprint,
-    request_fingerprint, idempotency_key
-  ) values (
-    p_user_id, p_amount, left(btrim(p_destination_type),32),
-    left(btrim(p_destination_name),80), left(btrim(p_destination_account),120),
-    left(btrim(p_destination_account_name),100), p_destination_fingerprint,
-    p_request_fingerprint, p_idempotency_key
-  ) returning * into v_withdrawal;
-
-  update public.accounts
-  set reserved_balance = reserved_balance + p_amount,
-      version = version + 1,
-      updated_at = now()
-  where user_id = p_user_id;
-
-  update public.pin_authorizations
-  set consumed_at = now()
-  where token_hash = p_authorization_hash;
-
-  return jsonb_build_object(
-    'success', true, 'reused', false, 'withdrawal_id', v_withdrawal.id,
-    'status', v_withdrawal.status, 'amount', v_withdrawal.amount
-  );
-end;
-$$;
-revoke all on function public.reserve_withdrawal(text,bigint,text,text,text,text,text,text,text,text)
-  from public, anon, authenticated;
-grant execute on function public.reserve_withdrawal(text,bigint,text,text,text,text,text,text,text,text)
-  to service_role;
-
-create or replace function public.resolve_withdrawal(
-  p_withdrawal_id uuid,
-  p_outcome text,
-  p_actor_uid text,
-  p_idempotency_key text,
-  p_note text default ''
-) returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_request public.withdrawal_requests%rowtype;
-  v_account public.accounts%rowtype;
-begin
-  if p_outcome not in ('PAID','REJECTED')
-    or p_idempotency_key !~ '^[A-Za-z0-9_-]{16,128}$'
-    or p_actor_uid is null or length(p_actor_uid) not between 1 and 128 then
-    raise exception 'invalid_withdrawal_resolution' using errcode = '22023';
-  end if;
-
-  select * into v_request from public.withdrawal_requests
-  where id = p_withdrawal_id for update;
-  if not found then raise exception 'withdrawal_not_found' using errcode = 'P0002'; end if;
-  if v_request.status = p_outcome then
-    return jsonb_build_object('success', true, 'reused', true, 'status', v_request.status);
-  end if;
-  if v_request.status <> 'REQUESTED' then
-    raise exception 'withdrawal_not_resolvable' using errcode = '55000';
-  end if;
-
-  select * into v_account from public.accounts
-  where user_id = v_request.user_id for update;
-  if not found or v_account.reserved_balance < v_request.amount then
-    raise exception 'withdrawal_reservation_inconsistent' using errcode = '55000';
-  end if;
-
-  if p_outcome = 'PAID' then
-    update public.accounts
-    set ledger_balance = ledger_balance - v_request.amount,
-        reserved_balance = reserved_balance - v_request.amount,
-        version = version + 1, updated_at = now()
-    where user_id = v_request.user_id;
-    insert into public.wallet_ledger (
-      user_id, amount, entry_type, reference_type, reference_id, idempotency_key, metadata
-    ) values (
-      v_request.user_id, -v_request.amount, 'WITHDRAWAL_PAID',
-      'withdrawal', v_request.id::text, p_idempotency_key,
-      jsonb_build_object('actor_uid',p_actor_uid)
-    );
-  else
-    update public.accounts
-    set reserved_balance = reserved_balance - v_request.amount,
-        version = version + 1, updated_at = now()
-    where user_id = v_request.user_id;
-  end if;
-
-  update public.withdrawal_requests
-  set status = p_outcome, review_note = left(coalesce(p_note,''),500),
-      reviewed_by = p_actor_uid, reviewed_at = now(),
-      paid_at = case when p_outcome='PAID' then now() else null end,
-      updated_at = now()
-  where id = p_withdrawal_id;
-
-  return jsonb_build_object('success', true, 'reused', false, 'status', p_outcome);
-end;
-$$;
-revoke all on function public.resolve_withdrawal(uuid,text,text,text,text)
-  from public, anon, authenticated;
-grant execute on function public.resolve_withdrawal(uuid,text,text,text,text)
-  to service_role;
-
--- Keep all privileged RPCs server-only. Existing wallet_ledger append-only trigger remains authoritative.
-
+    or p_salt !~ '^[a-f0-9]{32}$'
+    or p_hash !~ '^[a-f0-9]{128}$'
     or p_expected_version < 0 then
     raise exception 'invalid_pin_payload' using errcode = '22023';
   end if;
+
   if p_create then
     insert into public.user_security(user_id,pin_salt,pin_hash,pin_version,pin_updated_at)
-    values (p_user_id,p_salt,p_hash,1,now()) on conflict(user_id) do nothing;
-    if found then return jsonb_build_object('ok',true,'version',1); end if;
+    values (p_user_id,p_salt,p_hash,1,now())
+    on conflict(user_id) do nothing;
+    if found then
+      return jsonb_build_object('ok',true,'version',1);
+    end if;
   end if;
-  select * into v_security from public.user_security where user_id=p_user_id for update;
-  if not found then return jsonb_build_object('ok',false,'reason','not_found'); end if;
+
+  select * into v_security
+  from public.user_security
+  where user_id=p_user_id
+  for update;
+  if not found then
+    return jsonb_build_object('ok',false,'reason','not_found');
+  end if;
   if p_create and v_security.pin_hash is not null then
     return jsonb_build_object('ok',false,'reason','already_set');
   end if;
   if not p_create and (v_security.pin_hash is null or v_security.pin_version <> p_expected_version) then
     return jsonb_build_object('ok',false,'reason','version_conflict');
   end if;
-  update public.user_security set pin_salt=p_salt,pin_hash=p_hash,
-    pin_version=pin_version+1,failed_attempts=0,locked_until=null,
-    pin_updated_at=now(),updated_at=now() where user_id=p_user_id;
+
+  update public.user_security
+  set pin_salt=p_salt,
+      pin_hash=p_hash,
+      pin_version=pin_version+1,
+      failed_attempts=0,
+      locked_until=null,
+      pin_updated_at=now(),
+      updated_at=now()
+  where user_id=p_user_id;
+
   return jsonb_build_object('ok',true,'version',v_security.pin_version+1);
 end;
-$;
-revoke all on function public.save_user_pin(text,text,text,bigint,boolean) from public,anon,authenticated;
+$$;
+revoke all on function public.save_user_pin(text,text,text,bigint,boolean) from public, anon, authenticated;
 grant execute on function public.save_user_pin(text,text,text,bigint,boolean) to service_role;
 
 create or replace function public.reserve_withdrawal(
@@ -537,17 +201,24 @@ begin
     or p_idempotency_key !~ '^[A-Za-z0-9_-]{16,128}$'
     or p_destination_fingerprint !~ '^[a-f0-9]{64}$'
     or p_request_fingerprint !~ '^[a-f0-9]{64}$'
-    or p_authorization_hash !~ '^[a-f0-9]{64}$' then
+    or p_authorization_hash !~ '^[a-f0-9]{64}$'
+    or p_destination_type !~ '^[a-z0-9_-]{2,32}$'
+    or length(btrim(p_destination_name)) not between 1 and 80
+    or length(btrim(p_destination_account)) not between 3 and 120
+    or length(btrim(p_destination_account_name)) not between 1 and 100 then
     raise exception 'invalid_withdrawal_request' using errcode = '22023';
   end if;
 
+  -- Serialize duplicate requests for the same owner/key before checking the unique row.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_user_id || ':' || p_idempotency_key, 0)
+  );
   select * into v_existing
   from public.withdrawal_requests
-  where idempotency_key = p_idempotency_key
+  where user_id = p_user_id and idempotency_key = p_idempotency_key
   for update;
   if found then
-    if v_existing.user_id <> p_user_id
-      or v_existing.request_fingerprint <> p_request_fingerprint then
+    if v_existing.request_fingerprint <> p_request_fingerprint then
       raise exception 'idempotency_conflict' using errcode = '23505';
     end if;
     return jsonb_build_object(
@@ -583,26 +254,31 @@ begin
     raise exception 'insufficient_available_balance' using errcode = '22003';
   end if;
 
+  -- fee_amount and status are database/server defaults; neither is accepted from the client.
   insert into public.withdrawal_requests (
-    user_id, amount, destination_type, destination_name,
+    user_id, amount, fee_amount, destination_type, destination_name,
     destination_account, destination_account_name, destination_fingerprint,
     request_fingerprint, idempotency_key
   ) values (
-    p_user_id, p_amount, left(btrim(p_destination_type),32),
-    left(btrim(p_destination_name),80), left(btrim(p_destination_account),120),
-    left(btrim(p_destination_account_name),100), p_destination_fingerprint,
+    p_user_id, p_amount, 0, p_destination_type, btrim(p_destination_name),
+    regexp_replace(btrim(p_destination_account), '\\s+', '', 'g'),
+    btrim(p_destination_account_name), p_destination_fingerprint,
     p_request_fingerprint, p_idempotency_key
   ) returning * into v_withdrawal;
 
   update public.accounts
-  set reserved_balance = reserved_balance + p_amount,
+  set reserved_balance = reserved_balance + v_withdrawal.amount + v_withdrawal.fee_amount,
       version = version + 1,
       updated_at = now()
   where user_id = p_user_id;
 
   update public.pin_authorizations
   set consumed_at = now()
-  where token_hash = p_authorization_hash;
+  where token_hash = p_authorization_hash and consumed_at is null;
+
+  if not found then
+    raise exception 'pin_authorization_invalid_or_consumed' using errcode = '42501';
+  end if;
 
   return jsonb_build_object(
     'success', true, 'reused', false, 'withdrawal_id', v_withdrawal.id,
@@ -629,6 +305,7 @@ as $$
 declare
   v_request public.withdrawal_requests%rowtype;
   v_account public.accounts%rowtype;
+  v_existing_ledger public.wallet_ledger%rowtype;
 begin
   if p_outcome not in ('PAID','REJECTED')
     or p_idempotency_key !~ '^[A-Za-z0-9_-]{16,128}$'
@@ -638,8 +315,18 @@ begin
 
   select * into v_request from public.withdrawal_requests
   where id = p_withdrawal_id for update;
-  if not found then raise exception 'withdrawal_not_found' using errcode = 'P0002'; end if;
+  if not found then
+    raise exception 'withdrawal_not_found' using errcode = 'P0002';
+  end if;
   if v_request.status = p_outcome then
+    if p_outcome = 'PAID' then
+      select * into v_existing_ledger from public.wallet_ledger
+      where idempotency_key = p_idempotency_key
+        and reference_id = v_request.id::text;
+      if not found then
+        raise exception 'withdrawal_ledger_idempotency_mismatch' using errcode = '23505';
+      end if;
+    end if;
     return jsonb_build_object('success', true, 'reused', true, 'status', v_request.status);
   end if;
   if v_request.status <> 'REQUESTED' then
@@ -648,26 +335,26 @@ begin
 
   select * into v_account from public.accounts
   where user_id = v_request.user_id for update;
-  if not found or v_account.reserved_balance < v_request.amount then
+  if not found or v_account.reserved_balance < v_request.amount + v_request.fee_amount then
     raise exception 'withdrawal_reservation_inconsistent' using errcode = '55000';
   end if;
 
   if p_outcome = 'PAID' then
     update public.accounts
-    set ledger_balance = ledger_balance - v_request.amount,
-        reserved_balance = reserved_balance - v_request.amount,
+    set ledger_balance = ledger_balance - v_request.amount - v_request.fee_amount,
+        reserved_balance = reserved_balance - v_request.amount - v_request.fee_amount,
         version = version + 1, updated_at = now()
     where user_id = v_request.user_id;
     insert into public.wallet_ledger (
       user_id, amount, entry_type, reference_type, reference_id, idempotency_key, metadata
     ) values (
-      v_request.user_id, -v_request.amount, 'WITHDRAWAL_PAID',
+      v_request.user_id, -(v_request.amount + v_request.fee_amount), 'WITHDRAWAL_PAID',
       'withdrawal', v_request.id::text, p_idempotency_key,
-      jsonb_build_object('actor_uid',p_actor_uid)
+      jsonb_build_object('actor_uid',p_actor_uid,'fee_amount',v_request.fee_amount)
     );
   else
     update public.accounts
-    set reserved_balance = reserved_balance - v_request.amount,
+    set reserved_balance = reserved_balance - v_request.amount - v_request.fee_amount,
         version = version + 1, updated_at = now()
     where user_id = v_request.user_id;
   end if;
