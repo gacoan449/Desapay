@@ -85,7 +85,7 @@ Deno.test("rejects a tampered signature", async () => {
 });
 
 Deno.test("rejects a wrong issuer, audience, expiry, or signing key id", async () => {
-  const cases = [
+  const cases: Array<{overrides: Record<string, unknown>; kid?: string}> = [
     {overrides: {iss: "https://attacker.example"}},
     {overrides: {aud: "another-project"}},
     {overrides: {exp: Math.floor(Date.now() / 1000) - 1}},
