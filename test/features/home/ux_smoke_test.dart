@@ -57,9 +57,11 @@ void main() {
     configureNarrowScreen(tester);
     await tester.pumpWidget(narrowDarkApp(
       Scaffold(
-        body: HomeMenuGrid(
-          menus: Stream<List<HomeMenu>>.error(StateError('offline')),
-          activeCategories: Future<Set<String>>.value(<String>{}),
+        body: SingleChildScrollView(
+          child: HomeMenuGrid(
+            menus: Stream<List<HomeMenu>>.error(StateError('offline')),
+            activeCategories: Future<Set<String>>.value(<String>{}),
+          ),
         ),
       ),
     ));

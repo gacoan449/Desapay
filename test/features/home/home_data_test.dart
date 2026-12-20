@@ -84,8 +84,9 @@ void main() {
         ),
         child: MaterialApp(
           home: Scaffold(
-            body: HomeMenuGrid(
-              menus: Stream.value([
+            body: SingleChildScrollView(
+              child: HomeMenuGrid(
+                menus: Stream.value([
                 HomeMenu.fromMap({
                   'id': 'paket-data',
                   'title': 'Paket Data',
@@ -97,7 +98,8 @@ void main() {
                   'target': 'screen:semua_layanan',
                 }),
               ]),
-              activeCategories: Future.value(<String>{}),
+                activeCategories: Future.value(<String>{}),
+              ),
             ),
           ),
         ),
