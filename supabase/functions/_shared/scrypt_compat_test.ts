@@ -1,4 +1,8 @@
-import { scrypt } from "npm:scrypt-js@3.0.1";
+import scryptJs from "npm:scrypt-js@3.0.1";
+
+const scrypt = (scryptJs as unknown as {
+  scrypt: (password: Uint8Array, salt: Uint8Array, N: number, r: number, p: number, dkLen: number) => Promise<Uint8Array>;
+}).scrypt;
 
 // Fixed reference produced with Node.js crypto.scryptSync(pin, saltText, 64)
 // using N=16384, r=8, p=1. saltText is UTF-8 text, NOT hex-decoded bytes.
