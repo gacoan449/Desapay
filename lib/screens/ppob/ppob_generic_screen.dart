@@ -1928,7 +1928,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       physics:
           const NeverScrollableScrollPhysics(),
       gridDelegate:
-          const SliverGridDelegateWithFixedCrossAxisCount(
+          SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
         crossAxisSpacing: 11,
         mainAxisSpacing: 11,
