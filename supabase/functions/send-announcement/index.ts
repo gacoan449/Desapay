@@ -1,7 +1,9 @@
-import { firebaseUidFromVerifiedRequest } from "../_shared/firebase_uid.ts";
+import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
+import { isAllowedAdminCsClaims } from "../_shared/firebase_jwt.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { sendFcm } from "../_shared/fcm.ts";
 
+const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -15,32 +17,15 @@ function json(data: unknown, init: ResponseInit = {}): Response {
   });
 }
 
-function claimsFromRequest(request: Request): Record<string, unknown> | null {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  try {
-    const encoded = parts[1].replaceAll("-", "+").replaceAll("_", "/");
-    return JSON.parse(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4)));
-  } catch {
-    return null;
-  }
-}
-
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, { status: 405 });
 
-  const actorUid = firebaseUidFromVerifiedRequest(request);
-  const claims = claimsFromRequest(request);
-  if (!actorUid || !claims) return json({ error: "unauthorized" }, { status: 401 });
-
-  const firebase = claims.firebase && typeof claims.firebase === "object"
-    ? claims.firebase as Record<string, unknown>
-    : {};
-  if (claims.adminRole !== "super_admin" || firebase.sign_in_second_factor !== "totp") {
-    return json({ error: "forbidden" }, { status: 403 });
-  }
+  // Gateway JWT verification is disabled for Firebase RS256 tokens. Verify the
+  // Firebase signature, issuer, audience, expiry, and auth_time in this handler.
+  const auth = await firebaseAuthGate(request, PROJECT_ID);
+  if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, { status: 401 });
+  if (!isAllowedAdminCsClaims(auth.claims)) return json({ error: "forbidden" }, { status: 403 });
 
   let input: Record<string, unknown>;
   try {
