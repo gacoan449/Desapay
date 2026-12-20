@@ -1399,6 +1399,10 @@ class _AdminDashboardScreenState
                   Row(
                     children: [
                       ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                         onPressed:
                             () async {
                           try {
@@ -1680,6 +1684,10 @@ class _AdminDashboardScreenState
             ),
 
             ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size(0, 48),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed:
                   addAnnouncement,
               icon:

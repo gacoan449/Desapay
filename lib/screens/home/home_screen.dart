@@ -858,19 +858,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                                               margin: const EdgeInsets.symmetric(horizontal: 20),
                                                               padding: const EdgeInsets.all(14),
                                                               decoration: BoxDecoration(
-                                                                color: Colors.white,
+                                                                color: _tokens.surface,
                                                                 borderRadius: BorderRadius.circular(22),
-                                                                boxShadow: [
-                                                                  BoxShadow(
-                                                                    color: Colors.black.withOpacity(0.035),
-                                                                    blurRadius: 20,
-                                                                    offset: const Offset(0, 8),
-                                                                  ),
-                                                                ],
+                                                                border: Border.all(
+                                                                  color: _tokens.border.withOpacity(0.55),
+                                                                ),
+                                                                boxShadow: _tokens.shadowCard,
                                                               ),
                                                               child: HomeMenuGrid(menus: _homeMenus),
                                                             ),
-                                                            const SizedBox(height: 18),
+                                                            const SizedBox(height: 34),
                                                           ],
                                                         ),
                           'announcement': (_, __) => Container(
