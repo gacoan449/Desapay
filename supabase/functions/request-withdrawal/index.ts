@@ -53,10 +53,9 @@ function destination(input: Record<string, unknown>) {
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok");
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  const match = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i);
-  if (!match) return json({ error: "unauthorized" }, 401);
-  const claims = await verifyFirebaseIdToken(match[1], { projectId: PROJECT_ID });
-  if (!claims) return json({ error: "unauthorized" }, 401);
+  const auth = await firebaseAuthGate(request, PROJECT_ID);
+  if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
+  const claims = auth.claims as { sub: string };
   let input: Record<string, unknown>;
   try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
   const amount = input.amount;
