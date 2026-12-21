@@ -52,11 +52,28 @@ Deno.serve(async (request) => {
       const { data: existing, error: lookupError } = await supabase.from("app_notifications")
         .select("id").eq("idempotency_key", idempotencyKey).maybeSingle();
       if (lookupError || !existing) throw lookupError || new Error("idempotency_lookup_failed");
-      return json({ id: existing.id, duplicate: true, sent: 0, failed: 0, pruned: 0 });
+      const { data: priorDelivery, error: priorDeliveryError } = await supabase
+        .from("notification_deliveries")
+        .select("sent_count,failed_count,pruned_tokens")
+        .eq("notification_id", existing.id)
+        .maybeSingle();
+      if (priorDeliveryError) throw priorDeliveryError;
+      if (priorDelivery) {
+        return json({
+          id: existing.id, duplicate: true, sent: priorDelivery.sent_count,
+          failed: priorDelivery.failed_count, pruned: priorDelivery.pruned_tokens,
+        });
+      }
+      // A prior request may have persisted the inbox item but failed before
+      // recording delivery. Resume delivery rather than silently dropping push.
+      input._resumedNotificationId = existing.id;
     }
-    if (!inserted?.id) throw new Error("notification_insert_failed");
+    const notificationId = inserted?.id ??
+      (typeof input._resumedNotificationId === "string" ? input._resumedNotificationId : null);
+    if (!notificationId) throw new Error("notification_insert_failed");
 
     let sent = 0, failed = 0, pruned = 0;
+    const tokensToPrune: string[] = [];
     if (sendPush) {
       const serviceAccount = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
       if (!serviceAccount) failed = 1;
@@ -74,28 +91,30 @@ Deno.serve(async (request) => {
             const results = await Promise.all(batch.map(async (row) => {
               try {
                 return { ...(await sendFcmPayload(serviceAccount, row.token, title, body, {
-                  type: category, category, notificationId: inserted.id, route: routeTarget,
+                  type: category, category, notificationId, route: routeTarget,
                 })), token: row.token };
               } catch { return { ok: false, unregistered: false, token: row.token }; }
             }));
             for (const result of results) {
               if (result.ok) sent++; else failed++;
-              if (result.unregistered) {
-                const { error: deleteError } = await supabase.from("push_tokens").delete().eq("token", result.token);
-                if (!deleteError) pruned++;
-              }
+              if (result.unregistered) tokensToPrune.push(result.token);
             }
           }
           if (rows.length < pageSize) break;
         }
       }
+      for (let start = 0; start < tokensToPrune.length; start += 100) {
+        const chunk = tokensToPrune.slice(start, start + 100);
+        const { error: deleteError } = await supabase.from("push_tokens").delete().in("token", chunk);
+        if (!deleteError) pruned += chunk.length;
+      }
     }
     const { error: deliveryError } = await supabase.from("notification_deliveries").insert({
-      notification_id: inserted.id, push_requested: sendPush, sent_count: sent,
+      notification_id: notificationId, push_requested: sendPush, sent_count: sent,
       failed_count: failed, pruned_tokens: pruned,
     });
     if (deliveryError) throw deliveryError;
-    return json({ id: inserted.id, duplicate: false, sent, failed, pruned, warning: sendPush && failed > 0 ? "partial_delivery" : null });
+    return json({ id: notificationId, duplicate: false, sent, failed, pruned, warning: sendPush && failed > 0 ? "partial_delivery" : null });
   } catch (error) {
     console.error("publish-notification failed", error instanceof Error ? error.message : "unknown");
     return json({ error: "notification_publish_failed" }, 503);
