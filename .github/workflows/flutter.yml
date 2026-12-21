@@ -175,6 +175,13 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: build/web/
+      - name: Verify Supabase release build configuration
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          test "$SUPABASE_URL" = "https://sukqrxsolvukqunrurfw.supabase.co" || { echo "SUPABASE_URL secret kosong atau tidak sesuai project."; exit 1; }
+          test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "SUPABASE_PUBLISHABLE_KEY secret belum diisi."; exit 1; }
       - name: Build APK Release
         run: |
           flutter build apk --release --no-tree-shake-icons \
