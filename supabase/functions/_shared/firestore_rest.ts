@@ -1,0 +1,208 @@
+const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const ROOT = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+
+type Json = Record<string, unknown>;
+type FirestoreDocument = {
+  name: string;
+  fields?: Record<string, unknown>;
+  updateTime?: string;
+};
+
+function b64url(value: Uint8Array | string): string {
+  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function pemBytes(pem: string): Uint8Array {
+  const body = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+  const binary = atob(body);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+let cachedAccessToken: { value: string; expiresAt: number } | null = null;
+
+async function googleAccessToken(): Promise<string> {
+  if (cachedAccessToken && cachedAccessToken.expiresAt > Date.now() + 60_000) {
+    return cachedAccessToken.value;
+  }
+  const raw = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
+  if (!raw) throw new Error("firebase_service_account_not_configured");
+  const account = JSON.parse(raw);
+  if (!account.client_email || !account.private_key) throw new Error("invalid_service_account");
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const body = b64url(JSON.stringify({
+    iss: account.client_email,
+    scope: "https://www.googleapis.com/auth/datastore",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  }));
+  const unsigned = `${head}.${body}`;
+  const pkcs8 = pemBytes(account.private_key);
+  const keyData = new ArrayBuffer(pkcs8.byteLength);
+  new Uint8Array(keyData).set(pkcs8);
+  const key = await crypto.subtle.importKey(
+    "pkcs8", keyData,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"],
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned),
+  ));
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: `${unsigned}.${b64url(signature)}`,
+    }),
+  });
+  if (!response.ok) throw new Error("google_oauth_failed");
+  const token = await response.json();
+  cachedAccessToken = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
+  return token.access_token;
+}
+
+export function fromFirestore(value: any): any {
+  if (!value) return null;
+  if ("stringValue" in value) return value.stringValue;
+  if ("integerValue" in value) return Number(value.integerValue);
+  if ("doubleValue" in value) return value.doubleValue;
+  if ("booleanValue" in value) return value.booleanValue;
+  if ("timestampValue" in value) return value.timestampValue;
+  if ("nullValue" in value) return null;
+  if ("arrayValue" in value) return (value.arrayValue.values || []).map(fromFirestore);
+  if ("mapValue" in value) {
+    return Object.fromEntries(Object.entries(value.mapValue.fields || {})
+      .map(([key, item]) => [key, fromFirestore(item)]));
+  }
+  return null;
+}
+
+export function decodeDocument(doc: FirestoreDocument): Json {
+  return Object.fromEntries(Object.entries(doc.fields || {})
+    .map(([key, value]) => [key, fromFirestore(value)]));
+}
+
+export function toFirestore(value: unknown): Record<string, unknown> {
+  if (value === null) return { nullValue: null };
+  if (typeof value === "string") {
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value)) {
+      return { timestampValue: value };
+    }
+    return { stringValue: value };
+  }
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (typeof value === "number" && Number.isInteger(value)) return { integerValue: String(value) };
+  if (typeof value === "number") return { doubleValue: value };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(toFirestore) } };
+  if (value && typeof value === "object") {
+    return { mapValue: { fields: Object.fromEntries(
+      Object.entries(value as Json).map(([key, item]) => [key, toFirestore(item)]),
+    ) } };
+  }
+  return { stringValue: String(value) };
+}
+
+async function request(path: string, init: RequestInit = {}): Promise<any> {
+  const token = await googleAccessToken();
+  const response = await fetch(`${ROOT}/${path}`, {
+    ...init,
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      ...(init.headers || {}),
+    },
+  });
+  if (response.status === 404) return null;
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`firestore_http_${response.status}`);
+  return payload;
+}
+
+export async function beginTransaction(): Promise<string> {
+  const data = await request(":beginTransaction", {
+    method: "POST",
+    body: JSON.stringify({ options: { readWrite: {} } }),
+  });
+  if (!data?.transaction) throw new Error("firestore_transaction_unavailable");
+  return data.transaction;
+}
+
+export async function rollbackTransaction(transaction: string): Promise<void> {
+  await request(":rollback", { method: "POST", body: JSON.stringify({ transaction }) });
+}
+
+export async function getDocument(path: string, transaction?: string): Promise<FirestoreDocument | null> {
+  const suffix = transaction ? `?transaction=${encodeURIComponent(transaction)}` : "";
+  return await request(`${path}${suffix}`) as FirestoreDocument | null;
+}
+
+export async function queryDocuments(
+  collection: string,
+  filters: Array<{ field: string; value: unknown }>,
+  limit = 100,
+  transaction?: string,
+): Promise<FirestoreDocument[]> {
+  const where = filters.length === 1
+    ? { fieldFilter: { field: { fieldPath: filters[0].field }, op: "EQUAL", value: toFirestore(filters[0].value) } }
+    : {
+      compositeFilter: {
+        op: "AND",
+        filters: filters.map((filter) => ({
+          fieldFilter: { field: { fieldPath: filter.field }, op: "EQUAL", value: toFirestore(filter.value) },
+        })),
+      },
+    };
+  const structuredQuery: Record<string, unknown> = {
+    from: [{ collectionId: collection }],
+    where,
+    limit,
+  };
+  const body: Record<string, unknown> = { structuredQuery };
+  if (transaction) body.transaction = transaction;
+  const rows = await request(":runQuery", { method: "POST", body: JSON.stringify(body) });
+  return (Array.isArray(rows) ? rows : [])
+    .map((row) => row.document)
+    .filter((doc): doc is FirestoreDocument => Boolean(doc));
+}
+
+export function documentId(doc: FirestoreDocument): string {
+  return doc.name.split("/").pop() || "";
+}
+
+export function updateWrite(
+  collection: string,
+  id: string,
+  data: Json,
+  updateTime: string,
+): Json {
+  const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, toFirestore(value)]));
+  return {
+    update: { name: `${ROOT}/${collection}/${id}`, fields },
+    updateMask: { fieldPaths: Object.keys(data) },
+    currentDocument: { updateTime },
+  };
+}
+
+export function createWrite(collection: string, id: string, data: Json): Json {
+  const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, toFirestore(value)]));
+  return {
+    update: { name: `${ROOT}/${collection}/${id}`, fields },
+    currentDocument: { exists: false },
+  };
+}
+
+export async function commitTransaction(transaction: string, writes: Json[]): Promise<void> {
+  await request(":commit", {
+    method: "POST",
+    body: JSON.stringify({ transaction, writes }),
+  });
+}
+
+export async function listDocuments(collection: string, limit = 100): Promise<FirestoreDocument[]> {
+  const data = await request(`${collection}?pageSize=${limit}`);
+  return (data?.documents || []) as FirestoreDocument[];
+}
