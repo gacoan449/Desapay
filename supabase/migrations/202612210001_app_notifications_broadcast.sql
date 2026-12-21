@@ -60,3 +60,18 @@ create policy app_notifications_read_own_or_global
 
 drop policy if exists notification_deliveries_server_only on public.notification_deliveries;
 -- No client policy: only service_role can access delivery accounting.
+
+-- Enable Supabase Realtime for live inbox updates when the standard publication exists.
+do $do$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (
+       select 1 from pg_publication_tables
+       where pubname = 'supabase_realtime'
+         and schemaname = 'public'
+         and tablename = 'app_notifications'
+     ) then
+    alter publication supabase_realtime add table public.app_notifications;
+  end if;
+end;
+$do$;
