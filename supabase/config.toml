@@ -37,3 +37,7 @@ verify_jwt = false
 # Firebase RS256 tokens are verified by the publish-notification handler.
 [functions.publish-notification]
 verify_jwt = false
+
+# Firebase RS256 ID tokens are verified in the vouchers handler.
+[functions.vouchers]
+verify_jwt = false
