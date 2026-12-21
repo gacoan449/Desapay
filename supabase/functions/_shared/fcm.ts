@@ -53,7 +53,7 @@ export async function sendFcmPayload(
   });
   if (response.ok) return { ok: true, unregistered: false };
   const errorText = await response.text();
-  return { ok: false, unregistered: response.status === 404 || errorText.includes("UNREGISTERED") };
+  return { ok: false, unregistered: response.status === 404 && errorText.includes("UNREGISTERED") };
 }
 
 export function sendFcm(
