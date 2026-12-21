@@ -23,6 +23,8 @@ class HybridBackendService {
   static StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
   static StreamSubscription<RemoteMessage>? _openedMessageSubscription;
   static bool _initialized = false;
+  static bool _messagingListenersInitialized = false;
+  static Future<void>? _initializeFuture;
 
   static const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const _supabasePublishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -64,23 +66,31 @@ class HybridBackendService {
     debugPrint('[$reason] $error\n$stack');
   }
 
-  static Future<void> initialize() async {
-    if (_initialized) return;
-    _initialized = true;
+  static Future<void> initialize() {
+    if (_initialized) return Future<void>.value();
+    return _initializeFuture ??= _initializeInternal().whenComplete(() {
+      _initializeFuture = null;
+    });
+  }
 
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-    _foregroundMessageSubscription = FirebaseMessaging.onMessage.listen(
-      NotificationNavigation.showForegroundMessage,
-    );
-    _openedMessageSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
-      NotificationNavigation.openFromMessage,
-    );
-    unawaited(FirebaseMessaging.instance.getInitialMessage().then((message) {
-      if (message != null) NotificationNavigation.openFromMessage(message);
-    }));
+  static Future<void> _initializeInternal() async {
+    if (!_messagingListenersInitialized) {
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      _foregroundMessageSubscription = FirebaseMessaging.onMessage.listen(
+        NotificationNavigation.showForegroundMessage,
+      );
+      _openedMessageSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
+        NotificationNavigation.openFromMessage,
+      );
+      unawaited(FirebaseMessaging.instance.getInitialMessage().then((message) {
+        if (message != null) NotificationNavigation.openFromMessage(message);
+      }));
+      _messagingListenersInitialized = true;
+    }
 
     if (!isConfigured) {
-      debugPrint('Supabase belum dikonfigurasi; Firebase Auth dan listener FCM tetap aktif.');
+      debugPrint('Supabase belum dikonfigurasi; listener FCM tetap aktif, registrasi perangkat dilewati.');
+      _initialized = true;
       return;
     }
 
@@ -96,6 +106,7 @@ class HybridBackendService {
     _tokenSubscription = FirebaseMessaging.instance.onTokenRefresh.listen((_) {
       unawaited(_registerCurrentDevice());
     });
+    _initialized = true;
     if (FirebaseAuth.instance.currentUser != null) await _registerCurrentDevice();
   }
 
@@ -103,13 +114,19 @@ class HybridBackendService {
     if (!isConfigured || FirebaseAuth.instance.currentUser == null) return;
     try {
       final messaging = FirebaseMessaging.instance;
-      await messaging.requestPermission(alert: true, badge: true, sound: true);
+      await messaging.setAutoInitEnabled(true);
+      try {
+        await messaging.requestPermission(alert: true, badge: true, sound: true);
+      } catch (permissionError, permissionStack) {
+        recordError(permissionError, permissionStack, reason: 'FCM notification permission request failed');
+      }
       final token = await messaging.getToken();
       if (token == null || token.isEmpty) return;
       await Supabase.instance.client.functions.invoke(
         'register-device',
         body: {'token': token, 'platform': Platform.isIOS ? 'ios' : 'android'},
       );
+      debugPrint('FCM device registration request completed for ${Platform.isIOS ? 'ios' : 'android'}.');
     } catch (error, stack) {
       recordError(error, stack, reason: 'FCM device registration failed');
     }
@@ -137,5 +154,7 @@ class HybridBackendService {
     _foregroundMessageSubscription = null;
     _openedMessageSubscription = null;
     _initialized = false;
+    _messagingListenersInitialized = false;
+    _initializeFuture = null;
   }
 }
