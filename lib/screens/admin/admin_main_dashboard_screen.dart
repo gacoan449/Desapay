@@ -1752,10 +1752,13 @@ class _AdminDashboardScreenState
 
     final message =
         TextEditingController();
+    bool showInInbox = false;
+    bool sendPush = false;
 
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
         title:
             const Text(
           'Pengumuman Baru',
@@ -1788,6 +1791,19 @@ class _AdminDashboardScreenState
                 ),
                 maxLines: 3,
               ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Tampilkan di Inbox Notifikasi'),
+                value: showInInbox,
+                onChanged: (value) => setDialogState(() => showInInbox = value == true),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Kirim Push FCM ke HP pengguna'),
+                value: sendPush,
+                onChanged: (value) => setDialogState(() => sendPush = value == true),
+              ),
             ],
           ),
         ),
@@ -1819,6 +1835,8 @@ class _AdminDashboardScreenState
                   title: title.text.trim(),
                   message: message.text.trim(),
                   active: true,
+                  showInInbox: showInInbox,
+                  sendPush: sendPush,
                 );
 
                 if (!mounted) return;
