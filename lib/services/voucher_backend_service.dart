@@ -66,6 +66,28 @@ class VoucherBackendService {
     await _invoke('claim', body: {'code': code, 'deviceKey': deviceKey});
   }
 
+  static Future<Map<String, dynamic>> upsert(Map<String, dynamic> voucher) =>
+      _invoke('admin_upsert', body: {'voucher': voucher});
+
+  static Future<Map<String, dynamic>> generateCodes({
+    required String prefix,
+    required int count,
+    required Map<String, dynamic> template,
+  }) => _invoke('admin_generate', body: {
+        'prefix': prefix,
+        'count': count,
+        'template': template,
+      });
+
+  static Future<List<Map<String, dynamic>>> listAdmin() async {
+    final data = await _invoke('admin_list');
+    final raw = data['items'];
+    if (raw is! List) return <Map<String, dynamic>>[];
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  static Future<Map<String, dynamic>> report() => _invoke('admin_report');
+
   static Future<List<Map<String, dynamic>>> listMine() async {
     final data = await _invoke('list_my');
     final raw = data['items'];
