@@ -330,8 +330,15 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   String _resolveRequestedCategory() {
     final kategori = _normalize(widget.kategori);
 
-    if (kategori.contains('pln pasca')) {
+    if (kategori.contains('pln pasca') ||
+        (kategori.contains('listrik') && kategori.contains('pasca'))) {
       return 'pln pascabayar';
+    }
+
+    // Nama tile beranda dapat berupa "PLN" atau "Listrik PLN",
+    // bukan hanya "Token PLN". Semua tetap diarahkan ke katalog PLN.
+    if (kategori.contains('pln') || kategori == 'listrik') {
+      return 'pln';
     }
 
     if (kategori.contains('telkom') ||
@@ -344,7 +351,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       return 'pulsa';
     }
 
-    if (kategori.contains('paket data')) {
+    if (kategori.contains('paket data') || kategori == 'data') {
       return 'paket data';
     }
 
