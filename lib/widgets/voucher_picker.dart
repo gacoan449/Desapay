@@ -1,12 +1,11 @@
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../services/voucher_device_identity.dart';
+import '../services/voucher_backend_service.dart';
 
 /// Optional picker for a claimed voucher. Eligibility and pricing remain
 /// authoritative in the server-side transaction processor.
 Future<Map<String, String>?> showVoucherPicker(BuildContext context) async {
-  final functions = FirebaseFunctions.instanceFor(region: 'asia-southeast2');
   final codeController = TextEditingController();
   var loading = true;
   var claiming = false;
@@ -16,18 +15,13 @@ Future<Map<String, String>?> showVoucherPicker(BuildContext context) async {
   Future<void> load() async {
     loading = true;
     try {
-      final response = await functions.httpsCallable('listMyVouchers').call();
-      final data = Map<String, dynamic>.from(response.data as Map);
-      final raw = data['items'];
-      items = raw is List
-          ? raw.map((item) => Map<String, dynamic>.from(item as Map))
-              .where((item) {
-                if (item['status'] != 'CLAIMED') return false;
-                final voucher = Map<String, dynamic>.from(item['voucher'] as Map);
-                return voucher['status'] == 'ACTIVE';
-              })
-              .toList()
-          : <Map<String, dynamic>>[];
+      items = (await VoucherBackendService.listMine())
+          .where((item) {
+            if (item['status'] != 'CLAIMED') return false;
+            final voucher = Map<String, dynamic>.from(item['voucher'] as Map);
+            return voucher['status'] == 'ACTIVE';
+          })
+          .toList();
       error = null;
     } catch (_) {
       items = [];
@@ -129,11 +123,11 @@ Future<Map<String, String>?> showVoucherPicker(BuildContext context) async {
                     setState(() { claiming = true; error = null; });
                     try {
                       final deviceKey = await VoucherDeviceIdentity.getKey();
-                      await functions.httpsCallable('claimVoucher').call({'code': code, 'deviceKey': deviceKey});
+                      await VoucherBackendService.claim(code: code, deviceKey: deviceKey);
                       await load();
                       setState(() {});
-                    } on FirebaseFunctionsException catch (e) {
-                      setState(() => error = e.message ?? 'Kode voucher tidak dapat diklaim.');
+                    } on VoucherBackendException catch (e) {
+                      setState(() => error = e.message);
                     } catch (_) {
                       setState(() => error = 'Gagal mengklaim voucher. Coba lagi.');
                     } finally {
