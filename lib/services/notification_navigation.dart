@@ -17,10 +17,11 @@ class NotificationNavigation {
       _pendingOpen = message;
       return;
     }
-    final isAnnouncement = message.data['type'] == 'announcement';
+    final category = (message.data['category'] ?? message.data['type'] ?? '').toString();
+    final isPromoInfo = const {'announcement', 'pengumuman', 'promo', 'voucher'}.contains(category);
     navigator.push(
       MaterialPageRoute<void>(
-        builder: (_) => NotifikasiScreen(initialTab: isAnnouncement ? 1 : 0),
+        builder: (_) => NotifikasiScreen(initialTab: isPromoInfo ? 1 : 0),
       ),
     );
   }
