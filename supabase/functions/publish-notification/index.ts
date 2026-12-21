@@ -81,7 +81,7 @@ Deno.serve(async (request) => {
         const pageSize = 500;
         for (let offset = 0; ; offset += pageSize) {
           let query = supabase.from("push_tokens").select("token,user_id")
-            .order("updated_at", { ascending: true }).range(offset, offset + pageSize - 1);
+            .order("updated_at", { ascending: true }).order("token", { ascending: true }).range(offset, offset + pageSize - 1);
           if (audience === "user") query = query.eq("user_id", targetUid);
           const { data: rows, error } = await query;
           if (error) throw error;
