@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/app_notification_service.dart';
 
 class AdminVoucherPage extends StatefulWidget {
   const AdminVoucherPage({super.key});
@@ -81,6 +82,8 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
     final status = ValueNotifier<String>((existing?['status'] ?? 'DRAFT').toString());
     final requireKyc = ValueNotifier<bool>(existing?['requireKyc'] == true);
     final newUsersOnly = ValueNotifier<bool>(existing?['newUsersOnly'] == true);
+    bool showInInbox = false;
+    bool sendPush = false;
 
     List<String> csv(String input) => input.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     List<int> csvInts(String input) => csv(input).map(int.parse).toList();
@@ -189,6 +192,18 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
                       ],
                       onChanged: (n) { if (n != null) status.value = n; },
                     )),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Tampilkan di Inbox Notifikasi'),
+                      value: showInInbox,
+                      onChanged: (value) => setDialogState(() => showInInbox = value == true),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Kirim Push FCM ke HP pengguna'),
+                      value: sendPush,
+                      onChanged: (value) => setDialogState(() => sendPush = value == true),
+                    ),
                   ],
                 ),
               ),
@@ -272,6 +287,28 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
         }, SetOptions(merge: true));
       });
       await _load();
+      if (selectedStatus == 'ACTIVE' && (showInInbox || sendPush)) {
+        try {
+          final result = await AppNotificationService.publish(
+            category: 'promo',
+            title: title.text.trim(),
+            body: description.text.trim().isEmpty ? 'Promo DesaPay tersedia. Buka aplikasi untuk melihat detail.' : description.text.trim(),
+            idempotencyKey: 'promo-voucher-$voucherCode-${DateTime.now().microsecondsSinceEpoch}',
+            showInInbox: showInInbox,
+            sendPush: sendPush,
+            routeTarget: 'notifications',
+          );
+          if (mounted) {
+            final sent = result['sent'] ?? 0;
+            final failed = result['failed'] ?? 0;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(sendPush
+                ? 'Promo tersimpan. Push terkirim ke $sent perangkat; gagal $failed.'
+                : 'Promo tersimpan dan masuk ke Inbox Promo & Info.')));
+          }
+        } catch (error) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Promo tersimpan, tetapi notifikasi gagal: $error')));
+        }
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
