@@ -142,18 +142,18 @@ export async function getDocument(path: string, transaction?: string): Promise<F
 
 export async function queryDocuments(
   collection: string,
-  filters: Array<{ field: string; value: unknown }>,
+  filters: Array<{ field: string; value: unknown; op?: string }>,
   limit = 100,
   transaction?: string,
   orderBy?: { field: string; direction?: "ASCENDING" | "DESCENDING" },
 ): Promise<FirestoreDocument[]> {
   const where = filters.length === 0 ? null : filters.length === 1
-    ? { fieldFilter: { field: { fieldPath: filters[0].field }, op: "EQUAL", value: toFirestore(filters[0].value) } }
+    ? { fieldFilter: { field: { fieldPath: filters[0].field }, op: filters[0].op || "EQUAL", value: toFirestore(filters[0].value) } }
     : {
       compositeFilter: {
         op: "AND",
         filters: filters.map((filter) => ({
-          fieldFilter: { field: { fieldPath: filter.field }, op: "EQUAL", value: toFirestore(filter.value) },
+          fieldFilter: { field: { fieldPath: filter.field }, op: filter.op || "EQUAL", value: toFirestore(filter.value) },
         })),
       },
     };
@@ -214,4 +214,11 @@ export async function commitWrites(writes: Json[]): Promise<void> {
     method: "POST",
     body: JSON.stringify({ writes }),
   });
+}
+
+export function deleteWrite(collection: string, id: string, updateTime: string): Json {
+  return {
+    delete: `${ROOT}/${collection}/${id}`,
+    currentDocument: { updateTime },
+  };
 }
