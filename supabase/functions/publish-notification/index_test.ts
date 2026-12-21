@@ -1,6 +1,6 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { firebaseAuthGate } from "./firebase_request_auth.ts";
-import { isAllowedNotificationPublisher, isIdempotencyConflict } from "./notification_publish_auth.ts";
+import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
+import { isAllowedNotificationPublisher, isIdempotencyConflict } from "../_shared/notification_publish_auth.ts";
 
 Deno.test("publish auth rejects missing bearer token", async () => {
   const result = await firebaseAuthGate(new Request("https://local.test", { method: "POST" }), "desapay-9918f");
