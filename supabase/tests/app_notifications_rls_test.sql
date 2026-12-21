@@ -51,6 +51,14 @@ begin
   exception when insufficient_privilege then
     null;
   end;
+
+  begin
+    insert into public.notification_deliveries (notification_id)
+    select id from public.app_notifications limit 1;
+    raise exception 'RLS expected client INSERT into delivery table to be denied';
+  exception when insufficient_privilege then
+    null;
+  end;
 end;
 $test$;
 
