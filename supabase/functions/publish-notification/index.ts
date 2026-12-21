@@ -39,11 +39,13 @@ Deno.serve(async (request) => {
       (audience === "user" && (!targetUid || targetUid.length > 128))) {
     return json({ error: "invalid_arguments" }, 400);
   }
+  const validAudience = audience as "global" | "user";
+  const validCategory = category as "transaksi" | "promo" | "pengumuman" | "voucher";
 
   try {
     const supabase = createAdminClient();
     const { data: inserted, error: insertError } = await supabase.from("app_notifications").insert({
-      audience, target_uid: targetUid, category, title, body, status: "info", visible_in_inbox: showInInbox,
+      audience: validAudience, target_uid: targetUid, category: validCategory, title, body, status: "info", visible_in_inbox: showInInbox,
       route_target: routeTarget, idempotency_key: idempotencyKey, created_by: String(auth.claims.sub),
     }).select("id").maybeSingle();
 
@@ -82,7 +84,7 @@ Deno.serve(async (request) => {
         for (let offset = 0; ; offset += pageSize) {
           let query = supabase.from("push_tokens").select("token,user_id")
             .order("updated_at", { ascending: true }).order("token", { ascending: true }).range(offset, offset + pageSize - 1);
-          if (audience === "user") query = query.eq("user_id", targetUid);
+          if (validAudience === "user") query = query.eq("user_id", targetUid);
           const { data: rows, error } = await query;
           if (error) throw error;
           if (!rows?.length) break;
@@ -91,7 +93,7 @@ Deno.serve(async (request) => {
             const results = await Promise.all(batch.map(async (row) => {
               try {
                 return { ...(await sendFcmPayload(serviceAccount, row.token, title, body, {
-                  type: category, category, notificationId, route: routeTarget,
+                  type: validCategory, category: validCategory, notificationId, route: routeTarget,
                 })), token: row.token };
               } catch { return { ok: false, unregistered: false, token: row.token }; }
             }));
