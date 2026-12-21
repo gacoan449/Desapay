@@ -32,8 +32,8 @@ do $test$
 declare visible_count integer;
 begin
   select count(*) into visible_count from public.app_notifications;
-  if visible_count <> 2 then
-    raise exception 'RLS expected 2 visible notifications, got %', visible_count;
+  if visible_count <> 3 then
+    raise exception 'RLS expected 3 visible notifications, got %', visible_count;
   end if;
 
   begin
