@@ -2,6 +2,7 @@ import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import {
   beginTransaction,
   commitTransaction,
+  commitWrites,
   createWrite,
   decodeDocument,
   documentId,
@@ -10,6 +11,7 @@ import {
   rollbackTransaction,
   updateWrite,
 } from "../_shared/firestore_rest.ts";
+import { validateVoucher } from "./voucher_engine.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const corsHeaders = {
@@ -172,6 +174,166 @@ async function claimVoucher(uid: string, input: Json): Promise<Json> {
   }
 }
 
+
+function safeInteger(value: unknown, fallback = 0): number {
+  return Number.isSafeInteger(value) ? Number(value) : fallback;
+}
+function randomVoucherSuffix(): string {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+async function adminUpsertVoucher(actorUid: string, actorRole: string, input: Json): Promise<Json> {
+  if (!input.voucher || typeof input.voucher !== "object" || Array.isArray(input.voucher)) {
+    throw new Error("invalid_voucher_payload");
+  }
+  let voucher: Json;
+  try { voucher = validateVoucher(input.voucher); }
+  catch (error) { throw new Error(`invalid_voucher:${error instanceof Error ? error.message : "validation_failed"}`); }
+  const title = safeText(voucher.title, 120);
+  if (!title) throw new Error("voucher_title_required");
+  const allowedStatuses = ["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED", "COMPLETED", "ARCHIVED"];
+  const status = allowedStatuses.includes(String(voucher.status).toUpperCase())
+    ? String(voucher.status).toUpperCase() : "DRAFT";
+  const transaction = await beginTransaction();
+  try {
+    const existing = await getDocument(`vouchers/${voucher.code}`, transaction);
+    const previous = existing ? decodeDocument(existing) : {};
+    const claimedCount = safeInteger(previous.claimedCount);
+    const usedCount = safeInteger(previous.usedCount);
+    const reservedCount = safeInteger(previous.reservedCount);
+    const reservedBudget = safeInteger(previous.reservedBudget);
+    const promoCost = safeInteger(previous.discountIssued) + safeInteger(previous.cashbackIssued);
+    if (voucher.budget > 0 && voucher.budget < promoCost + reservedBudget) {
+      throw new Error("voucher_budget_below_spent_or_reserved");
+    }
+    if (voucher.totalQuota < usedCount + reservedCount) {
+      throw new Error("voucher_quota_below_used_or_reserved");
+    }
+    const effectiveStatus = usedCount >= voucher.totalQuota ? "EXHAUSTED" : status;
+    const now = firestoreTimestamp();
+    const payload = {
+      ...voucher,
+      title,
+      description: safeText(voucher.description, 500),
+      status: effectiveStatus,
+      isActive: effectiveStatus === "ACTIVE",
+      claimedCount,
+      usedCount,
+      reservedCount,
+      reservedBudget,
+      redeemedCount: safeInteger(previous.redeemedCount),
+      createdAt: previous.createdAt || now,
+      createdBy: previous.createdBy || actorUid,
+      updatedAt: now,
+      updatedBy: actorUid,
+    };
+    const auditId = crypto.randomUUID();
+    const audit = {
+      action: existing ? "VOUCHER_UPDATED" : "VOUCHER_CREATED",
+      actorUid,
+      actorRole,
+      resourceId: voucher.code,
+      before: existing ? { status: previous.status || null, totalQuota: previous.totalQuota || 0 } : null,
+      after: { status, totalQuota: voucher.totalQuota, discountType: voucher.discountType },
+      createdAt: now,
+    };
+    const writes = [
+      existing
+        ? updateWrite("vouchers", voucher.code, payload, existing.updateTime!)
+        : createWrite("vouchers", voucher.code, payload),
+      createWrite("audit_logs", auditId, audit),
+    ];
+    await commitTransaction(transaction, writes);
+    return { success: true, code: voucher.code, status: effectiveStatus };
+  } catch (error) {
+    await rollbackTransaction(transaction).catch(() => undefined);
+    throw error;
+  }
+}
+async function adminGenerateVoucherCodes(actorUid: string, actorRole: string, input: Json): Promise<Json> {
+  const template = input.template;
+  const prefix = safeText(input.prefix, 10).toUpperCase();
+  const count = Number(input.count);
+  if (!/^[A-Z0-9]{2,10}$/.test(prefix) || !Number.isSafeInteger(count) || count < 1 || count > 200 ||
+      !template || typeof template !== "object" || Array.isArray(template)) throw new Error("invalid_voucher_generation_input");
+  const title = safeText(template.title, 120);
+  if (!title) throw new Error("voucher_title_required");
+  const statusValue = String(template.status || "DRAFT").toUpperCase();
+  const status = ["DRAFT", "SCHEDULED", "ACTIVE"].includes(statusValue) ? statusValue : "DRAFT";
+  const codes: string[] = [];
+  const docs: Array<{ code: string; normalized: Json }> = [];
+  const seen = new Set<string>();
+  let attempts = 0;
+  while (codes.length < count && attempts < count * 20) {
+    attempts++;
+    const code = prefix + randomVoucherSuffix();
+    if (code.length > 24 || seen.has(code)) continue;
+    if (await getDocument(`vouchers/${code}`)) continue;
+    let normalized: Json;
+    try { normalized = validateVoucher({ ...template, code, title, status }); }
+    catch (error) { throw new Error(`invalid_voucher_template:${error instanceof Error ? error.message : "validation_failed"}`); }
+    seen.add(code);
+    codes.push(code);
+    docs.push({ code, normalized });
+  }
+  if (codes.length !== count) throw new Error("voucher_code_generation_aborted");
+  const now = firestoreTimestamp();
+  const writes = docs.map(({ code, normalized }) => createWrite("vouchers", code, {
+    ...normalized,
+    title,
+    description: safeText(template.description, 500),
+    status,
+    isActive: status === "ACTIVE",
+    claimedCount: 0,
+    usedCount: 0,
+    reservedCount: 0,
+    reservedBudget: 0,
+    redeemedCount: 0,
+    cashbackIssued: 0,
+    discountIssued: 0,
+    createdBy: actorUid,
+    updatedBy: actorUid,
+    createdAt: now,
+    updatedAt: now,
+  }));
+  writes.push(createWrite("audit_logs", crypto.randomUUID(), {
+    action: "VOUCHER_CODES_GENERATED", actorUid, actorRole,
+    resourceId: prefix, after: { prefix, count: codes.length, status }, createdAt: now,
+  }));
+  await commitWrites(writes);
+  return { success: true, prefix, count: codes.length, codes };
+}
+async function adminListVouchers(): Promise<Json> {
+  const docs = await queryDocuments("vouchers", [], 500, undefined, { field: "updatedAt", direction: "DESCENDING" });
+  return { items: docs.map((doc) => toPublicVoucher(documentId(doc), decodeDocument(doc))) };
+}
+async function adminGetVoucherReport(): Promise<Json> {
+  const docs = await queryDocuments("vouchers", [], 500);
+  const report = docs.reduce((sum: Json, doc) => {
+    const data = decodeDocument(doc);
+    sum.vouchers++;
+    sum.claimed += safeInteger(data.claimedCount);
+    sum.redeemed += safeInteger(data.redeemedCount);
+    sum.cashbackIssued += safeInteger(data.cashbackIssued);
+    sum.discountIssued += safeInteger(data.discountIssued);
+    const budget = safeInteger(data.budget);
+    const reserved = safeInteger(data.reservedBudget);
+    const spent = safeInteger(data.discountIssued) + safeInteger(data.cashbackIssued);
+    if (budget > 0) {
+      sum.budget += budget;
+      sum.budgetRemaining += Math.max(0, budget - spent - reserved);
+      sum.budgetOverrun += Math.max(0, spent + reserved - budget);
+    } else sum.unlimitedBudgetVouchers++;
+    sum.reservedBudget += reserved;
+    return sum;
+  }, { vouchers: 0, claimed: 0, redeemed: 0, cashbackIssued: 0, discountIssued: 0,
+    budget: 0, budgetRemaining: 0, budgetOverrun: 0, unlimitedBudgetVouchers: 0, reservedBudget: 0 });
+  report.totalPromoCost = report.cashbackIssued + report.discountIssued;
+  report.budgetReserved = report.reservedBudget;
+  return report;
+}
+
 async function listMyVouchers(uid: string): Promise<Json> {
   const claims = await queryDocuments("voucher_claims", [{ field: "uid", value: uid }], 100, undefined, { field: "claimedAt", direction: "DESCENDING" });
   const items: Json[] = [];
@@ -208,10 +370,17 @@ Deno.serve(async (request) => {
   try {
     if (action === "claim") return json(await claimVoucher(claims.sub, input));
     if (action === "list_my") return json(await listMyVouchers(claims.sub));
-    if (action === "admin_upsert" || action === "admin_generate" ||
-        action === "admin_list" || action === "admin_report" || action === "lifecycle") {
+    if (["admin_upsert", "admin_generate", "admin_list", "admin_report"].includes(action)) {
       if (!marketingAllowed(claims)) return json({ error: "forbidden" }, 403);
-      return json({ error: "action_not_migrated", action }, 501);
+      const role = String(claims.adminRole || "");
+      if (action === "admin_upsert") return json(await adminUpsertVoucher(claims.sub, role, input));
+      if (action === "admin_generate") return json(await adminGenerateVoucherCodes(claims.sub, role, input));
+      if (action === "admin_list") return json(await adminListVouchers());
+      return json(await adminGetVoucherReport());
+    }
+    if (action === "lifecycle") {
+      if (!marketingAllowed(claims)) return json({ error: "forbidden" }, 403);
+      return json({ error: "lifecycle_scheduler_not_configured" }, 501);
     }
     return json({ error: "invalid_action" }, 400);
   } catch (error) {
