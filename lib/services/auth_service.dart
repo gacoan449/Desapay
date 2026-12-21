@@ -127,6 +127,9 @@ class AuthService implements IAuthService {
 
       // Explicitly start FCM registration after a successful sign-in.
       // Failure is logged by HybridBackendService and never blocks login.
+      // Send Firebase email action link before allowing the new account into the app.
+      await user.sendEmailVerification();
+
       unawaited(HybridBackendService.registerCurrentDevice(force: true));
 
       return null;
