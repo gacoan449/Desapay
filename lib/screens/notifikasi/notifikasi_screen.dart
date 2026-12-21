@@ -191,7 +191,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
         physics: const BouncingScrollPhysics(),
         children: [
           // TAB 1: AKTIVITAS TRANSAKSI (Membaca koleksi 'notifikasi' jenis transaksi dari Firestore)
-          _buildStreamNotifikasi(kategori: 'transaksi'),
+          _buildStreamTransactionNotifications(),
 
           // TAB 2: PROMO & INFO (Membaca koleksi 'notifikasi' jenis info/promo dari Firestore)
           _buildPromoAndAnnouncements(),
@@ -255,6 +255,63 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
                       child: const Text('Tutup'),
                     ),
                   ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildStreamTransactionNotifications() {
+    final uid = _currentUser?.uid ?? '';
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('notifications')
+          .where('uid', isEqualTo: uid)
+          .orderBy('createdAt', descending: true)
+          .limit(100)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('Aktivitas transaksi gagal dimuat: ${snapshot.error}', textAlign: TextAlign.center),
+          TextButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Coba Lagi')),
+        ]));
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: WarnaDesaPay.primary));
+        }
+        final docs = snapshot.data?.docs ?? [];
+        if (docs.isEmpty) return Center(child: Text('Belum ada riwayat aktivitas transaksi', style: TextStyle(color: Colors.grey.shade600)));
+        return ListView.builder(
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+          itemCount: docs.length,
+          itemBuilder: (context, index) {
+            final data = docs[index].data();
+            final status = (data['status'] ?? 'info').toString().toUpperCase();
+            final success = status == 'SUCCESS' || status == 'SUKSES';
+            final failed = status == 'FAILED' || status == 'FAILURE' || status == 'GAGAL';
+            final icon = success ? Icons.check_circle_rounded : failed ? Icons.cancel_rounded : Icons.info_rounded;
+            final color = success ? Colors.green.shade600 : failed ? Colors.red.shade600 : Colors.blue.shade600;
+            final createdAt = data['createdAt'];
+            final time = createdAt is Timestamp
+                ? DateFormat('dd MMM yyyy, HH:mm').format(createdAt.toDate())
+                : 'Baru saja';
+            final title = (data['title'] ?? 'Notifikasi transaksi').toString();
+            final body = (data['body'] ?? '').toString();
+            return _NotifCard(
+              icon: icon,
+              color: color,
+              title: title,
+              subtitle: body,
+              time: time,
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: Text(title),
+                  content: SingleChildScrollView(child: Text(body)),
+                  actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup'))],
                 ),
               ),
             );
