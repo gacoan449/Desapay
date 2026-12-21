@@ -39,7 +39,10 @@ alter table public.notification_deliveries enable row level security;
 
 revoke all on public.app_notifications from anon, authenticated;
 revoke all on public.notification_deliveries from anon, authenticated;
-grant select on public.app_notifications to authenticated;
+-- Firebase ID tokens are forwarded by the app without a Supabase role claim,
+-- so PostgREST resolves them as anon. The signed Firebase issuer/audience
+-- checks in the SELECT policy are the authorization boundary.
+grant select on public.app_notifications to anon, authenticated;
 grant all on public.app_notifications to service_role;
 grant all on public.notification_deliveries to service_role;
 
@@ -47,7 +50,7 @@ drop policy if exists app_notifications_read_own_or_global on public.app_notific
 create policy app_notifications_read_own_or_global
   on public.app_notifications
   for select
-  to authenticated
+  to anon, authenticated
   using (
     (select auth.jwt() ->> 'iss') = 'https://securetoken.google.com/desapay-9918f'
     and (select auth.jwt() ->> 'aud') = 'desapay-9918f'
