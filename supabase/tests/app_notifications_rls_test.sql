@@ -1,6 +1,6 @@
 begin;
 
-do $
+do $do$
 begin
   insert into public.app_notifications
     (audience, target_uid, category, title, body, idempotency_key, created_by)
@@ -14,7 +14,7 @@ begin
     null;
   end;
 end;
-$;
+$do$;
 
 insert into public.app_notifications
   (audience, target_uid, category, title, body, idempotency_key, created_by)
@@ -28,7 +28,7 @@ select set_config('request.jwt.claims',
   '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"user-a","role":"authenticated"}',
   true);
 
-do $$
+do $do$$
 declare visible_count integer;
 begin
   select count(*) into visible_count from public.app_notifications;
