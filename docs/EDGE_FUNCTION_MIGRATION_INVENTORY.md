@@ -79,7 +79,7 @@ Target arsitektur: Firebase Spark untuk Authentication, FCM, dan Firestore yang 
 | `health` | Health check | Bukan pengganti business handler |
 | `pin` | Enam handler PIN | Perlu audit endpoint/action satu per satu |
 | `request-withdrawal` | `requestWithdrawal` | Perlu audit kontrak dan alur ledger |
-| `payment-webhook` | `tripayCallback` | Perlu audit signature, idempotensi, dan rekonsiliasi |
+| `payment-webhook` (ada di repo; tidak muncul pada daftar ACTIVE Supabase saat audit) | `tripayCallback` | Belum terverifikasi aktif; perlu audit signature, idempotensi, dan rekonsiliasi |
 | `admin-cs` | Enam handler CS | Perlu audit cakupan action dan refund |
 | `publish-notification` | Publikasi notifikasi | Perlu audit pemanggil dan otorisasi |
 | `send-announcement` | Pengumuman | Perlu audit jalur inbox + FCM |
@@ -87,7 +87,7 @@ Target arsitektur: Firebase Spark untuk Authentication, FCM, dan Firestore yang 
 | `register-device` | Registrasi token perangkat | Perlu audit kepemilikan token |
 | `unregister-device` | Hapus token perangkat | Perlu audit kepemilikan token |
 
-Catatan: daftar Supabase aktif yang dikembalikan API pada audit ini berisi sembilan fungsi; tabel pemetaan menampilkan sepuluh baris karena fungsi `unregister-device` juga terdaftar. Rekonsiliasi daftar aktual perlu dilakukan kembali sebelum deploy. **Jangan menganggap daftar ini sebagai status deploy final.**
+Catatan: daftar API Supabase berisi tepat sembilan fungsi ACTIVE: `request-withdrawal`, `send-complaint-push`, `unregister-device`, `health`, `publish-notification`, `admin-cs`, `register-device`, `send-announcement`, dan `pin`. `payment-webhook` ditemukan sebagai source code di repo, tetapi tidak muncul pada daftar ACTIVE; status deploy-nya harus diperiksa sebelum dipakai. **Jangan menganggap source code di repo sebagai bukti fungsi sudah aktif.**
 
 ## Urutan migrasi dan gerbang keselamatan
 
