@@ -41,3 +41,42 @@ jobs:
         run: |
           deno test supabase/functions/_shared/scrypt_test.ts
           deno test supabase/functions/_shared/firebase_request_auth_test.ts
+          deno check supabase/functions/publish-notification/index.ts
+          deno test supabase/functions/publish-notification/index_test.ts
+
+  postgres-notification-rls:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: desapay_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d desapay_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Supabase auth roles for isolated RLS test
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_test -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create schema auth;
+          create or replace function auth.jwt() returns jsonb
+          language sql stable
+          as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+          SQL
+      - name: Apply notification migration and verify RLS isolation
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612210001_app_notifications_broadcast.sql
+          psql -h localhost -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/app_notifications_rls_test.sql
