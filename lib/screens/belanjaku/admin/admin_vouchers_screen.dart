@@ -198,11 +198,12 @@ class _VoucherEditorState extends State<_VoucherEditor> {
       Map<String, dynamic>? notificationResult;
       String? notificationError;
       if (_active && (_showInInbox || _sendPush)) {
+        final discountLabel = _discountType == 'PERCENT' ? '${_value.text}%' : 'Rp ${_value.text}';
         try {
           notificationResult = await AppNotificationService.publish(
             category: 'voucher',
             title: 'Voucher Belanjaku: $code',
-            body: 'Voucher $code tersedia di Belanjaku. Diskon ${_discountType == 'PERCENT' ? '${_value.text}%' : 'Rp ${_value.text}'}',
+            body: 'Voucher $code tersedia di Belanjaku. Diskon $discountLabel',
             idempotencyKey: 'belanjaku-voucher-$code-${DateTime.now().microsecondsSinceEpoch}',
             showInInbox: _showInInbox,
             sendPush: _sendPush,
