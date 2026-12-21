@@ -127,9 +127,6 @@ class AuthService implements IAuthService {
 
       // Explicitly start FCM registration after a successful sign-in.
       // Failure is logged by HybridBackendService and never blocks login.
-      // Send the verification link immediately after creating the user profile.
-      await user.sendEmailVerification();
-
       unawaited(HybridBackendService.registerCurrentDevice(force: true));
 
       return null;
@@ -321,6 +318,9 @@ class AuthService implements IAuthService {
         "updatedAt":
             FieldValue.serverTimestamp(),
       });
+
+      // Send the verification link after the account and profile are created.
+      await user.sendEmailVerification();
 
       unawaited(HybridBackendService.registerCurrentDevice(force: true));
 
