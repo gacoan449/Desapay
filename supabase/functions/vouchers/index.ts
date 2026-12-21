@@ -5,6 +5,7 @@ import {
   commitWrites,
   createWrite,
   decodeDocument,
+  deleteWrite,
   documentId,
   getDocument,
   queryDocuments,
@@ -176,7 +177,8 @@ async function claimVoucher(uid: string, input: Json): Promise<Json> {
 
 
 function safeInteger(value: unknown, fallback = 0): number {
-  return Number.isSafeInteger(value) ? Number(value) : fallback;
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : fallback;
 }
 function randomVoucherSuffix(): string {
   const bytes = new Uint8Array(4);
@@ -334,6 +336,73 @@ async function adminGetVoucherReport(): Promise<Json> {
   return report;
 }
 
+
+async function refreshVoucherLifecycle(): Promise<Json> {
+  const now = Date.now();
+  const docs = await queryDocuments("vouchers", [], 500);
+  const writes: Json[] = [];
+  const completedCodes: string[] = [];
+  for (const doc of docs) {
+    const voucher = decodeDocument(doc);
+    const status = String(voucher.status || "DRAFT").toUpperCase();
+    const startsAt = Number.isSafeInteger(voucher.startsAtMs) ? voucher.startsAtMs : 0;
+    const endsAt = Number.isSafeInteger(voucher.endsAtMs) ? voucher.endsAtMs : 0;
+    const used = Number.isSafeInteger(voucher.usedCount) ? voucher.usedCount : 0;
+    const quota = Number.isSafeInteger(voucher.totalQuota) ? voucher.totalQuota : 0;
+    let nextStatus = status;
+    if (["ACTIVE", "SCHEDULED"].includes(status) && endsAt && now >= endsAt) {
+      nextStatus = "COMPLETED";
+    } else if (["ACTIVE", "SCHEDULED", "EXHAUSTED"].includes(status) && quota > 0 && used >= quota) {
+      nextStatus = "EXHAUSTED";
+    } else if (status === "EXHAUSTED" && quota > used && (!endsAt || now < endsAt)) {
+      nextStatus = "ACTIVE";
+    } else if (status === "SCHEDULED" && (!startsAt || now >= startsAt)) {
+      nextStatus = "ACTIVE";
+    }
+    if (nextStatus === "COMPLETED" && status !== "COMPLETED") completedCodes.push(documentId(doc));
+    if (nextStatus !== status || (voucher.isActive === true) !== (nextStatus === "ACTIVE")) {
+      if (!doc.updateTime) throw new Error("firestore_update_time_missing");
+      writes.push(updateWrite("vouchers", documentId(doc), {
+        status: nextStatus, isActive: nextStatus === "ACTIVE", lifecycleUpdatedAt: firestoreTimestamp(),
+      }, doc.updateTime));
+    }
+  }
+  if (writes.length) await commitWrites(writes);
+
+  let expiredClaims = 0;
+  for (const voucherCode of completedCodes) {
+    while (true) {
+      const claims = await queryDocuments("voucher_claims", [
+        { field: "voucherCode", value: voucherCode },
+        { field: "status", value: "CLAIMED" },
+      ], 400);
+      if (!claims.length) break;
+      const nowIso = firestoreTimestamp();
+      const claimWrites = claims.filter((doc) => Boolean(doc.updateTime)).map((doc) =>
+        updateWrite("voucher_claims", documentId(doc), {
+          status: "EXPIRED", expiredAt: nowIso, updatedAt: nowIso,
+        }, doc.updateTime!));
+      if (!claimWrites.length) break;
+      await commitWrites(claimWrites);
+      expiredClaims += claimWrites.length;
+      if (claims.length < 400) break;
+    }
+  }
+
+  const cutoff = jakartaDayKey(new Date(now - 35 * 24 * 60 * 60 * 1000));
+  let cleanedLimits = 0;
+  for (const collection of ["voucher_claim_limits", "voucher_device_claim_limits"]) {
+    const expired = await queryDocuments(collection, [{ field: "dayKey", op: "LESS_THAN", value: cutoff }], 400);
+    const deletes = expired.filter((doc) => Boolean(doc.updateTime)).map((doc) =>
+      deleteWrite(collection, documentId(doc), doc.updateTime!));
+    if (deletes.length) {
+      await commitWrites(deletes);
+      cleanedLimits += deletes.length;
+    }
+  }
+  return { success: true, vouchersChecked: docs.length, voucherUpdates: writes.length, expiredClaims, cleanedLimits };
+}
+
 async function listMyVouchers(uid: string): Promise<Json> {
   const claims = await queryDocuments("voucher_claims", [{ field: "uid", value: uid }], 100, undefined, { field: "claimedAt", direction: "DESCENDING" });
   const items: Json[] = [];
@@ -380,7 +449,7 @@ Deno.serve(async (request) => {
     }
     if (action === "lifecycle") {
       if (!marketingAllowed(claims)) return json({ error: "forbidden" }, 403);
-      return json({ error: "lifecycle_scheduler_not_configured" }, 501);
+      return json(await refreshVoucherLifecycle());
     }
     return json({ error: "invalid_action" }, 400);
   } catch (error) {
