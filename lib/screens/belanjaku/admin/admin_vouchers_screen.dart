@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../../../services/app_notification_service.dart';
 
 class BelanjakuAdminVouchersScreen extends StatelessWidget {
   const BelanjakuAdminVouchersScreen({super.key});
@@ -99,6 +100,8 @@ class _VoucherEditorState extends State<_VoucherEditor> {
   late DateTime _startsAt;
   late DateTime _endsAt;
   bool _saving = false;
+  bool _showInInbox = false;
+  bool _sendPush = false;
 
   @override
   void initState() {
@@ -192,7 +195,36 @@ class _VoucherEditorState extends State<_VoucherEditor> {
           if (widget.voucher == null) 'createdAt': now,
         }, SetOptions(merge: true));
       });
-      if (mounted) Navigator.pop(context);
+      Map<String, dynamic>? notificationResult;
+      String? notificationError;
+      if (_showInInbox || _sendPush) {
+        try {
+          notificationResult = await AppNotificationService.publish(
+            category: 'voucher',
+            title: 'Voucher Belanjaku: $code',
+            body: 'Voucher $code tersedia di Belanjaku. Diskon ${_discountType == 'PERCENT' ? '${_value.text}%' : 'Rp ${_value.text}'}',
+            idempotencyKey: 'belanjaku-voucher-$code-${DateTime.now().microsecondsSinceEpoch}',
+            showInInbox: _showInInbox,
+            sendPush: _sendPush,
+            routeTarget: 'belanjaku',
+          );
+        } catch (error) {
+          notificationError = error.toString();
+        }
+      }
+      if (mounted) {
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.pop(context);
+        if (notificationError != null) {
+          messenger.showSnackBar(SnackBar(content: Text('Voucher tersimpan, tetapi notifikasi gagal: $notificationError')));
+        } else if (_sendPush) {
+          final sent = notificationResult?['sent'] ?? 0;
+          final failed = notificationResult?['failed'] ?? 0;
+          messenger.showSnackBar(SnackBar(content: Text('Voucher tersimpan. Push terkirim ke $sent perangkat; gagal $failed.')));
+        } else if (_showInInbox) {
+          messenger.showSnackBar(const SnackBar(content: Text('Voucher tersimpan dan masuk ke Inbox Promo & Info.')));
+        }
+      }
     } on StateError catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -307,6 +339,18 @@ class _VoucherEditorState extends State<_VoucherEditor> {
                     title: const Text('Voucher aktif'),
                     value: _active,
                     onChanged: (value) => setState(() => _active = value),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Tampilkan di Inbox Notifikasi'),
+                    value: _showInInbox,
+                    onChanged: (value) => setState(() => _showInInbox = value == true),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Kirim Push FCM ke HP pengguna'),
+                    value: _sendPush,
+                    onChanged: (value) => setState(() => _sendPush = value == true),
                   ),
                 ],
               ),
