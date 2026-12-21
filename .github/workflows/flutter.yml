@@ -49,6 +49,8 @@ jobs:
           deno check supabase/functions/register-device/index.ts
           deno check supabase/functions/unregister-device/index.ts
           deno check supabase/functions/health/index.ts
+          deno check supabase/functions/voucher-api/index.ts
+          deno test supabase/functions/voucher-api/tests/voucher_engine_test.ts
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
