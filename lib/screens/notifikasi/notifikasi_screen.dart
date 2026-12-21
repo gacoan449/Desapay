@@ -82,20 +82,30 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
     );
   }
 
-  Stream<List<Map<String, dynamic>>> _watchAppNotifications() {
+  /// Reads the inbox through PostgREST polling instead of Realtime.
+  /// Firebase ID tokens in this project intentionally use the anon database
+  /// role; Supabase Realtime requires a role claim and rejects these tokens.
+  /// The table's RLS policy still validates Firebase issuer, audience and UID.
+  Stream<List<Map<String, dynamic>>> _watchAppNotifications() async* {
     if (FirebaseAuth.instance.currentUser == null) {
-      return Stream.error(StateError('Silakan login untuk melihat Promo & Info.'));
+      throw StateError('Silakan login untuk melihat Promo & Info.');
     }
-    return Supabase.instance.client
-        .from('app_notifications')
-        .stream(primaryKey: ['id'])
-        .eq('visible_in_inbox', true)
-        .order('created_at', ascending: false)
-        .limit(50)
-        .map((rows) => rows
-            .where((row) => const {'promo', 'pengumuman', 'voucher'}.contains(row['category']))
-            .map((row) => Map<String, dynamic>.from(row))
-            .toList());
+
+    while (true) {
+      final rows = await Supabase.instance.client
+          .from('app_notifications')
+          .select()
+          .eq('visible_in_inbox', true)
+          .order('created_at', ascending: false)
+          .limit(50);
+
+      yield rows
+          .where((row) => const {'promo', 'pengumuman', 'voucher'}.contains(row['category']))
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+
+      await Future<void>.delayed(const Duration(seconds: 20));
+    }
   }
 
   void _retryAppNotifications() {
