@@ -96,12 +96,13 @@ class DesaPayApp extends StatefulWidget {
   State<DesaPayApp> createState() => _DesaPayAppState();
 }
 
-class _DesaPayAppState extends State<DesaPayApp> {
+class _DesaPayAppState extends State<DesaPayApp> with WidgetsBindingObserver {
   late final ThemeController _themeController;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _themeController = ThemeController();
     if (widget.firebaseReady) unawaited(_themeController.start());
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -110,7 +111,17 @@ class _DesaPayAppState extends State<DesaPayApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        widget.firebaseReady &&
+        FirebaseAuth.instance.currentUser != null) {
+      unawaited(HybridBackendService.registerCurrentDevice());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _themeController.dispose();
     super.dispose();
   }

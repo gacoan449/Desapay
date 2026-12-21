@@ -127,7 +127,7 @@ class AuthService implements IAuthService {
 
       // Explicitly start FCM registration after a successful sign-in.
       // Failure is logged by HybridBackendService and never blocks login.
-      unawaited(HybridBackendService.registerCurrentDevice());
+      unawaited(HybridBackendService.registerCurrentDevice(force: true));
 
       return null;
     } on FirebaseAuthException catch (e) {
@@ -318,6 +318,8 @@ class AuthService implements IAuthService {
         "updatedAt":
             FieldValue.serverTimestamp(),
       });
+
+      unawaited(HybridBackendService.registerCurrentDevice(force: true));
 
       return null;
     } on FirebaseAuthException catch (e) {

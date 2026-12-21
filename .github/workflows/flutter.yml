@@ -159,6 +159,55 @@ jobs:
         run: |
           test "$SUPABASE_URL" = "https://sukqrxsolvukqunrurfw.supabase.co" || { echo "SUPABASE_URL secret kosong atau tidak sesuai project."; exit 1; }
           test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "SUPABASE_PUBLISHABLE_KEY secret belum diisi."; exit 1; }
+      - name: Verify Firebase release build configuration
+        env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_SENDER_ID: ${{ secrets.FIREBASE_SENDER_ID }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_APP_ID_ANDROID: ${{ secrets.FIREBASE_APP_ID_ANDROID }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.STORAGE_BUCKET }}
+          FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
+          FIREBASE_WEB_APP_ID: ${{ secrets.FIREBASE_WEB_APP_ID }}
+          FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          required = [
+              "FIREBASE_PROJECT_ID",
+              "FIREBASE_SENDER_ID",
+              "FIREBASE_API_KEY",
+              "FIREBASE_APP_ID_ANDROID",
+              "FIREBASE_STORAGE_BUCKET",
+              "FIREBASE_WEB_API_KEY",
+              "FIREBASE_WEB_APP_ID",
+              "FIREBASE_AUTH_DOMAIN",
+          ]
+          missing = [name for name in required if not os.environ.get(name, "").strip()]
+          if missing:
+              sys.exit(f"Firebase secret belum lengkap: {', '.join(missing)}")
+
+          project_id = os.environ["FIREBASE_PROJECT_ID"].strip()
+          sender_id = os.environ["FIREBASE_SENDER_ID"].strip()
+          android_app_id = os.environ["FIREBASE_APP_ID_ANDROID"].strip()
+          web_app_id = os.environ["FIREBASE_WEB_APP_ID"].strip()
+
+          if project_id != "desapay-9918f":
+              sys.exit("FIREBASE_PROJECT_ID tidak sesuai project desapay-9918f.")
+          if not re.fullmatch(r"\d+", sender_id):
+              sys.exit("FIREBASE_SENDER_ID harus berupa angka project number Firebase.")
+          android_match = re.fullmatch(r"1:(\d+):android:[0-9a-fA-F]+", android_app_id)
+          if not android_match:
+              sys.exit("Format FIREBASE_APP_ID_ANDROID tidak valid (harus 1:<sender_id>:android:<hex>).")
+          if android_match.group(1) != sender_id:
+              sys.exit("FIREBASE_APP_ID_ANDROID project number tidak cocok dengan FIREBASE_SENDER_ID.")
+          web_match = re.fullmatch(r"1:(\d+):web:[0-9a-fA-F]+", web_app_id)
+          if not web_match:
+              sys.exit("Format FIREBASE_WEB_APP_ID tidak valid (harus 1:<sender_id>:web:<hex>).")
+          if web_match.group(1) != sender_id:
+              sys.exit("FIREBASE_WEB_APP_ID project number tidak cocok dengan FIREBASE_SENDER_ID.")
+          print("Firebase Android & Web release configuration consistency verified.")
+          PY
       - name: Build Admin Web
         run: |
           flutter build web --release -t lib/main_admin.dart --base-href /Desapay/ \
