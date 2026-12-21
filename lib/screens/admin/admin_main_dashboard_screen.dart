@@ -1752,10 +1752,13 @@ class _AdminDashboardScreenState
 
     final message =
         TextEditingController();
+    bool showInInbox = false;
+    bool sendPush = false;
 
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
         title:
             const Text(
           'Pengumuman Baru',
@@ -1788,6 +1791,19 @@ class _AdminDashboardScreenState
                 ),
                 maxLines: 3,
               ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Tampilkan di Inbox Notifikasi'),
+                value: showInInbox,
+                onChanged: (value) => setDialogState(() => showInInbox = value == true),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Kirim Push FCM ke HP pengguna'),
+                value: sendPush,
+                onChanged: (value) => setDialogState(() => sendPush = value == true),
+              ),
             ],
           ),
         ),
@@ -1819,6 +1835,8 @@ class _AdminDashboardScreenState
                   title: title.text.trim(),
                   message: message.text.trim(),
                   active: true,
+                  showInInbox: showInInbox,
+                  sendPush: sendPush,
                 );
 
                 if (!mounted) return;
@@ -1833,9 +1851,13 @@ class _AdminDashboardScreenState
                     : 0;
                 final pushError = delivery['pushError'];
                 if (pushError != null) {
-                  _msg('Pengumuman tersimpan, tetapi push gagal. Periksa konfigurasi FCM/Supabase: $pushError');
+                  _msg('Pengumuman tersimpan, tetapi notifikasi gagal dipublikasikan: $pushError');
+                } else if (!sendPush) {
+                  _msg(showInInbox ? 'Pengumuman tersimpan dan masuk ke Inbox Promo & Info.' : 'Pengumuman tersimpan. Inbox dan push tidak diaktifkan.');
+                } else if (sent == 0 && failed > 0) {
+                  _msg('Pengumuman masuk inbox, tetapi push gagal ke $failed perangkat. Periksa token dan konfigurasi FCM.');
                 } else if (sent == 0) {
-                  _msg('Pengumuman tersimpan. Belum ada perangkat pengguna yang berhasil menerima push. Pastikan pengguna sudah login dan mengizinkan notifikasi.');
+                  _msg('Pengumuman masuk inbox. Belum ada perangkat pengguna yang terdaftar untuk menerima push.');
                 } else if (failed > 0) {
                   _msg('Pengumuman tersimpan. Push terkirim ke $sent perangkat; $failed perangkat gagal.');
                 } else {
@@ -1857,6 +1879,7 @@ class _AdminDashboardScreenState
             ),
           ),
         ],
+        ),
       ),
     );
   }

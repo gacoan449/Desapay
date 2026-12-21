@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide User;
+import '../belanjaku/belanjaku_home_screen.dart';
 import '../../config/warna.dart';
 import '../profil/keluhan_saya_screen.dart';
 
@@ -67,10 +69,12 @@ class NotifikasiScreen extends StatefulWidget {
 class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final User? _currentUser = FirebaseAuth.instance.currentUser;
+  late Stream<List<Map<String, dynamic>>> _appNotificationsStream;
 
   @override
   void initState() {
     super.initState();
+    _appNotificationsStream = _watchAppNotifications();
     _tabController = TabController(
       length: 3,
       vsync: this,
@@ -78,6 +82,71 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
     );
   }
 
+  Stream<List<Map<String, dynamic>>> _watchAppNotifications() {
+    if (FirebaseAuth.instance.currentUser == null) {
+      return Stream.error(StateError('Silakan login untuk melihat Promo & Info.'));
+    }
+    return Supabase.instance.client
+        .from('app_notifications')
+        .stream(primaryKey: ['id'])
+        .eq('visible_in_inbox', true)
+        .order('created_at', ascending: false)
+        .limit(50)
+        .map((rows) => rows
+            .where((row) => const {'promo', 'pengumuman', 'voucher'}.contains(row['category']))
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList());
+  }
+
+  void _retryAppNotifications() {
+    setState(() => _appNotificationsStream = _watchAppNotifications());
+  }
+
+  Widget _buildAppNotifications() {
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _appNotificationsStream,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: WarnaDesaPay.primary));
+        if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.cloud_off_outlined, size: 36, color: Colors.orange),
+          const SizedBox(height: 8),
+          Text('Promo & Info gagal dimuat: ${snapshot.error}', textAlign: TextAlign.center),
+          TextButton.icon(onPressed: _retryAppNotifications, icon: const Icon(Icons.refresh), label: const Text('Coba Lagi')),
+        ])));
+        final rows = snapshot.data ?? const <Map<String, dynamic>>[];
+        if (rows.isEmpty) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.notifications_off_outlined, size: 42, color: Colors.grey.shade400),
+          const SizedBox(height: 8),
+          Text('Belum ada promo atau info terbaru', style: TextStyle(color: Colors.grey.shade600)),
+          TextButton.icon(onPressed: _retryAppNotifications, icon: const Icon(Icons.refresh), label: const Text('Muat Ulang')),
+        ]));
+        return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            itemCount: rows.length,
+            itemBuilder: (context, index) {
+              final item = rows[index];
+              final category = (item['category'] ?? 'pengumuman').toString();
+              final title = (item['title'] ?? 'Info DesaPay').toString();
+              final body = (item['body'] ?? '').toString();
+              final date = DateTime.tryParse((item['created_at'] ?? '').toString());
+              final time = date == null ? 'Baru saja' : DateFormat('dd MMM yyyy, HH:mm').format(date.toLocal());
+              final icon = category == 'voucher' ? Icons.confirmation_number_rounded : category == 'promo' ? Icons.local_offer_rounded : Icons.campaign_rounded;
+              final color = category == 'voucher' ? Colors.deepPurple : Colors.orange.shade700;
+              return _NotifCard(icon: icon, color: color, title: title, subtitle: body, time: time, onTap: () {
+                final route = (item['route_target'] ?? '').toString();
+                if (route == 'belanjaku' || category == 'voucher' || category == 'promo') {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const BelanjakuHomeScreen()));
+                } else {
+                  showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(title: Text(title), content: SingleChildScrollView(child: Text(body)), actions: [
+                    TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup')),
+                  ]));
+                }
+              });
+            },
+        );
+      },
+    );
+  }
   @override
   void dispose() {
     _tabController.dispose();
@@ -125,7 +194,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
         physics: const BouncingScrollPhysics(),
         children: [
           // TAB 1: AKTIVITAS TRANSAKSI (Membaca koleksi 'notifikasi' jenis transaksi dari Firestore)
-          _buildStreamNotifikasi(kategori: 'transaksi'),
+          _buildStreamTransactionNotifications(),
 
           // TAB 2: PROMO & INFO (Membaca koleksi 'notifikasi' jenis info/promo dari Firestore)
           _buildPromoAndAnnouncements(),
@@ -137,35 +206,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
     );
   }
 
-  Widget _buildPromoAndAnnouncements() {
-    return Column(
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Pengumuman DesaPay',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-            ),
-          ),
-        ),
-        Expanded(flex: 3, child: _buildStreamAnnouncements()),
-        const Divider(height: 1),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Promo & Info',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-            ),
-          ),
-        ),
-        Expanded(flex: 2, child: _buildStreamNotifikasi(kategori: 'promo')),
-      ],
-    );
-  }
+  Widget _buildPromoAndAnnouncements() => _buildAppNotifications();
 
   Widget _buildStreamAnnouncements() {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -176,14 +217,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
           .limit(50)
           .snapshots(),
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(
-            child: Text(
-              'Pengumuman belum dapat dimuat.',
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-            ),
-          );
-        }
+        if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Pengumuman gagal dimuat: ${snapshot.error}', textAlign: TextAlign.center), TextButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Coba Lagi'))]));
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator(color: WarnaDesaPay.primary));
         }
@@ -233,6 +267,63 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
     );
   }
 
+  Widget _buildStreamTransactionNotifications() {
+    final uid = _currentUser?.uid ?? '';
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('notifications')
+          .where('uid', isEqualTo: uid)
+          .orderBy('createdAt', descending: true)
+          .limit(100)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('Aktivitas transaksi gagal dimuat: ${snapshot.error}', textAlign: TextAlign.center),
+          TextButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Coba Lagi')),
+        ]));
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: WarnaDesaPay.primary));
+        }
+        final docs = snapshot.data?.docs ?? [];
+        if (docs.isEmpty) return Center(child: Text('Belum ada riwayat aktivitas transaksi', style: TextStyle(color: Colors.grey.shade600)));
+        return ListView.builder(
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+          itemCount: docs.length,
+          itemBuilder: (context, index) {
+            final data = docs[index].data();
+            final status = (data['status'] ?? 'info').toString().toUpperCase();
+            final success = status == 'SUCCESS' || status == 'SUKSES';
+            final failed = status == 'FAILED' || status == 'FAILURE' || status == 'GAGAL';
+            final icon = success ? Icons.check_circle_rounded : failed ? Icons.cancel_rounded : Icons.info_rounded;
+            final color = success ? Colors.green.shade600 : failed ? Colors.red.shade600 : Colors.blue.shade600;
+            final createdAt = data['createdAt'];
+            final time = createdAt is Timestamp
+                ? DateFormat('dd MMM yyyy, HH:mm').format(createdAt.toDate())
+                : 'Baru saja';
+            final title = (data['title'] ?? 'Notifikasi transaksi').toString();
+            final body = (data['body'] ?? '').toString();
+            return _NotifCard(
+              icon: icon,
+              color: color,
+              title: title,
+              subtitle: body,
+              time: time,
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: Text(title),
+                  content: SingleChildScrollView(child: Text(body)),
+                  actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup'))],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _buildStreamNotifikasi({required String kategori}) {
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
@@ -242,6 +333,10 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
           .orderBy('timestamp', descending: true)
           .snapshots(),
       builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('Notifikasi gagal dimuat: ${snapshot.error}', textAlign: TextAlign.center),
+          TextButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Coba Lagi')),
+        ]));
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator(color: WarnaDesaPay.primary));
         }

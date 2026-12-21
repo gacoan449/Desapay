@@ -33,3 +33,7 @@ verify_jwt = false
 
 [functions.request-withdrawal]
 verify_jwt = false
+
+# Firebase RS256 tokens are verified by the publish-notification handler.
+[functions.publish-notification]
+verify_jwt = false

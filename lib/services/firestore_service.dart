@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'app_notification_service.dart';
 
 class FirestoreService {
   static final FirebaseFirestore db =
@@ -631,6 +632,8 @@ class FirestoreService {
     required String title,
     required String message,
     required bool active,
+    bool showInInbox = false,
+    bool sendPush = false,
   }) async {
     final announcement = await db.collection('announcements').add({
       'title': title,
@@ -639,41 +642,28 @@ class FirestoreService {
       'createdAt': FieldValue.serverTimestamp(),
     });
 
-    if (!active) {
+    if (!active || (!showInInbox && !sendPush)) {
       return {'id': announcement.id, 'pushSent': 0, 'pushFailed': 0};
     }
 
     try {
-      final response = await Supabase.instance.client.functions.invoke(
-        'send-announcement',
-        body: {
-          'announcementId': announcement.id,
-          'title': title,
-          'message': message,
-        },
+      final delivery = await AppNotificationService.publish(
+        category: 'pengumuman',
+        title: title,
+        body: message,
+        idempotencyKey: 'announcement-${announcement.id}',
+        showInInbox: showInInbox,
+        sendPush: sendPush,
       );
-      final result = response.data;
-      if (result is Map) {
-        return {
-          'id': announcement.id,
-          'pushSent': result['sent'] is num ? (result['sent'] as num).toInt() : 0,
-          'pushFailed': result['failed'] is num ? (result['failed'] as num).toInt() : 0,
-          'pushError': null,
-        };
-      }
       return {
         'id': announcement.id,
-        'pushSent': 0,
-        'pushFailed': 0,
-        'pushError': 'Respons layanan notifikasi tidak valid.',
+        'pushSent': delivery['sent'] is num ? (delivery['sent'] as num).toInt() : 0,
+        'pushFailed': delivery['failed'] is num ? (delivery['failed'] as num).toInt() : 0,
+        'duplicate': delivery['duplicate'] == true,
+        'pushError': null,
       };
     } catch (error) {
-      return {
-        'id': announcement.id,
-        'pushSent': 0,
-        'pushFailed': 0,
-        'pushError': error.toString(),
-      };
+      return {'id': announcement.id, 'pushSent': 0, 'pushFailed': 0, 'pushError': error.toString()};
     }
   }
 
