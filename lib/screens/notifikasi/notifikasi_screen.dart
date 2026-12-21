@@ -320,40 +320,80 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
 
   Widget _buildStreamTransactionNotifications() {
     final uid = _currentUser?.uid ?? '';
+    if (uid.isEmpty) {
+      return const Center(child: Text('Silakan login untuk melihat aktivitas.'));
+    }
+
+    // Sumber notifikasi transaksi yang benar adalah koleksi 'notifikasi'
+    // (ditulis oleh functions/notificationBridge.js), bukan 'notifications'.
+    // Filter hanya berdasarkan uid agar tidak membutuhkan composite index.
+    // Urutan dan kategori diproses lokal setelah data milik pengguna dibaca.
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
-          .collection('notifications')
+          .collection('notifikasi')
           .where('uid', isEqualTo: uid)
-          .orderBy('createdAt', descending: true)
-          .limit(100)
           .snapshots(),
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('Aktivitas transaksi gagal dimuat: ${snapshot.error}', textAlign: TextAlign.center),
-          TextButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Coba Lagi')),
-        ]));
+        if (snapshot.hasError) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Aktivitas transaksi gagal dimuat. Periksa koneksi lalu coba lagi.',
+                    textAlign: TextAlign.center),
+                TextButton.icon(
+                  onPressed: () => setState(() {}),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Coba Lagi'),
+                ),
+              ],
+            ),
+          );
+        }
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator(color: WarnaDesaPay.primary));
         }
-        final docs = snapshot.data?.docs ?? [];
-        if (docs.isEmpty) return Center(child: Text('Belum ada riwayat aktivitas transaksi', style: TextStyle(color: Colors.grey.shade600)));
+
+        final docs = (snapshot.data?.docs ?? [])
+            .where((doc) => doc.data()['tipe'] == 'transaksi')
+            .toList()
+          ..sort((a, b) {
+            final av = a.data()['timestamp'];
+            final bv = b.data()['timestamp'];
+            final at = av is Timestamp ? av.millisecondsSinceEpoch : 0;
+            final bt = bv is Timestamp ? bv.millisecondsSinceEpoch : 0;
+            return bt.compareTo(at);
+          });
+
+        if (docs.isEmpty) {
+          return Center(
+            child: Text('Belum ada riwayat aktivitas transaksi',
+                style: TextStyle(color: Colors.grey.shade600)),
+          );
+        }
+
         return ListView.builder(
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
           itemCount: docs.length,
           itemBuilder: (context, index) {
             final data = docs[index].data();
-            final status = (data['status'] ?? 'info').toString().toUpperCase();
-            final success = status == 'SUCCESS' || status == 'SUKSES';
-            final failed = status == 'FAILED' || status == 'FAILURE' || status == 'GAGAL';
-            final icon = success ? Icons.check_circle_rounded : failed ? Icons.cancel_rounded : Icons.info_rounded;
-            final color = success ? Colors.green.shade600 : failed ? Colors.red.shade600 : Colors.blue.shade600;
-            final createdAt = data['createdAt'];
+            final status = (data['status'] ?? 'info').toString().toLowerCase();
+            final success = status == 'success' || status == 'sukses';
+            final failed = status == 'failed' || status == 'failure' || status == 'gagal';
+            final icon = success
+                ? Icons.check_circle_rounded
+                : failed ? Icons.cancel_rounded : Icons.info_rounded;
+            final color = success
+                ? Colors.green.shade600
+                : failed ? Colors.red.shade600 : Colors.blue.shade600;
+            final createdAt = data['timestamp'];
             final time = createdAt is Timestamp
                 ? DateFormat('dd MMM yyyy, HH:mm').format(createdAt.toDate())
                 : 'Baru saja';
-            final title = (data['title'] ?? 'Notifikasi transaksi').toString();
-            final body = (data['body'] ?? '').toString();
+            final title = (data['judul'] ?? 'Notifikasi transaksi').toString();
+            final body = (data['pesan'] ?? '').toString();
+
             return _NotifCard(
               icon: icon,
               color: color,
@@ -365,7 +405,12 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
                 builder: (dialogContext) => AlertDialog(
                   title: Text(title),
                   content: SingleChildScrollView(child: Text(body)),
-                  actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup'))],
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Tutup'),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -376,23 +421,52 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
   }
 
   Widget _buildStreamNotifikasi({required String kategori}) {
-    return StreamBuilder<QuerySnapshot>(
+    final uid = _currentUser?.uid ?? '';
+    if (uid.isEmpty) {
+      return const Center(child: Text('Silakan login untuk melihat notifikasi.'));
+    }
+
+    // Notifikasi balasan keluhan dibuat dengan uid pemilik oleh csFunctions.js.
+    // Query uid tunggal memakai single-field index; filter kategori dan sorting
+    // dilakukan lokal agar tidak memerlukan composite index yang belum terpasang.
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
           .collection('notifikasi')
-          .where('uid', whereIn: [_currentUser?.uid ?? 'guest', 'global']) // Mengambil notifikasi user spesifik atau pengumuman global
-          .where('tipe', isEqualTo: kategori)
-          .orderBy('timestamp', descending: true)
+          .where('uid', isEqualTo: uid)
           .snapshots(),
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('Notifikasi gagal dimuat: ${snapshot.error}', textAlign: TextAlign.center),
-          TextButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Coba Lagi')),
-        ]));
+        if (snapshot.hasError) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Notifikasi keluhan gagal dimuat. Periksa koneksi lalu coba lagi.',
+                    textAlign: TextAlign.center),
+                TextButton.icon(
+                  onPressed: () => setState(() {}),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Coba Lagi'),
+                ),
+              ],
+            ),
+          );
+        }
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator(color: WarnaDesaPay.primary));
         }
 
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+        final docs = (snapshot.data?.docs ?? [])
+            .where((doc) => doc.data()['tipe'] == kategori)
+            .toList()
+          ..sort((a, b) {
+            final av = a.data()['timestamp'];
+            final bv = b.data()['timestamp'];
+            final at = av is Timestamp ? av.millisecondsSinceEpoch : 0;
+            final bt = bv is Timestamp ? bv.millisecondsSinceEpoch : 0;
+            return bt.compareTo(at);
+          });
+
+        if (docs.isEmpty) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -400,7 +474,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
                 Icon(Icons.notifications_off_outlined, size: 64, color: Colors.grey.shade400),
                 const SizedBox(height: 16),
                 Text(
-                  kategori == 'transaksi' ? "Belum ada riwayat aktivitas transaksi" : kategori == 'keluhan' ? "Belum ada pembaruan keluhan" : "Belum ada promo atau info terbaru",
+                  kategori == 'keluhan' ? 'Belum ada pembaruan keluhan' : 'Belum ada notifikasi',
                   style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
                   textAlign: TextAlign.center,
                 ),
@@ -409,47 +483,36 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
           );
         }
 
-        var docs = snapshot.data!.docs;
-
         return ListView.builder(
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
           itemCount: docs.length,
           itemBuilder: (context, index) {
-            var data = docs[index].data() as Map<String, dynamic>;
-            
-            String title = data['judul'] ?? 'Notifikasi';
-            String subtitle = data['pesan'] ?? '';
-            String status = data['status'] ?? 'sukses'; // sukses, gagal, info
-            
-            Timestamp? ts = data['timestamp'] as Timestamp?;
-            String time = ts != null 
-                ? DateFormat('dd MMM yyyy, HH:mm').format(ts.toDate())
-                : "Baru saja";
+            final data = docs[index].data();
+            final title = (data['judul'] ?? 'Notifikasi').toString();
+            final subtitle = (data['pesan'] ?? '').toString();
+            final status = (data['status'] ?? 'baru').toString().toLowerCase();
+            final timestamp = data['timestamp'];
+            final time = timestamp is Timestamp
+                ? DateFormat('dd MMM yyyy, HH:mm').format(timestamp.toDate())
+                : 'Baru saja';
 
-            Color warnaIndikator = Colors.blue.shade600;
-            IconData ikonNotif = Icons.info_rounded;
-
-            if (status == 'sukses') {
-              warnaIndikator = Colors.green.shade600;
-              ikonNotif = Icons.check_circle_rounded;
-            } else if (status == 'gagal') {
-              warnaIndikator = Colors.red.shade600;
-              ikonNotif = Icons.cancel_rounded;
-            } else if (kategori == 'promo') {
-              warnaIndikator = Colors.orange.shade700;
-              ikonNotif = Icons.local_offer_rounded;
-            }
+            final isSuccess = status == 'sukses' || status == 'success';
+            final color = isSuccess ? Colors.green.shade600 : Colors.blue.shade600;
+            final icon = isSuccess ? Icons.check_circle_rounded : Icons.support_agent_rounded;
 
             return _NotifCard(
-              icon: ikonNotif,
-              color: warnaIndikator,
+              icon: icon,
+              color: color,
               title: title,
               subtitle: subtitle,
               time: time,
               onTap: () {
                 if (kategori == 'keluhan') {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const KeluhanSayaScreen()));
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const KeluhanSayaScreen()),
+                  );
                 }
               },
             );
