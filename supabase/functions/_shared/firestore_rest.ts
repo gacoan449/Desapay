@@ -208,3 +208,13 @@ export async function listDocuments(collection: string, limit = 100): Promise<Fi
   const data = await request(`${collection}?pageSize=${limit}`);
   return (data?.documents || []) as FirestoreDocument[];
 }
+
+export async function commitWrites(writes: Json[]): Promise<void> {
+  await request(":commit", { method: "POST", body: JSON.stringify({ writes }) });
+}
+export function deleteWrite(collection: string, id: string, updateTime?: string): Json {
+  return {
+    delete: `${ROOT}/${collection}/${id}`,
+    ...(updateTime ? { currentDocument: { updateTime } } : {}),
+  };
+}
