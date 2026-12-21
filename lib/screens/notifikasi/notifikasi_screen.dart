@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../belanjaku/belanjaku_home_screen.dart';
 import '../../config/warna.dart';
 import '../profil/keluhan_saya_screen.dart';
 
@@ -32,6 +34,71 @@ class _CustomBounceState extends State<CustomBounce> with SingleTickerProviderSt
     );
   }
 
+  Future<List<Map<String, dynamic>>> _loadAppNotifications() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) throw StateError('Silakan login untuk melihat Promo & Info.');
+    final rows = await Supabase.instance.client
+        .from('app_notifications')
+        .select('id,category,title,body,status,route_target,created_at')
+        .eq('visible_in_inbox', true)
+        .or('audience.eq.global,and(audience.eq.user,target_uid.eq.$uid)')
+        .order('created_at', ascending: false)
+        .limit(50);
+    return (rows as List).map((row) => Map<String, dynamic>.from(row as Map)).toList();
+  }
+
+  void _retryAppNotifications() {
+    setState(() => _appNotificationsFuture = _loadAppNotifications());
+  }
+
+  Widget _buildAppNotifications() {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _appNotificationsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: WarnaDesaPay.primary));
+        if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.cloud_off_outlined, size: 36, color: Colors.orange),
+          const SizedBox(height: 8),
+          Text('Promo & Info gagal dimuat: ${snapshot.error}', textAlign: TextAlign.center),
+          TextButton.icon(onPressed: _retryAppNotifications, icon: const Icon(Icons.refresh), label: const Text('Coba Lagi')),
+        ])));
+        final rows = snapshot.data ?? const <Map<String, dynamic>>[];
+        if (rows.isEmpty) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.notifications_off_outlined, size: 42, color: Colors.grey.shade400),
+          const SizedBox(height: 8),
+          Text('Belum ada promo atau info terbaru', style: TextStyle(color: Colors.grey.shade600)),
+          TextButton.icon(onPressed: _retryAppNotifications, icon: const Icon(Icons.refresh), label: const Text('Muat Ulang')),
+        ]));
+        return RefreshIndicator(
+          onRefresh: () async { _retryAppNotifications(); },
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            itemCount: rows.length,
+            itemBuilder: (context, index) {
+              final item = rows[index];
+              final category = (item['category'] ?? 'pengumuman').toString();
+              final title = (item['title'] ?? 'Info DesaPay').toString();
+              final body = (item['body'] ?? '').toString();
+              final date = DateTime.tryParse((item['created_at'] ?? '').toString());
+              final time = date == null ? 'Baru saja' : DateFormat('dd MMM yyyy, HH:mm').format(date.toLocal());
+              final icon = category == 'voucher' ? Icons.confirmation_number_rounded : category == 'promo' ? Icons.local_offer_rounded : Icons.campaign_rounded;
+              final color = category == 'voucher' ? Colors.deepPurple : Colors.orange.shade700;
+              return _NotifCard(icon: icon, color: color, title: title, subtitle: body, time: time, onTap: () {
+                final route = (item['route_target'] ?? '').toString();
+                if (route == 'belanjaku' || category == 'voucher' || category == 'promo') {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const BelanjakuHomeScreen()));
+                } else {
+                  showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(title: Text(title), content: SingleChildScrollView(child: Text(body)), actions: [
+                    TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup')),
+                  ]));
+                }
+              });
+            },
+          ),
+        );
+      },
+    );
+  }
   @override
   void dispose() {
     _controller.dispose();
@@ -67,10 +134,12 @@ class NotifikasiScreen extends StatefulWidget {
 class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final User? _currentUser = FirebaseAuth.instance.currentUser;
+  late Future<List<Map<String, dynamic>>> _appNotificationsFuture;
 
   @override
   void initState() {
     super.initState();
+    _appNotificationsFuture = _loadAppNotifications();
     _tabController = TabController(
       length: 3,
       vsync: this,
@@ -162,7 +231,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
             ),
           ),
         ),
-        Expanded(flex: 2, child: _buildStreamNotifikasi(kategori: 'promo')),
+        Expanded(flex: 2, child: _buildAppNotifications()),
       ],
     );
   }
@@ -176,14 +245,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
           .limit(50)
           .snapshots(),
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(
-            child: Text(
-              'Pengumuman belum dapat dimuat.',
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-            ),
-          );
-        }
+        if (snapshot.hasError) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Pengumuman gagal dimuat: ${snapshot.error}', textAlign: TextAlign.center), TextButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Coba Lagi'))]));
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator(color: WarnaDesaPay.primary));
         }
