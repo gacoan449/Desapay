@@ -332,6 +332,9 @@ class AuthService implements IAuthService {
 
       if (user != null) {
         try {
+          await _firestore.collection("users").doc(user.uid).delete();
+        } catch (_) {}
+        try {
           await user.delete();
         } catch (_) {}
       }
@@ -362,6 +365,9 @@ class AuthService implements IAuthService {
       // ==========================================================
 
       if (user != null) {
+        try {
+          await _firestore.collection("users").doc(user.uid).delete();
+        } catch (_) {}
         try {
           await user.delete();
         } catch (_) {}
