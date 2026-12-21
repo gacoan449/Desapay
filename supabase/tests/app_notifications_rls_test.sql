@@ -1,5 +1,21 @@
 begin;
 
+do $
+begin
+  insert into public.app_notifications
+    (audience, target_uid, category, title, body, idempotency_key, created_by)
+  values ('global', null, 'promo', 'First', 'Unique key test', 'rls-unique-key-001', 'test-admin');
+  begin
+    insert into public.app_notifications
+      (audience, target_uid, category, title, body, idempotency_key, created_by)
+    values ('global', null, 'promo', 'Duplicate', 'Must be rejected', 'rls-unique-key-001', 'test-admin');
+    raise exception 'Expected duplicate idempotency key to be rejected';
+  exception when unique_violation then
+    null;
+  end;
+end;
+$;
+
 insert into public.app_notifications
   (audience, target_uid, category, title, body, idempotency_key, created_by)
 values
