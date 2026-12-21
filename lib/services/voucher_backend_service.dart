@@ -15,42 +15,29 @@ class VoucherBackendService {
 
   static Future<Map<String, dynamic>> _invoke(
     String action, {
-    Map<String, dynamic> body = const {},
+    Map<String, dynamic> data = const {},
   }) async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      throw const VoucherBackendException('Silakan login terlebih dahulu.');
-    }
+    if (user == null) throw const VoucherBackendException('Silakan login terlebih dahulu.');
     final token = await user.getIdToken();
-    if (token == null || token.isEmpty) {
-      throw const VoucherBackendException('Sesi login tidak tersedia. Silakan masuk kembali.');
-    }
-    if (!HybridBackendService.isConfigured) {
-      throw const VoucherBackendException('Layanan voucher belum dikonfigurasi. Perbarui aplikasi atau hubungi bantuan.');
-    }
-
+    if (token == null || token.isEmpty) throw const VoucherBackendException('Sesi login tidak tersedia. Silakan masuk kembali.');
+    if (!HybridBackendService.isConfigured) throw const VoucherBackendException('Layanan voucher belum dikonfigurasi. Perbarui aplikasi atau hubungi bantuan.');
     try {
       final response = await HybridBackendService.client.functions.invoke(
-        'vouchers',
+        'voucher-api',
         headers: {'Authorization': 'Bearer $token'},
-        body: {'action': action, ...body},
+        body: {'action': action, 'data': data},
       );
-      final data = response.data;
+      final payload = response.data;
       if (response.status < 200 || response.status >= 300) {
-        final message = data is Map
-            ? (data['message'] ?? data['error'] ?? 'Permintaan voucher gagal.').toString()
-            : 'Permintaan voucher gagal.';
+        final message = payload is Map ? (payload['error'] ?? payload['message'] ?? 'Permintaan voucher gagal.').toString() : 'Permintaan voucher gagal.';
         throw VoucherBackendException(message);
       }
-      if (data is! Map) {
-        throw const VoucherBackendException('Respons layanan voucher tidak valid.');
-      }
-      return Map<String, dynamic>.from(data);
+      if (payload is! Map) throw const VoucherBackendException('Respons layanan voucher tidak valid.');
+      return Map<String, dynamic>.from(payload);
     } on FunctionException catch (error) {
       final details = error.details;
-      final message = details is Map
-          ? (details['message'] ?? details['error'] ?? 'Permintaan voucher gagal.').toString()
-          : 'Layanan voucher sedang tidak tersedia.';
+      final message = details is Map ? (details['error'] ?? details['message'] ?? 'Permintaan voucher gagal.').toString() : 'Layanan voucher sedang tidak tersedia.';
       throw VoucherBackendException(message);
     } on VoucherBackendException {
       rethrow;
@@ -59,20 +46,14 @@ class VoucherBackendService {
     }
   }
 
-  static Future<void> claim({
-    required String code,
-    required String deviceKey,
-  }) async {
-    await _invoke('claim', body: {'code': code, 'deviceKey': deviceKey});
+  static Future<void> claim({required String code, required String deviceKey}) async {
+    await _invoke('claimVoucher', data: {'code': code, 'deviceKey': deviceKey});
   }
 
   static Future<List<Map<String, dynamic>>> listMine() async {
-    final data = await _invoke('list_my');
-    final raw = data['items'];
+    final response = await _invoke('listMyVouchers');
+    final raw = response['items'];
     if (raw is! List) return <Map<String, dynamic>>[];
-    return raw
-        .whereType<Map>()
-        .map((item) => Map<String, dynamic>.from(item))
-        .toList();
+    return raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
   }
 }
