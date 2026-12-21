@@ -334,6 +334,7 @@ class _AdminVoucherPageState extends State<AdminVoucherPage> {
         ..remove('reservedCount') ..remove('reservedBudget') ..remove('redeemedCount')
         ..remove('cashbackIssued') ..remove('discountIssued') ..remove('isActive')
         ..remove('createdAt') ..remove('createdBy') ..remove('updatedAt') ..remove('updatedBy');
+      template.removeWhere((key, value) => value == null);
       template['status'] = 'DRAFT';
       final result = await VoucherBackendService.generateCodes(prefix: prefix, count: count, template: template);
       final codes = (result['codes'] as List? ?? const []).map((e) => e.toString()).toList();
