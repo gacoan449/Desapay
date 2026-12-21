@@ -1854,8 +1854,10 @@ class _AdminDashboardScreenState
                   _msg('Pengumuman tersimpan, tetapi notifikasi gagal dipublikasikan: $pushError');
                 } else if (!sendPush) {
                   _msg(showInInbox ? 'Pengumuman tersimpan dan masuk ke Inbox Promo & Info.' : 'Pengumuman tersimpan. Inbox dan push tidak diaktifkan.');
+                } else if (sent == 0 && failed > 0) {
+                  _msg('Pengumuman masuk inbox, tetapi push gagal ke $failed perangkat. Periksa token dan konfigurasi FCM.');
                 } else if (sent == 0) {
-                  _msg('Pengumuman tersimpan. Belum ada perangkat pengguna yang berhasil menerima push. Pastikan pengguna sudah login dan mengizinkan notifikasi.');
+                  _msg('Pengumuman masuk inbox. Belum ada perangkat pengguna yang terdaftar untuk menerima push.');
                 } else if (failed > 0) {
                   _msg('Pengumuman tersimpan. Push terkirim ke $sent perangkat; $failed perangkat gagal.');
                 } else {
