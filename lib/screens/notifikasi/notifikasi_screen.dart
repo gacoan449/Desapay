@@ -92,7 +92,10 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
         .eq('visible_in_inbox', true)
         .order('created_at', ascending: false)
         .limit(50)
-        .map((rows) => rows.map((row) => Map<String, dynamic>.from(row)).toList());
+        .map((rows) => rows
+            .where((row) => const {'promo', 'pengumuman', 'voucher'}.contains(row['category']))
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList());
   }
 
   void _retryAppNotifications() {
