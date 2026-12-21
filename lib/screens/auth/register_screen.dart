@@ -106,7 +106,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (berhasil == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("Pendaftaran berhasil"),
+          content: Text("Pendaftaran berhasil. Tautan verifikasi dikirim ke email Anda."),
         ),
       );
 
