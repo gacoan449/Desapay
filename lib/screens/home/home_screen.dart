@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -29,6 +28,7 @@ import '../notifikasi/notifikasi_screen.dart' hide CustomBounce;
 import '../ppob/semua_layanan_screen.dart';
 import '../voucher/voucher_saya_screen.dart';
 import '../../services/voucher_device_identity.dart';
+import '../../services/voucher_backend_service.dart';
 
 
 class HomeScreen extends StatefulWidget {
@@ -1134,14 +1134,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: () async {
                       try {
                         final deviceKey = await VoucherDeviceIdentity.getKey();
-                        await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-                            .httpsCallable('claimVoucher').call({'code': doc.id, 'deviceKey': deviceKey});
+                        await VoucherBackendService.claim(code: doc.id, deviceKey: deviceKey);
                         if (mounted) ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('Voucher berhasil diklaim. Cek Voucher Saya saat transaksi.')),
                         );
-                      } on FirebaseFunctionsException catch (e) {
+                      } on VoucherBackendException catch (e) {
                         if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(e.message ?? 'Voucher belum dapat diklaim.')),
+                          SnackBar(content: Text(e.message)),
                         );
                       }
                     },
