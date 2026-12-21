@@ -426,7 +426,7 @@ async function listMyVouchers(uid: string): Promise<Json> {
 
 async function matchesLifecycleSecret(request: Request): Promise<boolean> {
   const expected = Deno.env.get("VOUCHER_LIFECYCLE_SECRET") || "";
-  const supplied = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!expected || !supplied || supplied.length > 512) return false;
   const [left, right] = await Promise.all([
     crypto.subtle.digest("SHA-256", new TextEncoder().encode(expected)),
