@@ -27,7 +27,7 @@ async function googleAccessToken(): Promise<string> {
   if (cachedAccessToken && cachedAccessToken.expiresAt > Date.now() + 60_000) {
     return cachedAccessToken.value;
   }
-  const raw = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
+  const raw = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || Deno.env.get("FIREBASE_CS_SERVICE_ACCOUNT_JSON") || "";
   if (!raw) throw new Error("firebase_service_account_not_configured");
   const account = JSON.parse(raw);
   if (!account.client_email || !account.private_key) throw new Error("invalid_service_account");
