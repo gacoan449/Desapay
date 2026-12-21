@@ -424,18 +424,39 @@ async function listMyVouchers(uid: string): Promise<Json> {
   return { items };
 }
 
+async function matchesLifecycleSecret(request: Request): Promise<boolean> {
+  const expected = Deno.env.get("VOUCHER_LIFECYCLE_SECRET") || "";
+  const supplied = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  if (!expected || !supplied || supplied.length > 512) return false;
+  const [left, right] = await Promise.all([
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(expected)),
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(supplied)),
+  ]);
+  const a = new Uint8Array(left);
+  const b = new Uint8Array(right);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  let input: Json;
+  try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  const action = safeText(input.action, 40);
+  if (action === "lifecycle") {
+    if (!Deno.env.get("VOUCHER_LIFECYCLE_SECRET")) return json({ error: "lifecycle_secret_not_configured" }, 503);
+    if (!await matchesLifecycleSecret(request)) return json({ error: "unauthorized" }, 401);
+    try { return json(await refreshVoucherLifecycle()); }
+    catch { return json({ error: "voucher_lifecycle_failed" }, 500); }
+  }
   const auth = await firebaseAuthGate(request, PROJECT_ID);
   if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
   const claims = auth.claims as Claims;
   if (claims.email_verified !== true) {
     return json({ error: "email_not_verified", message: "Verifikasi email Anda terlebih dahulu sebelum mengklaim voucher." }, 403);
   }
-  let input: Json;
-  try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
-  const action = safeText(input.action, 40);
   try {
     if (action === "claim") return json(await claimVoucher(claims.sub, input));
     if (action === "list_my") return json(await listMyVouchers(claims.sub));
@@ -446,10 +467,6 @@ Deno.serve(async (request) => {
       if (action === "admin_generate") return json(await adminGenerateVoucherCodes(claims.sub, role, input));
       if (action === "admin_list") return json(await adminListVouchers());
       return json(await adminGetVoucherReport());
-    }
-    if (action === "lifecycle") {
-      if (!marketingAllowed(claims)) return json({ error: "forbidden" }, 403);
-      return json(await refreshVoucherLifecycle());
     }
     return json({ error: "invalid_action" }, 400);
   } catch (error) {
