@@ -1,6 +1,7 @@
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
+import { isAllowedNotificationPublisher, isIdempotencyConflict } from "../_shared/notification_publish_auth.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const corsHeaders = {
@@ -11,20 +12,12 @@ const corsHeaders = {
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { ...corsHeaders, "cache-control": "no-store" } });
 
-function allowedPublisher(claims: Record<string, unknown>): boolean {
-  if (claims.adminRole === "marketing" || claims.adminRole === "ops") return true;
-  if (claims.adminRole !== "super_admin") return false;
-  const firebase = claims.firebase && typeof claims.firebase === "object"
-    ? claims.firebase as Record<string, unknown> : {};
-  return firebase.sign_in_second_factor === "totp";
-}
-
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const auth = await firebaseAuthGate(request, PROJECT_ID);
   if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
-  if (!allowedPublisher(auth.claims)) return json({ error: "forbidden" }, 403);
+  if (!isAllowedNotificationPublisher(auth.claims)) return json({ error: "forbidden" }, 403);
 
   let input: Record<string, unknown>;
   try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
@@ -55,7 +48,7 @@ Deno.serve(async (request) => {
     }).select("id").maybeSingle();
 
     if (insertError) {
-      if (insertError.code !== "23505") throw insertError;
+      if (!isIdempotencyConflict(insertError.code)) throw insertError;
       const { data: existing, error: lookupError } = await supabase.from("app_notifications")
         .select("id").eq("idempotency_key", idempotencyKey).maybeSingle();
       if (lookupError || !existing) throw lookupError || new Error("idempotency_lookup_failed");
