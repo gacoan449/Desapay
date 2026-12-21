@@ -206,11 +206,6 @@ async function listMine(uid:string) {
   return {items};
 }
 async function refreshLifecycle() {
-  const expected=Deno.env.get("VOUCHER_LIFECYCLE_SECRET")||"";
-  if(!expected) throw Object.assign(new Error("lifecycle_secret_not_configured"),{status:503});
-  const supplied=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
-  // Internal scheduled invocation must use the dedicated secret; no user JWT is accepted for this action.
-  if(!supplied) throw Object.assign(new Error("service_role_not_configured"),{status:503});
   const now=Date.now(),docs=await listDocuments("vouchers",500),writes:any[]=[],completed:string[]=[];
   for(const doc of docs) {
     const v=decodeDocument(doc),status=String(v.status||"DRAFT").toUpperCase();
@@ -234,7 +229,7 @@ async function refreshLifecycle() {
   const cutoff=jakartaDay(now-35*86400000);
   for(const collection of ["voucher_claim_limits","voucher_device_claim_limits"]) {
     // Firestore REST supports less-than filters; clean up only old rate-limit records.
-    const old=await queryDocuments(collection,[{field:"dayKey",value:cutoff}],400);
+    const old=await queryDocuments(collection,[{field:"dayKey",value:cutoff,op:"LESS_THAN"}],400);
     const deletes=old.filter(doc=>String(decodeDocument(doc).dayKey||"")<cutoff).map(doc=>deleteWrite(collection,documentId(doc),doc.updateTime));
     if(deletes.length) await commitWrites(deletes);
   }
