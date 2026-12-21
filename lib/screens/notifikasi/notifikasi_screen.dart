@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import '../belanjaku/belanjaku_home_screen.dart';
 import '../../config/warna.dart';
+import '../../services/hybrid_backend_service.dart';
 import '../profil/keluhan_saya_screen.dart';
 
 // Pembungkus Animasi Memantul (Micro-interaction) Premium
@@ -216,7 +217,47 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
     );
   }
 
-  Widget _buildPromoAndAnnouncements() => _buildAppNotifications();
+  Widget _buildPushRegistrationWarning() {
+    return ValueListenableBuilder<String>(
+      valueListenable: HybridBackendService.registrationStatus,
+      builder: (context, status, _) {
+        if (!status.startsWith('error:')) return const SizedBox.shrink();
+        final code = status.substring('error:'.length);
+        return Container(
+          margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.orange.shade50,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.orange.shade200),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.notifications_paused_outlined, color: Colors.orange.shade800, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Notifikasi push belum aktif ($code).',
+                  style: TextStyle(fontSize: 12, color: Colors.orange.shade900),
+                ),
+              ),
+              TextButton(
+                onPressed: () => HybridBackendService.registerCurrentDevice(force: true),
+                child: const Text('Coba Lagi'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPromoAndAnnouncements() => Column(
+        children: [
+          _buildPushRegistrationWarning(),
+          Expanded(child: _buildAppNotifications()),
+        ],
+      );
 
   Widget _buildStreamAnnouncements() {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
