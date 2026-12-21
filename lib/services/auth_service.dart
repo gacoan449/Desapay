@@ -2,6 +2,8 @@
 // FILE: lib/services/auth_service.dart
 // =====================================================================
 
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'hybrid_backend_service.dart';
@@ -122,6 +124,10 @@ class AuthService implements IAuthService {
       if (credential.user == null) {
         return "Login gagal. Data sesi pengguna tidak ditemukan.";
       }
+
+      // Explicitly start FCM registration after a successful sign-in.
+      // Failure is logged by HybridBackendService and never blocks login.
+      unawaited(HybridBackendService.registerCurrentDevice());
 
       return null;
     } on FirebaseAuthException catch (e) {
@@ -504,7 +510,7 @@ class AuthService implements IAuthService {
           return "Sesi keamanan telah kedaluwarsa. Silakan login kembali.";
 
         case "user-disabled":
-          return "Akun Anda telah dinonaktifkan.";
+          return "Akun Anda dinonaktifkan.";
 
         case "network-request-failed":
           return "Koneksi internet terputus.";

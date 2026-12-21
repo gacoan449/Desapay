@@ -25,6 +25,7 @@ class HybridBackendService {
   static bool _initialized = false;
   static bool _messagingListenersInitialized = false;
   static Future<void>? _initializeFuture;
+  static Future<void>? _registrationInFlight;
 
   static const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const _supabasePublishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -101,32 +102,80 @@ class HybridBackendService {
     );
 
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
-      if (user != null) unawaited(_registerCurrentDevice());
+      if (user != null) unawaited(registerCurrentDevice());
     });
     _tokenSubscription = FirebaseMessaging.instance.onTokenRefresh.listen((_) {
-      unawaited(_registerCurrentDevice());
+      unawaited(registerCurrentDevice());
     });
     _initialized = true;
-    if (FirebaseAuth.instance.currentUser != null) await _registerCurrentDevice();
+    if (FirebaseAuth.instance.currentUser != null) {
+      await registerCurrentDevice();
+    }
+  }
+
+  /// Public entry point used after login as well as during app startup.
+  /// A single in-flight request prevents auth/token listeners from racing.
+  static Future<void> registerCurrentDevice() {
+    if (!isConfigured) {
+      debugPrint('FCM registration skipped: Supabase URL/key is not configured in this APK.');
+      return Future<void>.value();
+    }
+    if (FirebaseAuth.instance.currentUser == null) {
+      debugPrint('FCM registration skipped: no signed-in Firebase user.');
+      return Future<void>.value();
+    }
+    return _registrationInFlight ??= _registerCurrentDevice().whenComplete(() {
+      _registrationInFlight = null;
+    });
   }
 
   static Future<void> _registerCurrentDevice() async {
-    if (!isConfigured || FirebaseAuth.instance.currentUser == null) return;
     try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return;
+
       final messaging = FirebaseMessaging.instance;
       await messaging.setAutoInitEnabled(true);
       try {
-        await messaging.requestPermission(alert: true, badge: true, sound: true);
+        final settings = await messaging.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+        debugPrint('FCM notification authorization: ${settings.authorizationStatus.name}.');
       } catch (permissionError, permissionStack) {
         recordError(permissionError, permissionStack, reason: 'FCM notification permission request failed');
       }
+
       final token = await messaging.getToken();
-      if (token == null || token.isEmpty) return;
-      await Supabase.instance.client.functions.invoke(
+      if (token == null || token.isEmpty) {
+        debugPrint('FCM registration stopped: Firebase Messaging returned an empty device token.');
+        return;
+      }
+
+      // Send the Firebase ID token explicitly. This Edge Function verifies
+      // Firebase RS256 itself and does not accept a Supabase Auth JWT.
+      final idToken = await user.getIdToken();
+      if (idToken == null || idToken.isEmpty) {
+        debugPrint('FCM registration stopped: Firebase ID token is unavailable.');
+        return;
+      }
+
+      final response = await Supabase.instance.client.functions.invoke(
         'register-device',
+        headers: {'Authorization': 'Bearer $idToken'},
         body: {'token': token, 'platform': Platform.isIOS ? 'ios' : 'android'},
       );
-      debugPrint('FCM device registration request completed for ${Platform.isIOS ? 'ios' : 'android'}.');
+
+      final data = response.data;
+      if (response.status >= 200 &&
+          response.status < 300 &&
+          data is Map &&
+          data['registered'] == true) {
+        debugPrint('FCM device registration succeeded (HTTP ${response.status}, ${Platform.isIOS ? 'ios' : 'android'}).');
+      } else {
+        debugPrint('FCM device registration returned HTTP ${response.status}: ${data is Map ? data['error'] : 'unexpected_response'}.');
+      }
     } catch (error, stack) {
       recordError(error, stack, reason: 'FCM device registration failed');
     }
@@ -136,9 +185,16 @@ class HybridBackendService {
   static Future<void> unregisterCurrentDevice() async {
     if (!isConfigured || FirebaseAuth.instance.currentUser == null) return;
     try {
+      final user = FirebaseAuth.instance.currentUser!;
       final token = await FirebaseMessaging.instance.getToken();
       if (token == null || token.isEmpty) return;
-      await Supabase.instance.client.functions.invoke('unregister-device', body: {'token': token});
+      final idToken = await user.getIdToken();
+      if (idToken == null || idToken.isEmpty) return;
+      await Supabase.instance.client.functions.invoke(
+        'unregister-device',
+        headers: {'Authorization': 'Bearer $idToken'},
+        body: {'token': token},
+      );
     } catch (error, stack) {
       recordError(error, stack, reason: 'FCM device unregistration failed');
     }
@@ -156,5 +212,6 @@ class HybridBackendService {
     _initialized = false;
     _messagingListenersInitialized = false;
     _initializeFuture = null;
+    _registrationInFlight = null;
   }
 }
