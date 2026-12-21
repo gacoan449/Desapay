@@ -147,7 +147,7 @@ export async function queryDocuments(
   transaction?: string,
   orderBy?: { field: string; direction?: "ASCENDING" | "DESCENDING" },
 ): Promise<FirestoreDocument[]> {
-  const where = filters.length === 1
+  const where = filters.length === 0 ? null : filters.length === 1
     ? { fieldFilter: { field: { fieldPath: filters[0].field }, op: "EQUAL", value: toFirestore(filters[0].value) } }
     : {
       compositeFilter: {
@@ -159,9 +159,9 @@ export async function queryDocuments(
     };
   const structuredQuery: Record<string, unknown> = {
     from: [{ collectionId: collection }],
-    where,
     limit,
   };
+  if (where) structuredQuery.where = where;
   if (orderBy) structuredQuery.orderBy = [{ field: { fieldPath: orderBy.field }, direction: orderBy.direction || "ASCENDING" }];
   const body: Record<string, unknown> = { structuredQuery };
   if (transaction) body.transaction = transaction;
