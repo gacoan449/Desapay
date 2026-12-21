@@ -208,3 +208,10 @@ export async function listDocuments(collection: string, limit = 100): Promise<Fi
   const data = await request(`${collection}?pageSize=${limit}`);
   return (data?.documents || []) as FirestoreDocument[];
 }
+
+export async function commitWrites(writes: Json[]): Promise<void> {
+  await request(":commit", {
+    method: "POST",
+    body: JSON.stringify({ writes }),
+  });
+}
