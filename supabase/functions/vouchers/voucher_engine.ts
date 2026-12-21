@@ -51,7 +51,7 @@ export function validateVoucher(input: unknown): Record<string, any> {
     }
   }
   if (voucher.daysOfWeek !== undefined && (!Array.isArray(voucher.daysOfWeek) ||
-    voucher.daysOfWeek.some((day: unknown) => !Number.isInteger(day) || Number(day) < 0 || Number(day) > 6))) {
+    voucher.daysOfWeek.some((day: unknown) => typeof day !== "number" || !Number.isInteger(day) || day < 0 || day > 6))) {
     throw new Error("INVALID_DAYS_OF_WEEK");
   }
   const startMinute = voucher.startMinute === undefined ? null : safeInteger(voucher.startMinute);
