@@ -1851,7 +1851,9 @@ class _AdminDashboardScreenState
                     : 0;
                 final pushError = delivery['pushError'];
                 if (pushError != null) {
-                  _msg('Pengumuman tersimpan, tetapi push gagal. Periksa konfigurasi FCM/Supabase: $pushError');
+                  _msg('Pengumuman tersimpan, tetapi notifikasi gagal dipublikasikan: $pushError');
+                } else if (!sendPush) {
+                  _msg(showInInbox ? 'Pengumuman tersimpan dan masuk ke Inbox Promo & Info.' : 'Pengumuman tersimpan. Inbox dan push tidak diaktifkan.');
                 } else if (sent == 0) {
                   _msg('Pengumuman tersimpan. Belum ada perangkat pengguna yang berhasil menerima push. Pastikan pengguna sudah login dan mengizinkan notifikasi.');
                 } else if (failed > 0) {
@@ -1875,6 +1877,7 @@ class _AdminDashboardScreenState
             ),
           ),
         ],
+        ),
       ),
     );
   }
