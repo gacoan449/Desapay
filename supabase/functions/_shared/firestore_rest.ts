@@ -1,7 +1,7 @@
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const ROOT = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 
-type Json = Record<string, unknown>;
+type Json = Record<string, any>;
 type FirestoreDocument = {
   name: string;
   fields?: Record<string, unknown>;
