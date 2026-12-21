@@ -237,10 +237,10 @@ class _DesaPayHomeState extends State<DesaPayHome> {
   Stream<User?> get _authStream =>
       FirebaseAuth.instance.idTokenChanges();
 
-  Future<_AccountDestination> _loadAccountDestination(String uid) async {
+  Future<_AccountDestination> _loadAccountDestination(User user) async {
     try {
       final DocumentSnapshot<Map<String, dynamic>> snapshot =
-          await FirebaseFirestore.instance.collection('users').doc(uid).get();
+          await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
 
       if (!snapshot.exists) {
         return _AccountDestination.error(
@@ -329,7 +329,7 @@ class _DesaPayHomeState extends State<DesaPayHome> {
         _destinationFuture != null) return;
     _loadedUid = user.uid;
     _loadedEmailVerified = user.emailVerified;
-    _destinationFuture = _loadAccountDestination(user.uid);
+    _destinationFuture = _loadAccountDestination(user);
   }
 
   @override
