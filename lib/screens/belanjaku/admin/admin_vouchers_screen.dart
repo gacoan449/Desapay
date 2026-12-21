@@ -197,7 +197,7 @@ class _VoucherEditorState extends State<_VoucherEditor> {
       });
       Map<String, dynamic>? notificationResult;
       String? notificationError;
-      if (_showInInbox || _sendPush) {
+      if (_active && (_showInInbox || _sendPush)) {
         try {
           notificationResult = await AppNotificationService.publish(
             category: 'voucher',
