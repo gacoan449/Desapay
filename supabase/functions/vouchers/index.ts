@@ -141,6 +141,7 @@ async function claimVoucher(uid: string, input: Json): Promise<Json> {
       await rollbackTransaction(transaction);
       return { success: true, reused: true, claimId: reusable.id, status: reusable.data.status };
     }
+    if (claims.length >= 500) throw new Error("claim_history_limit_reached");
     const consumed = claims.filter(({ data }) => ["CLAIMED", "RESERVED", "REDEEMED"].includes(String(data.status || ""))).length;
     const nowMs = Date.now();
     const startsAt = Number.isSafeInteger(voucher.startsAtMs) ? voucher.startsAtMs : 0;
@@ -172,7 +173,7 @@ async function claimVoucher(uid: string, input: Json): Promise<Json> {
 }
 
 async function listMyVouchers(uid: string): Promise<Json> {
-  const claims = await queryDocuments("voucher_claims", [{ field: "uid", value: uid }], 100);
+  const claims = await queryDocuments("voucher_claims", [{ field: "uid", value: uid }], 100, undefined, { field: "claimedAt", direction: "DESCENDING" });
   const items: Json[] = [];
   for (const claimDoc of claims) {
     const claim = decodeDocument(claimDoc);
@@ -218,7 +219,7 @@ Deno.serve(async (request) => {
     const statuses: Record<string, number> = {
       invalid_voucher_code: 400, invalid_device_key: 400,
       account_daily_limit: 429, device_daily_limit: 429,
-      voucher_or_user_not_found: 404, user_quota_exhausted: 409,
+      voucher_or_user_not_found: 404, user_quota_exhausted: 409, claim_history_limit_reached: 409,
       voucher_inactive_or_exhausted: 409, account_not_eligible: 403,
       firestore_service_account_not_configured: 503,
     };
@@ -228,6 +229,7 @@ Deno.serve(async (request) => {
       device_daily_limit: "Batas percobaan kode voucher harian perangkat tercapai.",
       voucher_or_user_not_found: "Voucher atau akun tidak ditemukan.",
       user_quota_exhausted: "Batas klaim voucher per akun sudah tercapai.",
+      claim_history_limit_reached: "Riwayat klaim voucher akun sudah terlalu besar. Hubungi bantuan untuk pemeriksaan akun.",
       voucher_inactive_or_exhausted: "Voucher tidak aktif atau kuota habis.",
       account_not_eligible: "Akun tidak memenuhi syarat klaim.",
     } as Record<string, string>)[message] || "Permintaan voucher belum dapat diproses." }, statuses[message] || 400);
