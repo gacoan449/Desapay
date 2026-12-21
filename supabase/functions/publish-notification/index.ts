@@ -35,6 +35,7 @@ Deno.serve(async (request) => {
   const routeTarget = typeof input.routeTarget === "string" ? input.routeTarget.trim() : "notifications";
   const idempotencyKey = typeof input.idempotencyKey === "string" ? input.idempotencyKey.trim() : "";
   const sendPush = input.sendPush === true;
+  const showInInbox = input.showInInbox !== false;
   const targetUid = typeof input.targetUid === "string" ? input.targetUid.trim() : null;
   if (!["global", "user"].includes(String(audience)) ||
       !["transaksi", "promo", "pengumuman", "voucher"].includes(String(category)) ||
@@ -49,7 +50,7 @@ Deno.serve(async (request) => {
   try {
     const supabase = createAdminClient();
     const { data: inserted, error: insertError } = await supabase.from("app_notifications").insert({
-      audience, target_uid: targetUid, category, title, body, status: "info",
+      audience, target_uid: targetUid, category, title, body, status: "info", visible_in_inbox: showInInbox,
       route_target: routeTarget, idempotency_key: idempotencyKey, created_by: String(auth.claims.sub),
     }).select("id").maybeSingle();
 
