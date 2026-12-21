@@ -28,7 +28,7 @@ select set_config('request.jwt.claims',
   '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"user-a","role":"authenticated"}',
   true);
 
-do $do$$
+do $test$
 declare visible_count integer;
 begin
   select count(*) into visible_count from public.app_notifications;
@@ -52,6 +52,6 @@ begin
     null;
   end;
 end;
-$$;
+$test$;
 
 rollback;
