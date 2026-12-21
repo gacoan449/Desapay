@@ -48,7 +48,7 @@ Do not put the literal secret into SQL, GitHub, or this document. Verify the sch
 2. Verify unauthenticated, malformed, expired-token, and email-unverified requests are rejected.
 3. Verify a verified user can list claims and claim a voucher; repeat concurrent claims to confirm quota remains atomic.
 4. Verify Marketing access and Super Admin TOTP enforcement on admin actions.
-5. Wire the Admin Dashboard to the action contract above. No admin voucher call sites were found in the Flutter repository during this PR.
+5. Flutter Admin Voucher page now calls `admin_upsert`, `admin_generate`, `admin_list`, and `admin_report` through `VoucherBackendService`; user flows call `claim` and `list_my`. Confirm admin web build and role/TOTP behavior in staging.
 6. Configure and test Supabase Cron for lifecycle refresh.
 7. Observe production traffic and only then plan removal of Firebase callable handlers. Do not deploy Firebase Functions on Spark.
 
