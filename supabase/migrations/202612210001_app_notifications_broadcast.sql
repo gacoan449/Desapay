@@ -6,6 +6,7 @@ create table if not exists public.app_notifications (
   title text not null check (char_length(btrim(title)) between 1 and 120),
   body text not null check (char_length(btrim(body)) between 1 and 2000),
   status text not null default 'info' check (status in ('info', 'sukses', 'gagal')),
+  visible_in_inbox boolean not null default true,
   route_target text not null default 'notifications',
   idempotency_key text not null unique check (char_length(idempotency_key) between 8 and 160),
   created_by text not null,
@@ -50,6 +51,7 @@ create policy app_notifications_read_own_or_global
   using (
     (select auth.jwt() ->> 'iss') = 'https://securetoken.google.com/desapay-9918f'
     and (select auth.jwt() ->> 'aud') = 'desapay-9918f'
+    and visible_in_inbox = true
     and (
       audience = 'global'
       or (audience = 'user' and target_uid = (select auth.jwt() ->> 'sub'))
