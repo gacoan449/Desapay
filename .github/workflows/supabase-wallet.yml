@@ -5,6 +5,9 @@ on:
     paths:
       - "supabase/functions/pin/**"
       - "supabase/functions/request-withdrawal/**"
+      - "supabase/functions/publish-notification/**"
+      - "supabase/functions/_shared/notification_publish_auth.ts"
+      - "supabase/tests/app_notifications_rls_test.sql"
       - "supabase/functions/_shared/scrypt_test.ts"
       - "supabase/functions/_shared/firebase_request_auth.ts"
       - "supabase/functions/_shared/firebase_request_auth_test.ts"
@@ -72,7 +75,9 @@ jobs:
           create schema auth;
           create or replace function auth.jwt() returns jsonb
           language sql stable
-          as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+          as $ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $;
+          grant usage on schema auth to authenticated, anon;
+          grant execute on function auth.jwt() to authenticated, anon;
           SQL
       - name: Apply notification migration and verify RLS isolation
         env:
