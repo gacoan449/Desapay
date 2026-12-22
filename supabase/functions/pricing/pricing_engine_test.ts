@@ -18,7 +18,8 @@ Deno.test("pricing precedence resolves SKU before brand/category/global", async 
 Deno.test("member margins and Rp100/Rp500 rounding use integer rupiah", () => {
   const rule = normalizeRule({
     mode: "fixed", value: 1000, rounding: 500,
-    memberMargins: { Gold: { mode: "fixed", value: 1500 }, Diamond: { mode: "percent", value: 500 } },
+    // Legacy percent values are whole percentage points: 5 means 5%, not 0.5%.
+    memberMargins: { Gold: { mode: "fixed", value: 1500 }, Diamond: { mode: "percent", value: 5 } },
   });
   if (calculatePrice(10000, rule, "Silver") !== 11000) throw new Error("Silver rounding mismatch");
   if (calculatePrice(10000, rule, "Gold") !== 11500) throw new Error("Gold rounding mismatch");
