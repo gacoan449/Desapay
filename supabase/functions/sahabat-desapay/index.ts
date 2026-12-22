@@ -77,10 +77,32 @@ async function gemini(model: string, prompt: string, history: Array<{role:string
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const toneText = tone === "solutif" ? "solutif dan langsung memberi langkah praktis" : tone === "seimbang" ? "ramah, rapi, dan seimbang" : "santai, hangat, akrab, dan sopan";
   const contents = [...history, {role:"user",parts:[{text:prompt}]}];
-  return await fetch(url, { method:"POST", signal, headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY}, body:JSON.stringify({
-    system_instruction:{parts:[{text:`Kamu Sahabat DesaPay, teman ngobrol, curhat, dan asisten harian pengguna DesaPay. Gunakan bahasa Indonesia ${toneText}. Dengarkan dengan empati, jangan menghakimi. Jawab maksimal 2-3 kalimat ringkas. Bila relevan arahkan dengan ramah ke fitur Top Up, PPOB, Belanjaku, atau Customer Service. Jangan pernah meminta PIN, OTP, password, kode keamanan, atau rahasia akun. Jangan mengaku bisa melihat saldo atau melakukan transaksi. Untuk masalah darurat/berbahaya, sarankan menghubungi bantuan manusia yang tepat.`}]},
-    contents, generationConfig:{temperature:0.8,maxOutputTokens}
-  })});
+  const systemText = `Kamu Sahabat DesaPay, teman ngobrol, curhat, dan asisten harian pengguna DesaPay. Gunakan bahasa Indonesia ${toneText}. Dengarkan dengan empati, jangan menghakimi. Jawab maksimal 2-3 kalimat ringkas. Bila relevan arahkan dengan ramah ke fitur Top Up, PPOB, Belanjaku, atau Customer Service. Jangan pernah meminta PIN, OTP, password, kode keamanan, atau rahasia akun. Jangan mengaku bisa melihat saldo atau melakukan transaksi. Untuk masalah darurat/berbahaya, sarankan menghubungi bantuan manusia yang tepat. Langsung berikan jawaban akhir dalam bahasa Indonesia yang ramah dan singkat. Jangan pernah menampilkan proses berpikir, analisis, poin constraint, peran, atau draf jawaban.`;
+  const baseConfig = {temperature:0.8,maxOutputTokens};
+  const send = (thinking: boolean) => fetch(url, {
+    method:"POST", signal,
+    headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
+    body:JSON.stringify({
+      systemInstruction:{parts:[{text:systemText}]},
+      contents,
+      generationConfig: thinking ? {...baseConfig,thinkingConfig:{thinkingBudget:0}} : baseConfig
+    })
+  });
+  const first = await send(true);
+  // Some models (notably Gemma variants) may reject thinkingConfig.
+  // Retry that same model once without the optional field before using the next model.
+  return first.status === 400 ? await send(false) : first;
+}
+function visibleAnswer(payload: Json): string {
+  const candidates = Array.isArray(payload.candidates) ? payload.candidates as Json[] : [];
+  const content = candidates[0]?.content && typeof candidates[0].content === "object"
+    ? candidates[0].content as Json : {};
+  const parts = Array.isArray(content.parts) ? content.parts as Json[] : [];
+  return parts
+    .filter((part) => part && typeof part === "object" &&
+      !(part as Json).thought && typeof (part as Json).text === "string")
+    .map((part) => text((part as Json).text,2000))
+    .join("").trim();
 }
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return response(request,{ok:true});
@@ -137,9 +159,7 @@ Deno.serve(async (request) => {
         lastModelStatus = result.status;
         if (!result.ok) continue;
         const candidatePayload = await result.json() as Json;
-        const candidateList = Array.isArray(candidatePayload.candidates) ? candidatePayload.candidates as Json[] : [];
-        const candidateParts = candidateList[0]?.content && typeof candidateList[0].content==="object" ? (candidateList[0].content as Json).parts : [];
-        const candidateAnswer = Array.isArray(candidateParts) ? candidateParts.map((p)=>p && typeof p==="object" ? text((p as Json).text,2000) : "").join("").trim() : "";
+        const candidateAnswer = visibleAnswer(candidatePayload);
         if (!candidateAnswer) continue;
         payload = candidatePayload;
         break;
@@ -149,9 +169,7 @@ Deno.serve(async (request) => {
       }
     }
     if (!payload) return response(request,{error:"model_unavailable",message:"Sahabat sedang sulit tersambung. Coba lagi sebentar ya.",remaining:quota.remaining,modelStatus:lastModelStatus||undefined},503);
-    const candidates = Array.isArray(payload.candidates) ? payload.candidates as Json[] : [];
-    const parts = candidates[0]?.content && typeof candidates[0].content==="object" ? (candidates[0].content as Json).parts : [];
-    const answer = Array.isArray(parts) ? parts.map((p)=>p && typeof p==="object" ? text((p as Json).text,2000) : "").join("").trim() : "";
+    const answer = visibleAnswer(payload);
     if (!answer) return response(request,{error:"empty_model_response",message:"Jawaban belum tersedia. Coba tanyakan lagi ya."},503);
     const usage = payload.usageMetadata && typeof payload.usageMetadata==="object" ? payload.usageMetadata as Json : {};
     const outputTokens = int(usage.candidatesTokenCount,estimateTokens(answer),0,1000000);
