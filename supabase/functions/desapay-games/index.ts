@@ -71,6 +71,10 @@ Deno.serve(async (request) => {
       const randomMax = Math.max(randomMin, Math.min(1000, Number(economy.random_coin_max ?? 5)));
       const expiryDays = Math.max(1, Math.min(3650, Number(economy.coin_expiry_days ?? 30)));
       const todayEarned = earnedDoc ? Number(decodeDocument(earnedDoc).today_earned_coins || 0) : 0;
+      if (action !== "redeem" && todayEarned >= dailyCap) {
+        await commitTransaction(transaction, []);
+        return json({ ok: true, awarded: 0, coinBalance: Number(user.coin_balance || 0), todayEarnedCoins: todayEarned, dailyCoinCap: dailyCap, capReached: true });
+      }
       if (action === "award" && game.enabled !== true) throw new Error("game_unavailable");
       if (action === "wallet") {
         const nowMs = Date.now();
