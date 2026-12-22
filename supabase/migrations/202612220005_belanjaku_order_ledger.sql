@@ -380,10 +380,12 @@ begin
   select * into v_order from public.belanjaku_orders where id=p_order_id for update;
   if not found then raise exception 'belanjaku_order_not_found' using errcode='P0002'; end if;
   if p_action='CONFIRM' then
+    if v_order.status='CONFIRMED' then return jsonb_build_object('success',true,'reused',true,'status','CONFIRMED'); end if;
     if v_order.status<>'NEW' then raise exception 'belanjaku_order_not_confirmable' using errcode='55000'; end if;
     update public.belanjaku_orders set status='CONFIRMED',updated_at=now() where id=p_order_id;
     v_after:=jsonb_build_object('status','CONFIRMED');
   elsif p_action='ASSIGN_AUTO' then
+    if v_order.status='ASSIGNED' then return jsonb_build_object('success',true,'reused',true,'orderId',p_order_id,'courierUid',v_order.courier_uid); end if;
     if v_order.status<>'CONFIRMED' then raise exception 'belanjaku_order_not_assignable' using errcode='55000'; end if;
     select c.user_id,
       (select count(*) from public.belanjaku_orders o
@@ -399,6 +401,7 @@ begin
     update public.belanjaku_orders set courier_uid=v_courier_uid,status='ASSIGNED',updated_at=now() where id=p_order_id;
     v_after:=jsonb_build_object('status','ASSIGNED','courierUid',v_courier_uid);
   else
+    if v_order.status='CANCELLED' then return jsonb_build_object('success',true,'reused',true,'status','CANCELLED'); end if;
     if v_order.status in ('DELIVERED','COMPLETED') then raise exception 'belanjaku_order_not_cancellable' using errcode='55000'; end if;
     if v_order.payment_method='BALANCE' and v_order.payment_status='PAID' and v_order.total>0 then
       select * into v_account from public.accounts where user_id=v_order.user_id for update;
@@ -452,6 +455,7 @@ begin
   if v_order.courier_uid<>p_courier_uid then raise exception 'courier_not_assigned' using errcode='42501'; end if;
   v_expected:=case p_action when 'ACCEPT' then 'ASSIGNED' when 'PICK_UP' then 'ACCEPTED' when 'START_DELIVERY' then 'PICKED_UP' else 'ON_DELIVERY' end;
   v_next:=case p_action when 'ACCEPT' then 'ACCEPTED' when 'PICK_UP' then 'PICKED_UP' when 'START_DELIVERY' then 'ON_DELIVERY' else 'DELIVERED' end;
+  if v_order.status=v_next then return jsonb_build_object('success',true,'reused',true,'status',v_next); end if;
   if v_order.status<>v_expected then raise exception 'invalid_courier_order_transition' using errcode='55000'; end if;
   if p_action='DELIVER' and v_order.payment_method='COD' and p_cod_collected is not true then
     raise exception 'cod_collection_confirmation_required' using errcode='55000';
