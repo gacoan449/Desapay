@@ -35,6 +35,7 @@ jobs:
           deno-version: v2.x
       - name: Type check
         run: |
+          deno check supabase/functions/belanjaku/index.ts
           deno check supabase/functions/admin-wallet-operations/index.ts
           deno check supabase/functions/pin/index.ts
           deno check supabase/functions/request-withdrawal/index.ts
