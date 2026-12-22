@@ -32,20 +32,21 @@ function ruleId(scope: string, key = ""): string {
   return `${scope}_${hash}`;
 }
 async function authenticate(request: Request): Promise<Session | Response> {
-  const match = request.headers.get("authorization")?.match(/^Bearer\\s+(.+)$/i);
+  const match = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i);
   if (!match) return fail("unauthorized", 401);
   const claims = await verifyFirebaseIdToken(match[1], { projectId: PROJECT_ID });
   if (!claims) return fail("unauthorized", 401);
-  const role = claims.adminRole;
-  const firebase = claims.firebase && typeof claims.firebase === "object"
-    ? claims.firebase as Record<string, unknown> : {};
-  if ((role !== "finance" && role !== "super_admin") || firebase.sign_in_second_factor !== "totp") {
-    return fail("forbidden", 403);
-  }
-  return { uid: claims.sub, role };
+  return { uid: claims.sub, claims };
 }
-function isResponse(value: Actor | Response): value is Response {
+function isResponse(value: Session | Response): value is Response {
   return value instanceof Response;
+}
+function financeActor(session: Session): Actor | null {
+  const role = session.claims.adminRole;
+  const firebase = session.claims.firebase && typeof session.claims.firebase === "object"
+    ? session.claims.firebase as Record<string, unknown> : {};
+  if ((role !== "finance" && role !== "super_admin") || firebase.sign_in_second_factor !== "totp") return null;
+  return { uid: session.uid, role };
 }
 async function readProduct(sku: string): Promise<{ id: string; data: Json; updateTime: string } | null> {
   const doc = await getDocument(`products/${encodeURIComponent(sku)}`);
@@ -255,14 +256,16 @@ Deno.serve(async (request: Request) => {
   const data = body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data as Json : {};
   const actorOrResponse = await authenticate(request);
   if (isResponse(actorOrResponse)) return actorOrResponse;
-  const actor = actorOrResponse;
+  const session = actorOrResponse;
+  const actor = financeActor(session);
   try {
-    if (action === "catalog_prices") {
-      if (!actor.uid) return fail("unauthorized",401);
-      return json(await catalogPrices(data));
+    if (action === "catalog_prices") return json(await catalogPrices(data));
+    if (action === "admin_list_products") {
+      if (!actor) return fail("forbidden", 403);
+      return json(await adminListProducts(data));
     }
-    if (action === "admin_list_products") return json(await adminListProducts(data));
     if (action === "sync_products") {
+      if (!actor) return fail("forbidden", 403);
       const force = data.force === true;
       return json(await syncProducts(actor, force));
     }
