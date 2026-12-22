@@ -69,7 +69,12 @@ begin
     v_wallet_credited:=true;
   end if;
 
-  if v_tx.status='PROCESSING' and p_status='PENDING' then\n    return jsonb_build_object('found',true,'changed',false,'ignoredStatusRegression',true,\n      'userId',v_tx.user_id,'transactionId',v_tx.id,'status',v_tx.status);\n  end if;\n\n  update public.transactions set status=p_status,
+  if v_tx.status='PROCESSING' and p_status='PENDING' then
+    return jsonb_build_object('found',true,'changed',false,'ignoredStatusRegression',true,
+      'userId',v_tx.user_id,'transactionId',v_tx.id,'status',v_tx.status);
+  end if;
+
+  update public.transactions set status=p_status,
     provider_message=nullif(left(coalesce(p_message,''),500),''),
     provider_sn=nullif(left(coalesce(p_sn,''),180),''),
     provider_event_id=p_event_id,updated_at=now()
