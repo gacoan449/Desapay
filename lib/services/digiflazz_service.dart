@@ -59,8 +59,7 @@ class DigiflazzService implements IDigiflazzService {
 
       if (data is Map && data['data'] is List) {
         return List<dynamic>.from(data['data']);
-      } else if (data is List) {
-        return List<dynamic>.from(data);
+      }
       }
 
       throw Exception('Data produk tidak valid.');
