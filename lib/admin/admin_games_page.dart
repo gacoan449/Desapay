@@ -12,6 +12,34 @@ class AdminGamesPage extends StatefulWidget {
 
 class _AdminGamesPageState extends State<AdminGamesPage> {
   final _db = FirebaseFirestore.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _seedPresets();
+  }
+
+  Future<void> _seedPresets() async {
+    const presets = [
+      {'id': 'desamart', 'title': 'DesaMart / Lapak Sayur Keliling', 'description': 'Layani pembeli dan upgrade lapak dari gerobak hingga ruko.', 'template': 'desamart', 'rewardPerTap': 5, 'dailyLimit': 100, 'soundProfile': 'default'},
+      {'id': 'mancing', 'title': 'Mancing di Empang Desa', 'description': 'Lempar kail, tunggu ikan, dan tarik hasil tangkapan.', 'template': 'mancing', 'rewardPerTap': 5, 'dailyLimit': 40, 'soundProfile': 'soft'},
+      {'id': 'lumbung_padi', 'title': 'Lumbung Padi Desa', 'description': 'Rawat sawah sampai panen gabah menjadi koin.', 'template': 'lumbung_padi', 'rewardPerTap': 5, 'dailyLimit': 60, 'soundProfile': 'default'},
+    ];
+    for (final preset in presets) {
+      final id = preset['id'] as String;
+      final ref = _db.collection('desapay_games').doc(id);
+      final existing = await ref.get();
+      if (!existing.exists) {
+        await ref.set({
+          ...preset, 'enabled': true, 'totalPlayers': 0, 'totalCoinsAwarded': 0,
+          'imageUrl': '', 'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+          'updatedBy': FirebaseAuth.instance.currentUser?.uid ?? '',
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
     stream: _db.collection('desapay_games').orderBy('createdAt', descending: true).snapshots(),
