@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { submitDigiflazzTransaction } from "./digiflazz_transaction.ts";
+import { lookupDigiflazzTransaction, submitDigiflazzTransaction } from "./digiflazz_transaction.ts";
 
 const credentials = { username: "buyer", apiKey: "secret-test-only" };
 const input = { buyerSkuCode: "SKU1", customerNo: "081234567890", refId: "dp-user123-req0001" };
@@ -65,4 +65,26 @@ Deno.test("invalid input is rejected before any provider call", async () => {
     rejected = true;
   }
   if (!rejected || called) throw new Error("invalid input reached provider");
+});
+
+
+Deno.test("status lookup uses the status signature and never submits topup", async () => {
+  let calls = 0;
+  const result = await lookupDigiflazzTransaction(credentials, input, async (_url, init) => {
+    calls++;
+    const body = JSON.parse(String(init?.body));
+    const expected = createHash("md5").update(credentials.username + credentials.apiKey + "status" + input.refId).digest("hex");
+    if (body.cmd !== "status" || body.sign !== expected || body.ref_id !== input.refId) {
+      throw new Error("status lookup contract mismatch");
+    }
+    return Response.json({ data: { status: "Pending", ref_id: input.refId } });
+  });
+  if (calls !== 1 || result.outcome !== "PENDING") throw new Error("status lookup failed");
+});
+
+Deno.test("status lookup transport failure stays UNKNOWN", async () => {
+  const result = await lookupDigiflazzTransaction(credentials, input, async () => {
+    throw new Error("network timeout");
+  });
+  if (result.outcome !== "UNKNOWN") throw new Error("status lookup uncertainty was lost");
 });
