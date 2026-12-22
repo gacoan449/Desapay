@@ -36,4 +36,4 @@ jobs:
       - name: Type-check Phase 4 core
         run: deno check supabase/functions/ppob-reconcile/index.ts supabase/functions/digiflazz-webhook/index.ts supabase/functions/ppob/index.ts supabase/functions/pin/index.ts supabase/functions/digiflazz-admin/index.ts supabase/functions/ppob/providers/digiflazz_readonly.ts supabase/functions/ppob/providers/digiflazz_transaction.ts supabase/functions/ppob/webhooks/tripay_webhook_core.ts supabase/functions/ppob/core/transaction_state.ts
       - name: Test Phase 4 mocked contracts
-        run: deno test supabase/functions/ppob/
+        run: deno test supabase/functions/ppob/ supabase/functions/digiflazz-webhook/
