@@ -83,7 +83,7 @@ Deno.serve(async (request) => {
   let input: Record<string, unknown>;
   try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
   const action = input.action;
-  if (!["status", "create", "change", "verify", "authorize_withdrawal"].includes(String(action))) return json({ error: "invalid_action" }, 400);
+  if (!["status", "create", "change", "verify", "authorize_withdrawal", "authorize_purchase", "authorize_belanjaku"].includes(String(action))) return json({ error: "invalid_action" }, 400);
   const uid = claims.sub;
   try {
     const security = await getSecurity(uid);
@@ -117,6 +117,36 @@ Deno.serve(async (request) => {
       });
       if (!saved?.ok) return json({ error: "pin_update_conflict" }, 409);
       return json({ success: true });
+    }
+    if (action === "authorize_purchase" || action === "authorize_belanjaku") {
+      const requestId = typeof input.requestId === "string" ? input.requestId.trim() : "";
+      const sku = action === "authorize_belanjaku" ? "BELANJAKU_BALANCE" :
+        (typeof input.sku === "string" ? input.sku.trim() : "");
+      const customerNo = action === "authorize_belanjaku"
+        ? (typeof input.fingerprint === "string" ? input.fingerprint.trim() : "")
+        : (typeof input.customerNo === "string" ? input.customerNo.trim() : "");
+      if (action === "authorize_belanjaku") {
+        if (!/^[A-Fa-f0-9]{32}$/.test(requestId) || !/^[a-f0-9]{64}$/.test(customerNo)) {
+          return json({ error: "invalid_checkout_authorization" }, 400);
+        }
+      } else if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId) || !sku || sku.length > 100 ||
+        !customerNo || customerNo.length > 100) {
+        return json({ error: "invalid_purchase_authorization" }, 400);
+      }
+      const token = randomHex(32);
+      const tokenHash = await sha256(token);
+      await rest("purchase_pin_authorizations", {
+        method: "POST", headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          token_hash: tokenHash, user_id: uid,
+          purpose: action === "authorize_belanjaku" ? "belanjaku" : "ppob",
+          request_id: requestId, sku, customer_no: customerNo,
+          expires_at: new Date(Date.now() + 120_000).toISOString(),
+        }),
+      });
+      return json(action === "authorize_belanjaku"
+        ? { authorizationId: token }
+        : { authorizationId: token });
     }
     const amount = input.amount;
     if (!Number.isSafeInteger(amount) || Number(amount) <= 0 || Number(amount) > 100_000_000) {
