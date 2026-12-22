@@ -382,8 +382,12 @@ async function refreshProductsForScope(scope:string,key:string,actorUid:string):
     const prices=await memberPriceMap(p,id);
     if(!prices) continue;
     const cost=safeInteger(p.cost??p.price);
+    const resolved=await resolveStoredRule(p,id);
     const patch:Json={sellingPrice:prices.Silver,selling_price:prices.Silver,
       margin:prices.Silver-(cost??0),memberPrices:prices,priceUpdatedAt:new Date().toISOString()};
+    if(resolved?.rule.disableLossProducts===true&&cost!==null&&Object.values(prices).some(price=>price<=cost)){
+      patch.active=false;patch.priceDisabledReason="BELOW_COST";patch.priceDisabledAt=new Date().toISOString();
+    }
     const current= safeInteger(p.sellingPrice??p.selling_price);
     if(current!==prices.Silver||JSON.stringify(p.memberPrices||{})!==JSON.stringify(prices)){
       writes.push(updateWrite("products",id,patch,raw.updateTime||""));
