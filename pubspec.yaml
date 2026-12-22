@@ -39,6 +39,7 @@ dependencies:
 
   # CACHING GAMBAR ONLINE
   cached_network_image: ^3.4.1
+  audioplayers: ^6.5.1
 
   # BROWSER & WHATSAPP
   url_launcher: ^6.3.1
