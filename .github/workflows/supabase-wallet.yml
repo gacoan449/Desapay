@@ -124,4 +124,4 @@ jobs:
       - name: Test wallet foundation, PIN, withdrawal and PPOB atomic ledger
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d desapay_wallet_test -v ON_ERROR_STOP=1 -f functions/scripts/test-wallet-pin-withdrawal.sql
+        run: psql -h localhost -U postgres -d desapay_wallet_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-pin-withdrawal.sql
