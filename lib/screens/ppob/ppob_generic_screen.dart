@@ -12,6 +12,8 @@ import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
 import '../../widgets/voucher_picker.dart';
 import '../../widgets/ppob_bottom_payment_bar.dart';
+import '../../features/home/models/home_banner.dart';
+import '../../features/home/repositories/home_banner_repository.dart';
 
 class PpobGenericScreen extends StatefulWidget {
   final String kategori;
@@ -34,9 +36,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   final TextEditingController _nomorController =
       TextEditingController();
 
-  final TextEditingController _searchController =
-      TextEditingController();
-
   final FocusNode _nomorFocus = FocusNode();
 
   bool _isLoadingData = true;
@@ -51,6 +50,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   List<Map<String, dynamic>> _filteredProducts = [];
 
   List<String> _brands = ['Semua'];
+  late final Stream<List<HomeBanner>> _ppobBanners;
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
       _transactionSubscription;
@@ -59,7 +59,10 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   void initState() {
     super.initState();
 
-    _searchController.addListener(_filterProduk);
+    _ppobBanners = HomeBannerRepository().watchBanners(
+      includeDefaults: false,
+      target: 'ppob:${widget.kategori}',
+    );
     _fetchProdukDariFirestore();
   }
 
@@ -537,45 +540,14 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
 
   void _filterProduk() {
-    final query = _normalize(
-      _searchController.text,
-    );
-
-    final brand = _normalize(
-      _selectedBrand,
-    );
-
-    final result = _produkList.where(
-      (product) {
-        final nama = _normalize(
-          _productName(product),
-        );
-
-        final sku = _normalize(
-          _productSku(product),
-        );
-
-        final productBrand = _normalize(
-          _productBrand(product),
-        );
-
-        final searchMatch = query.isEmpty ||
-            nama.contains(query) ||
-            sku.contains(query) ||
-            productBrand.contains(query);
-
-        final brandMatch = _selectedBrand == 'Semua' ||
-            productBrand == brand;
-
-        return searchMatch && brandMatch;
-      },
-    ).toList();
+    final brand = _normalize(_selectedBrand);
+    final result = _produkList.where((product) {
+      final productBrand = _normalize(_productBrand(product));
+      return _selectedBrand == 'Semua' || productBrand == brand;
+    }).toList();
 
     if (!mounted) return;
-
-    setState(() {
-      _filteredProducts = result;
-    });
+    setState(() => _filteredProducts = result);
   }
 
   // ==========================================================
@@ -1385,8 +1357,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   ],
                   const SizedBox(height: 20),
                   _buildPromoBanner(),
-                  const SizedBox(height: 20),
-                  _buildSearchField(),
                   const SizedBox(height: 22),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1528,161 +1498,104 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
 
   Widget _buildPromoBanner() {
-    return Container(
-      height: 104,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [
-            Color(0xFF0F172A),
-            Color(0xFF1E3A8A),
-          ],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-        ),
-        borderRadius:
-            BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: _tokens.primary
-                .withOpacity(0.15),
-            blurRadius: 16,
-            offset: const Offset(0, 7),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -12,
-            top: -25,
-            child: Container(
-              width: 120,
-              height: 120,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color:
-                    Colors.white.withOpacity(0.06),
-              ),
-            ),
-          ),
-          Positioned(
-            right: 28,
-            bottom: -35,
-            child: Container(
-              width: 90,
-              height: 90,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color:
-                    Colors.white.withOpacity(0.05),
-              ),
-            ),
-          ),
-          Padding(
-            padding:
-                const EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: 14,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    color:
-                        Colors.white.withOpacity(0.12),
-                    borderRadius:
-                        BorderRadius.circular(16),
-                  ),
-                  child: Icon(
-                    Icons.local_offer_rounded,
-                    color: Colors.white,
-                    size: 27,
-                  ),
-                ),
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.start,
-                    mainAxisAlignment:
-                        MainAxisAlignment.center,
+    return StreamBuilder<List<HomeBanner>>(
+      stream: _ppobBanners,
+      builder: (context, snapshot) {
+        final banners = snapshot.data ?? const <HomeBanner>[];
+        if (banners.isEmpty) return const SizedBox.shrink();
+
+        return SizedBox(
+          height: 132,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: banners.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final banner = banners[index];
+              return ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: SizedBox(
+                  width: MediaQuery.sizeOf(context).width - 36,
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Text(
-                        'PROMO DESAPAY',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight:
-                              FontWeight.w900,
-                          letterSpacing: 1,
+                      CachedNetworkImage(
+                        imageUrl: banner.imageUrl,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => Container(
+                          color: _tokens.primary.withOpacity(0.08),
+                        ),
+                        errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: [
+                              Colors.black.withOpacity(0.66),
+                              Colors.black.withOpacity(0.08),
+                            ],
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Harga bersahabat, transaksi cepat.',
-                        maxLines: 1,
-                        overflow:
-                            TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight:
-                              FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Pilih layanan • cek harga • lanjutkan',
-                        style: TextStyle(
-                          color: Colors.white
-                              .withOpacity(0.72),
-                          fontSize: 9,
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (banner.badge.trim().isNotEmpty)
+                              Text(
+                                banner.badge.toUpperCase(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1,
+                                ),
+                              ),
+                            const SizedBox(height: 5),
+                            Text(
+                              banner.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            if (banner.subtitle.trim().isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                banner.subtitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withOpacity(0.9),
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
+              );
+            },
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  // ==========================================================
   // SEARCH
   // ==========================================================
-
-  Widget _buildSearchField() {
-    return TextField(
-      controller: _searchController,
-      decoration: InputDecoration(
-        hintText: 'Cari nama produk, provider, atau nominal...',
-        hintStyle: TextStyle(fontSize: 12, color: _tokens.textSub),
-        prefixIcon: Icon(Icons.search_rounded, color: _tokens.primary),
-        suffixIcon: _searchController.text.isNotEmpty
-            ? IconButton(
-                onPressed: () => _searchController.clear(),
-                icon: const Icon(Icons.close_rounded))
-            : null,
-        filled: true, fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: _tokens.field)),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: _tokens.field)),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: _tokens.primary, width: 1.3)),
-        contentPadding: const EdgeInsets.symmetric(vertical: 15),
-      ),
-    );
-  }
 
   // BRAND  // BRAND
   // ==========================================================
@@ -2062,7 +1975,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
     _transactionSubscription?.cancel();
 
     _nomorController.dispose();
-    _searchController.dispose();
     _nomorFocus.dispose();
 
     super.dispose();
