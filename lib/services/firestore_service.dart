@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_notification_service.dart';
+import 'pricing_backend_service.dart';
 
 class FirestoreService {
   static final FirebaseFirestore db =
@@ -45,9 +46,17 @@ class FirestoreService {
     try {
       for (var offset = 0; offset < skus.length; offset += 150) {
         final chunk = skus.skip(offset).take(150).toList();
-        final response = await functions.httpsCallable('getCatalogPrices').call({
-          'skus': chunk,
-        });
+        final user = FirebaseAuth.instance.currentUser;
+        if (user == null) throw StateError('Login diperlukan untuk memuat harga katalog.');
+        final idToken = await user.getIdToken();
+        if (idToken == null || idToken.isEmpty) {
+          throw StateError('Firebase ID token tidak tersedia.');
+        }
+        final response = await Supabase.instance.client.functions.invoke(
+          'pricing',
+          headers: {'Authorization': 'Bearer $idToken'},
+          body: {'action': 'catalog_prices', 'data': {'skus': chunk}},
+        );
         final data = response.data;
         final rows = data is Map ? data['items'] : null;
         if (rows is List) {
@@ -239,7 +248,7 @@ class FirestoreService {
     if (!margin.isFinite || margin < 0 || margin.roundToDouble() != margin) {
       throw ArgumentError('Margin harus berupa rupiah bulat dan tidak negatif.');
     }
-    await functions.httpsCallable('adminSetSkuMargin').call({
+    await PricingBackendService.call('adminSetSkuMargin', {
       'sku': sku,
       'margin': margin.toInt(),
     });
@@ -249,7 +258,7 @@ class FirestoreService {
     String sku,
     bool active,
   ) async {
-    await functions.httpsCallable('adminSetProductActive').call({
+    await PricingBackendService.call('adminSetProductActive', {
       'sku': sku,
       'active': active,
     });

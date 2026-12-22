@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import '../../services/pricing_backend_service.dart';
 
 import '../../services/firestore_service.dart';
 import '../../services/digiflazz_service.dart';
@@ -601,9 +602,7 @@ class _AdminDashboardScreenState
                                   }
 
                                   try {
-                                    await FirebaseFunctions.instanceFor(
-                                      region: 'asia-southeast2',
-                                    ).httpsCallable('adminSetProductActive').call({
+                                    await PricingBackendService.call('adminSetProductActive', {
                                       'sku': sku,
                                       'active': value,
                                     });
