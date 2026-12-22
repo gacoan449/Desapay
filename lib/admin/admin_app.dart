@@ -1618,13 +1618,10 @@ class _AdminProductsReadOnlyPageState extends State<AdminProductsReadOnlyPage> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminListProducts');
-      final response = await callable.call({
+      final data = await AdminOperationsBackendService.invoke('list_products', {
         'cursor': _cursorStack.last,
         'pageSize': 25,
       });
-      final data = response.data;
       final rawItems = data is Map ? data['items'] : null;
       final rawCursor = data is Map ? data['nextCursor'] : null;
       if (!mounted) return;
