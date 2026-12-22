@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import '../../services/admin_operations_backend_service.dart';
 
 class CourierManagementScreen extends StatefulWidget {
   const CourierManagementScreen({super.key});
@@ -23,16 +23,16 @@ class _CourierManagementScreenState extends State<CourierManagementScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('belanjakuAdminSetCourierRole')
-          .call({'uid': uid, 'makeCourier': makeCourier, 'serviceAreaIds': areas});
+      await AdminOperationsBackendService.invoke('set_courier_role', {
+        'uid': uid,
+        'makeCourier': makeCourier,
+        'serviceAreaIds': areas,
+      });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(makeCourier ? 'Role kurir diaktifkan.' : 'Role dikembalikan menjadi pembeli.'),
         ));
       }
-    } on FirebaseFunctionsException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Perubahan role gagal.')));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Terjadi kesalahan. Coba lagi.')));
     } finally {

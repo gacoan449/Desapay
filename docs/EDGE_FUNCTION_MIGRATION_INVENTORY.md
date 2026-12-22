@@ -9,64 +9,66 @@ Target arsitektur: Firebase Spark untuk Authentication, FCM, dan Firestore yang 
 - Ditemukan **56 ekspor handler** dari 8 modul Firebase Functions.
 - Supabase project saat audit memiliki **9 Edge Functions berstatus ACTIVE**: `admin-cs`, `health`, `payment-webhook`, `pin`, `publish-notification`, `register-device`, `request-withdrawal`, `send-announcement`, dan `send-complaint-push`.
 - Nama yang mirip tidak otomatis berarti implementasinya setara. Setiap pasangan harus diaudit kontrak input/output, autentikasi Firebase ID token, otorisasi admin/TOTP, database yang disentuh, idempotensi, retry, dan efek samping sebelum status migrasi dinaikkan.
+- Pemetaan saat ini: 36 dari 56 handler sudah memiliki pengganti Supabase dalam source aktif atau PR migrasi; 20 handler masih memerlukan migrasi. Angka 34 tidak berarti seluruhnya sudah merge/deploy atau lolos staging.
+- PR terkait: #54 (voucher, merged), #56 (pricing, draft), #57 (admin/CS, draft), #58 (PPOB read-only/fondasi, draft), #60 (Flutter caller, draft).
 - Dokumen ini adalah inventaris, bukan klaim bahwa 56 handler sudah dipindahkan.
 
 ## Daftar induk
 
 | Handler Firebase | Sumber | Pengganti Supabase | Status |
 |---|---|---|---|
-| `adminAdjustBalance` | `functions/index.js` | Belum dipastikan | Belum diaudit |
-| `digiflazzPriceList` | `functions/index.js` | Belum dipastikan | Belum diaudit |
-| `digiflazzCekSaldo` | `functions/index.js` | Belum dipastikan | Belum diaudit |
+| `adminAdjustBalance` | `functions/index.js` | Belum ada | Menunggu desain/cutover ledger; tidak boleh port sebagai update saldo Firestore |
+| `digiflazzPriceList` | `functions/index.js` | `digiflazz-admin.price_list` (PR #58) | Client PR #60; belum merge/deploy |
+| `digiflazzCekSaldo` | `functions/index.js` | `digiflazz-admin.balance` (PR #58) | Client PR #60; belum merge/deploy |
 | `digiflazzKirimTransaksi` | `functions/index.js` | Belum dipastikan | Belum diaudit |
 | `digiflazzCekTransaksi` | `functions/index.js` | Belum dipastikan | Belum diaudit |
 | `reconcileLegacyDigiflazzTransactions` | `functions/index.js` | Belum dipastikan | Belum diaudit |
 | `digiflazzMintaDeposit` | `functions/index.js` | Belum dipastikan | Belum diaudit |
 | `tripayCallback` | `functions/index.js` | Belum dipastikan | Belum diaudit |
 | `edpoinTransactionRequest` | `functions/index.js` | Belum dipastikan | Belum diaudit |
-| `requestWithdrawal` | `functions/index.js` | Belum dipastikan | Belum diaudit |
-| `adminReviewWithdrawal` | `functions/index.js` | Belum dipastikan | Belum diaudit |
+| `requestWithdrawal` | `functions/index.js` | `request-withdrawal` | Edge Function aktif; parity/ledger audit tetap diperlukan |
+| `adminReviewWithdrawal` | `functions/index.js` | Belum ada | Menunggu desain/cutover ledger; keputusan/refund saldo berisiko |
 | `belanjakuCreateOrder` | `functions/index.js` | Belum dipastikan | Belum diaudit |
 | `belanjakuAdminProcessOrder` | `functions/index.js` | Belum dipastikan | Belum diaudit |
 | `belanjakuCourierUpdateOrder` | `functions/index.js` | Belum dipastikan | Belum diaudit |
-| `belanjakuAdminSetCourierRole` | `functions/index.js` | Belum dipastikan | Belum diaudit |
-| `belanjakuSetRelease` | `functions/index.js` | Belum dipastikan | Belum diaudit |
-| `adminGetDailyKpis` | `functions/index.js` | Belum dipastikan | Belum diaudit |
-| `adminListProducts` | `functions/index.js` | Belum dipastikan | Belum diaudit |
-| `adminUpsertVoucher` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminGenerateVoucherCodes` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminListVouchers` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminGetVoucherReport` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `claimVoucher` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `listMyVouchers` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `refreshVoucherLifecycle` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `belanjakuListCourierCandidates` | `functions/adminFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminSetRole` | `functions/adminFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminListAuditLogs` | `functions/adminFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsReplyComplaint` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsUpdateComplaint` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsComplaintReport` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsGetComplaintContext` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsRequestRefund` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsRecheckDigiflazzStatus` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `pinHasPin` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
-| `pinCreate` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
-| `pinVerify` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
-| `pinChange` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
-| `pinAuthorizePurchase` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
-| `pinAuthorizeBelanjaku` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminSyncDigiflazzProducts` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminListPricingProducts` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `getCatalogPrices` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminPreviewPricing` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminApplyPricing` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminRollbackPricing` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminSetProductActive` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminUpdateProductDisplay` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminSetSkuMargin` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminPreviewProductImport` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminApplyProductImport` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminListPriceHistory` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
+| `belanjakuAdminSetCourierRole` | `functions/index.js` | `admin-operations.set_courier_role` (PR #57) | Caller dipindah; CI backend lulus; belum merge/deploy |
+| `belanjakuSetRelease` | `functions/index.js` | `admin-operations.set_belanjaku_release` (PR #57) | Caller dipindah; CI backend lulus; belum merge/deploy |
+| `adminGetDailyKpis` | `functions/index.js` | Belum ada | Perlu agregasi setara dan role-scoped |
+| `adminListProducts` | `functions/index.js` | `admin-operations.list_products` (PR #57) | Cursor pagination + mapper diuji; CI backend lulus; belum merge/deploy |
+| `adminUpsertVoucher` | `functions/voucherFunctions.js` | `vouchers.admin_upsert` (PR #54) | PR #54 merged; deployment/staging belum diverifikasi |
+| `adminGenerateVoucherCodes` | `functions/voucherFunctions.js` | `vouchers.admin_generate` (PR #54) | PR #54 merged; deployment/staging belum diverifikasi |
+| `adminListVouchers` | `functions/voucherFunctions.js` | `vouchers.admin_list` (PR #54) | PR #54 merged; deployment/staging belum diverifikasi |
+| `adminGetVoucherReport` | `functions/voucherFunctions.js` | `vouchers.admin_report` (PR #54) | PR #54 merged; deployment/staging belum diverifikasi |
+| `claimVoucher` | `functions/voucherFunctions.js` | `vouchers.claim` (PR #54) | PR #54 merged; deployment/staging belum diverifikasi |
+| `listMyVouchers` | `functions/voucherFunctions.js` | `vouchers.list_my` (PR #54) | PR #54 merged; deployment/staging belum diverifikasi |
+| `refreshVoucherLifecycle` | `functions/voucherFunctions.js` | `vouchers.lifecycle` (PR #54) | PR #54 merged; deployment/staging belum diverifikasi |
+| `belanjakuListCourierCandidates` | `functions/adminFunctions.js` | `admin-operations.courier_candidates` (PR #57) | Caller dipindah; belum merge/deploy |
+| `adminSetRole` | `functions/adminFunctions.js` | `admin-operations.set_role` (PR #57) | Caller dipindah; belum merge/deploy |
+| `adminListAuditLogs` | `functions/adminFunctions.js` | `admin-operations.audit_logs` (PR #57) | Caller dipindah; belum merge/deploy |
+| `adminCsReplyComplaint` | `functions/csFunctions.js` | `admin-cs.reply` (PR #57) | Belum merge/deploy |
+| `adminCsUpdateComplaint` | `functions/csFunctions.js` | `admin-cs.update` (PR #57) | Belum merge/deploy |
+| `adminCsComplaintReport` | `functions/csFunctions.js` | `admin-cs.report` (PR #57) | Belum merge/deploy |
+| `adminCsGetComplaintContext` | `functions/csFunctions.js` | `admin-cs.context` (PR #57) | Belum merge/deploy |
+| `adminCsRequestRefund` | `functions/csFunctions.js` | Belum dipastikan | Belum dipindahkan — refund CS tetap fail-closed/legacy; butuh ledger workflow |
+| `adminCsRecheckDigiflazzStatus` | `functions/csFunctions.js` | Belum dipastikan | Belum dipindahkan — perlu adapter status + transaction ownership/idempotency |
+| `pinHasPin` | `functions/pinFunctions.js` | `pin.status` (Edge Function aktif) | Action tersedia |
+| `pinCreate` | `functions/pinFunctions.js` | `pin.create` (Edge Function aktif) | Action tersedia |
+| `pinVerify` | `functions/pinFunctions.js` | `pin.verify` (Edge Function aktif) | Action tersedia |
+| `pinChange` | `functions/pinFunctions.js` | `pin.change` (Edge Function aktif) | Action tersedia |
+| `pinAuthorizePurchase` | `functions/pinFunctions.js` | Belum ada | PPOB tetap fail-closed sampai PIN + reservation atomik |
+| `pinAuthorizeBelanjaku` | `functions/pinFunctions.js` | Belum ada | Belanjaku tetap fail-closed sampai PIN + order atomik |
+| `adminSyncDigiflazzProducts` | `functions/pricingFunctions.js` | `pricing.sync_products` (PR #56) | Client PR #60; belum merge/deploy |
+| `adminListPricingProducts` | `functions/pricingFunctions.js` | `pricing.admin_list_products` (PR #56) | Client PR #60; belum merge/deploy |
+| `getCatalogPrices` | `functions/pricingFunctions.js` | `pricing.catalog_prices` (PR #56) | Client PR #60; belum merge/deploy |
+| `adminPreviewPricing` | `functions/pricingFunctions.js` | `pricing.preview_pricing` (PR #56) | Client PR #60; belum merge/deploy |
+| `adminApplyPricing` | `functions/pricingFunctions.js` | `pricing.apply_pricing` (PR #56) | Client PR #60; belum merge/deploy |
+| `adminRollbackPricing` | `functions/pricingFunctions.js` | `pricing.rollback_pricing` (PR #56) | Client PR #60; belum merge/deploy |
+| `adminSetProductActive` | `functions/pricingFunctions.js` | `pricing.set_product_active` (PR #56) | Client PR #60; belum merge/deploy |
+| `adminUpdateProductDisplay` | `functions/pricingFunctions.js` | `pricing.update_product_display` (PR #56) | Client PR #60; belum merge/deploy |
+| `adminSetSkuMargin` | `functions/pricingFunctions.js` | `pricing.set_sku_margin` (PR #56) | Client PR #60; belum merge/deploy |
+| `adminPreviewProductImport` | `functions/pricingFunctions.js` | `pricing.preview_product_import` (PR #56) | Client PR #60; belum merge/deploy |
+| `adminApplyProductImport` | `functions/pricingFunctions.js` | `pricing.apply_product_import` (PR #56) | Client PR #60; belum merge/deploy |
+| `adminListPriceHistory` | `functions/pricingFunctions.js` | `pricing.list_price_history` (PR #56) | Client PR #60; belum merge/deploy |
 | `processTransactionRequest` | `functions/transactionFlow.js` | Belum dipastikan | Belum diaudit |
 | `reconcileDigiflazzTransactions` | `functions/transactionFlow.js` | Belum dipastikan | Belum diaudit |
 | `digiflazzWebhook` | `functions/transactionFlow.js` | Belum dipastikan | Belum diaudit |
