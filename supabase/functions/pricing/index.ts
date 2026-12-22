@@ -5,7 +5,7 @@ import {
   listDocuments, queryDocuments, updateWrite,
 } from "../_shared/firestore_rest.ts";
 import {
-  cleanText, normalizeRule, safeInteger, trustedPriceResult, PricingRule,
+  calculatePrice, cleanText, normalizeRule, resolveRuleFromLookup, safeInteger, trustedPriceResult, PricingRule,
 } from "./pricing_engine.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
@@ -251,6 +251,130 @@ async function adminListProducts(data: Json): Promise<Json> {
   }
   return { items, nextCursor: page.length > pageSize ? page[pageSize-1].id : null };
 }
+
+async function resolveStoredRule(product: Json, sku: string, override: {scope:"sku"|"brand"|"category"|"global";key:string;rule:PricingRule}|null = null) {
+  return await resolveRuleFromLookup(product, sku, async (scope, key) => await readRule(scope, key) as PricingRule | null, override);
+}
+async function memberPriceMap(product: Json, sku: string, override: {scope:"sku"|"brand"|"category"|"global";key:string;rule:PricingRule}|null = null): Promise<Record<string, number> | null> {
+  const cost = safeInteger(product.cost ?? product.price);
+  if (cost === null || cost < 0) return null;
+  const resolved = await resolveStoredRule(product, sku, override);
+  const levels = ["Silver", "Gold", "Platinum", "Diamond"] as const;
+  const output: Record<string, number> = {};
+  if (resolved) {
+    for (const level of levels) {
+      const price = calculatePrice(cost, resolved.rule, level);
+      if (price === null) return null;
+      output[level] = price;
+    }
+  } else {
+    const legacy = safeInteger(product.legacySellingPrice ?? product.sellingPrice ?? product.selling_price);
+    const margin = safeInteger(product.margin) ?? 0;
+    const price = legacy !== null && legacy > 0 ? legacy : cost + margin;
+    if (!Number.isSafeInteger(price) || price <= 0) return null;
+    for (const level of levels) output[level] = price;
+  }
+  return output;
+}
+async function setProductActive(actor: Actor, data: Json): Promise<Json> {
+  const sku = cleanText(data.sku, 120), active = data.active;
+  if (!sku || sku.includes("/") || typeof active !== "boolean") throw new Error("invalid_product_status");
+  const product = await readProduct(sku);
+  if (!product) throw new Error("product_not_found");
+  if (active) {
+    if (product.data.providerAvailable !== true) throw new Error("provider_unavailable");
+    const prices = await memberPriceMap(product.data, sku);
+    const cost = safeInteger(product.data.cost ?? product.data.price);
+    if (!prices || cost === null || Object.values(prices).some((price) => price <= cost)) throw new Error("price_not_above_cost");
+  }
+  const before = { active: product.data.active === true };
+  const after = { active };
+  await commitWrites([
+    updateWrite("products", sku, { active, ...(active ? { priceDisabledReason: null } : {}), updatedAt: new Date().toISOString() }, product.updateTime),
+    createWrite("price_history", randomUUID(), { sku, action: "PRODUCT_ACTIVE_CHANGED", before, after, actorUid: actor.uid, createdAt: new Date().toISOString() }),
+    createWrite("audit_logs", randomUUID(), { action: "PRODUCT_ACTIVE_CHANGED", actorUid: actor.uid, actorRole: actor.role, resourcePath: `products/${sku}`, before, after, createdAt: new Date().toISOString() }),
+  ]);
+  return { success: true, active };
+}
+async function updateProductDisplay(actor: Actor, data: Json): Promise<Json> {
+  const sku = cleanText(data.sku, 120), label = cleanText(data.label, 30);
+  const displayOrder = safeInteger(data.displayOrder);
+  const promoPrice = data.promoPrice == null || data.promoPrice === "" ? null : safeInteger(data.promoPrice);
+  if (!sku || sku.includes("/") || !["", "Terlaris", "Promo", "Baru"].includes(label) ||
+      displayOrder === null || displayOrder < 0 ||
+      (promoPrice !== null && (promoPrice <= 0 || promoPrice > 1_000_000_000)) ||
+      (data.promoPrice != null && data.promoPrice !== "" && promoPrice === null)) throw new Error("invalid_product_display");
+  const product = await readProduct(sku);
+  if (!product) throw new Error("product_not_found");
+  const currentPrice = safeInteger(product.data.sellingPrice ?? product.data.selling_price);
+  if (promoPrice !== null && currentPrice !== null && promoPrice <= currentPrice) throw new Error("promo_price_must_exceed_selling_price");
+  const before = { priceLabel: product.data.priceLabel || "", displayOrder: safeInteger(product.data.displayOrder) ?? 0, promoPrice: safeInteger(product.data.promoPrice) };
+  const after = { priceLabel: label, displayOrder, promoPrice };
+  await commitWrites([
+    updateWrite("products", sku, { ...after, updatedAt: new Date().toISOString() }, product.updateTime),
+    createWrite("price_history", randomUUID(), { sku, action: "DISPLAY_UPDATED", before, after, actorUid: actor.uid, createdAt: new Date().toISOString() }),
+    createWrite("audit_logs", randomUUID(), { action: "PRODUCT_DISPLAY_UPDATED", actorUid: actor.uid, actorRole: actor.role, resourcePath: `products/${sku}`, before, after, createdAt: new Date().toISOString() }),
+  ]);
+  return { success: true };
+}
+async function setSkuMargin(actor: Actor, data: Json): Promise<Json> {
+  const sku = cleanText(data.sku, 120), margin = safeInteger(data.margin);
+  if (!sku || sku.includes("/") || margin === null || margin < 0 || margin > 1_000_000_000) throw new Error("invalid_sku_margin");
+  const product = await readProduct(sku);
+  if (!product) throw new Error("product_not_found");
+  const previous = await readRule("sku", sku);
+  const version = (safeInteger(previous?.version) ?? 0) + 1;
+  const nextRule = normalizeRule({
+    mode: "fixed", value: margin, rounding: safeInteger(previous?.rounding) ?? 0,
+    memberMargins: previous?.memberMargins || {}, startsAtMs: 0,
+    disableLossProducts: previous?.disableLossProducts === true,
+    scope: "sku", key: sku, version, updatedBy: actor.uid, updatedAt: new Date().toISOString(),
+  });
+  const oldPrice = trustedPriceResult(product.data, "Silver", await resolveStoredRule(product.data, sku));
+  const nextPrices = await memberPriceMap(product.data, sku, { scope: "sku", key: sku, rule: nextRule });
+  const cost = safeInteger(product.data.cost ?? product.data.price);
+  if (!nextPrices || cost === null || Object.values(nextPrices).some((price) => price <= cost)) throw new Error("price_not_above_cost");
+  const ruleDocumentId = ruleId("sku", sku);
+  const ruleDoc = await getDocument(`pricing_rules/${ruleDocumentId}`);
+  const historyId = randomUUID(), auditId = randomUUID();
+  const writes = [
+    ruleDoc ? updateWrite("pricing_rules", ruleDocumentId, nextRule, ruleDoc.updateTime || "") : createWrite("pricing_rules", ruleDocumentId, nextRule),
+    updateWrite("products", sku, {
+      legacySellingPrice: safeInteger(product.data.legacySellingPrice) ?? (oldPrice?.price ?? nextPrices.Silver),
+      sellingPrice: nextPrices.Silver, selling_price: nextPrices.Silver,
+      margin: nextPrices.Silver - cost, memberPrices: nextPrices,
+      pricingRuleId: ruleDocumentId, pricingRuleVersion: version,
+      priceUpdatedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    }, product.updateTime),
+    createWrite("price_history", historyId, {
+      groupId: randomUUID(), sku, action: "MARGIN_RULE_UPDATED", scope: "sku", key: sku,
+      ruleId: ruleDocumentId, previousRule: previous, nextRuleVersion: version,
+      oldPrice: oldPrice?.price ?? null, newPrice: nextPrices.Silver,
+      oldMemberPrices: product.data.memberPrices || null, newMemberPrices: nextPrices,
+      actorUid: actor.uid, createdAt: new Date().toISOString(),
+    }),
+    createWrite("audit_logs", auditId, {
+      action: "SKU_MARGIN_UPDATED", actorUid: actor.uid, actorRole: actor.role,
+      resourcePath: `products/${sku}`, before: { margin: safeInteger(product.data.margin), sellingPrice: oldPrice?.price ?? null },
+      after: { margin, sellingPrice: nextPrices.Silver }, createdAt: new Date().toISOString(),
+    }),
+  ];
+  await commitWrites(writes);
+  return { success: true, oldPrice: oldPrice?.price ?? null, newPrice: nextPrices.Silver, memberPrices: nextPrices };
+}
+async function listPriceHistory(data: Json): Promise<Json> {
+  const pageSize = Math.min(Math.max(safeInteger(data.pageSize) || 25, 1), 50);
+  const sku = cleanText(data.sku, 120);
+  const docs = await queryDocuments("price_history", sku ? [{field:"sku",value:sku}] : [], pageSize + 1, undefined, {field:"createdAt",direction:"DESCENDING"});
+  const items = docs.slice(0,pageSize).map((doc) => {
+    const d=decodeDocument(doc) as Json;
+    const timestamp=typeof d.createdAt==="string"?Date.parse(d.createdAt):NaN;
+    return {id:documentId(doc),sku:d.sku||"",action:d.action||"",oldPrice:d.oldPrice??null,newPrice:d.newPrice??null,
+      actorUid:d.actorUid||"",createdAtMs:Number.isFinite(timestamp)?timestamp:null};
+  });
+  return {items,nextCursor:docs.length>pageSize?{createdAtMs:items[items.length-1]?.createdAtMs||0,id:items[items.length-1]?.id||""}:null};
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return fail("method_not_allowed", 405);
