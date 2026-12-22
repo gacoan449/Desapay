@@ -1,0 +1,248 @@
+import { createHash } from "node:crypto";
+import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
+import { decodeDocument, getDocument, createWrite, commitWrites } from "../_shared/firestore_rest.ts";
+import {
+  lookupDigiflazzTransaction,
+  submitDigiflazzTransaction,
+} from "./providers/digiflazz_transaction.ts";
+
+const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const encoder = new TextEncoder();
+type Json = Record<string, unknown>;
+
+function json(value: unknown, status = 200): Response {
+  return Response.json(value, { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+function text(value: unknown, max = 200): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+function safeInteger(value: unknown): number | null {
+  const n = typeof value === "number" ? value : typeof value === "string" && /^-?\d+$/.test(value) ? Number(value) : NaN;
+  return Number.isSafeInteger(n) ? n : null;
+}
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function sha256(value: string): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value))));
+}
+function serviceHeaders(extra: HeadersInit = {}): Headers {
+  const headers = new Headers(extra);
+  headers.set("apikey", SERVICE_KEY);
+  headers.set("authorization", `Bearer ${SERVICE_KEY}`);
+  headers.set("content-type", "application/json");
+  return headers;
+}
+async function rpc(name: string, args: Json): Promise<any> {
+  if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("wallet_backend_not_configured");
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+    method: "POST", headers: serviceHeaders(), body: JSON.stringify(args),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = text(body?.message || body?.hint || body?.details, 200);
+    throw new Error(message || `wallet_rpc_${response.status}`);
+  }
+  return body;
+}
+async function selectTransaction(refId: string): Promise<Json | null> {
+  if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("wallet_backend_not_configured");
+  const url = new URL(`${SUPABASE_URL}/rest/v1/wallet_provider_transactions`);
+  url.searchParams.set("ref_id", `eq.${refId}`);
+  url.searchParams.set("select", "*");
+  url.searchParams.set("limit", "1");
+  const response = await fetch(url, { headers: serviceHeaders() });
+  const rows = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(rows)) throw new Error("transaction_lookup_failed");
+  return rows[0] ?? null;
+}
+async function financeActor(request: Request, claims: Record<string, unknown>): Promise<boolean> {
+  const role = text(claims.adminRole, 40);
+  const firebase = claims.firebase && typeof claims.firebase === "object" ? claims.firebase as Json : {};
+  if (!["finance", "super_admin"].includes(role) || firebase.sign_in_second_factor !== "totp") return false;
+  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
+  const apiKey = Deno.env.get("FIREBASE_WEB_API_KEY") || "";
+  if (!apiKey) throw new Error("admin_claim_verification_not_configured");
+  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken: token }),
+  });
+  if (!response.ok) throw new Error("admin_claim_verification_failed");
+  const result = await response.json() as Json;
+  const user = Array.isArray(result.users) ? result.users[0] as Json | undefined : undefined;
+  if (!user || user.disabled === true || user.localId !== claims.sub) return false;
+  let attrs = user.customAttributes;
+  if (typeof attrs === "string") { try { attrs = JSON.parse(attrs); } catch { return false; } }
+  return !!attrs && typeof attrs === "object" && (attrs as Json).adminRole === role;
+}
+async function trustedProduct(sku: string): Promise<{ price: number; product: Json }> {
+  const doc = await getDocument(`products/${encodeURIComponent(sku)}`);
+  if (!doc) throw new Error("product_not_found");
+  const product = decodeDocument(doc) as Json;
+  if (product.active !== true || product.isTest === true) throw new Error("product_unavailable");
+  let price = safeInteger(product.sellingPrice ?? product.selling_price ?? product.hargaJual ?? product.harga_jual);
+  if (price === null || price <= 0) {
+    const cost = safeInteger(product.cost) ?? 0;
+    const margin = safeInteger(product.margin) ?? 0;
+    price = cost + margin;
+  }
+  if (!Number.isSafeInteger(price) || price <= 0) throw new Error("invalid_product_price");
+  return { price, product };
+}
+function providerCredentials() {
+  const username = Deno.env.get("DIGIFLAZZ_USERNAME") || "";
+  const apiKey = Deno.env.get("DIGIFLAZZ_API_KEY") || "";
+  if (!username || !apiKey) throw new Error("digiflazz_credentials_missing");
+  return { username, apiKey, baseUrl: (Deno.env.get("DIGIFLAZZ_PROXY_URL") || "https://api.digiflazz.com/v1").replace(/\/$/, "") };
+}
+function providerEventHash(value: unknown): Promise<string> {
+  return sha256(JSON.stringify(value ?? null));
+}
+async function applyProviderResult(transactionId: string, result: {
+  outcome: "SUCCESS" | "FAILED" | "PENDING" | "UNKNOWN";
+  providerStatus: string | null;
+  providerReference: string | null;
+  serialNumber: string | null;
+  message: string | null;
+  raw: Json | null;
+}, eventId: string) {
+  const payloadHash = await providerEventHash(result);
+  return await rpc("record_ppob_provider_result", {
+    p_transaction_id: transactionId,
+    p_event_id: eventId,
+    p_payload_hash: payloadHash,
+    p_outcome: result.outcome,
+    p_provider_status: result.providerStatus,
+    p_provider_reference: result.providerReference,
+    p_message: result.message,
+    p_response: result.raw ?? {},
+  });
+}
+function responseFromTransaction(tx: Json, extra: Json = {}): Json {
+  const status = text(tx.status, 40);
+  const success = status !== "FAILED" && status !== "REVERSED";
+  return {
+    success,
+    ref_id: tx.ref_id,
+    status,
+    response: tx.provider_response ?? null,
+    amount: safeInteger(tx.amount),
+    saldoAkhir: extra.saldoAkhir ?? null,
+    balanceDebited: tx.debit_applied === true,
+    balanceRefunded: tx.reversal_applied === true,
+    reused: extra.reused === true,
+    ...extra,
+  };
+}
+
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok");
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const auth = await firebaseAuthGate(request, PROJECT_ID);
+  if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
+  let body: Json;
+  try { body = await request.json() as Json; } catch { return json({ error: "invalid_json" }, 400); }
+  const data = body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data as Json : body;
+  const action = text(body.action, 40);
+  const uid = text(auth.claims.sub, 128);
+  try {
+    if (action === "purchase") {
+      const sku = text(data.buyer_sku_code, 100);
+      const customerNo = text(data.customer_no, 100);
+      const requestId = text(data.request_id, 128);
+      const pinAuthorizationId = text(data.pin_authorization_id, 64).toLowerCase();
+      if (!sku || !customerNo || !/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) return json({ error: "invalid_transaction_input" }, 400);
+      if (!/^[a-f0-9]{64}$/.test(pinAuthorizationId)) return json({ error: "pin_authorization_required" }, 412);
+      const { price, product } = await trustedProduct(sku);
+      const refId = `dp-${uid.slice(0, 8)}-${requestId}`;
+      if (refId.length > 180) return json({ error: "invalid_reference" }, 400);
+      const requestHash = await sha256(JSON.stringify({ uid, requestId, sku, customerNo, price }));
+      const reserved = await rpc("reserve_ppob_purchase", {
+        p_user_id: uid, p_idempotency_key: requestId, p_request_hash: requestHash,
+        p_ref_id: refId, p_sku: sku, p_customer_no: customerNo,
+        p_product_name: text(product.product_name || product.productName || product.name || sku, 200),
+        p_amount: price, p_authorization_hash: await sha256(pinAuthorizationId),
+      });
+      if (reserved.reused === true) {
+        const existing = await selectTransaction(refId);
+        if (!existing) return json({ error: "transaction_lookup_failed" }, 503);
+        return json(responseFromTransaction(existing, { reused: true, saldoAkhir: reserved.saldoAkhir ?? null }));
+      }
+      await rpc("mark_ppob_submitting", { p_transaction_id: reserved.id });
+      const result = await submitDigiflazzTransaction(providerCredentials(), {
+        buyerSkuCode: sku, customerNo, refId,
+      });
+      const persisted = await applyProviderResult(String(reserved.id), result, `submit:${reserved.id}`);
+      const latest = await selectTransaction(refId);
+      if (!latest) return json({ error: "transaction_persisted_lookup_failed", status: "UNKNOWN", ref_id: refId }, 503);
+      return json(responseFromTransaction(latest, {
+        reused: false,
+        saldoAkhir: persisted?.saldoAkhir ?? reserved.saldoAkhir ?? null,
+        providerMessage: result.message,
+      }));
+    }
+
+    if (action === "check_status") {
+      const refId = text(data.ref_id, 180);
+      if (!refId) return json({ error: "ref_id_required" }, 400);
+      const tx = await selectTransaction(refId);
+      if (!tx) return json({ error: "transaction_not_found" }, 404);
+      const admin = await financeActor(request, auth.claims).catch(() => false);
+      if (tx.user_id !== uid && !admin) return json({ error: "forbidden" }, 403);
+      if (["SUCCEEDED", "FAILED", "REVERSED"].includes(text(tx.status, 40))) {
+        return json(responseFromTransaction(tx, { reused: true }));
+      }
+      const result = await lookupDigiflazzTransaction(providerCredentials(), {
+        buyerSkuCode: text(tx.sku, 100), customerNo: text(tx.customer_no, 100), refId,
+      });
+      const eventId = `status:${await providerEventHash(result)}`;
+      const persisted = await applyProviderResult(String(tx.id), result, eventId);
+      const latest = await selectTransaction(refId);
+      if (!latest) return json({ error: "transaction_lookup_failed" }, 503);
+      return json(responseFromTransaction(latest, { reused: true, saldoAkhir: persisted?.saldoAkhir ?? null }));
+    }
+
+    if (action === "deposit") {
+      if (!await financeActor(request, auth.claims)) return json({ error: "forbidden" }, 403);
+      const amount = safeInteger(data.amount);
+      const bank = text(data.Bank, 100);
+      const ownerName = text(data.owner_name, 150);
+      if (amount === null || amount <= 0 || !bank || !ownerName) return json({ error: "invalid_deposit_input" }, 400);
+      const { username, apiKey, baseUrl } = providerCredentials();
+      const sign = createHash("md5").update(username + apiKey + "deposit", "utf8").digest("hex");
+      let providerResponse: Json;
+      let outcome = "SUCCESS";
+      try {
+        const response = await fetch(`${baseUrl}/deposit`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ username, amount, Bank: bank, owner_name: ownerName, sign }),
+        });
+        if (!response.ok && response.status < 500) throw new Error(`provider_http_${response.status}`);
+        if (response.status >= 500) throw new Error("provider_result_unknown");
+        const parsed = await response.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("provider_result_unknown");
+        providerResponse = parsed as Json;
+      } catch (error) {
+        outcome = "UNKNOWN";
+        providerResponse = { status: "UNKNOWN", message: error instanceof Error ? error.message : "provider_result_unknown" };
+      }
+      const depositId = crypto.randomUUID();
+      await commitWrites([createWrite("digiflazz_deposits", depositId, {
+        adminUid: uid, amount, bank, ownerName, response: providerResponse.data ?? providerResponse,
+        status: outcome, createdAt: new Date().toISOString(),
+      })]);
+      return json(providerResponse);
+    }
+
+    return json({ error: "invalid_action" }, 400);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "ppob_request_failed";
+    const status = message.includes("not_found") ? 404
+      : message.includes("insufficient") || message.includes("idempotency_conflict") ? 409
+      : message.includes("pin_authorization") ? 401
+      : message.includes("unavailable") || message.includes("not_active") ? 409
+      : message.includes("credentials_missing") || message.includes("backend_not_configured") ? 503 : 400;
+    return json({ error: message }, status);
+  }
+});
