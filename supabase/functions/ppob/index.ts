@@ -174,7 +174,8 @@ Deno.serve(async (request) => {
       const customerNo = text(data.customer_no, 100);
       const requestId = text(data.request_id, 128);
       const pinAuthorizationId = text(data.pin_authorization_id, 64).toLowerCase();
-      if (!sku || !customerNo || !/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) return json({ error: "invalid_transaction_input" }, 400);
+      const coinAmount = safeInteger(data.coin_amount ?? data.coinAmount) ?? 0;
+      if (!sku || !customerNo || coinAmount < 0 || !/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) return json({ error: "invalid_transaction_input" }, 400);
       if (!/^[a-f0-9]{64}$/.test(pinAuthorizationId)) return json({ error: "pin_authorization_required" }, 412);
       const { price, product } = await trustedProduct(sku);
       const refId = `dp-${uid.slice(0, 8)}-${requestId}`;
@@ -185,6 +186,7 @@ Deno.serve(async (request) => {
         p_ref_id: refId, p_sku: sku, p_customer_no: customerNo,
         p_product_name: text(product.product_name || product.productName || product.name || sku, 200),
         p_amount: price, p_authorization_hash: await sha256(pinAuthorizationId),
+        p_coin_amount: coinAmount,
       });
       if (reserved.reused === true) {
         const existing = await selectTransaction(refId);
