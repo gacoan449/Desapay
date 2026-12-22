@@ -3,13 +3,16 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'dart:async';
+import 'package:http/http.dart' as http;
 import '../../services/hybrid_backend_service.dart';
 
 const _blue = Color(0xFF125BC3);
 const _sky = Color(0xFF08A7E8);
 const _ink = Color(0xFF17243A);
 const _muted = Color(0xFF7C899A);
+const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+const _supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 
 class SahabatDesaPayPage extends StatefulWidget {
   const SahabatDesaPayPage({super.key});
@@ -25,50 +28,60 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   bool _enabled=true;
   int _remaining=20,_dailyLimit=20,_context=6;
   String _tone='santai',_maintenance='';
+  Completer<void>? _activeAbort;
+  int _requestGeneration=0;
   @override void initState(){super.initState();_loadLocal();_refresh();}
   @override void dispose(){_input.dispose();_scroll.dispose();super.dispose();}
   String get _uid=>FirebaseAuth.instance.currentUser?.uid??'guest';
   String get _storageKey=>'sahabat_threads_$_uid';
   Future<void> _loadLocal() async {final p=await SharedPreferences.getInstance();final raw=p.getString(_storageKey);if(raw!=null){try{_threads=(jsonDecode(raw) as List).whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList();}catch(_){}} if(mounted)setState((){});}
   Future<void> _persist() async {if(!_saveHistory)return;final p=await SharedPreferences.getInstance();await p.setString(_storageKey,jsonEncode(_threads));}
-  Future<Map<String,dynamic>> _invoke(String method,{Map<String,dynamic>? body}) async {
+  Future<Map<String,dynamic>> _invoke(String method,{Map<String,dynamic>? body,Completer<void>? abort}) async {
     if(!HybridBackendService.isConfigured) throw StateError('Backend Supabase belum dikonfigurasi pada APK.');
     await HybridBackendService.initialize();
     final user=FirebaseAuth.instance.currentUser;if(user==null)throw StateError('Silakan login kembali.');
     final token=await user.getIdToken();if(token==null)throw StateError('Sesi login tidak tersedia.');
-    try {
-      final res=await HybridBackendService.client.functions.invoke('sahabat-desapay',method:method=='GET'?HttpMethod.get:HttpMethod.post,headers:{'Authorization':'Bearer $token'},body:body);
-      if(res.data is! Map)throw StateError('Respons Sahabat tidak valid.');
-      final data=Map<String,dynamic>.from(res.data as Map);
-      if(res.status<200||res.status>=300) {if(res.status==429) data['_status']=429;throw _ChatException(data);}
+    final uri=Uri.parse('$_supabaseUrl/functions/v1/sahabat-desapay');
+    final http.BaseRequest request=abort==null
+      ?http.Request(method,uri)
+      :http.AbortableRequest(method,uri,abortTrigger:abort.future);
+    request.headers.addAll({'apikey':_supabaseKey,'Authorization':'Bearer $token','Content-Type':'application/json'});
+    if(body!=null && request is http.Request)request.body=jsonEncode(body);
+    final client=http.Client();
+    try{
+      final streamed=await client.send(request);
+      final res=await http.Response.fromStream(streamed);
+      final decoded=jsonDecode(res.body);
+      if(decoded is! Map)throw StateError('Respons Sahabat tidak valid.');
+      final data=Map<String,dynamic>.from(decoded);
+      if(res.statusCode<200||res.statusCode>=300){if(res.statusCode==429)data['_status']=429;throw _ChatException(data);}
       return data;
-    } on FunctionException catch(error) {
-      final details=error.details;
-      final data=details is Map?Map<String,dynamic>.from(details):<String,dynamic>{'message':error.reasonPhrase??'Permintaan chat gagal.'};
-      if(error.status==429)data['_status']=429;
-      throw _ChatException(data);
-    }
+    }finally{client.close();}
   }
   Future<void> _refresh() async {try{final d=await _invoke('GET');if(mounted)setState(()=>_applyStatus(d));}catch(e){if(mounted)setState(()=>_maintenance=e.toString());}}
   void _applyStatus(Map<String,dynamic> d){_enabled=d['enabled']==true;_dailyLimit=(d['dailyLimit'] as num?)?.toInt()??20;_remaining=(d['remaining'] as num?)?.toInt()??20;_context=(d['maxContextMessages'] as num?)?.toInt()??6;_maintenance=(d['maintenanceMessage']??'').toString();}
   Future<void> _send([String? starter]) async {
     final message=(starter??_input.text).trim();if(message.isEmpty||_sending||_remaining<=0||!_enabled)return;
     if(message.length>600){_snack('Maksimal 600 karakter ya.');return;}
+    final generation=++_requestGeneration;
+    final abort=Completer<void>();_activeAbort=abort;
     _input.clear();setState(()=>_sending=true);
     final userMsg={'role':'user','text':message,'time':DateTime.now().toIso8601String()};
     setState(()=>_messages.add(userMsg));_toBottom();
     try{
       final history=_messages.length>1?_messages.sublist(0,_messages.length-1).take(_context).map((m)=>{'role':m['role']=='ai'?'model':'user','text':m['text']}).toList():<Map<String,String>>[];
-      final d=await _invoke('POST',body:{'message':message,'history':history,'contextLimit':_context,'tone':_tone});
+      final d=await _invoke('POST',body:{'message':message,'history':history,'contextLimit':_context,'tone':_tone},abort:abort);
+      if(generation!=_requestGeneration)return;
       setState(()=>_remaining=(d['remaining'] as num?)?.toInt()??(_remaining-1));
       _messages.add({'role':'ai','text':d['reply']??'Maaf, belum ada jawaban.','action':d['action']});
       await _saveThread();_toBottom();
     } on _ChatException catch(e){if(e.status==429)setState(()=>_remaining=0);_messages.add({'role':'ai','text':e.data['message']??'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!'});await _saveThread();}
-    catch(e){_messages.add({'role':'ai','text':'Maaf, Sahabat belum bisa tersambung. Periksa koneksi lalu coba lagi ya.'});_snack(e.toString());}
-    finally{if(mounted)setState(()=>_sending=false);}
+    catch(e){if(generation==_requestGeneration){_messages.add({'role':'ai','text':'Maaf, Sahabat belum bisa tersambung. Periksa koneksi lalu coba lagi ya.'});_snack(e.toString());}}
+    finally{if(generation==_requestGeneration){_activeAbort=null;if(mounted)setState(()=>_sending=false);}}
   }
   Future<void> _saveThread() async {if(_messages.isEmpty)return;final id=DateTime.now().millisecondsSinceEpoch.toString();final old=_threads.indexWhere((t)=>t['active']==true);final thread={'id':id,'title':(_messages.first['text']??'Obrolan baru').toString(),'messages':_messages.map((m)=>Map<String,dynamic>.from(m)).toList(),'updated':DateTime.now().toIso8601String(),'pinned':false,'active':true};if(old>=0)_threads.removeAt(old);_threads.insert(0,thread);await _persist();}
   void _newChat(){for(final thread in _threads){thread['active']=false;}setState(()=>_messages.clear());_persist();}
+  void _stop(){if(!_sending)return;_requestGeneration++;final abort=_activeAbort;_activeAbort=null;if(abort!=null&&!abort.isCompleted)abort.complete();setState(()=>_sending=false);_messages.add({'role':'ai','text':'Balasan dihentikan.'});_saveThread();_toBottom();}
   void _repeatLast(){final previous=_messages.where((x)=>x['role']=='user').toList();if(previous.isNotEmpty)_send(previous.last['text']?.toString());}
   void _toBottom(){WidgetsBinding.instance.addPostFrameCallback((_){if(_scroll.hasClients)_scroll.animateTo(_scroll.position.maxScrollExtent,duration:const Duration(milliseconds:250),curve:Curves.easeOut);});}
   void _snack(String s)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));
@@ -96,7 +109,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(18,0,18,14),child:Row(children:[Expanded(child:Text(' $_remaining/$_dailyLimit chat tersisa · Konteks $_context',style:const TextStyle(color:_muted,fontSize:12))),Text('${_remaining} tersisa',style:const TextStyle(color:_blue,fontWeight:FontWeight.w700,fontSize:12))])),
     Expanded(child:_messages.isEmpty?_empty():ListView.builder(controller:_scroll,padding:const EdgeInsets.all(16),itemCount:_messages.length+( _sending?1:0),itemBuilder:(c,i){if(i==_messages.length)return const Align(alignment:Alignment.centerLeft,child:Padding(padding:EdgeInsets.all(12),child:Text('Sahabat sedang mengetik…',style:TextStyle(color:_muted,fontStyle:FontStyle.italic))));final m=_messages[i];final ai=m['role']=='ai';final action=m['action'];return Align(alignment:ai?Alignment.centerLeft:Alignment.centerRight,child:Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.all(14),constraints:const BoxConstraints(maxWidth:310),decoration:BoxDecoration(color:ai?Colors.white:_blue,borderRadius:BorderRadius.circular(20),boxShadow:[BoxShadow(color:Colors.black.withOpacity(.04),blurRadius:12)]),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(m['text']??'',style:TextStyle(color:ai?_ink:Colors.white,height:1.4)),if(ai&&action is Map&&action['target']!=null)Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton(onPressed:()=>_action(action['target'].toString()),child:Text(action['label']??'Buka layanan'))),if(ai)Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:()=>Clipboard.setData(ClipboardData(text:m['text']??'')),icon:const Icon(Icons.copy,size:17)),IconButton(onPressed:()=>_snack('Terima kasih atas penilaianmu.'),icon:const Icon(Icons.thumb_up_alt_outlined,size:17)),IconButton(onPressed:()=>_snack('Masukan diterima.'),icon:const Icon(Icons.thumb_down_alt_outlined,size:17)),IconButton(onPressed:()=>_repeatLast(),icon:const Icon(Icons.refresh,size:17))])]))); })),
     if(!_enabled||_remaining<=0)Container(margin:const EdgeInsets.all(14),padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16)),child:Text(!_enabled?(_maintenance.isEmpty?'Sahabat sedang dalam perawatan.':_maintenance):'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!',style:const TextStyle(color:_muted))),
-    Container(padding:const EdgeInsets.fromLTRB(14,8,14,14),color:const Color(0xFFF4F7FD),child:Column(children:[Padding(padding:const EdgeInsets.fromLTRB(8,0,8,7),child:Row(children:[Text('Mode ${_tone[0].toUpperCase()}${_tone.substring(1)} · Konteks $_context pesan',style:const TextStyle(color:_muted,fontSize:11)),const Spacer(),Text('${_input.text.length}/600',style:const TextStyle(color:_muted,fontSize:11))])),Row(children:[Expanded(child:TextField(controller:_input,maxLength:600,minLines:1,maxLines:4,enabled:_enabled&&_remaining>0&&!_sending,onChanged:(_)=>setState((){}),decoration:InputDecoration(counterText:'',hintText:'Tulis cerita atau pertanyaanmu...',filled:true,fillColor:Colors.white,border:OutlineInputBorder(borderRadius:BorderRadius.circular(28),borderSide:BorderSide.none),contentPadding:const EdgeInsets.symmetric(horizontal:18,vertical:14)))),const SizedBox(width:8),CircleAvatar(radius:26,backgroundColor:_sky,child:IconButton(onPressed:_sending?null:()=>_send(),icon:Icon(Icons.arrow_upward,color:Colors.white)))]) ])),
+    Container(padding:const EdgeInsets.fromLTRB(14,8,14,14),color:const Color(0xFFF4F7FD),child:Column(children:[Padding(padding:const EdgeInsets.fromLTRB(8,0,8,7),child:Row(children:[Text('Mode ${_tone[0].toUpperCase()}${_tone.substring(1)} · Konteks $_context pesan',style:const TextStyle(color:_muted,fontSize:11)),const Spacer(),Text('${_input.text.length}/600',style:const TextStyle(color:_muted,fontSize:11))])),Row(children:[Expanded(child:TextField(controller:_input,maxLength:600,minLines:1,maxLines:4,enabled:_enabled&&_remaining>0&&!_sending,onChanged:(_)=>setState((){}),decoration:InputDecoration(counterText:'',hintText:'Tulis cerita atau pertanyaanmu...',filled:true,fillColor:Colors.white,border:OutlineInputBorder(borderRadius:BorderRadius.circular(28),borderSide:BorderSide.none),contentPadding:const EdgeInsets.symmetric(horizontal:18,vertical:14)))),const SizedBox(width:8),CircleAvatar(radius:26,backgroundColor:_sky,child:IconButton(onPressed:_sending?_stop:()=>_send(),icon:Icon(_sending?Icons.stop:Icons.arrow_upward,color:Colors.white)))]) ])),
   ])));}
   Widget _empty()=>SingleChildScrollView(padding:const EdgeInsets.all(18),child:Column(children:[
     Container(width:double.infinity,padding:const EdgeInsets.all(22),decoration:BoxDecoration(gradient:const LinearGradient(colors:[_blue,_sky]),borderRadius:BorderRadius.circular(26),boxShadow:[BoxShadow(color:_blue.withOpacity(.2),blurRadius:20,offset:const Offset(0,10))]),child:Column(children:[const Icon(Icons.auto_awesome,size:38,color:Colors.white),const SizedBox(height:12),const Text('Halo, Sahabat DesaPay!',style:TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w800)),const SizedBox(height:6),const Text('Mau cerita, tanya sesuatu, atau butuh ide hari ini?',textAlign:TextAlign.center,style:TextStyle(color:Colors.white)),const SizedBox(height:18),LinearProgressIndicator(value:_dailyLimit==0?0:_remaining/_dailyLimit,minHeight:5,backgroundColor:Colors.white30,color:Colors.white,borderRadius:BorderRadius.circular(8))])),
