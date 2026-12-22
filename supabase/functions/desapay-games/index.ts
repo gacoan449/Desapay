@@ -66,10 +66,21 @@ Deno.serve(async (request) => {
       const limit = action === "checkin" ? 1 : Math.max(1, Math.min(500, Number(game.dailyLimit || 50)));
       const used = Number(daily.playCount || 0);
       if (action !== "redeem" && used >= limit) throw new Error("daily_limit_reached");
-      const reward = action === "checkin"
+      let fish: string | null = null;
+      let reward = action === "checkin"
         ? 10
         : action === "redeem" ? -Math.max(1, Math.floor(Number(redemption.coinCost || 0)))
         : Math.max(1, Math.min(1000, Math.floor(Number(game.rewardPerTap || 5))));
+      if (action === "award" && game.template === "mancing") {
+        const roll = Math.random() * 100;
+        const caught = roll < 2
+          ? { name: "Ikan Mas Legendaris", multiplier: 10 }
+          : roll < 15 ? { name: "Gurame", multiplier: 2 }
+          : roll < 45 ? { name: "Nila", multiplier: 1.5 }
+          : { name: "Lele", multiplier: 1 };
+        fish = caught.name;
+        reward = Math.min(5000, Math.round(reward * caught.multiplier));
+      }
       if (action === "redeem" && (redemption.enabled !== true || reward >= 0)) throw new Error("redemption_unavailable");
       const previousBalance = Math.max(0, Number(user.coin_balance || 0));
       if (action === "redeem" && previousBalance < Math.abs(reward)) throw new Error("insufficient_coins");
@@ -123,6 +134,7 @@ Deno.serve(async (request) => {
       return json({
         ok: true,
         awarded: action === "redeem" ? 0 : reward,
+        fish,
         spent: action === "redeem" ? Math.abs(reward) : 0,
         rewardTitle: action === "redeem" ? String(redemption.rewardTitle || "Voucher Belanjaku") : "",
         coinBalance: balance,
