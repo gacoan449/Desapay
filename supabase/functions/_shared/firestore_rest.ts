@@ -145,7 +145,9 @@ export async function queryDocuments(
   filters: Array<{ field: string; value: unknown; op?: string }>,
   limit = 100,
   transaction?: string,
-  orderBy?: { field: string; direction?: "ASCENDING" | "DESCENDING" },
+  orderBy?: { field: string; direction?: "ASCENDING" | "DESCENDING" } |
+    Array<{ field: string; direction?: "ASCENDING" | "DESCENDING" }>,
+  cursor?: { startAfterValues?: Array<Record<string, unknown>> },
 ): Promise<FirestoreDocument[]> {
   const where = filters.length === 0 ? null : filters.length === 1
     ? { fieldFilter: { field: { fieldPath: filters[0].field }, op: filters[0].op || "EQUAL", value: toFirestore(filters[0].value) } }
@@ -162,7 +164,15 @@ export async function queryDocuments(
     limit,
   };
   if (where) structuredQuery.where = where;
-  if (orderBy) structuredQuery.orderBy = [{ field: { fieldPath: orderBy.field }, direction: orderBy.direction || "ASCENDING" }];
+  if (orderBy) {
+    const orders = Array.isArray(orderBy) ? orderBy : [orderBy];
+    structuredQuery.orderBy = orders.map((item) => ({
+      field: { fieldPath: item.field }, direction: item.direction || "ASCENDING",
+    }));
+  }
+  if (cursor?.startAfterValues?.length) {
+    structuredQuery.startAt = { values: cursor.startAfterValues, before: false };
+  }
   const body: Record<string, unknown> = { structuredQuery };
   if (transaction) body.transaction = transaction;
   const rows = await request(":runQuery", { method: "POST", body: JSON.stringify(body) });
@@ -180,11 +190,12 @@ export function updateWrite(
   id: string,
   data: Json,
   updateTime: string,
+  deleteFields: string[] = [],
 ): Json {
   const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, toFirestore(value)]));
   return {
     update: { name: `${ROOT}/${collection}/${id}`, fields },
-    updateMask: { fieldPaths: Object.keys(data) },
+    updateMask: { fieldPaths: [...new Set([...Object.keys(data), ...deleteFields])] },
     currentDocument: { updateTime },
   };
 }
