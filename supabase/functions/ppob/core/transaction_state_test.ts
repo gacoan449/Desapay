@@ -1,4 +1,4 @@
-import { applyProviderEvent, assertReservationInvariant, assertSameIdempotentRequest } from "./transaction_state.ts";
+import { applyProviderEvent, assertReservationInvariant, assertSameIdempotentRequest, assertWalletBalanceInvariant } from "./transaction_state.ts";
 
 const base = { idempotencyKey: "idem-1", requestHash: "hash-1", status: "SUBMITTING" as const, reservedAmount: 12000, debitApplied: false, reversalApplied: false };
 
@@ -34,5 +34,25 @@ Deno.test("reservation invariants reject reversal without debit and unknown with
     let rejected = false;
     try { assertReservationInvariant(tx); } catch { rejected = true; }
     if (!rejected) throw new Error("invalid ledger state accepted");
+  }
+});
+
+Deno.test("provider success converts reservation to exactly one debit", () => {
+  const unknown = applyProviderEvent(base, { id: "evt-unknown", status: "UNKNOWN" });
+  const success = applyProviderEvent(unknown.transaction, { id: "evt-success", status: "SUCCESS" });
+  if (success.transaction.status !== "SUCCEEDED" || !success.transaction.debitApplied ||
+      success.transaction.reservedAmount !== 0) throw new Error("reservation was not converted to one debit");
+});
+Deno.test("definitive failure releases a reservation without a debit", () => {
+  const failed = applyProviderEvent(base, { id: "evt-failed", status: "FAILED" });
+  if (failed.transaction.status !== "FAILED" || failed.transaction.debitApplied ||
+      failed.transaction.reservedAmount !== 0) throw new Error("failed purchase retained or debited funds");
+});
+Deno.test("wallet balance invariant prevents negative or over-reserved accounts", () => {
+  assertWalletBalanceInvariant(100, 100);
+  for (const [ledger, reserved] of [[-1, 0], [100, -1], [100, 101], [1.5, 0]]) {
+    let rejected = false;
+    try { assertWalletBalanceInvariant(ledger, reserved); } catch { rejected = true; }
+    if (!rejected) throw new Error("invalid wallet balance accepted");
   }
 });
