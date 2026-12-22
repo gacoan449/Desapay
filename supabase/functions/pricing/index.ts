@@ -5,7 +5,7 @@ import {
   listDocuments, queryDocuments, updateWrite,
 } from "../_shared/firestore_rest.ts";
 import {
-  cleanText, normalizeMemberLevel, safeInteger, trustedPriceResult,
+  cleanText, normalizeRule, safeInteger, trustedPriceResult, PricingRule,
 } from "./pricing_engine.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
@@ -231,7 +231,7 @@ async function adminListProducts(data: Json): Promise<Json> {
       category: await readRule("category", cleanText(p.category,80)), global: await readRule("global","") };
     let resolved = null;
     for (const scope of ["sku","brand","category","global"] as const) {
-      const candidate=rules[scope]; if(candidate && (safeInteger(candidate.startsAtMs)??0)<=Date.now()){resolved={rule:candidate,scope,key:scope==="sku"?doc.id:scope==="brand"?cleanText(p.brand,100):scope==="category"?cleanText(p.category,80):""};break;}
+      const candidate=rules[scope]; if(candidate){const effective=(safeInteger(candidate.startsAtMs)??0)>Date.now()?candidate.fallbackRule:candidate;if(effective&&typeof effective==="object"){try{resolved={rule:normalizeRule(effective) as PricingRule,scope,key:scope==="sku"?doc.id:scope==="brand"?cleanText(p.brand,100):scope==="category"?cleanText(p.category,80):""};break;}catch{/* Ignore malformed persisted rule and continue precedence. */}}}
     }
     const price = trustedPriceResult(p,"Silver",resolved);
     const memberPrices: Json = {};
