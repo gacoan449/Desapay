@@ -4,6 +4,7 @@ import {
   parseAuditCursor,
   sanitizeAuditValue,
   sameClaims,
+  mapAdminProduct,
 } from "./core.ts";
 
 Deno.test("role changes preserve unrelated claims and Supabase authenticated role", () => {
@@ -71,4 +72,21 @@ Deno.test("custom claim comparison is key-order independent", () => {
   if (sameClaims({ adminRole: "ops" }, { adminRole: "finance" })) {
     throw new Error("different custom claims were treated as equal");
   }
+});
+
+
+Deno.test("admin product list mapper preserves legacy response shape and safe price", () => {
+  const mapped = mapAdminProduct("SKU-1", {
+    product_name: "Paket Data",
+    category: "Data",
+    brand: "Provider",
+    price: 12500,
+    seller_product_status: true,
+  });
+  if (mapped.sku !== "SKU-1" || mapped.name !== "Paket Data" ||
+      mapped.category !== "Data" || mapped.price !== 12500 || mapped.status !== "true") {
+    throw new Error("admin product response shape mismatch");
+  }
+  const invalid = mapAdminProduct("SKU-2", { price: Number.MAX_SAFE_INTEGER + 1 });
+  if (invalid.price !== null) throw new Error("unsafe product price was exposed");
 });
