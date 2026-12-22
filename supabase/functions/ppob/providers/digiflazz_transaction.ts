@@ -121,3 +121,73 @@ function unknownResult(message: string): DigiflazzSubmissionResult {
     raw: null,
   };
 }
+
+
+/**
+ * Read-only status lookup for a previously submitted ref_id.
+ * This never submits a new topup and is safe to retry as a read operation.
+ */
+export async function lookupDigiflazzTransaction(
+  credentials: DigiflazzTransactionCredentials,
+  input: DigiflazzTransactionInput,
+  fetcher: typeof fetch = fetch,
+): Promise<DigiflazzSubmissionResult> {
+  const username = credentials.username.trim();
+  const apiKey = credentials.apiKey;
+  const buyerSkuCode = input.buyerSkuCode.trim();
+  const customerNo = input.customerNo.trim();
+  const refId = input.refId.trim();
+  if (!username || !apiKey) throw new Error("credentials_missing");
+  if (!buyerSkuCode || buyerSkuCode.length > 100 ||
+      !customerNo || customerNo.length > 100 ||
+      !/^[A-Za-z0-9_-]{8,180}$/.test(refId)) {
+    throw new Error("invalid_transaction_input");
+  }
+  const sign = createHash("md5")
+    .update(username + apiKey + "status" + refId, "utf8")
+    .digest("hex");
+  let response: Response;
+  try {
+    response = await fetcher("https://api.digiflazz.com/v1/transaction", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        cmd: "status",
+        username,
+        buyer_sku_code: buyerSkuCode,
+        customer_no: customerNo,
+        ref_id: refId,
+        sign,
+      }),
+    });
+  } catch {
+    return unknownResult("provider_status_transport_error");
+  }
+  if (!response.ok) return unknownResult(`provider_status_http_${response.status}`);
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return unknownResult("provider_status_invalid_json");
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return unknownResult("provider_status_invalid_payload");
+  }
+  const data = (payload as Record<string, unknown>).data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return unknownResult("provider_status_missing_data");
+  }
+  const item = data as Record<string, unknown>;
+  const status = typeof item.status === "string" ? item.status.trim().toUpperCase() : "";
+  const outcome = status === "SUKSES" ? "SUCCESS"
+    : status === "GAGAL" ? "FAILED"
+    : status ? "PENDING" : "UNKNOWN";
+  return {
+    outcome,
+    providerStatus: status || null,
+    providerReference: stringOrNull(item.ref_id) ?? stringOrNull(item.reference),
+    serialNumber: stringOrNull(item.sn),
+    message: stringOrNull(item.message),
+    raw: item,
+  };
+}
