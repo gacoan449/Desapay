@@ -528,7 +528,7 @@ async function previewPricing(data: Json): Promise<Json> {
   if(sampleOnly){
     statChanges.length=0;
     for(const doc of statsDocs){
-      const old=trustedPriceResult(doc.data,"Silver",await resolveStoredRule(doc.data,doc.id));
+      const oldPrices=await memberPriceMap(doc.data,doc.id); const oldPrice=oldPrices?.Silver??null;
       const overrideScope=scope as "category"|"brand"|"global";
       const next=await memberPriceMap(doc.data,doc.id,{scope:overrideScope,key,rule});
       if(oldPrice!==null&&oldPrice>0&&next) statChanges.push(Math.abs((next.Silver-oldPrice)/oldPrice)*100);
@@ -563,7 +563,7 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
   if(scope!=="selection"&&scope!=="sku"&&targets.length!==affectedCount) throw new Error("pricing_scope_changed_retry");
   const changes:number[]=[];
   for(const p of targets){
-    const old=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,p.id));
+    const oldPrices=await memberPriceMap(p.data,p.id); const oldPrice=oldPrices?.Silver??null;
     const overrideScope=scope==="selection"?"sku":scope as "sku"|"brand"|"category"|"global";
     const overrideKey=scope==="selection"?p.id:key;
     const next=await memberPriceMap(p.data,p.id,{scope:overrideScope,key:overrideKey,rule});
@@ -581,7 +581,7 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
       const version=(safeInteger(oldRule?.version)??0)+1;
       const nextRule={...rule,...((rule.startsAtMs ?? 0)>Date.now()&&oldRule?{fallbackRule:oldRule}:{}),scope:"sku",key:ruleKey,version,
         activatedAt:null,disableLossProducts:data.disableLossProducts===true,updatedBy:actor.uid,updatedAt:now};
-      const oldPrice=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,p.id));
+      const oldPrices=await memberPriceMap(p.data,p.id); const oldPrice=oldPrices?.Silver??null;
       const oldMemberPrices=p.data.memberPrices||null;
       const prices=await memberPriceMap(p.data,p.id,{scope:"sku",key:ruleKey,rule:nextRule as PricingRule});
       if(!prices) throw new Error("invalid_result_price");
@@ -614,9 +614,9 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
         const prices=await memberPriceMap(p.data,p.id,{scope:scope as "sku"|"brand"|"category"|"global",key,rule:nextRule as PricingRule});
         if(!prices) throw new Error("invalid_result_price");
         writes.push(createWrite("price_history",randomUUID(),{groupId,sku:p.id,scope,key,ruleId:docId,previousRule:previous,
-          nextRuleVersion:version,oldPrice:oldPrice?.price??null,newPrice:prices.Silver,oldMemberPrices,newMemberPrices:prices,
+          nextRuleVersion:version,oldPrice,newPrice:prices.Silver,oldMemberPrices,newMemberPrices:prices,
           action:"MARGIN_RULE_UPDATED",actorUid:actor.uid,createdAt:now}));
-        if((rule.startsAtMs ?? 0)<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice?.price??prices.Silver,
+        if((rule.startsAtMs ?? 0)<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice??prices.Silver,
           sellingPrice:prices.Silver,selling_price:prices.Silver,margin:prices.Silver-(safeInteger(p.data.cost??p.data.price)??0),
           memberPrices:prices,pricingRuleId:docId,pricingRuleVersion:version,priceUpdatedAt:now,
           ...(data.disableLossProducts===true&&Object.values(prices).some(price=>price<=(safeInteger(p.data.cost??p.data.price)??0))
@@ -655,7 +655,7 @@ async function applyProductImport(actor:Actor,data:Json):Promise<Json>{
   const groupId=randomUUID(),now=new Date().toISOString(),writes:Json[]=[];
   for(const item of normalized){
     const p=await readProduct(item.sku);if(!p) throw new Error(`product_not_found_${item.sku}`);
-    const old=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,item.sku));
+    const oldPrices=await memberPriceMap(p.data,item.sku); const oldPrice=oldPrices?.Silver??null;
     let prices=await memberPriceMap(p.data,item.sku);
     let nextRuleId:string|null=null,previousRule:Json|null=null,nextVersion:number|null=null;
     if(item.margin!==null){
