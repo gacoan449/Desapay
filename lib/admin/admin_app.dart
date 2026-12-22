@@ -1192,9 +1192,7 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
     if (confirmed != true) return;
     setState(() => _busy = true);
     try {
-      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('belanjakuAdminSetCourierRole')
-          .call({
+      await AdminOperationsBackendService.invoke('set_courier_role', {
         'uid': user['uid'],
         'makeCourier': makeCourier,
         'serviceAreaIds': makeCourier ? _selectedAreas.toList() : <String>[],
@@ -1205,10 +1203,6 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
           SnackBar(content: Text(makeCourier ? 'Role kurir berhasil diberikan.' : 'Role kurir berhasil dicabut.')),
         );
       }
-    } on FirebaseFunctionsException catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message ?? 'Perubahan role kurir gagal.')),
-      );
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Perubahan role kurir gagal.')),
