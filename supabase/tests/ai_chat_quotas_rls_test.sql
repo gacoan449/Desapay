@@ -59,7 +59,7 @@ reset role;
 
 grant all on public.ai_chat_config, public.ai_chat_quotas to service_role;
 set role service_role;
-do $
+do $$
 declare a jsonb; b jsonb; c jsonb;
 begin
   a := public.consume_ai_chat_quota('quota-atomic-test',2,10);
