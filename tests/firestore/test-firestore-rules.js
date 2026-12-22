@@ -385,22 +385,18 @@ test("complaint attachments are owner-only and restricted to small images", asyn
 });
 
 
-test("complaint may only link a transaction owned by the same user", async () => {
-  await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), "transaction_requests/owned-tx"), {uid: "tx-owner"});
-    await setDoc(doc(context.firestore(), "transaction_requests/other-tx"), {uid: "someone-else"});
-  });
+test("complaint accepts opaque Supabase transaction references without Firestore lookup", async () => {
   const owner = env.authenticatedContext("tx-owner", {role: "user"});
   const db = owner.firestore();
-  await assertSucceeds(setDoc(doc(db, "keluhan_pelanggan/own-linked-ticket"), {
+  await assertSucceeds(setDoc(doc(db, "keluhan_pelanggan/supabase-linked-ticket"), {
     uid: "tx-owner", namaUser: "Owner", phoneUser: "-", pesan: "Keluhan",
     kategori: "transaksi_gagal", status: "Pending", waktuMasuk: new Date(),
-    transactionId: "owned-tx",
+    transactionId: "supabase-ppob-ref-001",
   }));
-  await assertFails(setDoc(doc(db, "keluhan_pelanggan/foreign-linked-ticket"), {
+  await assertFails(setDoc(doc(db, "keluhan_pelanggan/invalid-linked-ticket"), {
     uid: "tx-owner", namaUser: "Owner", phoneUser: "-", pesan: "Keluhan",
     kategori: "transaksi_gagal", status: "Pending", waktuMasuk: new Date(),
-    transactionId: "other-tx",
+    transactionId: {id: "not-a-string"},
   }));
 });
 
