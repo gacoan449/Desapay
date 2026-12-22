@@ -53,3 +53,7 @@ verify_jwt = false
 # Firebase RS256 ID tokens are verified inside the Digiflazz admin handler.
 [functions.digiflazz-admin]
 verify_jwt = false
+
+# Firebase RS256 ID tokens are verified inside the PPOB handler.
+[functions.ppob]
+verify_jwt = false
