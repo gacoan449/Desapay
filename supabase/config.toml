@@ -28,6 +28,10 @@ verify_jwt = false
 [functions.admin-cs]
 verify_jwt = false
 
+# Firebase RS256 ID tokens are verified in the admin-operations handler.
+[functions.admin-operations]
+verify_jwt = false
+
 [functions.pin]
 verify_jwt = false
 
@@ -40,8 +44,4 @@ verify_jwt = false
 
 # Firebase RS256 ID tokens are verified in the vouchers handler.
 [functions.vouchers]
-verify_jwt = false
-
-# Firebase RS256 ID tokens are verified in the admin-operations handler.
-[functions.admin-operations]
 verify_jwt = false
