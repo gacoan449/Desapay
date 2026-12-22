@@ -5,8 +5,13 @@ const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
-const PRIMARY_MODEL = "gemini-2.5-flash-lite";
-const FALLBACK_MODEL = "gemini-2.5-flash";
+const MODEL_CHAIN = [
+  "gemma-4-26b-a4b-it",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+] as const;
+const MAX_CONTEXT_MESSAGES = 4;
+const MAX_OUTPUT_TOKENS = 160;
 const DAILY_LIMIT_DEFAULT = 20;
 type Json = Record<string, unknown>;
 const db = SUPABASE_URL && SERVICE_KEY
@@ -49,8 +54,8 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
   const update = {
     enabled: value.enabled === true,
     daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
-    max_context_messages: int(value.max_context_messages, 6, 1, 12),
-    max_output_tokens: int(value.max_output_tokens, 180, 32, 1024),
+    max_context_messages: MAX_CONTEXT_MESSAGES,
+    max_output_tokens: MAX_OUTPUT_TOKENS,
     default_tone: ["santai","seimbang","solutif"].includes(text(value.default_tone,20)) ? text(value.default_tone,20) : "santai",
     maintenance_message: text(value.maintenance_message, 240) || "Sahabat DesaPay sedang istirahat sebentar. Coba lagi nanti ya.",
     updated_at: new Date().toISOString(),
@@ -107,9 +112,8 @@ Deno.serve(async (request) => {
     const prompt = text(body.message,600);
     if (!prompt) return response(request,{error:"message_required"},400);
     if (typeof body.message === "string" && body.message.length > 600) return response(request,{error:"message_too_long"},413);
-    const maxContext = Math.min(int(cfg.max_context_messages,6,1,12),12);
-    const requested = int(body.contextLimit,maxContext,1,12);
-    const historyRaw = Array.isArray(body.history) ? body.history.slice(-Math.min(requested,maxContext,12)) : [];
+    const maxContext = MAX_CONTEXT_MESSAGES;
+    const historyRaw = Array.isArray(body.history) ? body.history.slice(-maxContext) : [];
     const history = historyRaw.flatMap((item) => {
       if (!item || typeof item !== "object") return [];
       const role = (item as Json).role === "model" ? "model" : "user";
@@ -123,13 +127,28 @@ Deno.serve(async (request) => {
     });
     if (quotaError) throw new Error("quota_service_unavailable");
     if (!quota?.allowed) return response(request,{error:"quota_exhausted",message:"Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!",remaining:0,used:quota?.used_count??limit},429);
-    const outputLimit = int(cfg.max_output_tokens,180,32,1024);
-    let result = await gemini(PRIMARY_MODEL,prompt,history,text(body.tone,20)||text(cfg.default_tone,20),outputLimit,request.signal);
-    if (result.status === 404 || result.status === 429 || result.status >= 500) {
-      result = await gemini(FALLBACK_MODEL,prompt,history,text(body.tone,20)||text(cfg.default_tone,20),outputLimit,request.signal);
+    const outputLimit = MAX_OUTPUT_TOKENS;
+    const tone = text(body.tone,20)||text(cfg.default_tone,20);
+    let payload: Json | null = null;
+    let lastModelStatus = 0;
+    for (const model of MODEL_CHAIN) {
+      try {
+        const result = await gemini(model,prompt,history,tone,outputLimit,request.signal);
+        lastModelStatus = result.status;
+        if (!result.ok) continue;
+        const candidatePayload = await result.json() as Json;
+        const candidateList = Array.isArray(candidatePayload.candidates) ? candidatePayload.candidates as Json[] : [];
+        const candidateParts = candidateList[0]?.content && typeof candidateList[0].content==="object" ? (candidateList[0].content as Json).parts : [];
+        const candidateAnswer = Array.isArray(candidateParts) ? candidateParts.map((p)=>p && typeof p==="object" ? text((p as Json).text,2000) : "").join("").trim() : "";
+        if (!candidateAnswer) continue;
+        payload = candidatePayload;
+        break;
+      } catch (error) {
+        if (request.signal.aborted) throw error;
+        // Network/transport or response parsing failure: try the next model.
+      }
     }
-    if (!result.ok) return response(request,{error:"model_unavailable",message:"Sahabat sedang sulit tersambung. Coba lagi sebentar ya.",remaining:quota.remaining},503);
-    const payload = await result.json() as Json;
+    if (!payload) return response(request,{error:"model_unavailable",message:"Sahabat sedang sulit tersambung. Coba lagi sebentar ya.",remaining:quota.remaining,modelStatus:lastModelStatus||undefined},503);
     const candidates = Array.isArray(payload.candidates) ? payload.candidates as Json[] : [];
     const parts = candidates[0]?.content && typeof candidates[0].content==="object" ? (candidates[0].content as Json).parts : [];
     const answer = Array.isArray(parts) ? parts.map((p)=>p && typeof p==="object" ? text((p as Json).text,2000) : "").join("").trim() : "";
