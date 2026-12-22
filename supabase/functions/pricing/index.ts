@@ -389,7 +389,7 @@ async function setSkuMargin(actor: Actor, data: Json): Promise<Json> {
       groupId: randomUUID(), sku, action: "MARGIN_RULE_UPDATED", scope: "sku", key: sku,
       ruleId: ruleDocumentId, previousRule: previous, nextRuleVersion: version,
       oldPrice, newPrice: nextPrices.Silver,
-      oldMemberPrices: product.data.memberPrices || null, newMemberPrices: nextPrices,
+      oldMemberPrices: oldPrices, newMemberPrices: nextPrices,
       actorUid: actor.uid, createdAt: new Date().toISOString(),
     }),
     createWrite("audit_logs", auditId, {
@@ -582,7 +582,7 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
       const nextRule={...rule,...((rule.startsAtMs ?? 0)>Date.now()&&oldRule?{fallbackRule:oldRule}:{}),scope:"sku",key:ruleKey,version,
         activatedAt:null,disableLossProducts:data.disableLossProducts===true,updatedBy:actor.uid,updatedAt:now};
       const oldPrices=await memberPriceMap(p.data,p.id); const oldPrice=oldPrices?.Silver??null;
-      const oldMemberPrices=p.data.memberPrices||null;
+      const oldMemberPrices=oldPrices;
       const prices=await memberPriceMap(p.data,p.id,{scope:"sku",key:ruleKey,rule:nextRule as PricingRule});
       if(!prices) throw new Error("invalid_result_price");
       const ruleDoc=await getDocument(`pricing_rules/${docId}`);
@@ -680,7 +680,7 @@ async function applyProductImport(actor:Actor,data:Json):Promise<Json>{
     writes.push(updateWrite("products",item.sku,patch,p.updateTime));
     writes.push(createWrite("price_history",randomUUID(),{groupId,sku:item.sku,action:item.margin!==null?"MARGIN_RULE_UPDATED":"DISPLAY_IMPORTED",
       scope:item.margin!==null?"sku":null,key:item.margin!==null?item.sku:null,ruleId:nextRuleId,previousRule,nextRuleVersion:nextVersion,
-      oldPrice,newPrice,actorUid:actor.uid,createdAt:now}));
+      oldPrice,newPrice,oldMemberPrices:oldPrices,actorUid:actor.uid,createdAt:now}));
   }
   writes.push(createWrite("audit_logs",randomUUID(),{action:"PRODUCT_CATALOG_EXCEL_IMPORT",actorUid:actor.uid,actorRole:actor.role,
     resourcePath:"products",groupId,skuCount:normalized.length,createdAt:now}));
