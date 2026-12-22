@@ -522,7 +522,7 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
     for(const p of targets){
       const ruleKey=p.id,docId=ruleId("sku",ruleKey),oldRule=await readRule("sku",ruleKey);
       const version=(safeInteger(oldRule?.version)??0)+1;
-      const nextRule={...rule,...(rule.startsAtMs>Date.now()&&oldRule?{fallbackRule:oldRule}:{}),scope:"sku",key:ruleKey,version,
+      const nextRule={...rule,...((rule.startsAtMs ?? 0)>Date.now()&&oldRule?{fallbackRule:oldRule}:{}),scope:"sku",key:ruleKey,version,
         activatedAt:null,disableLossProducts:data.disableLossProducts===true,updatedBy:actor.uid,updatedAt:now};
       const oldPrice=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,p.id));
       const oldMemberPrices=p.data.memberPrices||null;
@@ -533,7 +533,7 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
       writes.push(createWrite("price_history",randomUUID(),{groupId,sku:p.id,scope:"sku",key:p.id,ruleId:docId,previousRule:oldRule,
         nextRuleVersion:version,oldPrice:oldPrice?.price??null,newPrice:prices.Silver,oldMemberPrices,newMemberPrices:prices,
         action:"MARGIN_RULE_UPDATED",actorUid:actor.uid,createdAt:now}));
-      if(rule.startsAtMs<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice?.price??prices.Silver,
+      if((rule.startsAtMs ?? 0)<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice?.price??prices.Silver,
         sellingPrice:prices.Silver,selling_price:prices.Silver,margin:prices.Silver-(safeInteger(p.data.cost??p.data.price)??0),
         memberPrices:prices,pricingRuleId:docId,pricingRuleVersion:version,priceUpdatedAt:now},p.updateTime));
       updated++;
@@ -543,7 +543,7 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
     await commitWrites(writes);
   }else{
     const docId=ruleId(scope,key),previous=await readRule(scope,key),version=(safeInteger(previous?.version)??0)+1;
-    const nextRule={...rule,...(rule.startsAtMs>Date.now()&&previous?{fallbackRule:previous}:{}),scope,key,version,activatedAt:null,
+    const nextRule={...rule,...((rule.startsAtMs ?? 0)>Date.now()&&previous?{fallbackRule:previous}:{}),scope,key,version,activatedAt:null,
       disableLossProducts:data.disableLossProducts===true,updatedBy:actor.uid,updatedAt:now};
     const ruleDoc=await getDocument(`pricing_rules/${docId}`);
     for(let offset=0;offset<targets.length;offset+=150){
@@ -557,7 +557,7 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
         writes.push(createWrite("price_history",randomUUID(),{groupId,sku:p.id,scope,key,ruleId:docId,previousRule:previous,
           nextRuleVersion:version,oldPrice:oldPrice?.price??null,newPrice:prices.Silver,oldMemberPrices,newMemberPrices:prices,
           action:"MARGIN_RULE_UPDATED",actorUid:actor.uid,createdAt:now}));
-        if(rule.startsAtMs<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice?.price??prices.Silver,
+        if((rule.startsAtMs ?? 0)<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice?.price??prices.Silver,
           sellingPrice:prices.Silver,selling_price:prices.Silver,margin:prices.Silver-(safeInteger(p.data.cost??p.data.price)??0),
           memberPrices:prices,pricingRuleId:docId,pricingRuleVersion:version,priceUpdatedAt:now},p.updateTime));
       }
@@ -611,7 +611,7 @@ async function applyProductImport(actor:Actor,data:Json):Promise<Json>{
     const patch:Json={priceLabel:item.label,displayOrder:item.displayOrder,promoPrice:item.promoPrice,updatedAt:now};
     if(item.margin!==null&&prices){
       patch.legacySellingPrice=safeInteger(p.data.legacySellingPrice)??old?.price??newPrice;
-      patch.sellingPrice=newPrice;patch.selling_price=newPrice;patch.margin=newPrice-(safeInteger(p.data.cost??p.data.price)??0);
+      patch.sellingPrice=prices.Silver;patch.selling_price=prices.Silver;patch.margin=prices.Silver-(safeInteger(p.data.cost??p.data.price)??0);
       patch.memberPrices=prices;patch.pricingRuleId=nextRuleId;patch.pricingRuleVersion=nextVersion;patch.priceUpdatedAt=now;
     }
     writes.push(updateWrite("products",item.sku,patch,p.updateTime));
