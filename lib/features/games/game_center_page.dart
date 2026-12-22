@@ -244,7 +244,7 @@ class _MiniGamePageState extends State<_MiniGamePage> with TickerProviderStateMi
       final response = await GameBackendService.award(_id, _reward);
       final earned = (response['awarded'] as num?)?.toInt() ?? _reward;
       if (_template == 'mancing') {
-        final fish = ['Lele','Nila','Gurame','Ikan Mas Legendaris'][_random.nextInt(4)];
+        final fish = (response['fish'] ?? 'Lele').toString();
         await _sound.playCatch(rare: fish == 'Ikan Mas Legendaris');
         if (mounted) setState(() => _floating = '$fish +$earned');
       } else if (_template == 'lumbung_padi') {
