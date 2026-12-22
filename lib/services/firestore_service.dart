@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_notification_service.dart';
+import 'pricing_backend_service.dart';
 
 class FirestoreService {
   static final FirebaseFirestore db =
@@ -247,7 +248,7 @@ class FirestoreService {
     if (!margin.isFinite || margin < 0 || margin.roundToDouble() != margin) {
       throw ArgumentError('Margin harus berupa rupiah bulat dan tidak negatif.');
     }
-    await functions.httpsCallable('adminSetSkuMargin').call({
+    await PricingBackendService.call('adminSetSkuMargin', {
       'sku': sku,
       'margin': margin.toInt(),
     });
@@ -257,7 +258,7 @@ class FirestoreService {
     String sku,
     bool active,
   ) async {
-    await functions.httpsCallable('adminSetProductActive').call({
+    await PricingBackendService.call('adminSetProductActive', {
       'sku': sku,
       'active': active,
     });
