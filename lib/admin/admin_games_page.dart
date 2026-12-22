@@ -1,0 +1,92 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+
+const _blue = Color(0xFF1769D2);
+
+class AdminGamesPage extends StatefulWidget {
+  const AdminGamesPage({super.key});
+  @override
+  State<AdminGamesPage> createState() => _AdminGamesPageState();
+}
+
+class _AdminGamesPageState extends State<AdminGamesPage> {
+  final _db = FirebaseFirestore.instance;
+  @override
+  Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    stream: _db.collection('desapay_games').orderBy('createdAt', descending: true).snapshots(),
+    builder: (context, snapshot) {
+      final games = snapshot.data?.docs ?? [];
+      final totalCoins = games.fold<int>(0, (sum, doc) => sum + ((doc.data()['totalCoinsAwarded'] as num?)?.toInt() ?? 0));
+      return ListView(padding: const EdgeInsets.all(22), children: [
+        Row(children: [const Expanded(child: Text('Mini Game & Koin', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800))), FilledButton.icon(onPressed: _edit, icon: const Icon(Icons.add), label: const Text('Tambah game'))]),
+        const SizedBox(height: 18),
+        Wrap(spacing: 12, runSpacing: 12, children: [
+          _metric('Game terdaftar', '${games.length}', Icons.videogame_asset_rounded),
+          _metric('Game aktif', '${games.where((g) => g.data()['enabled'] == true).length}', Icons.play_circle_outline),
+          _metric('Koin dibagikan', totalCoins.toString(), Icons.monetization_on_outlined),
+        ]),
+        const SizedBox(height: 20),
+        const Text('Daftar permainan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        const SizedBox(height: 10),
+        if (snapshot.hasError) Text('Gagal memuat game: ${snapshot.error}'),
+        for (final doc in games) _game(doc.id, doc.data()),
+      ]);
+    },
+  );
+
+  Widget _metric(String title, String value, IconData icon) => SizedBox(width: 210, child: Card(child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [Icon(icon, color: _blue, size: 28), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(color: Colors.black54, fontSize: 11)), Text(value, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800))]))]))));
+
+  Widget _game(String id, Map<String, dynamic> data) => Card(
+    margin: const EdgeInsets.only(bottom: 9),
+    child: ListTile(
+      leading: CircleAvatar(backgroundColor: const Color(0xFFEAF3FF), child: Icon(_icon(data['template']), color: _blue)),
+      title: Text((data['title'] ?? id).toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Text('${data['template'] ?? '-'} • ${data['rewardPerTap'] ?? 0} koin/tap • batas ${data['dailyLimit'] ?? 0}/hari • pemain ${data['totalPlayers'] ?? 0} • dibagikan ${data['totalCoinsAwarded'] ?? 0} koin'),
+      trailing: Wrap(spacing: 0, children: [
+        Switch(value: data['enabled'] == true, onChanged: (value) => _db.collection('desapay_games').doc(id).update({'enabled': value, 'updatedAt': FieldValue.serverTimestamp(), 'updatedBy': 'admin'})),
+        IconButton(tooltip: 'Edit', onPressed: () => _edit(id: id, data: data), icon: const Icon(Icons.edit_outlined)),
+      ]),
+    ),
+  );
+
+  IconData _icon(Object? template) => switch (template) {'mancing' => Icons.phishing_rounded, 'lumbung_padi' => Icons.agriculture_rounded, _ => Icons.storefront_rounded};
+
+  Future<void> _edit({String? id, Map<String, dynamic>? data}) async {
+    final title = TextEditingController(text: data?['title']?.toString() ?? '');
+    final description = TextEditingController(text: data?['description']?.toString() ?? '');
+    final image = TextEditingController(text: data?['imageUrl']?.toString() ?? '');
+    final reward = TextEditingController(text: (data?['rewardPerTap'] ?? 5).toString());
+    final limit = TextEditingController(text: (data?['dailyLimit'] ?? 50).toString());
+    String template = (data?['template'] ?? 'desamart').toString();
+    String sound = (data?['soundProfile'] ?? 'default').toString();
+    bool enabled = data?['enabled'] != false;
+    final formKey = GlobalKey<FormState>();
+    try {
+      final saved = await showDialog<bool>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, setDialog) => AlertDialog(
+        title: Text(id == null ? 'Tambah mini-game' : 'Edit mini-game'),
+        content: SizedBox(width: 520, child: SingleChildScrollView(child: Form(key: formKey, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextFormField(controller: title, decoration: const InputDecoration(labelText: 'Judul game'), validator: (v) => v == null || v.trim().isEmpty ? 'Judul wajib diisi' : null),
+          TextFormField(controller: description, decoration: const InputDecoration(labelText: 'Deskripsi')),
+          DropdownButtonFormField<String>(value: template, decoration: const InputDecoration(labelText: 'Template mekanik'), items: const [DropdownMenuItem(value: 'desamart', child: Text('DesaMart')), DropdownMenuItem(value: 'mancing', child: Text('Mancing')), DropdownMenuItem(value: 'lumbung_padi', child: Text('Lumbung Padi'))], onChanged: (v) => setDialog(() => template = v ?? template)),
+          TextFormField(controller: image, decoration: const InputDecoration(labelText: 'URL gambar 2D (HTTPS, rasio 4:3)')),
+          TextFormField(controller: reward, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hadiah koin per aksi'), validator: (v) => (int.tryParse(v ?? '') ?? 0) < 1 ? 'Minimal 1 koin' : null),
+          TextFormField(controller: limit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Batas main harian'), validator: (v) => (int.tryParse(v ?? '') ?? 0) < 1 ? 'Minimal 1 kali' : null),
+          DropdownButtonFormField<String>(value: sound, decoration: const InputDecoration(labelText: 'Profil suara'), items: const [DropdownMenuItem(value: 'default', child: Text('Default DesaPay')), DropdownMenuItem(value: 'soft', child: Text('Lembut')), DropdownMenuItem(value: 'arcade', child: Text('Arcade'))], onChanged: (v) => setDialog(() => sound = v ?? sound)),
+          SwitchListTile(title: const Text('Game aktif'), value: enabled, onChanged: (v) => setDialog(() => enabled = v)),
+        ])))),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')), FilledButton(onPressed: () { if (formKey.currentState!.validate()) Navigator.pop(dialogContext, true); }, child: const Text('Simpan'))],
+      )));
+      if (saved != true) return;
+      final gameId = id ?? template;
+      await _db.collection('desapay_games').doc(gameId).set({
+        'title': title.text.trim(), 'description': description.text.trim(), 'template': template,
+        'imageUrl': image.text.trim(), 'rewardPerTap': int.parse(reward.text), 'dailyLimit': int.parse(limit.text),
+        'soundProfile': sound, 'enabled': enabled, 'updatedAt': FieldValue.serverTimestamp(), 'updatedBy': 'admin',
+        if (id == null) 'createdAt': FieldValue.serverTimestamp(),
+        if (id == null) 'totalPlayers': 0, if (id == null) 'totalCoinsAwarded': 0,
+      }, SetOptions(merge: true));
+    } finally {
+      title.dispose(); description.dispose(); image.dispose(); reward.dispose(); limit.dispose();
+    }
+  }
+}
