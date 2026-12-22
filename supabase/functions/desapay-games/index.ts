@@ -15,7 +15,8 @@ const json = (body: Record<string, unknown>, status = 200) =>
   Response.json(body, { status, headers: cors });
 
 function dayKey(date = new Date()): string {
-  return date.toISOString().slice(0, 10).replaceAll("-", "");
+  // Indonesia business day (UTC+7), so daily reset follows local midnight.
+  return new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10).replaceAll("-", "");
 }
 function safeId(value: unknown): string {
   const id = String(value ?? "");
