@@ -34,11 +34,11 @@ Deno.serve(async (request) => {
   try {
     const body = await request.json();
     const action = String(body.action || "");
-    if (action !== "award" && action !== "checkin") {
+    if (action !== "award" && action !== "checkin" && action !== "redeem") {
       return json({ ok: false, error: "unsupported_action" }, 400);
     }
 
-    const gameId = action === "checkin" ? "daily_checkin" : safeId(body.gameId);
+    const gameId = action === "checkin" ? "daily_checkin" : action === "redeem" ? "coin_redemption" : safeId(body.gameId);
     const today = dayKey();
     const dailyId = `${uid}_${today}_${gameId}`;
     const playerId = `${gameId}_${uid}`;
@@ -90,10 +90,12 @@ Deno.serve(async (request) => {
           status: "PENDING", createdAt: now,
         }));
       }
-      if (dailyDoc?.updateTime) {
-        writes.push(updateWrite("game_daily", dailyId, { uid, gameId, day: today, playCount: used + 1, updatedAt: now }, dailyDoc.updateTime));
-      } else {
-        writes.push(createWrite("game_daily", dailyId, { uid, gameId, day: today, playCount: 1, updatedAt: now }));
+      if (action !== "redeem") {
+        if (dailyDoc?.updateTime) {
+          writes.push(updateWrite("game_daily", dailyId, { uid, gameId, day: today, playCount: used + 1, updatedAt: now }, dailyDoc.updateTime));
+        } else {
+          writes.push(createWrite("game_daily", dailyId, { uid, gameId, day: today, playCount: 1, updatedAt: now }));
+        }
       }
       if (action === "award") {
         if (playerDoc?.updateTime) {
