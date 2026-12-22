@@ -149,7 +149,6 @@ class _GameCenterPageState extends State<GameCenterPage> {
   }
 
   Future<void> _openGame(Map<String, dynamic> game) async {
-    final id = (game['id'] ?? '').toString();
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => _MiniGamePage(game: game)));
   }
 
