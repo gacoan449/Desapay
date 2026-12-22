@@ -250,9 +250,6 @@ begin
       lower(r.purchase_type),r.tx_ref,'coin-rupiah-debit:'||r.reservation_id,jsonb_build_object('coin_discount',r.discount_idr));
    update public.coin_purchase_reservations set status='SETTLED',updated_at=now() where reservation_id=p_reservation_id;
  else
-   update public.accounts set reserved_balance=reserved_balance-r.rupiah_amount,version=version+1,updated_at=now()
-    where user_id=r.user_id and reserved_balance>=r.rupiah_amount;
-   if not found then raise exception 'wallet_reservation_inconsistent' using errcode='23514'; end if;
    perform public.coin_refund_purchase(p_reservation_id,'provider-failure:'||r.reservation_id::text);
    update public.coin_purchase_reservations set status='RELEASED',updated_at=now() where reservation_id=p_reservation_id;
  end if;
@@ -262,7 +259,7 @@ end; $$;
 create or replace function public.coin_refund_purchase(p_reservation_id uuid,p_refund_key text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
-declare r public.coin_purchase_reservations%rowtype; a record; v_ledger bigint; v_restore bigint; v_balance bigint;
+declare r public.coin_purchase_reservations%rowtype; a record; v_ledger bigint; v_restore bigint; v_balance bigint; v_account public.accounts%rowtype;
 begin
  if p_refund_key is null or length(p_refund_key) not between 8 and 160 then raise exception 'invalid_refund_key' using errcode='22023'; end if;
  select * into r from public.coin_purchase_reservations where reservation_id=p_reservation_id for update;
@@ -272,9 +269,21 @@ begin
   select restored_coins into v_restore from public.coin_refund_requests where idempotency_key=p_refund_key;
   return jsonb_build_object('success',true,'reused',true,'status','REFUNDED','restored_coins',v_restore);
  end if;
- perform 1 from public.accounts where user_id=r.user_id for update;
+ select * into v_account from public.accounts where user_id=r.user_id for update;
+ if not found then raise exception 'wallet_account_not_found' using errcode='P0002'; end if;
  insert into public.coin_accounts(user_id) values(r.user_id) on conflict do nothing;
  perform 1 from public.coin_accounts where user_id=r.user_id for update;
+ if r.status='RESERVED' then
+  update public.accounts set reserved_balance=reserved_balance-r.rupiah_amount,version=version+1,updated_at=now()
+   where user_id=r.user_id and reserved_balance>=r.rupiah_amount;
+  if not found then raise exception 'wallet_reservation_inconsistent' using errcode='23514'; end if;
+ elsif r.status='SETTLED' then
+  update public.accounts set ledger_balance=ledger_balance+r.rupiah_amount,version=version+1,updated_at=now()
+   where user_id=r.user_id;
+  insert into public.wallet_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
+   values(r.user_id,r.rupiah_amount,case r.purchase_type when 'PPOB' then 'PPOB_REFUND' else 'BELANJAKU_REFUND' end,
+    lower(r.purchase_type),r.tx_ref,'coin-rupiah-refund:'||p_refund_key,jsonb_build_object('reservation_id',p_reservation_id));
+ end if;
  v_restore:=0;
  for a in select x.*,l.expires_at from public.coin_lot_allocations x join public.coin_lots l on l.lot_id=x.lot_id
    where x.tx_ref=r.tx_ref and x.refunded_amount<x.amount order by l.expires_at,x.lot_id for update of l,x
@@ -293,6 +302,7 @@ begin
  end if;
  insert into public.coin_refund_requests(idempotency_key,reservation_id,restored_coins)
  values(p_refund_key,p_reservation_id,v_restore);
+ update public.coin_purchase_reservations set status='REFUNDED',updated_at=now() where reservation_id=p_reservation_id;
  if v_restore>0 then
    insert into public.coin_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
     values(r.user_id,v_restore,'REFUND',lower(r.purchase_type),r.tx_ref,'coin-refund:'||p_refund_key,
