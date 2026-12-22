@@ -56,6 +56,12 @@ class _GameCenterPageState extends State<GameCenterPage> {
                 Row(children: [const Expanded(child: Text('Pilih permainan', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _navy))), Text('${games.length} game', style: const TextStyle(color: Colors.black54))]),
                 const SizedBox(height: 12),
                 for (final game in games) _gameCard(game),
+                const SizedBox(height: 6),
+                const Text('Riwayat penukaran', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                StreamBuilder<List<Map<String, dynamic>>>(stream: GameBackendService.redemptions(), builder: (context, rows) => Column(children: [
+                  for (final row in (rows.data ?? []).take(5)) Card(child: ListTile(leading: const Icon(Icons.redeem_rounded, color: _blue), title: Text((row['rewardTitle'] ?? 'Voucher DesaPay').toString()), subtitle: Text((row['status'] ?? 'PENDING').toString() + (row['voucherCode'] == null ? '' : ' • Kode: ${row['voucherCode']}')), trailing: Text('-${row['coinCost'] ?? 0} koin', style: const TextStyle(fontWeight: FontWeight.w700)))),
+                  if ((rows.data ?? []).isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Belum ada penukaran koin.', style: TextStyle(color: Colors.black45))),
+                ])),
                 if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!, style: const TextStyle(color: _blue, fontWeight: FontWeight.w600))),
               ],
             );
