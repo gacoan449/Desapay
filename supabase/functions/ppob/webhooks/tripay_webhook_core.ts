@@ -29,7 +29,7 @@ export async function verifyTriPayRawBody(
     false,
     ["sign"],
   );
-  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, rawBody));
+  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, rawBody.slice().buffer as ArrayBuffer));
   const received = Uint8Array.from(signature.trim().match(/.{2}/g)!, (v) => Number.parseInt(v, 16));
   if (received.length !== expected.length) return false;
   let diff = 0;
@@ -68,7 +68,7 @@ export async function parseVerifiedTriPayEvent(
   if (!["PAID", "UNPAID", "EXPIRED", "FAILED", "REFUND"].includes(status)) {
     throw new Error("unsupported_payment_status");
   }
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", rawBody));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", rawBody.slice().buffer as ArrayBuffer));
   const rawBodySha256 = Array.from(digest, (v) => v.toString(16).padStart(2, "0")).join("");
   return {
     event: "payment_status",
