@@ -10,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../screens/admin/admin_main_dashboard_screen.dart';
-import '../services/admin_operations_backend_service.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
 import 'widgets/admin_cursor_table.dart';
 import 'admin_pricing_page.dart';
@@ -20,6 +19,7 @@ import 'admin_home_layout_page.dart';
 import 'admin_belanjaku_layout_page.dart';
 import 'admin_menu_services_page.dart';
 import 'admin_theme_editor_page.dart';
+import '../services/admin_operations_backend_service.dart';
 import 'admin_banner_editor_page.dart';
 
 const _brand = Color(0xFF125BC3);
@@ -1349,8 +1349,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
     setState(() { _loading = true; _error = null; });
     try {
       final data = await AdminOperationsBackendService.invoke(
-        'audit_logs',
-        {'cursor': _cursorStack.last},
+        'audit_logs', {'cursor': _cursorStack.last},
       );
       if (data is! Map) throw StateError('Format audit log tidak valid.');
       final rawItems = data['items'];
@@ -1559,12 +1558,9 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
     setState(() { _busy = true; _message = null; });
     try {
       await AdminOperationsBackendService.invoke('set_role', {
-        'uid': _uid.text.trim(),
-        'role': _role,
+        'uid': _uid.text.trim(), 'role': _role,
       });
       setState(() => _message = 'Peran berhasil diperbarui. Minta pengguna login ulang agar token diperbarui.');
-    } on FirebaseFunctionsException catch (error) {
-      setState(() => _message = error.message ?? 'Gagal memperbarui peran.');
     } catch (_) {
       setState(() => _message = 'Gagal memperbarui peran.');
     } finally {
@@ -1578,7 +1574,7 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
     children: [
       const Text('Manajemen peran admin', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
-      const Text('Perubahan role hanya dilakukan melalui Cloud Function. Jangan mengubah custom claims dari browser.'),
+      const Text('Perubahan role diproses oleh backend Supabase yang memverifikasi Super Admin + TOTP. Jangan mengubah custom claims dari browser.'),
       const SizedBox(height: 20),
       TextField(controller: _uid, decoration: const InputDecoration(labelText: 'UID pengguna', border: OutlineInputBorder())),
       const SizedBox(height: 14),
