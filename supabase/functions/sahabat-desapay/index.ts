@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
-import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { verifyFirebaseIdToken, isAllowedAdminCsClaims } from "../_shared/firebase_jwt.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -37,10 +37,8 @@ async function config(): Promise<Json> {
   if (error || !data) throw new Error("ai_chat_config_unavailable");
   return data as Json;
 }
-async function adminAllowed(claims: Json): Promise<boolean> {
-  if (claims.adminRole !== "super_admin") return false;
-  const firebase = claims.firebase && typeof claims.firebase === "object" ? claims.firebase as Json : {};
-  return firebase.sign_in_second_factor === "totp";
+function adminAllowed(claims: Json): boolean {
+  return isAllowedAdminCsClaims(claims);
 }
 async function adminConfigUpdate(value: Json): Promise<Json> {
   if (!db) throw new Error("backend_not_configured");
