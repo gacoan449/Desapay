@@ -1,0 +1,27 @@
+name: Supabase PPOB Provider Tests
+
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/ppob/**"
+      - ".github/workflows/supabase-ppob.yml"
+  push:
+    branches:
+      - main
+      - migration/phase4-ppob-digiflazz-audit
+    paths:
+      - "supabase/functions/ppob/**"
+      - ".github/workflows/supabase-ppob.yml"
+
+jobs:
+  read-only-provider-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check read-only Digiflazz adapter
+        run: deno check supabase/functions/ppob/providers/digiflazz_readonly.ts
+      - name: Test read-only Digiflazz adapter with mocked transport
+        run: deno test supabase/functions/ppob/providers/digiflazz_readonly_test.ts
