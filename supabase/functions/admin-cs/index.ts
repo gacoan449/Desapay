@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import { isAllowedAdminCsClaims, verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import {
+  beginTransaction, commitTransaction, createWrite, decodeDocument,
+  getDocument, queryDocuments, rollbackTransaction, updateWrite,
+} from "../_shared/firestore_rest.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -152,20 +156,29 @@ Deno.serve(async (request) => {
 
   try {
     if (action === "report") {
-      const docs = await listDocs("keluhan_pelanggan", 500);
-      const completed = docs.filter((d) => ["Selesai", "Ditolak"].includes(String(d.status))).length;
-      const responseTimes = docs.map((d) => {
-        const created = Date.parse(String(d.waktuMasuk || ""));
-        const replied = Date.parse(String(d.firstReplyAt || d.lastReplyAt || ""));
-        return Number.isFinite(created) && Number.isFinite(replied) && replied >= created
-          ? (replied - created) / 60_000 : null;
-      }).filter((v): v is number => v !== null);
+      const docs = await queryDocuments("keluhan_pelanggan", [], 500, undefined,
+        { field: "waktuMasuk", direction: "DESCENDING" });
+      const rows = docs.map((doc) => decodeDocument(doc));
+      const categories: Record<string, number> = {};
+      let completed = 0, responseTotal = 0, responseCount = 0;
+      for (const data of rows) {
+        const category = safeString(data.kategori || "lainnya", 100) || "lainnya";
+        categories[category] = (categories[category] || 0) + 1;
+        if (data.status === "Selesai") completed++;
+        const created = Date.parse(String(data.waktuMasuk || ""));
+        const replied = Date.parse(String(data.firstReplyAt || ""));
+        if (Number.isFinite(created) && Number.isFinite(replied) && replied >= created) {
+          responseTotal += replied - created;
+          responseCount++;
+        }
+      }
       return json({
-        sampleSize: docs.length,
-        completionRate: docs.length ? completed / docs.length : 0,
-        averageResponseMinutes: responseTimes.length
-          ? Math.round(responseTimes.reduce((a, b) => a + b, 0) / responseTimes.length) : null,
-        limited: docs.length >= 500,
+        sampleSize: rows.length,
+        categories,
+        completed,
+        completionRate: rows.length ? completed / rows.length : 0,
+        averageResponseMinutes: responseCount ? Math.round(responseTotal / responseCount / 60_000) : null,
+        limited: rows.length === 500,
       });
     }
     if (!ticketId) return json({ error: "ticket_required" }, 400);
@@ -175,71 +188,107 @@ Deno.serve(async (request) => {
     if (action === "reply") {
       const message = safeString(input.message, 2000);
       if (!message) return json({ error: "message_required" }, 400);
-      const now = new Date().toISOString();
-      const messageId = crypto.randomUUID();
-      await createDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}/percakapan`, messageId, {
-        message, senderRole: "cs", senderUid: actorUid, createdAt: now,
-      });
-      await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, {
-        ...(ticket.firstReplyAt ? {} : { firstReplyAt: now }),
-        lastReply: message,
-        lastReplyAt: now,
-        lastRepliedBy: actorUid,
-        updatedAt: now,
-        status: ticket.status === "Pending" ? "Diproses" : ticket.status,
-      });
-      await createDoc("notifikasi", crypto.randomUUID(), {
-        uid: safeString(ticket.uid, 128),
-        tipe: "keluhan",
-        judul: "Balasan Customer Service",
-        pesan: "Ada balasan baru untuk keluhan Anda.",
-        status: "baru",
-        ticketId,
-        timestamp: now,
-      });
-      await createDoc("audit_logs", crypto.randomUUID(), {
-        action: "CS_COMPLAINT_REPLY",
-        actorUid,
-        actorRole: String(role),
-        resourcePath: `keluhan_pelanggan/${ticketId}`,
-        status: "SUCCESS",
-        createdAt: now,
-      });
-      return json({ success: true, uid: safeString(ticket.uid, 128), ticketId });
+      if (input.status !== undefined && !["Pending", "Diproses", "Selesai", "Ditolak"].includes(input.status)) {
+        return json({ error: "invalid_status" }, 400);
+      }
+      const transaction = await beginTransaction();
+      try {
+        const ticketDoc = await getDocument(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, transaction);
+        if (!ticketDoc) {
+          await rollbackTransaction(transaction);
+          return json({ error: "ticket_not_found" }, 404);
+        }
+        const current = decodeDocument(ticketDoc);
+        const uid = safeString(current.uid, 128);
+        if (!uid) {
+          await rollbackTransaction(transaction);
+          return json({ error: "ticket_owner_missing" }, 409);
+        }
+        const now = new Date().toISOString();
+        const replyId = crypto.randomUUID();
+        const patch: Record<string, unknown> = {
+          ...(current.firstReplyAt ? {} : { firstReplyAt: now }),
+          lastReply: message,
+          lastReplyAt: now,
+          lastRepliedBy: actorUid,
+          updatedAt: now,
+          status: input.status || (current.status === "Pending" ? "Diproses" : current.status),
+        };
+        await commitTransaction(transaction, [
+          createWrite(`keluhan_pelanggan/${encodeURIComponent(ticketId)}/percakapan`, replyId, {
+            senderUid: actorUid, senderRole: role, message, visibility: "public", createdAt: now,
+          }),
+          updateWrite("keluhan_pelanggan", encodeURIComponent(ticketId), patch, ticketDoc.updateTime || ""),
+          createWrite("notifikasi", crypto.randomUUID(), {
+            uid, tipe: "keluhan", judul: "Balasan Customer Service",
+            pesan: "Ada balasan baru untuk keluhan Anda.", status: "baru", ticketId, timestamp: now,
+          }),
+          createWrite("audit_logs", crypto.randomUUID(), {
+            action: "CS_COMPLAINT_REPLY", actorUid, actorRole: String(role),
+            resourcePath: `keluhan_pelanggan/${ticketId}`, status: "SUCCESS", createdAt: now,
+          }),
+        ]);
+        return json({ success: true, uid, ticketId, replyId });
+      } catch (error) {
+        await rollbackTransaction(transaction).catch(() => undefined);
+        throw error;
+      }
     }
     if (action === "update") {
-      const patch: Record<string, unknown> = {};
-      if (input.status !== undefined) {
-        if (!["Pending", "Diproses", "Selesai", "Ditolak"].includes(input.status)) return json({ error: "invalid_status" }, 400);
-        patch.status = input.status;
+      const transaction = await beginTransaction();
+      try {
+        const ticketDoc = await getDocument(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, transaction);
+        if (!ticketDoc) {
+          await rollbackTransaction(transaction);
+          return json({ error: "ticket_not_found" }, 404);
+        }
+        const patch: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+        if (input.status !== undefined) {
+          if (!["Pending", "Diproses", "Selesai", "Ditolak"].includes(input.status)) {
+            await rollbackTransaction(transaction);
+            return json({ error: "invalid_status" }, 400);
+          }
+          patch.status = input.status;
+        }
+        if (input.priority !== undefined) {
+          if (!["Rendah", "Normal", "Tinggi", "Urgent"].includes(input.priority)) {
+            await rollbackTransaction(transaction);
+            return json({ error: "invalid_priority" }, 400);
+          }
+          patch.priority = input.priority;
+        }
+        if (input.assigneeUid !== undefined) {
+          const assignee = safeString(input.assigneeUid, 128);
+          if (!assignee) {
+            await rollbackTransaction(transaction);
+            return json({ error: "invalid_assignee" }, 400);
+          }
+          patch.assigneeUid = assignee;
+        }
+        const writes = [
+          updateWrite("keluhan_pelanggan", encodeURIComponent(ticketId), patch, ticketDoc.updateTime || ""),
+        ];
+        if (input.internalNote !== undefined) {
+          const note = safeString(input.internalNote, 2000);
+          if (!note) {
+            await rollbackTransaction(transaction);
+            return json({ error: "note_required" }, 400);
+          }
+          writes.push(createWrite(`keluhan_pelanggan/${encodeURIComponent(ticketId)}/catatan_internal`, crypto.randomUUID(), {
+            note, createdBy: actorUid, createdAt: new Date().toISOString(),
+          }));
+        }
+        writes.push(createWrite("audit_logs", crypto.randomUUID(), {
+          action: "CS_COMPLAINT_UPDATE", actorUid, actorRole: String(role),
+          resourcePath: `keluhan_pelanggan/${ticketId}`, status: "SUCCESS",
+          changes: Object.keys(patch), createdAt: new Date().toISOString(),
+        }));
+        await commitTransaction(transaction, writes);
+        return json({ success: true });
+      } catch (error) {
+        await rollbackTransaction(transaction).catch(() => undefined);
+        throw error;
       }
-      if (input.priority !== undefined) {
-        if (!["Rendah", "Normal", "Tinggi", "Urgent"].includes(input.priority)) return json({ error: "invalid_priority" }, 400);
-        patch.priority = input.priority;
-      }
-      if (input.assigneeUid !== undefined) {
-        const assignee = safeString(input.assigneeUid, 128);
-        if (!assignee) return json({ error: "invalid_assignee" }, 400);
-        patch.assigneeUid = assignee;
-      }
-      if (input.internalNote !== undefined) {
-        const note = safeString(input.internalNote, 2000);
-        if (!note) return json({ error: "note_required" }, 400);
-        await createDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}/catatan_internal`, crypto.randomUUID(), {
-          note, createdBy: actorUid, createdAt: new Date().toISOString(),
-        });
-      }
-      if (Object.keys(patch).length) await patchDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`, patch);
-      await createDoc("audit_logs", crypto.randomUUID(), {
-        action: "CS_COMPLAINT_UPDATE",
-        actorUid,
-        actorRole: String(role),
-        resourcePath: `keluhan_pelanggan/${ticketId}`,
-        status: "SUCCESS",
-        changes: Object.keys(patch),
-        createdAt: new Date().toISOString(),
-      });
-      return json({ success: true });
     }
     if (action === "context") {
       const uid = safeString(ticket.uid, 128);
@@ -247,16 +296,17 @@ Deno.serve(async (request) => {
       const txId = safeString(ticket.transactionId, 150);
       const transaction = txId ? await getDoc(`transaction_requests/${encodeURIComponent(txId)}`) : null;
       const safeTransaction = transaction && transaction.uid === uid ? transaction : null;
+      const createdAt = safeTransaction ? Date.parse(String(safeTransaction.createdAt || "")) : NaN;
       return json({
-        user: user ? {
+        user: {
           uid,
-          name: safeString(user.nama || user.name || user.displayName || ticket.namaUser || "Pengguna", 120),
-          email: safeString(user.email, 160),
-          phone: safeString(user.phone || ticket.phoneUser, 40),
-          member: safeString(user.member, 40),
-          kycStatus: safeString(user.kycStatus, 40),
-          accountStatus: safeString(user.status, 40),
-        } : null,
+          name: safeString(user?.nama || user?.name || user?.displayName || ticket.namaUser || "Pengguna", 120),
+          email: safeString(user?.email, 160),
+          phone: safeString(user?.phone || ticket.phoneUser, 40),
+          member: safeString(user?.member, 40),
+          kycStatus: safeString(user?.kycStatus, 40),
+          accountStatus: safeString(user?.status, 40),
+        },
         transaction: safeTransaction ? {
           id: txId,
           productName: safeString(safeTransaction.productName || safeTransaction.buyer_sku_code || safeTransaction.sku, 160),
@@ -264,7 +314,7 @@ Deno.serve(async (request) => {
           status: safeString(safeTransaction.status, 40),
           amount: Number.isSafeInteger(safeTransaction.trustedPrice) ? safeTransaction.trustedPrice :
             (Number.isSafeInteger(safeTransaction.amount) ? safeTransaction.amount : null),
-          createdAt: safeTransaction.createdAt || null,
+          createdAt: Number.isFinite(createdAt) ? createdAt : null,
         } : null,
       });
     }
