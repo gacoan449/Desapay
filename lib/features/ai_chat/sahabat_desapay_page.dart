@@ -42,7 +42,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     if(res.status<200||res.status>=300) {if(res.status==429) data['_status']=429;throw _ChatException(data);}
     return data;
   }
-  Future<void> _refresh() async {try{final d=await _invoke('GET');if(mounted)setState(()=>_applyStatus(d));}catch(e){if(mounted)setState(()=>_maintenance=e.toString());}finally{}}
+  Future<void> _refresh() async {try{final d=await _invoke('GET');if(mounted)setState(()=>_applyStatus(d));}catch(e){if(mounted)setState(()=>_maintenance=e.toString());}}
   void _applyStatus(Map<String,dynamic> d){_enabled=d['enabled']==true;_dailyLimit=(d['dailyLimit'] as num?)?.toInt()??20;_remaining=(d['remaining'] as num?)?.toInt()??20;_context=(d['maxContextMessages'] as num?)?.toInt()??6;_maintenance=(d['maintenanceMessage']??'').toString();}
   Future<void> _send([String? starter]) async {
     final message=(starter??_input.text).trim();if(message.isEmpty||_sending||_remaining<=0||!_enabled)return;
