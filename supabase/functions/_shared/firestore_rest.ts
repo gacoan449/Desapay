@@ -185,11 +185,12 @@ export function updateWrite(
   id: string,
   data: Json,
   updateTime: string,
+  deleteFields: string[] = [],
 ): Json {
   const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, toFirestore(value)]));
   return {
     update: { name: `${ROOT}/${collection}/${id}`, fields },
-    updateMask: { fieldPaths: Object.keys(data) },
+    updateMask: { fieldPaths: [...new Set([...Object.keys(data), ...deleteFields])] },
     currentDocument: { updateTime },
   };
 }
