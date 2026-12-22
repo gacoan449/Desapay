@@ -145,12 +145,34 @@ async function syncProducts(actor: Actor, force: boolean): Promise<Json> {
           priceSyncSource: force ? "manual" : "auto_on_finance_open",
           updatedAt: new Date().toISOString(),
         };
-        // Preserve existing legacy fallback until pricing rules are ported in the next slice.
-        next.legacySellingPrice = safeInteger(p.legacySellingPrice) ?? oldSell ?? baseline;
+        const activeRule = await resolveStoredRule(next, sku);
+        next.legacySellingPrice = activeRule
+          ? safeInteger(p.legacySellingPrice) ?? oldSell ?? baseline
+          : baseline;
+        const memberPrices = await memberPriceMap(next, sku);
+        if (memberPrices) {
+          next.memberPrices = memberPrices;
+          next.sellingPrice = memberPrices.Silver;
+          next.selling_price = memberPrices.Silver;
+          next.margin = memberPrices.Silver - (safeInteger(item.cost) ?? 0);
+        }
         const fields = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined));
         writes.push(old
           ? updateWrite("products", sku, fields, old.updateTime)
           : createWrite("products", sku, fields));
+        const newSellingPrice = safeInteger(next.sellingPrice);
+        const oldAvailability = p.providerAvailable === true;
+        if (!old || oldCost !== safeInteger(item.cost) || oldAvailability !== (item.providerAvailable === true) ||
+            oldSell !== newSellingPrice) {
+          writes.push(createWrite("price_history", randomUUID(), {
+            sku, action: old ? "DIGIFLAZZ_SYNC" : "PRODUCT_IMPORTED",
+            oldCost, newCost: safeInteger(item.cost), oldPrice: oldSell, newPrice: newSellingPrice,
+            oldMemberPrices: p.memberPrices || null, newMemberPrices: next.memberPrices || null,
+            oldStatus: oldAvailability ? "available" : "unavailable",
+            newStatus: item.providerAvailable === true ? "available" : "unavailable",
+            actorUid: actor.uid, createdAt: new Date().toISOString(),
+          }));
+        }
         if (old) updated++; else created++;
       }
       await commitWrites(writes);
@@ -197,20 +219,15 @@ async function catalogPrices(data: Json): Promise<Json> {
       } catch { continue; }
       break;
     }
-    const result = trustedPriceResult(p, "Silver", resolved);
-    if (!result || result.price === null) {
-      items.push({ sku, sellingPrice: null, providerAvailable: p.providerAvailable !== false,
-        active: false, priceUnavailableReason: result?.reason || "INVALID_PRICE" });
-      continue;
-    }
-    const levels = ["Silver", "Gold", "Platinum", "Diamond"] as const;
-    const memberPrices: Json = {};
-    for (const level of levels) {
-      const price = trustedPriceResult(p, level, resolved);
-      memberPrices[level] = price && price.price !== null ? price.price : null;
-    }
-    items.push({ sku, sellingPrice: result.price, memberPrices,
-      providerAvailable: p.providerAvailable !== false, active: p.active !== false });
+    const memberPrices = await memberPriceMap(p, sku, resolved);
+    if (!memberPrices) continue;
+    const cost = safeInteger(p.cost ?? p.price);
+    const disableLossProducts = resolved?.rule.disableLossProducts === true;
+    const belowCost = cost !== null && Object.values(memberPrices).some((price) =>
+      price < cost || (disableLossProducts && price <= cost));
+    items.push({ sku, sellingPrice: memberPrices.Silver, memberPrices,
+      providerAvailable: p.providerAvailable !== false, active: p.active !== false && !belowCost,
+      priceUnavailableReason: belowCost ? "BELOW_COST" : null });
   }
   return { items };
 }
