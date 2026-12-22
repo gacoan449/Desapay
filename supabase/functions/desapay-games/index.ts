@@ -5,6 +5,18 @@ import {
 } from "../_shared/firestore_rest.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const LEGACY_FIRESTORE_COIN_WRITES_ENABLED = Deno.env.get("LEGACY_FIRESTORE_COIN_WRITES_ENABLED") === "true";
+async function coinRpc(name: string, args: Record<string, unknown>) {
+  if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("coin_backend_not_configured");
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, { method: "POST",
+    headers: { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify(args) });
+  const value = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(String(value?.message || value?.details || `coin_rpc_${response.status}`));
+  return value as Record<string, unknown>;
+}
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
@@ -77,21 +89,10 @@ Deno.serve(async (request) => {
       }
       if (action === "award" && game.enabled !== true) throw new Error("game_unavailable");
       if (action === "wallet") {
-        const nowMs = Date.now();
-        const lots = lotDocs.map((doc) => ({ id: documentId(doc), doc, data: decodeDocument(doc) }));
-        const expiredLots = lots.filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) <= nowMs);
-        const expiredCoins = expiredLots.reduce((sum, lot) => sum + Number(lot.data.remaining || 0), 0);
-        const balance = Math.max(0, Number(user.coin_balance || 0) - expiredCoins);
-        const activeLots = lots.filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) > nowMs);
-        const nextExpiry = activeLots.map((lot) => Date.parse(String(lot.data.expires_at))).sort((a,b) => a-b)[0] || null;
-        const writes: Record<string, unknown>[] = [];
-        if (expiredCoins > 0) {
-          writes.push(updateWrite("users", uid, { coin_balance: balance, coin_updated_at: new Date().toISOString() }, userDoc.updateTime));
-          for (const lot of expiredLots) writes.push(updateWrite("coin_lots", lot.id, { remaining: 0, expiredAt: new Date().toISOString(), status: "EXPIRED" }, lot.doc.updateTime!));
-          writes.push(createWrite("coin_transactions", crypto.randomUUID(), { uid, type: "expired", amount: -expiredCoins, balanceAfter: balance, createdAt: new Date().toISOString(), idempotencyKey: "expiry_wallet_" + today }));
-        }
-        await commitTransaction(transaction, writes);
-        return json({ ok: true, coinBalance: balance, nextExpiry, activeCoins: activeLots.reduce((sum, lot) => sum + Number(lot.data.remaining || 0), 0) });
+        const snapshot = await coinRpc("coin_wallet_snapshot", { p_user_id: uid });
+        await commitTransaction(transaction, []);
+        return json({ ok: true, coinBalance: Number(snapshot.balance || 0),
+          activeCoins: Number(snapshot.active_coins || 0), nextExpiry: snapshot.next_expiry ?? null });
       }
       const limit = action === "checkin" ? 1 : Math.max(1, Math.min(500, Number(game.dailyLimit || 50)));
       const used = Number(daily.playCount || 0);
@@ -121,26 +122,37 @@ Deno.serve(async (request) => {
       const activeLotBalance = lots.filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) > nowMs)
         .reduce((sum, lot) => sum + Number(lot.data.remaining || 0), 0);
       if (action === "redeem" && (activeBalance < Math.abs(reward) || activeLotBalance < Math.abs(reward))) throw new Error("insufficient_active_coins");
-      const cappedReward = action === "redeem" ? reward : Math.max(0, Math.min(reward, dailyCap - todayEarned));
-      const balance = activeBalance + cappedReward;
-      const writes: Record<string, unknown>[] = [
-        updateWrite("users", uid, { coin_balance: balance, coin_updated_at: now }, userDoc.updateTime),
-        createWrite("coin_transactions", crypto.randomUUID(), {
+      let cappedReward = action === "redeem" ? reward : Math.max(0, Math.min(reward, dailyCap - todayEarned));
+      let postgresBalance: number | null = null;
+      if (action !== "redeem") {
+        const source = action === "checkin" ? "CHECKIN" : "GAME";
+        const stableRef = `coin-${uid.slice(0, 64)}-${today}-${gameId.slice(0, 40)}-${used + 1}`;
+        const requested = Math.max(randomMin, Math.min(randomMax, cappedReward));
+        const awarded = await coinRpc("coin_award", { p_user_id: uid, p_source: source,
+          p_source_ref: stableRef, p_idempotency_key: stableRef, p_requested_amount: requested });
+        cappedReward = Number(awarded.awarded || 0);
+        postgresBalance = Number(awarded.balance || 0);
+      }
+      const balance = postgresBalance ?? (activeBalance + cappedReward);
+      const writes: Record<string, unknown>[] = [];
+      if (LEGACY_FIRESTORE_COIN_WRITES_ENABLED) {
+        writes.push(updateWrite("users", uid, { coin_balance: balance, coin_updated_at: now }, userDoc.updateTime));
+        writes.push(createWrite("coin_transactions", crypto.randomUUID(), {
           uid, type: action === "checkin" ? "daily_checkin" : action === "redeem" ? "redemption" : "game_reward",
           gameId, amount: cappedReward, balanceAfter: balance, createdAt: now,
           idempotencyKey: dailyId + "_" + String(used + 1),
-        }),
-      ];
+        }));
+      }
       for (const lot of expiredLots) {
         writes.push(updateWrite("coin_lots", lot.id, { remaining: 0, expiredAt: now, status: "EXPIRED" }, lot.doc.updateTime!));
       }
-      if (expiredCoins > 0) {
+      if (expiredCoins > 0 && LEGACY_FIRESTORE_COIN_WRITES_ENABLED) {
         writes.push(createWrite("coin_transactions", crypto.randomUUID(), {
           uid, type: "expired", amount: -expiredCoins, balanceAfter: balance,
           createdAt: now, idempotencyKey: "expiry_" + today,
         }));
       }
-      if (action !== "redeem" && cappedReward > 0) {
+      if (action !== "redeem" && cappedReward > 0 && LEGACY_FIRESTORE_COIN_WRITES_ENABLED) {
         const expiresAt = new Date(nowMs + expiryDays * 86400000).toISOString();
         writes.push(createWrite("coin_lots", crypto.randomUUID(), {
           uid, originalAmount: cappedReward, remaining: cappedReward,
@@ -154,7 +166,7 @@ Deno.serve(async (request) => {
           writes.push(createWrite("coin_daily_earned", uid + "_" + today, { uid, day: today, today_earned_coins: earnedAfter, updatedAt: now }));
         }
       }
-      if (action === "redeem") {
+      if (action === "redeem" && LEGACY_FIRESTORE_COIN_WRITES_ENABLED) {
         let toSpend = Math.abs(reward);
         const activeLots = lots.filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) > nowMs)
           .sort((a,b) => Date.parse(String(a.data.expires_at)) - Date.parse(String(b.data.expires_at)));
