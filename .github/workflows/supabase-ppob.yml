@@ -21,7 +21,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Type-check read-only Digiflazz adapter
-        run: deno check supabase/functions/ppob/providers/digiflazz_readonly.ts
-      - name: Test read-only Digiflazz adapter with mocked transport
-        run: deno test supabase/functions/ppob/providers/digiflazz_readonly_test.ts
+      - name: Type-check Phase 4 core
+        run: deno check supabase/functions/ppob/providers/digiflazz_readonly.ts supabase/functions/ppob/webhooks/tripay_webhook_core.ts supabase/functions/ppob/core/transaction_state.ts
+      - name: Test Phase 4 mocked contracts
+        run: deno test supabase/functions/ppob/
