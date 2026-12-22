@@ -26,6 +26,8 @@ function json(data: unknown, status = 200): Response {
 function fail(message: string, status = 400): Response {
   return json({ error: message }, status);
 }
+const pricingRuleCache = new Map<string, { value: Json | null; expiresAt: number }>();
+function invalidatePricingRuleCache(): void { pricingRuleCache.clear(); }
 function ruleId(scope: string, key = ""): string {
   if (scope === "global") return "global";
   const normalized = scope === "sku" ? key : key.toLowerCase();
@@ -55,8 +57,14 @@ async function readProduct(sku: string): Promise<{ id: string; data: Json; updat
   return { id: documentId(doc), data: decodeDocument(doc) as Json, updateTime: doc.updateTime || "" };
 }
 async function readRule(scope: string, key: string): Promise<Json | null> {
-  const doc = await getDocument(`pricing_rules/${ruleId(scope, key)}`);
-  return doc ? decodeDocument(doc) as Json : null;
+  const id = ruleId(scope, key);
+  const now = Date.now();
+  const cached = pricingRuleCache.get(id);
+  if (cached && cached.expiresAt > now) return cached.value;
+  const doc = await getDocument(`pricing_rules/${id}`);
+  const value = doc ? decodeDocument(doc) as Json : null;
+  pricingRuleCache.set(id, { value, expiresAt: now + 45_000 });
+  return value;
 }
 function providerProduct(row: Json): Json | null {
   const sku = cleanText(row.buyer_sku_code, 120);
@@ -368,6 +376,7 @@ async function setSkuMargin(actor: Actor, data: Json): Promise<Json> {
     }),
   ];
   await commitWrites(writes);
+  invalidatePricingRuleCache();
   return { success: true, oldPrice: oldPrice?.price ?? null, newPrice: nextPrices.Silver, memberPrices: nextPrices };
 }
 
@@ -428,6 +437,7 @@ async function rollbackPricing(actor:Actor,data:Json):Promise<Json>{
       actorRole:actor.role,resourcePath:`pricing_rules/${id}`,before:current,after:history.previousRule||null,
       reversesHistoryId:historyId,createdAt:now}));
     await commitTransaction(tx,writes);
+    invalidatePricingRuleCache();
     await refreshProductsForScope(cleanText(history.scope,20),cleanText(history.key,120),actor.uid);
     return {success:true,rollbackHistoryId:rollbackId};
   }catch(error){
@@ -594,6 +604,7 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
       updated+=Math.min(150,targets.length-offset);
     }
   }
+  invalidatePricingRuleCache();
   return {success:true,groupId,updated,ruleVersion:scope==="selection"?null:(safeInteger((await readRule(scope,key))?.version)??null)};
 }
 async function previewProductImport(data:Json):Promise<Json>{
@@ -651,6 +662,7 @@ async function applyProductImport(actor:Actor,data:Json):Promise<Json>{
     resourcePath:"products",groupId,skuCount:normalized.length,createdAt:now}));
   if(writes.length>500) throw new Error("import_write_limit_exceeded");
   await commitWrites(writes);
+  invalidatePricingRuleCache();
   return {success:true,imported:normalized.length,groupId};
 }
 
