@@ -240,7 +240,8 @@ async function adminListProducts(data: Json): Promise<Json> {
   if (brand) filters.push({field:"brand",value:brand});
   if (status === "available") filters.push({field:"providerAvailable",value:true});
   if (status === "unavailable") filters.push({field:"providerAvailable",value:false});
-  const docs = await queryDocuments("products", filters, 5001);\n  if (docs.length > 5000) throw new Error("product_catalog_exceeds_safe_page_window");
+  const docs = await queryDocuments("products", filters, 5001);
+  if (docs.length > 5000) throw new Error("product_catalog_exceeds_safe_page_window");
   const prefix = cleanText(data.skuPrefix, 120), cursor = cleanText(data.cursor, 1500);
   const ordered = docs.map((doc) => ({ id: documentId(doc), data: decodeDocument(doc) as Json, updateTime: doc.updateTime || "" }))
     .filter((doc) => (!prefix || doc.id.startsWith(prefix)) && (!cursor || doc.id > cursor))
