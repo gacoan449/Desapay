@@ -62,6 +62,8 @@ jobs:
           deno check supabase/functions/register-device/index.ts
           deno check supabase/functions/unregister-device/index.ts
           deno check supabase/functions/health/index.ts
+          deno check supabase/functions/sahabat-desapay/index.ts
+          deno test supabase/functions/sahabat-desapay/index_test.ts
           deno check supabase/functions/pricing/index.ts
           deno check supabase/functions/pricing/pricing_engine.ts
           deno test supabase/functions/pricing/pricing_engine_test.ts

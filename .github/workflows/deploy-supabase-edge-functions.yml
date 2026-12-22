@@ -57,6 +57,7 @@ jobs:
             request-withdrawal
             send-announcement
             send-complaint-push
+            sahabat-desapay
             unregister-device
             vouchers
           )

@@ -8,6 +8,7 @@ on:
       - "supabase/functions/publish-notification/**"
       - "supabase/functions/_shared/notification_publish_auth.ts"
       - "supabase/tests/app_notifications_rls_test.sql"
+      - "supabase/tests/ai_chat_quotas_rls_test.sql"
       - "supabase/functions/_shared/scrypt_test.ts"
       - "supabase/functions/_shared/firebase_request_auth.ts"
       - "supabase/functions/_shared/firebase_request_auth_test.ts"
@@ -88,6 +89,45 @@ jobs:
         run: |
           psql -h localhost -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612210001_app_notifications_broadcast.sql
           psql -h localhost -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/app_notifications_rls_test.sql
+
+  postgres-sahabat-rls:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: desapay_sahabat_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d desapay_sahabat_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated Supabase roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_sahabat_test -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create schema auth;
+          create or replace function auth.jwt() returns jsonb
+          language sql stable
+          as $fn$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $fn$;
+          grant usage on schema auth to authenticated, anon;
+          grant execute on function auth.jwt() to authenticated, anon;
+          SQL
+      - name: Apply Sahabat migration and verify RLS plus atomic WIB quota
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_sahabat_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612230003_sahabat_desapay_ai.sql
+          psql -h localhost -U postgres -d desapay_sahabat_test -v ON_ERROR_STOP=1 -f supabase/tests/ai_chat_quotas_rls_test.sql
 
   postgres-wallet-ledger:
     runs-on: ubuntu-latest

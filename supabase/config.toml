@@ -72,3 +72,6 @@ verify_jwt = false
 # Firebase ID tokens and role/TOTP claims are verified in the Belanjaku handler.
 [functions.belanjaku]
 verify_jwt = false
+
+[functions.sahabat-desapay]
+verify_jwt = true
