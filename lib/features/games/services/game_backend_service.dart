@@ -37,12 +37,9 @@ class GameBackendService {
 
   static Future<Map<String, dynamic>> checkIn() => action('checkin', const {});
   static Future<Map<String, dynamic>> wallet() async {
-    if (_postgresCoinWalletReadEnabled) {
-      final value = await Supabase.instance.client.rpc('coin_wallet_snapshot', params: {'p_user_id': _uid});
-      if (value is Map) return Map<String, dynamic>.from(value);
-      throw StateError('Saldo koin PostgreSQL tidak dapat dibaca.');
-    }
-    return action('wallet', const {});
+    if (_postgresCoinWalletReadEnabled) return action('wallet', const {});
+    final snapshot = await _db.collection('users').doc(_uid).get();
+    return {'ok': true, 'coinBalance': snapshot.data()?['coin_balance'] ?? 0};
   }
   static Future<Map<String, dynamic>> redeem() => action('redeem', const {});
 
