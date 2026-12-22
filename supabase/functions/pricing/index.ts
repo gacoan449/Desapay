@@ -18,7 +18,7 @@ const corsHeaders = {
   "cache-control": "no-store",
 };
 type Json = Record<string, unknown>;
-type Actor = { uid: string; role: "finance" | "super_admin" };
+type Session = { uid: string; claims: Record<string, unknown> };\ntype Actor = { uid: string; role: "finance" | "super_admin" };
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: corsHeaders });
 }
@@ -31,7 +31,7 @@ function ruleId(scope: string, key = ""): string {
   const hash = createHash("sha256").update(normalized).digest("hex");
   return `${scope}_${hash}`;
 }
-async function authenticate(request: Request): Promise<Actor | Response> {
+async function authenticate(request: Request): Promise<Session | Response> {
   const match = request.headers.get("authorization")?.match(/^Bearer\\s+(.+)$/i);
   if (!match) return fail("unauthorized", 401);
   const claims = await verifyFirebaseIdToken(match[1], { projectId: PROJECT_ID });
