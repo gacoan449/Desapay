@@ -366,9 +366,7 @@ begin
   elsif p_action='ASSIGN_AUTO' then
     if v_order.status='ASSIGNED' then return jsonb_build_object('success',true,'reused',true,'orderId',p_order_id,'courierUid',v_order.courier_uid); end if;
     if v_order.status<>'CONFIRMED' then raise exception 'belanjaku_order_not_assignable' using errcode='55000'; end if;
-    select c.*, (select count(*) from public.belanjaku_orders o
-      where o.courier_uid=c.user_id and o.status in ('ASSIGNED','ACCEPTED','PICKED_UP','ON_DELIVERY')) as workload
-      into v_courier,v_workload
+    select c.* into v_courier
       from public.belanjaku_couriers c
       where c.is_active and (cardinality(c.service_area_ids)=0 or v_order.area_id=any(c.service_area_ids))
       order by case when v_order.area_id=any(c.service_area_ids) then 0 else 1 end,
@@ -376,6 +374,8 @@ begin
           where o.courier_uid=c.user_id and o.status in ('ASSIGNED','ACCEPTED','PICKED_UP','ON_DELIVERY')),
         c.user_id limit 1 for update;
     if not found then raise exception 'no_active_courier' using errcode='55000'; end if;
+    select count(*) into v_workload from public.belanjaku_orders o
+      where o.courier_uid=v_courier.user_id and o.status in ('ASSIGNED','ACCEPTED','PICKED_UP','ON_DELIVERY');
     update public.belanjaku_orders set courier_uid=v_courier.user_id,status='ASSIGNED',updated_at=now() where id=p_order_id;
     v_after:=jsonb_build_object('status','ASSIGNED','courierUid',v_courier.user_id);
   else
