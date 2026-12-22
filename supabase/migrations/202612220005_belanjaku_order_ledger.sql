@@ -414,7 +414,7 @@ begin
     values(p_order_id,p_action,p_actor_uid,p_actor_role,p_idempotency_key,
       encode(public.digest(p_order_id||':'||p_action||':'||coalesce(p_reason,''),'sha256'),'hex'),
       jsonb_build_object('status',v_order.status),coalesce(v_after,'{}'::jsonb))
-    on conflict(action,actor_uid,idempotency_key) do nothing;
+    on conflict(actor_uid,idempotency_key) do nothing;
   if p_action='ASSIGN_AUTO' then
     return jsonb_build_object('success',true,'orderId',p_order_id,'courierUid',v_courier.user_id,'workloadBeforeAssignment',v_workload);
   end if;
