@@ -218,6 +218,12 @@ class _MiniGamePage extends StatefulWidget {
 }
 
 class _MiniGamePageState extends State<_MiniGamePage> with TickerProviderStateMixin {
+  static const Map<String, String> _nativeGameAssets = {
+    'mancing': 'assets/games/mancing_di_kali_desa.png',
+    'desamart': 'assets/games/desamart.png',
+    'lumbung_padi': 'assets/games/lumbung_padi_desa.png',
+  };
+  static String? _localGameAsset(String id) => _nativeGameAssets[id];
   late final AnimationController _bounce = AnimationController(vsync: this, duration: const Duration(milliseconds: 180), lowerBound: .92, upperBound: 1)..value = 1;
   Timer? _biteTimer;
   bool _ready = false;
