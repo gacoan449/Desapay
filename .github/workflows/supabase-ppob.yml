@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "supabase/functions/ppob/**"
+      - "supabase/functions/digiflazz-admin/**"
+      - "supabase/config.toml"
       - ".github/workflows/supabase-ppob.yml"
   push:
     branches:
@@ -23,7 +25,5 @@ jobs:
           deno-version: v2.x
       - name: Type-check Phase 4 core
         run: deno check supabase/functions/digiflazz-admin/index.ts supabase/functions/ppob/providers/digiflazz_readonly.ts supabase/functions/ppob/providers/digiflazz_transaction.ts supabase/functions/ppob/webhooks/tripay_webhook_core.ts supabase/functions/ppob/core/transaction_state.ts
-      - name: Type-check remaining Phase 4 core
-        run: deno check supabase/functions/ppob/providers/digiflazz_readonly.ts supabase/functions/ppob/providers/digiflazz_transaction.ts supabase/functions/ppob/webhooks/tripay_webhook_core.ts supabase/functions/ppob/core/transaction_state.ts
       - name: Test Phase 4 mocked contracts
         run: deno test supabase/functions/ppob/
