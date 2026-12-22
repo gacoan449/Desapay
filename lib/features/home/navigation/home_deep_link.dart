@@ -51,6 +51,9 @@ class HomeDeepLink {
           case 'notifikasi':
             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifikasiScreen()));
             return true;
+          case 'promo':
+            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifikasiScreen(initialTab: 1)));
+            return true;
           default:
             return false;
         }
