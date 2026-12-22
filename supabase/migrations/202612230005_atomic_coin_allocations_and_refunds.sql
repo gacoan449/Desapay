@@ -117,7 +117,7 @@ create or replace function public.coin_reserve_purchase(
 as $$
 declare acc public.accounts%rowtype; ca public.coin_accounts%rowtype; s public.coin_economy_settings%rowtype;
  r public.coin_purchase_reservations%rowtype; l record; v_coins bigint:=0; v_discount bigint:=0;
- v_rupiah bigint; v_left bigint; v_take bigint; v_ledger bigint; v_balance bigint;
+ v_rupiah bigint; v_left bigint; v_take bigint; v_ledger bigint; v_balance bigint; v_alloc jsonb:='[]'::jsonb; x jsonb;
 begin
  if p_user_id is null or p_tx_ref is null or p_purchase_type not in ('PPOB','BELANJAKU')
  or p_gross_idr is null or p_gross_idr<0 or p_use_coins is null or p_use_coins<0
@@ -155,6 +155,7 @@ begin
      exit when v_left=0;
      v_take:=least(v_left,l.remaining_amount);
      update public.coin_lots set remaining_amount=remaining_amount-v_take where lot_id=l.lot_id;
+     v_alloc:=v_alloc||jsonb_build_array(jsonb_build_object('lot_id',l.lot_id,'amount',v_take));
      v_left:=v_left-v_take;
    end loop;
    if v_left>0 then raise exception 'coin_lot_balance_inconsistent' using errcode='23514'; end if;
@@ -163,29 +164,12 @@ begin
    insert into public.coin_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
     values(p_user_id,-v_coins,'SPEND',lower(p_purchase_type),p_tx_ref,'coin-spend:'||p_idempotency_key,
       jsonb_build_object('discount_idr',v_discount)) returning entry_id into v_ledger;
-   v_left:=v_coins;
-   for l in select lot_id,remaining_amount from public.coin_lots
-     where user_id=p_user_id and expires_at>now() order by expires_at,lot_id
+   for x in select value from jsonb_array_elements(v_alloc)
    loop
-     -- Allocation derived from before-debit deltas recorded in this transaction.
-     exit when v_left=0;
-     v_take:=least(v_left,(select coalesce(sum(amount),0) from public.coin_lot_allocations where ledger_id=v_ledger));
-     if v_take>0 then exit; end if;
+     insert into public.coin_lot_allocations(tx_ref,ledger_id,lot_id,amount)
+     values(p_tx_ref,v_ledger,(x->>'lot_id')::bigint,(x->>'amount')::bigint);
    end loop;
-   -- Build exact allocation from ledger metadata's deterministic lot changes captured by temp table is avoided:
-   -- allocation is inserted using a second pass over the rows touched, identified by original_amount-remaining.
-   for l in select lot_id,original_amount,remaining_amount from public.coin_lots
-      where user_id=p_user_id and expires_at>now() and original_amount>remaining_amount
-      order by expires_at,lot_id for update
-   loop
-     exit when v_left=0;
-     v_take:=least(v_left,l.original_amount-l.remaining_amount);
-     if v_take>0 then
-       insert into public.coin_lot_allocations(tx_ref,ledger_id,lot_id,amount) values(p_tx_ref,v_ledger,l.lot_id,v_take)
-       on conflict(ledger_id,lot_id) do nothing;
-       v_left:=v_left-v_take;
-     end if;
-   end loop;
+   v_left:=v_coins-(select coalesce(sum((value->>'amount')::bigint),0) from jsonb_array_elements(v_alloc));
    if v_left<>0 then raise exception 'coin_allocation_failed' using errcode='23514'; end if;
  end if;
  update public.accounts set reserved_balance=reserved_balance+v_rupiah,version=version+1,updated_at=now() where user_id=p_user_id;
