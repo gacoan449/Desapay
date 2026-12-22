@@ -64,12 +64,6 @@ jobs:
           test -f lib/main.dart
           test -f lib/main_admin.dart
           test -f web/index.html
-          test -d functions
-          test -f functions/index.js
-          test -f functions/bootstrap.js
-          test -f functions/transactionFlow.js
-          test -f functions/notificationBridge.js
-          test -f functions/package.json
           test -f firebase.json
           test -f firestore.rules
           test -f firestore.indexes.json
@@ -104,53 +98,21 @@ jobs:
         run: |
           flutter clean
           flutter pub get
-      - name: Install Firebase Functions dependencies
-        working-directory: functions
-        run: npm install
-      - name: Verify Firebase Functions JavaScript
-        working-directory: functions
-        run: |
-          node --check index.js
-          node --check adminFunctions.js
-          node --check scripts/bootstrap-super-admin.js
-          node --check scripts/supabase_role_claims.js
-          node --check scripts/backfill-supabase-authenticated-role.js
-          node --check scripts/test-supabase-role-claims.js
-          node --test scripts/test-supabase-role-claims.js
-          node --check scripts/test-firestore-rules.js
-          node --check bootstrap.js
-          node --check transactionFlow.js
-          node --check voucherFunctions.js
-          node --check transactionPrice.js
-          node --check voucherEngine.js
-          node --check scripts/test-voucher-engine.js
-          node scripts/test-voucher-engine.js
-          node --check scripts/test-transaction-price.js
-          node scripts/test-transaction-price.js
-          node --check pricingFunctions.js
-          node --check scripts/test-pricing-engine.js
-          node scripts/test-pricing-engine.js
-          node --check pinFunctions.js
-          node scripts/test-scrypt-compat.js
-          node --check notificationBridge.js
-          node --check csFunctions.js
       - name: Set up Java 25 for Firebase Emulator
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "25"
       - name: Test Firestore Rules in Emulator
-        working-directory: functions
+        working-directory: tests/firestore
         run: |
           npm install --no-save --package-lock=false @firebase/rules-unit-testing firebase firebase-tools
-          npx firebase emulators:exec --only firestore,storage --project demo-desapay-rules "node scripts/test-firestore-rules.js"
+          npx firebase --config ../../firebase.json emulators:exec --only firestore,storage --project demo-desapay-rules "node test-firestore-rules.js"
       - name: Restore Java 21 for Android build
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "21"
-      - name: Clean emulator dependencies before Flutter analysis
-        run: rm -rf functions/node_modules
       - name: Test Flutter
         run: flutter test
       - name: Analyze Flutter
@@ -298,6 +260,6 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f functions/scripts/test-f7-layout-publish.sql
-          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f functions/scripts/test-wallet-foundation.sql
-          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f functions/scripts/test-wallet-pin-withdrawal.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-f7-layout-publish.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-foundation.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-pin-withdrawal.sql
