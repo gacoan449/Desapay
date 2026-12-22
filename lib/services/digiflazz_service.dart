@@ -1,10 +1,12 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 
+import 'hybrid_backend_service.dart';
+
 /// ============================================================
 /// DIGIFLAZZ SERVICE - DESAPAY (VERSI AMAN)
 ///
-/// Seluruh kredensial provider tetap berada di Cloud Functions.
+/// Kredensial provider tetap berada di backend Supabase.
 /// ============================================================
 
 abstract class IDigiflazzService {
@@ -33,25 +35,36 @@ abstract class IDigiflazzService {
 }
 
 class DigiflazzService implements IDigiflazzService {
-  final FirebaseFunctions _functions =
-      FirebaseFunctions.instanceFor(region: 'asia-southeast2');
+  final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(region: 'asia-southeast2');
+
+  Future<Map<String, dynamic>> _readOnlyProvider(String action) async {
+    if (!HybridBackendService.isConfigured) {
+      throw StateError('Backend Supabase belum dikonfigurasi.');
+    }
+    final response = await HybridBackendService.client.functions.invoke(
+      'digiflazz-admin',
+      body: {'action': action},
+    );
+    if (response.status < 200 || response.status >= 300 || response.data is! Map) {
+      final error = response.data is Map ? response.data['error'] : null;
+      throw StateError(error?.toString() ?? 'Respons Digiflazz tidak valid.');
+    }
+    return Map<String, dynamic>.from(response.data as Map);
+  }
 
   @override
   Future<List<dynamic>> ambilSemuaProduk() async {
     try {
-      final HttpsCallable callable = _functions.httpsCallable('digiflazzPriceList');
-      final result = await callable.call();
-      final data = result.data;
+      final data = await _readOnlyProvider('price_list');
 
       if (data is Map && data['data'] is List) {
         return List<dynamic>.from(data['data']);
-      } else if (data is List) {
-        return List<dynamic>.from(data);
+      }
       }
 
       throw Exception('Data produk tidak valid.');
     } catch (e) {
-      debugPrint('Gagal memuat produk dari Cloud Functions: $e');
+      debugPrint('Gagal memuat produk dari Supabase Edge Function: $e');
       throw Exception('Gagal memuat daftar produk Digiflazz: $e');
     }
   }
@@ -61,14 +74,13 @@ class DigiflazzService implements IDigiflazzService {
   @override
   Future<int> cekSaldoModal() async {
     try {
-      final result = await _functions.httpsCallable('digiflazzCekSaldo').call();
-      final data = result.data;
+      final data = await _readOnlyProvider('balance');
       if (data is Map && data['data'] is Map && data['data']['deposit'] != null) {
         return int.tryParse(data['data']['deposit'].toString()) ?? 0;
       }
       return 0;
     } catch (e) {
-      debugPrint('Gagal cek saldo dari Cloud Functions: $e');
+      debugPrint('Gagal cek saldo dari Supabase Edge Function: $e');
       throw Exception('Gagal mengambil saldo Digiflazz: $e');
     }
   }
