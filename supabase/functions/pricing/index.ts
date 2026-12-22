@@ -18,7 +18,8 @@ const corsHeaders = {
   "cache-control": "no-store",
 };
 type Json = Record<string, unknown>;
-type Session = { uid: string; claims: Record<string, unknown> };\ntype Actor = { uid: string; role: "finance" | "super_admin" };
+type Session = { uid: string; claims: Record<string, unknown> };
+type Actor = { uid: string; role: "finance" | "super_admin" };
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: corsHeaders });
 }
