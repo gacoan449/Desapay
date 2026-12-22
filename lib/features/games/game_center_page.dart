@@ -21,6 +21,26 @@ class _GameCenterPageState extends State<GameCenterPage> {
   final _sound = DesaPaySoundEngine.instance;
   String? _busyGame;
   String? _message;
+  DateTime? _nextExpiry;
+  int? _activeCoins;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshCoinWallet();
+  }
+
+  Future<void> _refreshCoinWallet() async {
+    try {
+      final result = await GameBackendService.wallet();
+      if (!mounted) return;
+      setState(() {
+        _activeCoins = (result['activeCoins'] as num?)?.toInt() ?? 0;
+        final raw = result['nextExpiry'];
+        _nextExpiry = raw is num ? DateTime.fromMillisecondsSinceEpoch(raw.toInt()) : raw is String ? DateTime.tryParse(raw) : null;
+      });
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -50,6 +70,10 @@ class _GameCenterPageState extends State<GameCenterPage> {
               padding: const EdgeInsets.all(16),
               children: [
                 _wallet(coins),
+                if (_nextExpiry != null) Padding(
+                  padding: const EdgeInsets.only(top: 7),
+                  child: Text('Koin aktif: ${_activeCoins ?? coins} • Koin terdekat hangus: ${_nextExpiry!.toLocal().day.toString().padLeft(2, '0')}/${_nextExpiry!.toLocal().month.toString().padLeft(2, '0')}/${_nextExpiry!.toLocal().year}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                ),
                 const SizedBox(height: 10),
                 Row(children: [Expanded(child: OutlinedButton.icon(onPressed: _claimCheckin, icon: const Icon(Icons.calendar_today_rounded), label: const Text('Check-in +10'))), const SizedBox(width: 8), Expanded(child: OutlinedButton.icon(onPressed: _redeem, icon: const Icon(Icons.redeem_rounded), label: const Text('Tukar Koin')))]),
                 const SizedBox(height: 18),
@@ -84,7 +108,11 @@ class _GameCenterPageState extends State<GameCenterPage> {
     try {
       final result = await GameBackendService.checkIn();
       await _sound.playCoin();
-      if (mounted) setState(() => _message = 'Check-in berhasil: +${result['awarded'] ?? 10} Koin!');
+      final earned = (result['awarded'] as num?)?.toInt() ?? 0;
+      if (mounted) setState(() => _message = earned == 0
+        ? 'Batas koin harianmu (${result['todayEarnedCoins'] ?? 20}/${result['dailyCoinCap'] ?? 20} koin) sudah tercapai! Kembali lagi besok ya.'
+        : 'Check-in berhasil: +$earned Koin!');
+      await _refreshCoinWallet();
     } catch (error) {
       if (mounted) setState(() => _message = error.toString().replaceFirst('Bad state: ', ''));
     }
@@ -241,7 +269,11 @@ class _MiniGamePageState extends State<_MiniGamePage> with TickerProviderStateMi
     setState(() { _busy = true; _floating = '+Koin'; });
     try {
       final response = await GameBackendService.award(_id, _reward);
-      final earned = (response['awarded'] as num?)?.toInt() ?? _reward;
+      final earned = (response['awarded'] as num?)?.toInt() ?? 0;
+      if (earned == 0) {
+        if (mounted) setState(() => _floating = 'Batas koin harianmu (${response['todayEarnedCoins'] ?? 20}/${response['dailyCoinCap'] ?? 20} koin) sudah tercapai! Kembali lagi besok ya.');
+        return;
+      }
       if (_template == 'mancing') {
         final fish = (response['fish'] ?? 'Lele').toString();
         await _sound.playCatch(rare: fish == 'Ikan Mas Legendaris');
@@ -251,6 +283,7 @@ class _MiniGamePageState extends State<_MiniGamePage> with TickerProviderStateMi
       } else { await _sound.playCashRegister(); }
       await _sound.playCoin();
       if (mounted) setState(() { _progress++; _localLevel = 1 + _progress ~/ 10; _ready = false; _floating = '+$earned Koin'; });
+      await GameBackendService.wallet();
     } catch (error) {
       if (mounted) setState(() => _floating = error.toString().replaceFirst('Bad state: ', ''));
     } finally {
