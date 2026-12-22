@@ -199,7 +199,7 @@ async function setRole(actor: Actor, input: Json): Promise<Json> {
   }
   const [target, profile] = await Promise.all([
     lookupAuthUser(uid),
-    getDocument(`users/${uid}`),
+    getDocument(`users/${encodeURIComponent(uid)}`),
   ]);
   if (!target || target.disabled) throw new Error("auth_user_not_found");
   if (!profile) throw new Error("user_profile_not_found");
@@ -221,7 +221,7 @@ async function setRole(actor: Actor, input: Json): Promise<Json> {
   try {
     await setCustomClaims(uid, nextClaims);
     claimsChanged = true;
-    await commitWrites([updateWrite("users", uid, {
+    await commitWrites([updateWrite("users", encodeURIComponent(uid), {
       role: role === "user" ? "user" : (role === "super_admin" ? "admin" : role),
       updatedAt: new Date().toISOString(),
     }, profile.updateTime || "", role === "user" ? ["adminRole"] : [])]);
