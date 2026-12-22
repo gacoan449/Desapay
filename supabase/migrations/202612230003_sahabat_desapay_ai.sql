@@ -50,7 +50,7 @@ create or replace function public.consume_ai_chat_quota(
   p_input_tokens_est integer default 0
 ) returns jsonb
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
