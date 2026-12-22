@@ -405,6 +405,25 @@ end $$;
 
 select 'Belanjaku stock, checkout, ledger, refund and courier PostgreSQL tests passed' as result;
 
+-- Minimal isolated equivalents of the pre-existing hybrid-backend tables used by the TriPay callback migration.
+create table if not exists public.transactions (
+  id uuid primary key default gen_random_uuid(),
+  user_id text not null,
+  provider_ref text not null unique,
+  amount bigint not null check(amount>0),
+  status text not null default 'PENDING' check(status in ('PENDING','PROCESSING','SUCCESS','FAILED')),
+  provider_message text,
+  provider_sn text,
+  provider_event_id text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.provider_callback_events (
+  event_id text primary key,
+  provider_ref text not null,
+  created_at timestamptz not null default now()
+);
+
 \ir ../../supabase/migrations/202612220006_tripay_wallet_ledger.sql
 
 -- TriPay SUCCESS callbacks credit accounts and append the ledger exactly once.
