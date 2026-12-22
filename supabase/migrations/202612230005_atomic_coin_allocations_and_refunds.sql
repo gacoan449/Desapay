@@ -49,6 +49,51 @@ revoke all on public.coin_purchase_reservations,public.coin_lot_allocations,publ
 grant select,insert,update on public.coin_purchase_reservations,public.coin_lot_allocations,public.coin_reward_requests,public.coin_refund_requests to service_role;
 grant usage,select on sequence public.coin_lot_allocations_id_seq to service_role;
 
+create table if not exists public.coin_migration_requests (
+  idempotency_key text primary key,
+  user_id text not null,
+  source_balance bigint not null,
+  imported_amount bigint not null default 0,
+  outcome text not null check (outcome in ('IMPORTED','SKIPPED_EXISTING','SKIPPED_ZERO')),
+  created_at timestamptz not null default now()
+);
+alter table public.coin_migration_requests enable row level security;
+revoke all on public.coin_migration_requests from anon,authenticated;
+grant select,insert on public.coin_migration_requests to service_role;
+
+create or replace function public.coin_import_legacy_balance(
+ p_user_id text,p_amount bigint,p_idempotency_key text
+) returns jsonb language plpgsql security definer set search_path=''
+as $
+declare old public.coin_migration_requests%rowtype; b bigint; outcome text; lid bigint;
+begin
+ if p_user_id is null or length(p_user_id) not between 1 and 128 or p_amount is null or p_amount<0
+ or p_amount>9000000000000000 or p_idempotency_key is null or length(p_idempotency_key) not between 16 and 200 then
+ raise exception 'invalid_coin_migration' using errcode='22023'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_idempotency_key,0));
+ select * into old from public.coin_migration_requests where idempotency_key=p_idempotency_key;
+ if found then
+  if old.user_id<>p_user_id or old.source_balance<>p_amount then raise exception 'coin_migration_idempotency_conflict' using errcode='23505'; end if;
+  return jsonb_build_object('success',true,'reused',true,'outcome',old.outcome,'imported',old.imported_amount);
+ end if;
+ insert into public.coin_accounts(user_id) values(p_user_id) on conflict do nothing;
+ select balance into b from public.coin_accounts where user_id=p_user_id for update;
+ if p_amount=0 then outcome:='SKIPPED_ZERO';
+ elsif b<>0 then outcome:='SKIPPED_EXISTING';
+ else
+  update public.coin_accounts set balance=p_amount,updated_at=now() where user_id=p_user_id;
+  insert into public.coin_lots(user_id,source,source_ref,original_amount,remaining_amount,expires_at)
+   values(p_user_id,'PROMO',p_idempotency_key,p_amount,p_amount,now()+(select make_interval(days=>coin_expiry_days) from public.coin_economy_settings where singleton=true));
+  insert into public.coin_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
+   values(p_user_id,p_amount,'ADJUSTMENT','firestore_migration',p_user_id,p_idempotency_key,
+    jsonb_build_object('source','legacy_firestore','imported_amount',p_amount));
+  outcome:='IMPORTED';
+ end if;
+ insert into public.coin_migration_requests(idempotency_key,user_id,source_balance,imported_amount,outcome)
+ values(p_idempotency_key,p_user_id,p_amount,case when outcome='IMPORTED' then p_amount else 0 end,outcome);
+ return jsonb_build_object('success',true,'reused',false,'outcome',outcome,'imported',case when outcome='IMPORTED' then p_amount else 0 end,'balance',b);
+end; $;
+
 -- Replace snapshot with one expiry ledger entry per lot. The account row serializes expiry.
 create or replace function public.coin_wallet_snapshot(p_user_id text)
 returns jsonb language plpgsql security definer set search_path=''
@@ -270,7 +315,7 @@ end; $$;
 
 revoke all on function public.coin_wallet_snapshot(text),public.coin_award(text,text,text,text,integer),
  public.coin_reserve_purchase(text,text,text,bigint,bigint,text),public.coin_settle_purchase(uuid,boolean),
- public.coin_refund_purchase(uuid,text),public.coin_reconcile(text) from public,anon,authenticated;
+ public.coin_refund_purchase(uuid,text),public.coin_reconcile(text),public.coin_import_legacy_balance(text,bigint,text) from public,anon,authenticated;
 grant execute on function public.coin_wallet_snapshot(text),public.coin_award(text,text,text,text,integer),
  public.coin_reserve_purchase(text,text,text,bigint,bigint,text),public.coin_settle_purchase(uuid,boolean),
- public.coin_refund_purchase(uuid,text),public.coin_reconcile(text) to service_role;
+ public.coin_refund_purchase(uuid,text),public.coin_reconcile(text),public.coin_import_legacy_balance(text,bigint,text) to service_role;
