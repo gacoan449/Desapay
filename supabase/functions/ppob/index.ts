@@ -196,7 +196,7 @@ Deno.serve(async (request) => {
       const result = await lookupDigiflazzTransaction(providerCredentials(), {
         buyerSkuCode: text(tx.sku, 100), customerNo: text(tx.customer_no, 100), refId,
       });
-      const eventId = `status:${await providerEventHash(result)}`;
+      const eventId = `status:${tx.id}:${await providerEventHash(result)}`;
       const persisted = await applyProviderResult(String(tx.id), result, eventId);
       const latest = await selectTransaction(refId);
       if (!latest) return json({ error: "transaction_lookup_failed" }, 503);
