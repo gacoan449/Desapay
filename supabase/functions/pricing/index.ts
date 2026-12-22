@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import {
   beginTransaction, commitTransaction, commitWrites, createWrite, decodeDocument, deleteWrite,
-  documentId, getDocument, queryDocuments, rollbackTransaction, updateWrite,
+  documentId, getDocument, getDocuments, queryDocuments, rollbackTransaction, updateWrite,
 } from "../_shared/firestore_rest.ts";
 import {
   calculatePrice, cleanText, normalizeImportItems, normalizeRule, resolveRuleFromLookup, safeInteger, trustedPriceResult, PricingRule,
@@ -155,9 +155,13 @@ async function syncProducts(actor: Actor, force: boolean): Promise<Json> {
     let created = 0, updated = 0;
     for (let offset = 0; offset < mapped.length; offset += MAX_SYNC_BATCH) {
       const writes: Json[] = [];
-      for (const item of mapped.slice(offset, offset + MAX_SYNC_BATCH)) {
+      const chunk = mapped.slice(offset, offset + MAX_SYNC_BATCH);
+      const existingDocs = await getDocuments(chunk.map((item) => "products/" + encodeURIComponent(String(item.sku))));
+      const existingBySku = new Map(existingDocs.map((doc) => [documentId(doc), doc]));
+      for (const item of chunk) {
         const sku = String(item.sku);
-        const old = await readProduct(sku);
+        const oldDoc = existingBySku.get(sku);
+        const old = oldDoc ? { id: sku, data: decodeDocument(oldDoc) as Json, updateTime: oldDoc.updateTime || "" } : null;
         const p = old?.data || {};
         const oldCost = safeInteger(p.cost ?? p.price);
         const oldSell = safeInteger(p.sellingPrice ?? p.selling_price);
@@ -176,7 +180,7 @@ async function syncProducts(actor: Actor, force: boolean): Promise<Json> {
         next.legacySellingPrice = activeRule
           ? safeInteger(p.legacySellingPrice) ?? oldSell ?? baseline
           : baseline;
-        const memberPrices = await memberPriceMap(next, sku);
+        const memberPrices = await memberPriceMap(next, sku, null, activeRule);
         if (memberPrices) {
           next.memberPrices = memberPrices;
           next.sellingPrice = memberPrices.Silver;
@@ -290,10 +294,10 @@ async function adminListProducts(data: Json): Promise<Json> {
 async function resolveStoredRule(product: Json, sku: string, override: {scope:"sku"|"brand"|"category"|"global";key:string;rule:PricingRule}|null = null) {
   return await resolveRuleFromLookup(product, sku, async (scope, key) => await readRule(scope, key) as PricingRule | null, override);
 }
-async function memberPriceMap(product: Json, sku: string, override: {scope:"sku"|"brand"|"category"|"global";key:string;rule:PricingRule}|null = null): Promise<Record<string, number> | null> {
+async function memberPriceMap(product: Json, sku: string, override: {scope:"sku"|"brand"|"category"|"global";key:string;rule:PricingRule}|null = null, resolvedOverride?: {rule:PricingRule;scope:"sku"|"brand"|"category"|"global";key:string}|null): Promise<Record<string, number> | null> {
   const cost = safeInteger(product.cost ?? product.price);
   if (cost === null || cost < 0) return null;
-  const resolved = await resolveStoredRule(product, sku, override);
+  const resolved = resolvedOverride === undefined ? await resolveStoredRule(product, sku, override) : resolvedOverride;
   const levels = ["Silver", "Gold", "Platinum", "Diamond"] as const;
   const output: Record<string, number> = {};
   if (resolved) {
