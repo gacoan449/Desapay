@@ -26,6 +26,12 @@ create table if not exists public.coin_lot_allocations (
   unique(ledger_id,lot_id)
 );
 create index if not exists coin_lot_allocations_tx_idx on public.coin_lot_allocations(tx_ref,ledger_id);
+create table if not exists public.coin_refund_requests (
+  idempotency_key text primary key,
+  reservation_id uuid not null references public.coin_purchase_reservations(reservation_id),
+  restored_coins bigint not null default 0,
+  created_at timestamptz not null default now()
+);
 create table if not exists public.coin_reward_requests (
   idempotency_key text primary key,
   user_id text not null,
@@ -38,8 +44,9 @@ create table if not exists public.coin_reward_requests (
 alter table public.coin_purchase_reservations enable row level security;
 alter table public.coin_lot_allocations enable row level security;
 alter table public.coin_reward_requests enable row level security;
-revoke all on public.coin_purchase_reservations,public.coin_lot_allocations,public.coin_reward_requests from anon,authenticated;
-grant select,insert,update on public.coin_purchase_reservations,public.coin_lot_allocations,public.coin_reward_requests to service_role;
+alter table public.coin_refund_requests enable row level security;
+revoke all on public.coin_purchase_reservations,public.coin_lot_allocations,public.coin_reward_requests,public.coin_refund_requests from anon,authenticated;
+grant select,insert,update on public.coin_purchase_reservations,public.coin_lot_allocations,public.coin_reward_requests,public.coin_refund_requests to service_role;
 grant usage,select on sequence public.coin_lot_allocations_id_seq to service_role;
 
 -- Replace snapshot with one expiry ledger entry per lot. The account row serializes expiry.
@@ -216,8 +223,9 @@ begin
  select * into r from public.coin_purchase_reservations where reservation_id=p_reservation_id for update;
  if not found then raise exception 'coin_reservation_not_found' using errcode='P0002'; end if;
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('refund:'||p_refund_key,0));
- if exists(select 1 from public.coin_ledger where idempotency_key='coin-refund:'||p_refund_key) then
-  return jsonb_build_object('success',true,'reused',true,'status','REFUNDED');
+ if exists(select 1 from public.coin_refund_requests where idempotency_key=p_refund_key) then
+  select restored_coins into v_restore from public.coin_refund_requests where idempotency_key=p_refund_key;
+  return jsonb_build_object('success',true,'reused',true,'status','REFUNDED','restored_coins',v_restore);
  end if;
  perform 1 from public.accounts where user_id=r.user_id for update;
  insert into public.coin_accounts(user_id) values(r.user_id) on conflict do nothing;
@@ -237,11 +245,13 @@ begin
   insert into public.coin_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
    values(r.user_id,v_restore,'REFUND',lower(r.purchase_type),r.tx_ref,'coin-refund:'||p_refund_key,
     jsonb_build_object('reservation_id',p_reservation_id,'expired_lot_coins_not_restored',r.coin_amount-v_restore));
- else
-  -- Keep a permanent idempotency marker for refunds where all original lots have expired.
-  insert into public.coin_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
-   values(r.user_id,-1,'ADJUSTMENT','refund_marker',r.tx_ref,'coin-refund:'||p_refund_key,
-    jsonb_build_object('zero_refund_marker',true,'expired_lot_coins_not_restored',r.coin_amount));
+ end if;
+ insert into public.coin_refund_requests(idempotency_key,reservation_id,restored_coins)
+ values(p_refund_key,p_reservation_id,v_restore);
+ if v_restore>0 then
+   insert into public.coin_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
+    values(r.user_id,v_restore,'REFUND',lower(r.purchase_type),r.tx_ref,'coin-refund:'||p_refund_key,
+     jsonb_build_object('reservation_id',p_reservation_id,'expired_lot_coins_not_restored',r.coin_amount-v_restore));
  end if;
  return jsonb_build_object('success',true,'reused',false,'restored_coins',v_restore,'balance',coalesce(v_balance,0));
 end; $$;
