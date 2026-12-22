@@ -3,7 +3,7 @@ import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { ADMIN_ROLE_VALUES, buildNextCustomClaims, parseAuditCursor, sanitizeAuditValue, sameClaims } from "./core.ts";
 import {
   commitWrites, createWrite, decodeDocument, documentId, getDocument,
-  queryDocuments, updateWrite,
+  queryDocuments, queryDocumentsWithCursor, updateWrite, updateWriteWithDelete,
 } from "../_shared/firestore_rest.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
@@ -150,10 +150,10 @@ async function courierCandidates(): Promise<Json> {
 async function listAuditLogs(input: Json): Promise<Json> {
   const cursor = parseAuditCursor(input.cursor, DB_ROOT);
   const startAfterValues = cursor?.startAfterValues;
-  const docs = await queryDocuments(
-    "audit_logs", [], 26, undefined,
+  const docs = await queryDocumentsWithCursor(
+    "audit_logs", [], 26,
     [{ field: "createdAt", direction: "DESCENDING" }, { field: "__name__", direction: "DESCENDING" }],
-    startAfterValues ? { startAfterValues } : undefined,
+    startAfterValues,
   );
   const page = docs.slice(0, 25);
   const items = page.map((doc) => {
@@ -221,7 +221,7 @@ async function setRole(actor: Actor, input: Json): Promise<Json> {
   try {
     await setCustomClaims(uid, nextClaims);
     claimsChanged = true;
-    await commitWrites([updateWrite("users", encodeURIComponent(uid), {
+    await commitWrites([updateWriteWithDelete("users", encodeURIComponent(uid), {
       role: role === "user" ? "user" : (role === "super_admin" ? "admin" : role),
       updatedAt: new Date().toISOString(),
     }, profile.updateTime || "", role === "user" ? ["adminRole"] : [])]);
