@@ -228,30 +228,65 @@ Deno.serve(async (request) => {
       const bank = text(data.Bank, 100);
       const ownerName = text(data.owner_name, 150);
       if (amount === null || amount <= 0 || !bank || !ownerName) return json({ error: "invalid_deposit_input" }, 400);
-      const { username, apiKey, baseUrl } = providerCredentials();
-      const sign = createHash("md5").update(username + apiKey + "deposit", "utf8").digest("hex");
-      let providerResponse: Json;
-      let outcome = "SUCCESS";
-      try {
-        const response = await fetch(`${baseUrl}/deposit`, {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ username, amount, Bank: bank, owner_name: ownerName, sign }),
+      const requestId = text(data.request_id || data.requestId, 128);
+      const idempotencyKey = /^[A-Za-z0-9_-]{16,128}$/.test(requestId)
+        ? requestId
+        : `dep-${(await sha256(JSON.stringify({ uid, amount, bank, ownerName }))).slice(0, 48)}`;
+      const requestHash = await sha256(JSON.stringify({ uid, amount, bank, ownerName }));
+      const begun = await rpc("begin_digiflazz_deposit", {
+        p_admin_uid: uid, p_idempotency_key: idempotencyKey,
+        p_request_hash: requestHash, p_amount: amount, p_bank: bank, p_owner_name: ownerName,
+      });
+      let providerResponse = (begun.provider_response && typeof begun.provider_response === "object")
+        ? begun.provider_response as Json : null;
+      let status = text(begun.status, 20);
+      if (begun.reused !== true) {
+        const { username, apiKey, baseUrl } = providerCredentials();
+        const sign = createHash("md5").update(username + apiKey + "deposit", "utf8").digest("hex");
+        try {
+          const response = await fetch(`${baseUrl}/deposit`, {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ username, amount, Bank: bank, owner_name: ownerName, sign }),
+          });
+          if (!response.ok && response.status < 500) {
+            status = "FAILED";
+            providerResponse = { error: `provider_http_${response.status}` };
+          } else if (response.status >= 500) {
+            status = "UNKNOWN";
+            providerResponse = { status: "UNKNOWN", message: "provider_result_unknown" };
+          } else {
+            const parsed = await response.json().catch(() => null);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+              status = "UNKNOWN";
+              providerResponse = { status: "UNKNOWN", message: "provider_invalid_response" };
+            } else {
+              status = "SUCCESS";
+              providerResponse = parsed as Json;
+            }
+          }
+        } catch (error) {
+          status = "UNKNOWN";
+          providerResponse = { status: "UNKNOWN", message: error instanceof Error ? error.message : "provider_result_unknown" };
+        }
+        const finished = await rpc("finish_digiflazz_deposit", {
+          p_id: begun.id, p_status: status, p_provider_response: providerResponse ?? {},
         });
-        if (!response.ok && response.status < 500) throw new Error(`provider_http_${response.status}`);
-        if (response.status >= 500) throw new Error("provider_result_unknown");
-        const parsed = await response.json();
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("provider_result_unknown");
-        providerResponse = parsed as Json;
-      } catch (error) {
-        outcome = "UNKNOWN";
-        providerResponse = { status: "UNKNOWN", message: error instanceof Error ? error.message : "provider_result_unknown" };
+        providerResponse = finished.provider_response ?? providerResponse;
+        status = text(finished.status, 20);
+      } else if (status === "SUBMITTING") {
+        status = "UNKNOWN";
+        providerResponse = { status: "UNKNOWN", message: "deposit_submission_result_requires_manual_reconciliation" };
       }
-      const depositId = crypto.randomUUID();
-      await commitWrites([createWrite("digiflazz_deposits", depositId, {
-        adminUid: uid, amount, bank, ownerName, response: providerResponse.data ?? providerResponse,
-        status: outcome, createdAt: new Date().toISOString(),
-      })]);
-      return json(providerResponse);
+      try {
+        await commitWrites([createWrite("digiflazz_deposits", String(begun.id), {
+          adminUid: uid, amount, bank, ownerName,
+          response: providerResponse?.data ?? providerResponse ?? {},
+          status, createdAt: new Date().toISOString(),
+        })]);
+      } catch {
+        // SQL idempotency row remains authoritative; a later retry can repair the legacy read-model.
+      }
+      return json(providerResponse ?? { status, request_id: begun.id });
     }
 
     return json({ error: "invalid_action" }, 400);
