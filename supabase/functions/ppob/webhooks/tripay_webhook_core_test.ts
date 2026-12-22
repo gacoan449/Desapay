@@ -3,7 +3,7 @@ import { parseVerifiedTriPayEvent, verifyTriPayRawBody } from "./tripay_webhook_
 const encoder = new TextEncoder();
 async function signature(raw: Uint8Array, key: string) {
   const cryptoKey = await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signed = new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, raw));
+  const signed = new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, raw.slice().buffer as ArrayBuffer));
   return Array.from(signed, (v) => v.toString(16).padStart(2, "0")).join("");
 }
 
