@@ -75,7 +75,7 @@ class _GameCenterPageState extends State<GameCenterPage> {
                   child: Text('Koin aktif: ${_activeCoins ?? coins} • Koin terdekat hangus: ${_nextExpiry!.toLocal().day.toString().padLeft(2, '0')}/${_nextExpiry!.toLocal().month.toString().padLeft(2, '0')}/${_nextExpiry!.toLocal().year}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
                 ),
                 const SizedBox(height: 10),
-                Row(children: [Expanded(child: OutlinedButton.icon(onPressed: _claimCheckin, icon: const Icon(Icons.calendar_today_rounded), label: const Text('Check-in +10'))), const SizedBox(width: 8), Expanded(child: OutlinedButton.icon(onPressed: _redeem, icon: const Icon(Icons.redeem_rounded), label: const Text('Tukar Koin')))]),
+                Row(children: [Expanded(child: OutlinedButton.icon(onPressed: _claimCheckin, icon: const Icon(Icons.calendar_today_rounded), label: const Text('Check-in harian'))), const SizedBox(width: 8), Expanded(child: OutlinedButton.icon(onPressed: _redeem, icon: const Icon(Icons.redeem_rounded), label: const Text('Tukar Koin')))]),
                 const SizedBox(height: 18),
                 Row(children: [const Expanded(child: Text('Pilih permainan', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _navy))), Text('${games.length} game', style: const TextStyle(color: Colors.black54))]),
                 const SizedBox(height: 12),
@@ -284,7 +284,6 @@ class _MiniGamePageState extends State<_MiniGamePage> with TickerProviderStateMi
       } else { await _sound.playCashRegister(); }
       await _sound.playCoin();
       if (mounted) setState(() { _progress++; _localLevel = 1 + _progress ~/ 10; _ready = false; _floating = '+$earned Koin'; });
-      await _refreshCoinWallet();
     } catch (error) {
       if (mounted) setState(() => _floating = error.toString().replaceFirst('Bad state: ', ''));
     } finally {
