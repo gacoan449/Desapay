@@ -1,7 +1,5 @@
 import '../services/hybrid_backend_service.dart';
 
-/// Server-side admin operations. Firebase ID tokens are supplied by the
-/// Supabase client's accessToken callback and verified by the Edge Function.
 class AdminOperationsBackendService {
   AdminOperationsBackendService._();
 
@@ -16,9 +14,8 @@ class AdminOperationsBackendService {
       'admin-operations',
       body: {'action': action, ...arguments},
     );
-    if (response.status < 200 || response.status >= 300 || response.data is! Map) {
-      final error = response.data is Map ? response.data['error'] : null;
-      throw StateError(error?.toString() ?? 'Respons backend administrasi tidak valid.');
+    if (response.data is! Map) {
+      throw StateError('Respons backend administrasi tidak valid.');
     }
     return Map<String, dynamic>.from(response.data as Map);
   }
