@@ -88,3 +88,18 @@ Deno.test("status lookup transport failure stays UNKNOWN", async () => {
   });
   if (result.outcome !== "UNKNOWN") throw new Error("status lookup uncertainty was lost");
 });
+
+Deno.test("configured proxy base URL is used for provider submission", async () => {
+  let actualUrl = "";
+  const result = await submitDigiflazzTransaction(
+    { ...credentials, baseUrl: "https://fixed-ip-proxy.example.test/api/v1/" },
+    input,
+    async (url) => {
+      actualUrl = String(url);
+      return Response.json({ data: { status: "Pending" } });
+    },
+  );
+  if (actualUrl !== "https://fixed-ip-proxy.example.test/api/v1/transaction" || result.outcome !== "PENDING") {
+    throw new Error("configured Digiflazz proxy URL was not used");
+  }
+});
