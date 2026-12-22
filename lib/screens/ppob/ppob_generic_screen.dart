@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -10,7 +8,6 @@ import 'package:intl/intl.dart';
 
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
-import '../../widgets/voucher_picker.dart';
 import '../../widgets/ppob_bottom_payment_bar.dart';
 import '../../features/home/models/home_banner.dart';
 import '../../features/home/repositories/home_banner_repository.dart';
@@ -51,9 +48,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
 
   List<String> _brands = ['Semua'];
   late final Stream<List<HomeBanner>> _ppobBanners;
-
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
-      _transactionSubscription;
 
   @override
   void initState() {
@@ -687,315 +681,66 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
   // EKSEKUSI PEMBELIAN
   //
-  // FLUTTER -> transaction_requests
-  // BACKEND -> VALIDASI SALDO USER
-  // BACKEND -> DIGIFLAZZ
-  // BACKEND -> UPDATE STATUS
+  // PPOB transaction execution is handled by the Supabase Edge Function.
   // ==========================================================
 
   Future<void> _prosesTransaksi() async {
     final nomor = _nomorController.text.trim();
-
     if (nomor.isEmpty) {
-      _showMessage(
-        'Nomor / ID tujuan wajib diisi.',
-      );
+      _showMessage('Nomor / ID tujuan wajib diisi.');
       _nomorFocus.requestFocus();
       return;
     }
-
-    if (_selectedSku == null ||
-        _selectedProductData == null) {
-      _showMessage(
-        'Silakan pilih produk terlebih dahulu.',
-      );
+    if (_selectedSku == null || _selectedProductData == null) {
+      _showMessage('Silakan pilih produk terlebih dahulu.');
       return;
     }
-
     if (_isProcessingTransaction) return;
-
-    final user = FirebaseAuth.instance.currentUser;
-
-    if (user == null) {
-      _showMessage(
-        'Sesi login berakhir. Silakan login kembali.',
-        danger: true,
-      );
+    if (FirebaseAuth.instance.currentUser == null) {
+      _showMessage('Sesi login berakhir. Silakan login kembali.', danger: true);
       return;
     }
-
-    final harga = _parseDouble(
-      _selectedProductData!['harga'],
-    );
-
-    final cost = _parseDouble(
-      _selectedProductData!['cost'],
-    );
-
-    final margin = _parseDouble(
-      _selectedProductData!['margin'],
-    );
-
+    final harga = _parseDouble(_selectedProductData!['harga']);
     if (harga <= 0) {
-      _showMessage(
-        'Harga produk tidak valid.',
-        danger: true,
-      );
+      _showMessage('Harga produk tidak valid.', danger: true);
       return;
     }
-
-    setState(() {
-      _isProcessingTransaction = true;
-    });
-    var keepPendingLock = false;
-
+    setState(() => _isProcessingTransaction = true);
     try {
-      // --------------------------------------------------------
-      // CEK MAINTENANCE APLIKASI
-      // --------------------------------------------------------
-
-      final maintenance =
-          await FirestoreService.ambilMaintenance();
-
-      if (maintenance) {
-        _showMessage(
-          'Sistem sedang dalam pemeliharaan. Silakan coba lagi nanti.',
-          danger: true,
-        );
+      if (await FirestoreService.ambilMaintenance()) {
+        _showMessage('Sistem sedang dalam pemeliharaan. Silakan coba lagi nanti.', danger: true);
         return;
       }
-
-      // --------------------------------------------------------
-      // BUAT REQUEST TRANSAKSI
-      //
-      // BACKEND YANG AKAN MEMPROSES REQUEST INI.
-      // API KEY DIGIFLAZZ TIDAK PERNAH MASUK KE APK.
-      // --------------------------------------------------------
-
-      final requestRef = FirebaseFirestore.instance
-          .collection('transaction_requests')
-          .doc();
-
-      final requestId = requestRef.id;
-
-      final selectedVoucher = await showVoucherPicker(context);
-      if (!mounted) return;
-      final pin = await _mintaPinPembelian();
-      if (pin == null) {
-        if (mounted) setState(() => _isProcessingTransaction = false);
-        return;
-      }
-      final pinAuthorizationId = await TransactionRequestService.authorizePurchase(
-        pin: pin,
-        requestId: requestId,
-        sku: _selectedSku!,
+      final transactionId = await TransactionRequestService.submit(
+        context: context,
+        product: {
+          ..._selectedProductData!,
+          'sku': _selectedSku,
+          'name': _selectedProductData!['nama'] ?? _selectedProductData!['name'],
+        },
         customerNo: nomor,
+        expectedPrice: harga.round(),
+        source: 'PPOB_GENERIC',
       );
-
-      await requestRef.set({
-        'requestId': requestId,
-
-        // USER
-        'uid': user.uid,
-        'pinAuthorizationId': pinAuthorizationId,
-        if (selectedVoucher != null) 'voucherCode': selectedVoucher['voucherCode'],
-        if (selectedVoucher != null) 'voucherClaimId': selectedVoucher['voucherClaimId'],
-
-        // PRODUK
-        'sku': _selectedSku,
-        'buyer_sku_code': _selectedSku,
-        'productName':
-            _selectedProductData!['nama']?.toString() ?? '-',
-        'category':
-            _selectedProductData!['category']?.toString() ??
-                widget.kategori,
-        'brand':
-            _selectedProductData!['brand']?.toString() ?? '',
-
-        // TUJUAN
-        'customerNo': nomor,
-        'customer_no': nomor,
-
-        // HARGA
-        'amount': harga.round(),
-        'expectedPrice': harga.round(),
-        'sellingPrice': harga.round(),
-        'cost': cost.round(),
-        'margin': margin.round(),
-
-        // STATUS
-        'status': 'WAITING',
-        'isTest': false,
-        'testMode': false,
-        'digiflazzSent': false,
-
-        // SUMBER
-        'source': 'PPOB_GENERIC',
-        'categoryScreen': widget.kategori,
-
-        // WAKTU
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      if (!mounted) return;
-
-      _showMessage(
-        'Permintaan transaksi dikirim. Memproses...',
-      );
-
-      // --------------------------------------------------------
-      // TUNGGU BACKEND MENGUBAH STATUS
-      // --------------------------------------------------------
-
-      final completer =
-          Completer<Map<String, dynamic>>();
-
-      await _transactionSubscription?.cancel();
-
-      _transactionSubscription = requestRef
-          .snapshots()
-          .listen(
-        (snapshot) {
-          if (!snapshot.exists) return;
-
-          final data = snapshot.data();
-
-          if (data == null) return;
-
-          final status =
-              data['status']?.toString().toUpperCase() ?? '';
-
-          // ----------------------------------------------------
-          // BERHASIL
-          // ----------------------------------------------------
-
-          if (status == 'SUCCESS' ||
-              status == 'SUKSES' ||
-              status == 'BERHASIL') {
-            if (!completer.isCompleted) {
-              completer.complete(data);
-            }
-            return;
-          }
-
-          // ----------------------------------------------------
-          // GAGAL
-          // ----------------------------------------------------
-
-          if (status == 'FAILED' ||
-              status == 'FAIL' ||
-              status == 'GAGAL' ||
-              status == 'ERROR' ||
-              status == 'CANCELLED' ||
-              status == 'CANCELED') {
-            if (!completer.isCompleted) {
-              completer.complete(data);
-            }
+      if (transactionId == null || !mounted) return;
+      await TransactionRequestService.showStatusDialog(
+        context: context,
+        requestId: transactionId,
+        productName: (_selectedProductData!['nama'] ?? 'PPOB').toString(),
+        customerNo: nomor,
+        onPriceChanged: () async {
+          if (mounted) {
+            setState(() {
+              _selectedSku = null;
+              _selectedProductData = null;
+            });
           }
         },
-        onError: (error) {
-          if (!completer.isCompleted) {
-            completer.completeError(error);
-          }
-        },
-      );
-
-      // --------------------------------------------------------
-      // BATAS TUNGGU
-      // --------------------------------------------------------
-
-      final result = await completer.future.timeout(
-        const Duration(seconds: 90),
-        onTimeout: () {
-          keepPendingLock = true;
-          return {
-            'status': 'TIMEOUT',
-            'message':
-                'Transaksi masih diproses. Silakan cek riwayat transaksi.',
-          };
-        },
-      );
-
-      if (!mounted) return;
-
-      final status =
-          result['status']?.toString().toUpperCase() ?? '';
-
-      final rc = result['providerRc']?.toString() ?? result['rc']?.toString() ?? '';
-      final message = rc == 'PRICE_CHANGED'
-          ? 'Harga berubah, muat ulang'
-          : result['providerMessage']?.toString() ??
-              result['failureReason']?.toString() ??
-              result['message']?.toString() ??
-              result['msg']?.toString() ??
-              '';
-
-      // --------------------------------------------------------
-      // SUCCESS
-      // --------------------------------------------------------
-
-      if (status == 'SUCCESS' ||
-          status == 'SUKSES' ||
-          status == 'BERHASIL') {
-        _showTransactionSuccess(
-          productName:
-              _selectedProductData!['nama']?.toString() ?? '-',
-          nomor: nomor,
-          harga: harga,
-          message: message,
-        );
-
-        return;
-      }
-
-      // --------------------------------------------------------
-      // FAILED
-      // --------------------------------------------------------
-
-      if (status == 'FAILED' ||
-          status == 'FAIL' ||
-          status == 'GAGAL' ||
-          status == 'ERROR' ||
-          status == 'CANCELLED' ||
-          status == 'CANCELED') {
-        _showMessage(
-          rc == 'PRICE_CHANGED'
-              ? 'Harga berubah, muat ulang'
-              : (message.isEmpty ? 'Transaksi gagal diproses.' : message),
-          danger: true,
-        );
-        if (rc == 'PRICE_CHANGED') {
-          _selectedSku = null;
-          _selectedProductData = null;
-          await _fetchProdukDariFirestore();
-        }
-
-        return;
-      }
-
-      // --------------------------------------------------------
-      // TIMEOUT / MASIH DIPROSES
-      // --------------------------------------------------------
-
-      _showMessage(
-        'Transaksi masih diproses. Silakan cek riwayat transaksi.',
       );
     } catch (e) {
-      if (!mounted) return;
-
-      _showMessage(
-        'Gagal membuat transaksi. Silakan coba lagi.',
-        danger: true,
-      );
+      if (mounted) _showMessage('Gagal membuat transaksi: $e', danger: true);
     } finally {
-      if (!mounted) return;
-
-      if (!keepPendingLock) {
-        setState(() {
-          _isProcessingTransaction = false;
-        });
-      }
+      if (mounted) setState(() => _isProcessingTransaction = false);
     }
   }
 
@@ -1972,7 +1717,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
 
   @override
   void dispose() {
-    _transactionSubscription?.cancel();
 
     _nomorController.dispose();
     _nomorFocus.dispose();

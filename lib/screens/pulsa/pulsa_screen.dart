@@ -5,7 +5,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../config/warna.dart';
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
-import '../../widgets/voucher_picker.dart';
 
 class CustomBounce extends StatefulWidget {
   final Widget child;
@@ -654,67 +653,22 @@ class _PulsaScreenState extends State<PulsaScreen> {
       // TRANSAKSI
       // =====================================================
 
-      final transaksiRef = _db
-          .collection('transaction_requests')
-          .doc();
-
-      final selectedVoucher = await showVoucherPicker(context);
-      if (!mounted) return;
-      final pin = await _mintaPinPembelian();
-      if (pin == null) {
+      final transactionId = await TransactionRequestService.submit(
+        context: context,
+        product: produk,
+        customerNo: nomor,
+        expectedPrice: harga.toInt(),
+        source: 'PULSA',
+      );
+      if (transactionId == null || !mounted) {
         if (mounted) setState(() => _sedangTransaksi = false);
         return;
       }
-      final pinAuthorizationId = await TransactionRequestService.authorizePurchase(
-        pin: pin,
-        requestId: transaksiRef.id,
-        sku: sku,
-        customerNo: nomor,
-      );
-
-      await transaksiRef.set({
-        'transactionId': transaksiRef.id,
-        'uid': _uid,
-        'pinAuthorizationId': pinAuthorizationId,
-        if (selectedVoucher != null) 'voucherCode': selectedVoucher['voucherCode'],
-        if (selectedVoucher != null) 'voucherClaimId': selectedVoucher['voucherClaimId'],
-
-        'type': 'PULSA',
-        'category': 'PULSA',
-
-        'sku': sku,
-
-        'productName':
-            produk['name']?.toString() ?? '-',
-
-        'brand':
-            produk['brand']?.toString() ??
-                _operatorTerdeteksi,
-
-        'customerNo': nomor,
-
-        'operator':
-            _operatorTerdeteksi,
-
-        'amount': harga,
-        'expectedPrice': harga,
-
-        'paymentMethod':
-            'SALDO_UTAMA',
-
-        'status': 'WAITING',
-
-        'createdAt':
-            FieldValue.serverTimestamp(),
-
-        'updatedAt':
-            FieldValue.serverTimestamp(),
-      });
 
       if (!mounted) return;
 
       _tampilkanDialogMenunggu(
-        transaksiRef.id,
+        transactionId,
         produk,
       );
     } catch (e) {
@@ -738,176 +692,15 @@ class _PulsaScreenState extends State<PulsaScreen> {
     String transactionId,
     Map<String, dynamic> produk,
   ) {
-    showDialog(
+    TransactionRequestService.showStatusDialog(
       context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        return StreamBuilder<
-            DocumentSnapshot<Map<String, dynamic>>>(
-          stream: _db
-              .collection('transaction_requests')
-              .doc(transactionId)
-              .snapshots(),
-          builder: (context, snapshot) {
-            if (!snapshot.hasData) {
-              return const AlertDialog(
-                title: Text(
-                  "Memproses Transaksi",
-                ),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 16),
-                    Text(
-                      "Menghubungkan ke sistem...",
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            final data =
-                snapshot.data?.data() ?? {};
-
-            final status =
-                (data['status'] ?? 'WAITING')
-                    .toString()
-                    .toUpperCase();
-
-            final sn = (data['providerSn'] ?? data['sn'])?.toString() ?? '';
-
-            final rc = (data['providerRc'] ?? data['rc'])?.toString() ?? '';
-            final message = rc == 'PRICE_CHANGED'
-                ? 'Harga berubah, muat ulang'
-                : (data['providerMessage'] ?? data['failureReason'] ?? data['message'])?.toString() ?? '';
-
-            if (status == 'WAITING' ||
-                status == 'PROCESSING' ||
-                status == 'PENDING' ||
-                status == 'REFUND_PENDING') {
-              return const AlertDialog(
-                title:
-                    Text("Transaksi Diproses"),
-                content: Column(
-                  mainAxisSize:
-                      MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 16),
-                    Text(
-                      "Transaksi sedang diproses. Mohon tunggu...",
-                      textAlign:
-                          TextAlign.center,
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            if (status == 'SUCCESS' ||
-                status == 'SUKSES') {
-              return AlertDialog(
-                title: const Text(
-                  "Transaksi Berhasil",
-                ),
-                content: Column(
-                  mainAxisSize:
-                      MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.check_circle,
-                      color: Colors.green,
-                      size: 64,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      produk['name']
-                              ?.toString() ??
-                          '-',
-                      textAlign:
-                          TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      "Nomor: ${nomorController.text}",
-                    ),
-                    if (sn.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        "SN: $sn",
-                        textAlign:
-                            TextAlign.center,
-                      ),
-                    ],
-                  ],
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () {
-                      Navigator.pop(
-                        dialogContext,
-                      );
-
-                      if (mounted) setState(() => _sedangTransaksi = false);
-
-                      nomorController.clear();
-
-                      setState(() {
-                        _operatorTerdeteksi = "";
-                        _daftarPulsaReguler = [];
-                        _produkTerpilih = null;
-                      });
-                    },
-                    child:
-                        const Text("Selesai"),
-                  ),
-                ],
-              );
-            }
-
-            return AlertDialog(
-              title:
-                  const Text("Transaksi Gagal"),
-              content: Column(
-                mainAxisSize:
-                    MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.cancel,
-                    color: Colors.red,
-                    size: 64,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    message.isNotEmpty
-                        ? message
-                        : "Transaksi tidak dapat diproses.",
-                    textAlign:
-                        TextAlign.center,
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Navigator.pop(
-                      dialogContext,
-                    );
-                    if (mounted) setState(() => _sedangTransaksi = false);
-                    if (rc == 'PRICE_CHANGED' && mounted) {
-                      _ambilProdukPulsaDariFirestore(_operatorTerdeteksi);
-                    }
-                  },
-                  child:
-                      const Text("Tutup"),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
+      requestId: transactionId,
+      productName: (produk['name'] ?? produk['product_name'] ?? 'PULSA').toString(),
+      customerNo: nomorController.text,
+      onPriceChanged: () async {},
+    ).then((_) {
+      if (mounted) setState(() => _sedangTransaksi = false);
+    });
   }
 
   // =========================================================
