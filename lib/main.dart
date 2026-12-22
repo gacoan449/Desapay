@@ -239,12 +239,31 @@ class _DesaPayHomeState extends State<DesaPayHome> {
 
   Future<_AccountDestination> _loadAccountDestination(User user) async {
     try {
-      final DocumentSnapshot<Map<String, dynamic>> snapshot =
-          await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+      // Firebase Auth emits the newly-created user immediately. The
+      // registration flow writes users/{uid} just after that event, so the
+      // first Firestore read can legitimately race the profile write.
+      // Retry briefly before showing a hard account error.
+      DocumentSnapshot<Map<String, dynamic>>? snapshot;
+      // Keep the auth gate in its loading state while the profile write
+      // catches up. Two short automatic retries avoid a premature error page.
+      const retryDelays = <Duration>[
+        Duration(milliseconds: 700),
+        Duration(milliseconds: 1000),
+      ];
+      for (var attempt = 0; attempt <= retryDelays.length; attempt++) {
+        snapshot = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+        if (snapshot.exists) break;
+        if (attempt < retryDelays.length) {
+          await Future.delayed(retryDelays[attempt]);
+        }
+      }
 
-      if (!snapshot.exists) {
+      if (snapshot == null || !snapshot.exists) {
         return _AccountDestination.error(
-          'Data akun tidak ditemukan di database DesaPay. Hubungi administrator.',
+          'Profil akun belum tersedia. Periksa koneksi internet lalu coba lagi.',
         );
       }
 
@@ -360,14 +379,7 @@ class _DesaPayHomeState extends State<DesaPayHome> {
           future: future,
           builder: (context, accountSnapshot) {
             if (accountSnapshot.connectionState == ConnectionState.waiting) {
-              return const Scaffold(
-                backgroundColor: WarnaDesaPay.lightBg,
-                body: Center(
-                  child: CircularProgressIndicator(
-                    color: WarnaDesaPay.primary,
-                  ),
-                ),
-              );
+              return const _AccountLoadingScreen();
             }
 
             if (accountSnapshot.hasError) {
@@ -466,6 +478,120 @@ class _AccountDestination {
         isCourier = false,
         isEmailVerification = false,
         errorMessage = message;
+}
+
+
+// =====================================================================
+// ACCOUNT LOADING SCREEN
+// =====================================================================
+
+class _AccountLoadingScreen extends StatefulWidget {
+  const _AccountLoadingScreen();
+
+  @override
+  State<_AccountLoadingScreen> createState() => _AccountLoadingScreenState();
+}
+
+class _AccountLoadingScreenState extends State<_AccountLoadingScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _runnerController;
+  late final Animation<double> _runnerPosition;
+
+  @override
+  void initState() {
+    super.initState();
+    _runnerController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    )..repeat(reverse: true);
+    _runnerPosition = Tween<double>(begin: -20, end: 20).animate(
+      CurvedAnimation(parent: _runnerController, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _runnerController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: WarnaDesaPay.lightBg,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 116,
+                  height: 116,
+                  decoration: BoxDecoration(
+                    color: WarnaDesaPay.primary.withOpacity(0.08),
+                    shape: BoxShape.circle,
+                  ),
+                  child: AnimatedBuilder(
+                    animation: _runnerPosition,
+                    builder: (context, child) {
+                      final double progress = _runnerController.value;
+                      final double bounce =
+                          (progress < 0.5 ? progress : 1 - progress) * 12;
+                      return Transform.translate(
+                        offset: Offset(_runnerPosition.value, -bounce),
+                        child: Transform.scale(
+                          scaleX: progress < 0.5 ? 1 : -1,
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: const Center(
+                      child: Text(
+                        '🏃‍♂️',
+                        style: TextStyle(fontSize: 58),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 26),
+                const Text(
+                  'Menyiapkan akun...',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: WarnaDesaPay.textMain,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Mohon tunggu sebentar, kami sedang memeriksa data akun Anda.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: Colors.black54,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                const SizedBox(
+                  width: 190,
+                  child: LinearProgressIndicator(
+                    minHeight: 5,
+                    borderRadius: BorderRadius.all(Radius.circular(8)),
+                    color: WarnaDesaPay.primary,
+                    backgroundColor: Color(0xFFE3EAF7),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 
