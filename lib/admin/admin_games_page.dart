@@ -19,7 +19,7 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
       final games = snapshot.data?.docs ?? [];
       final totalCoins = games.fold<int>(0, (sum, doc) => sum + ((doc.data()['totalCoinsAwarded'] as num?)?.toInt() ?? 0));
       return ListView(padding: const EdgeInsets.all(22), children: [
-        Row(children: [const Expanded(child: Text('Mini Game & Koin', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800))), FilledButton.icon(onPressed: _edit, icon: const Icon(Icons.add), label: const Text('Tambah game'))]),
+        Row(children: [const Expanded(child: Text('Mini Game & Koin', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800))), OutlinedButton.icon(onPressed: _editRedemption, icon: const Icon(Icons.redeem), label: const Text('Atur penukaran')), const SizedBox(width: 8), FilledButton.icon(onPressed: _edit, icon: const Icon(Icons.add), label: const Text('Tambah game'))]),
         const SizedBox(height: 18),
         Wrap(spacing: 12, runSpacing: 12, children: [
           _metric('Game terdaftar', '${games.length}', Icons.videogame_asset_rounded),
@@ -51,6 +51,42 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
   );
 
   IconData _icon(Object? template) => switch (template) {'mancing' => Icons.phishing_rounded, 'lumbung_padi' => Icons.agriculture_rounded, _ => Icons.storefront_rounded};
+
+  Future<void> _editRedemption() async {
+    final ref = _db.collection('game_settings').doc('coin_redemption');
+    final current = await ref.get();
+    final data = current.data() ?? <String, dynamic>{};
+    final cost = TextEditingController(text: (data['coinCost'] ?? 1000).toString());
+    final value = TextEditingController(text: (data['rewardValue'] ?? 10000).toString());
+    final title = TextEditingController(text: (data['rewardTitle'] ?? 'Voucher Belanjaku Rp10.000').toString());
+    bool enabled = data['enabled'] == true;
+    try {
+      final save = await showDialog<bool>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, setDialog) => AlertDialog(
+        title: const Text('Pengaturan penukaran koin'),
+        content: SizedBox(width: 440, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: title, decoration: const InputDecoration(labelText: 'Nama hadiah / voucher')),
+          TextField(controller: cost, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Biaya koin')),
+          TextField(controller: value, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nilai promo (rupiah)')),
+          SwitchListTile(title: const Text('Penukaran aktif'), value: enabled, onChanged: (v) => setDialog(() => enabled = v)),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Simpan'))],
+      )));
+      if (save != true) return;
+      final coinCost = int.tryParse(cost.text) ?? 0;
+      final rewardValue = int.tryParse(value.text) ?? 0;
+      if (coinCost < 1 || rewardValue < 1 || title.text.trim().isEmpty) throw StateError('Isi hadiah, biaya koin, dan nilai promo dengan benar.');
+      await ref.set({
+        'enabled': enabled, 'coinCost': coinCost, 'rewardValue': rewardValue,
+        'rewardType': 'belanjaku_voucher', 'rewardTitle': title.text.trim(),
+        'updatedAt': FieldValue.serverTimestamp(),
+        'updatedBy': FirebaseAuth.instance.currentUser?.uid ?? '',
+      }, SetOptions(merge: true));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      cost.dispose(); value.dispose(); title.dispose();
+    }
+  }
 
   Future<void> _edit({String? id, Map<String, dynamic>? data}) async {
     final title = TextEditingController(text: data?['title']?.toString() ?? '');
