@@ -451,6 +451,18 @@ async function refreshProductsForScope(scope:string,key:string,actorUid:string):
 async function rollbackPricing(actor:Actor,data:Json):Promise<Json>{
   const historyId=cleanText(data.historyId,150);
   if(!historyId||historyId.includes("/")) throw new Error("invalid_history_id");
+  // Preflight refresh scope before changing the rule so a too-large scope
+  // cannot leave the rule rolled back while product prices remain stale.
+  const preflightDoc=await getDocument(`price_history/${historyId}`);
+  if(!preflightDoc) throw new Error("price_history_not_found");
+  const preflight=decodeDocument(preflightDoc) as Json;
+  const preflightScope=cleanText(preflight.scope,20),preflightKey=cleanText(preflight.key,120);
+  if(preflightScope==="global"||preflightScope==="category"||preflightScope==="brand"){
+    const filters=preflightScope==="category"?[{field:"category",value:preflightKey}]:
+      preflightScope==="brand"?[{field:"brand",value:preflightKey}]:[];
+    const affected=await queryDocuments("products",filters,5001);
+    if(affected.length>5000) throw new Error("pricing_refresh_exceeds_safe_limit");
+  }
   const tx=await beginTransaction();
   try{
     const historyDoc=await getDocument(`price_history/${historyId}`,tx);
