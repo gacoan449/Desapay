@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
-import { ADMIN_ROLE_VALUES, buildNextCustomClaims, parseAuditCursor, sanitizeAuditValue } from "./core.ts";
+import { ADMIN_ROLE_VALUES, buildNextCustomClaims, parseAuditCursor, sanitizeAuditValue, sameClaims } from "./core.ts";
 import {
   commitWrites, createWrite, decodeDocument, documentId, getDocument,
   queryDocuments, updateWrite,
@@ -228,13 +228,36 @@ async function setRole(actor: Actor, input: Json): Promise<Json> {
     await updateAuditStatus(auditId, "SUCCESS");
     return { success: true, uid, role };
   } catch {
-    if (claimsChanged) {
+    let rollbackRequired = claimsChanged;
+    let manualReviewRequired = false;
+    if (!claimsChanged) {
+      // A network failure can occur after Identity Platform accepted the
+      // claims update. Re-read before deciding whether rollback is necessary.
+      try {
+        const latest = await lookupAuthUser(uid);
+        if (!latest) {
+          manualReviewRequired = true;
+        } else {
+          const latestClaims = parseCustomClaims(latest.customAttributes);
+          if (sameClaims(latestClaims, nextClaims)) rollbackRequired = true;
+          else if (!sameClaims(latestClaims, previousClaims)) manualReviewRequired = true;
+        }
+      } catch {
+        manualReviewRequired = true;
+      }
+    }
+    if (rollbackRequired) {
       try {
         await setCustomClaims(uid, previousClaims);
       } catch {
-        await updateAuditStatus(auditId, "MANUAL_REVIEW", { errorCode: "CLAIMS_ROLLBACK_FAILED" }).catch(() => undefined);
-        throw new Error("role_update_requires_manual_review");
+        manualReviewRequired = true;
       }
+    }
+    if (manualReviewRequired) {
+      await updateAuditStatus(auditId, "MANUAL_REVIEW", {
+        errorCode: "CLAIMS_STATE_UNCERTAIN_OR_ROLLBACK_FAILED",
+      }).catch(() => undefined);
+      throw new Error("role_update_requires_manual_review");
     }
     await updateAuditStatus(auditId, "FAILED", { errorCode: "ROLE_UPDATE_FAILED" }).catch(() => undefined);
     throw new Error("role_update_failed");
