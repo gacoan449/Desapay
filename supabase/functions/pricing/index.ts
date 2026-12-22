@@ -362,6 +362,68 @@ async function setSkuMargin(actor: Actor, data: Json): Promise<Json> {
   await commitWrites(writes);
   return { success: true, oldPrice: oldPrice?.price ?? null, newPrice: nextPrices.Silver, memberPrices: nextPrices };
 }
+
+async function refreshProductsForScope(scope:string,key:string,actorUid:string):Promise<number>{
+  const filters=scope==="category"?[{field:"category",value:key}]:scope==="brand"?[{field:"brand",value:key}]:[];
+  const docs=scope==="sku"?[await getDocument(`products/${encodeURIComponent(key)}`)]:await queryDocuments("products",filters,5001);
+  if(docs.length>5000) throw new Error("pricing_refresh_exceeds_safe_limit");
+  const writes:Json[]=[];
+  for(const raw of docs){
+    if(!raw) continue;
+    const id=documentId(raw),p=decodeDocument(raw) as Json;
+    const prices=await memberPriceMap(p,id);
+    if(!prices) continue;
+    const cost=safeInteger(p.cost??p.price);
+    const patch:Json={sellingPrice:prices.Silver,selling_price:prices.Silver,
+      margin:prices.Silver-(cost??0),memberPrices:prices,priceUpdatedAt:new Date().toISOString()};
+    const current= safeInteger(p.sellingPrice??p.selling_price);
+    if(current!==prices.Silver||JSON.stringify(p.memberPrices||{})!==JSON.stringify(prices)){
+      writes.push(updateWrite("products",id,patch,raw.updateTime||""));
+      writes.push(createWrite("price_history",randomUUID(),{sku:id,action:"PRICE_REFRESH",oldPrice:current,
+        newPrice:prices.Silver,oldMemberPrices:p.memberPrices||null,newMemberPrices:prices,actorUid,createdAt:new Date().toISOString()}));
+    }
+    if(writes.length>=350){await commitWrites(writes.splice(0,writes.length));}
+  }
+  if(writes.length) await commitWrites(writes);
+  return docs.length;
+}
+async function rollbackPricing(actor:Actor,data:Json):Promise<Json>{
+  const historyId=cleanText(data.historyId,150);
+  if(!historyId||historyId.includes("/")) throw new Error("invalid_history_id");
+  const tx=await beginTransaction();
+  try{
+    const historyDoc=await getDocument(`price_history/${historyId}`,tx);
+    if(!historyDoc) throw new Error("price_history_not_found");
+    const history=decodeDocument(historyDoc) as Json;
+    const id=cleanText(history.ruleId,150);
+    if(!id) throw new Error("rollback_history_missing_rule");
+    const ruleDoc=await getDocument(`pricing_rules/${id}`,tx);
+    const current=ruleDoc?decodeDocument(ruleDoc) as Json:null;
+    if(!current||current.version!==history.nextRuleVersion) throw new Error("rollback_version_conflict");
+    const rollbackId=randomUUID(),now=new Date().toISOString();
+    const writes:Json[]=[];
+    if(history.previousRule&&typeof history.previousRule==="object"){
+      const previous={...(history.previousRule as Json),version:(safeInteger(current.version)??0)+1,
+        rolledBackAt:now,rolledBackBy:actor.uid};
+      writes.push(updateWrite("pricing_rules",id,previous,ruleDoc?.updateTime||""));
+    }else if(ruleDoc){
+      writes.push(deleteWrite("pricing_rules",id,ruleDoc.updateTime||""));
+    }
+    writes.push(createWrite("price_history",rollbackId,{groupId:history.groupId||null,sku:history.sku||null,
+      scope:history.scope||null,ruleId:id,action:"ROLLBACK",reversesHistoryId:historyId,
+      previousRule:current,actorUid:actor.uid,createdAt:now}));
+    writes.push(createWrite("audit_logs",randomUUID(),{action:"PRICING_RULE_ROLLBACK",actorUid:actor.uid,
+      actorRole:actor.role,resourcePath:`pricing_rules/${id}`,before:current,after:history.previousRule||null,
+      reversesHistoryId:historyId,createdAt:now}));
+    await commitTransaction(tx,writes);
+    await refreshProductsForScope(cleanText(history.scope,20),cleanText(history.key,120),actor.uid);
+    return {success:true,rollbackHistoryId:rollbackId};
+  }catch(error){
+    await rollbackTransaction(tx).catch(()=>{});
+    throw error;
+  }
+}
+
 async function listPriceHistory(data: Json): Promise<Json> {
   const pageSize = Math.min(Math.max(safeInteger(data.pageSize) || 25, 1), 50);
   const sku = cleanText(data.sku, 120);
@@ -587,7 +649,7 @@ Deno.serve(async (request: Request) => {
       return json(await syncProducts(actor, force));
     }
     if (action === "set_product_active" || action === "update_product_display" || action === "set_sku_margin" || action === "list_price_history" ||
-        action === "preview_pricing" || action === "apply_pricing" || action === "preview_product_import" || action === "apply_product_import") {
+        action === "preview_pricing" || action === "apply_pricing" || action === "rollback_pricing" || action === "preview_product_import" || action === "apply_product_import") {
       if (!actor) return fail("forbidden", 403);
       if (action === "set_product_active") return json(await setProductActive(actor, data));
       if (action === "update_product_display") return json(await updateProductDisplay(actor, data));
@@ -595,6 +657,7 @@ Deno.serve(async (request: Request) => {
       if (action === "list_price_history") return json(await listPriceHistory(data));
       if (action === "preview_pricing") return json(await previewPricing(data));
       if (action === "apply_pricing") return json(await applyPricing(actor, data));
+      if (action === "rollback_pricing") return json(await rollbackPricing(actor, data));
       if (action === "preview_product_import") return json(await previewProductImport(data));
       return json(await applyProductImport(actor, data));
     }
