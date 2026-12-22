@@ -57,7 +57,6 @@ do $$ begin
 end $$;
 reset role;
 
-set role service_role;
 grant all on public.ai_chat_config, public.ai_chat_quotas to service_role;
 set role service_role;
 do $
