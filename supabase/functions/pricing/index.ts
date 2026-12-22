@@ -5,7 +5,7 @@ import {
   listDocuments, queryDocuments, updateWrite,
 } from "../_shared/firestore_rest.ts";
 import {
-  calculatePrice, cleanText, normalizeRule, resolveRuleFromLookup, safeInteger, trustedPriceResult, PricingRule,
+  calculatePrice, cleanText, normalizeImportItems, normalizeRule, resolveRuleFromLookup, safeInteger, trustedPriceResult, PricingRule,
 } from "./pricing_engine.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
@@ -586,12 +586,17 @@ Deno.serve(async (request: Request) => {
       const force = data.force === true;
       return json(await syncProducts(actor, force));
     }
-    if (action === "set_product_active" || action === "update_product_display" || action === "set_sku_margin" || action === "list_price_history") {
+    if (action === "set_product_active" || action === "update_product_display" || action === "set_sku_margin" || action === "list_price_history" ||
+        action === "preview_pricing" || action === "apply_pricing" || action === "preview_product_import" || action === "apply_product_import") {
       if (!actor) return fail("forbidden", 403);
       if (action === "set_product_active") return json(await setProductActive(actor, data));
       if (action === "update_product_display") return json(await updateProductDisplay(actor, data));
       if (action === "set_sku_margin") return json(await setSkuMargin(actor, data));
-      return json(await listPriceHistory(data));
+      if (action === "list_price_history") return json(await listPriceHistory(data));
+      if (action === "preview_pricing") return json(await previewPricing(data));
+      if (action === "apply_pricing") return json(await applyPricing(actor, data));
+      if (action === "preview_product_import") return json(await previewProductImport(data));
+      return json(await applyProductImport(actor, data));
     }
     return fail("pricing_action_not_implemented", 501);
   } catch (error) {
