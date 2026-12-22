@@ -93,11 +93,10 @@ begin
  if p_user_id is null or length(p_user_id) not between 1 and 128 then raise exception 'invalid_user' using errcode='22023'; end if;
  insert into public.coin_accounts(user_id) values(p_user_id) on conflict(user_id) do nothing;
  perform 1 from public.coin_accounts where user_id=p_user_id for update;
- with expired as (
-   update public.coin_lots set remaining_amount=0
-   where user_id=p_user_id and remaining_amount>0 and expires_at<=now()
-   returning remaining_amount
- ) select coalesce(sum(remaining_amount),0) into v_expired from expired;
+ select coalesce(sum(remaining_amount),0) into v_expired
+ from public.coin_lots where user_id=p_user_id and remaining_amount>0 and expires_at<=now();
+ update public.coin_lots set remaining_amount=0
+ where user_id=p_user_id and remaining_amount>0 and expires_at<=now();
  if v_expired>0 then
    update public.coin_accounts set balance=greatest(0,balance-v_expired),updated_at=now()
    where user_id=p_user_id returning balance into v_balance;
@@ -132,6 +131,9 @@ begin
    return jsonb_build_object('ok',true,'reused',true,'awarded',v_existing.amount,'balance',v_balance);
  end if;
  select * into v_settings from public.coin_economy_settings where singleton=true;
+ if p_requested_amount < v_settings.random_coin_min or p_requested_amount > v_settings.random_coin_max then
+   raise exception 'coin_reward_out_of_range' using errcode='22023';
+ end if;
  v_today:=(now() at time zone 'Asia/Jakarta')::date;
  insert into public.coin_accounts(user_id) values(p_user_id) on conflict(user_id) do nothing;
  perform 1 from public.coin_accounts where user_id=p_user_id for update;
