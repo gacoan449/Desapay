@@ -3,6 +3,7 @@ import {
   buildNextCustomClaims,
   parseAuditCursor,
   sanitizeAuditValue,
+  sameClaims,
 } from "./core.ts";
 
 Deno.test("role changes preserve unrelated claims and Supabase authenticated role", () => {
@@ -60,5 +61,14 @@ Deno.test("audit sanitizer redacts secrets and bounds depth and strings", () => 
   if (value.pin !== "[REDACTED]" || nested.apiKey !== "[REDACTED]" ||
       nested.ok !== "visible" || String(value.long).length !== 500) {
     throw new Error("audit sanitizer failed");
+  }
+});
+
+Deno.test("custom claim comparison is key-order independent", () => {
+  if (!sameClaims({ adminRole: "ops", role: "authenticated" }, { role: "authenticated", adminRole: "ops" })) {
+    throw new Error("equivalent custom claims were treated as different");
+  }
+  if (sameClaims({ adminRole: "ops" }, { adminRole: "finance" })) {
+    throw new Error("different custom claims were treated as equal");
   }
 });
