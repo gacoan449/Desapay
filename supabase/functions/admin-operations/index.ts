@@ -326,6 +326,7 @@ async function setBelanjakuRelease(input: Json, actor: Actor): Promise<Json> {
 }
 
 function firestoreValue(value: unknown): Json {
+  if (value && typeof value === "object" && ("timestampValue" in value || "integerValue" in value || "stringValue" in value || "arrayValue" in value)) return value as Json;
   if (typeof value === "string") return { stringValue: value };
   if (typeof value === "number" && Number.isInteger(value)) return { integerValue: String(value) };
   if (typeof value === "number") return { doubleValue: value };
