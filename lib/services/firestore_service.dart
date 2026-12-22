@@ -45,9 +45,17 @@ class FirestoreService {
     try {
       for (var offset = 0; offset < skus.length; offset += 150) {
         final chunk = skus.skip(offset).take(150).toList();
-        final response = await functions.httpsCallable('getCatalogPrices').call({
-          'skus': chunk,
-        });
+        final user = FirebaseAuth.instance.currentUser;
+        if (user == null) throw StateError('Login diperlukan untuk memuat harga katalog.');
+        final idToken = await user.getIdToken();
+        if (idToken == null || idToken.isEmpty) {
+          throw StateError('Firebase ID token tidak tersedia.');
+        }
+        final response = await Supabase.instance.client.functions.invoke(
+          'pricing',
+          headers: {'Authorization': 'Bearer $idToken'},
+          body: {'action': 'catalog_prices', 'data': {'skus': chunk}},
+        );
         final data = response.data;
         final rows = data is Map ? data['items'] : null;
         if (rows is List) {
