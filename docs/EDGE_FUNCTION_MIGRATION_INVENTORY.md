@@ -33,40 +33,40 @@ Target arsitektur: Firebase Spark untuk Authentication, FCM, dan Firestore yang 
 | `belanjakuSetRelease` | `functions/index.js` | Belum dipastikan | Belum diaudit |
 | `adminGetDailyKpis` | `functions/index.js` | Belum dipastikan | Belum diaudit |
 | `adminListProducts` | `functions/index.js` | Belum dipastikan | Belum diaudit |
-| `adminUpsertVoucher` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminGenerateVoucherCodes` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminListVouchers` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminGetVoucherReport` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `claimVoucher` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `listMyVouchers` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `refreshVoucherLifecycle` | `functions/voucherFunctions.js` | Belum dipastikan | Belum diaudit |
-| `belanjakuListCourierCandidates` | `functions/adminFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminSetRole` | `functions/adminFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminListAuditLogs` | `functions/adminFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsReplyComplaint` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsUpdateComplaint` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsComplaintReport` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsGetComplaintContext` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsRequestRefund` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminCsRecheckDigiflazzStatus` | `functions/csFunctions.js` | Belum dipastikan | Belum diaudit |
+| `adminUpsertVoucher` | `functions/voucherFunctions.js` | `vouchers.admin_upsert` | PR #54 merged; staging belum diverifikasi |
+| `adminGenerateVoucherCodes` | `functions/voucherFunctions.js` | `vouchers.admin_generate` | PR #54 merged; staging belum diverifikasi |
+| `adminListVouchers` | `functions/voucherFunctions.js` | `vouchers.admin_list` | PR #54 merged; staging belum diverifikasi |
+| `adminGetVoucherReport` | `functions/voucherFunctions.js` | `vouchers.admin_report` | PR #54 merged; staging belum diverifikasi |
+| `claimVoucher` | `functions/voucherFunctions.js` | `vouchers.claim` | PR #54 merged; staging belum diverifikasi |
+| `listMyVouchers` | `functions/voucherFunctions.js` | `vouchers.list_my` | PR #54 merged; staging belum diverifikasi |
+| `refreshVoucherLifecycle` | `functions/voucherFunctions.js` | `vouchers.lifecycle` | PR #54 merged; Cron/staging belum diverifikasi |
+| `belanjakuListCourierCandidates` | `functions/adminFunctions.js` | `admin-operations.courier_candidates` | PR #57 draft; CI berjalan, staging pending |
+| `adminSetRole` | `functions/adminFunctions.js` | `admin-operations.set_role` | PR #57 draft; CI berjalan, Identity Platform staging pending |
+| `adminListAuditLogs` | `functions/adminFunctions.js` | `admin-operations.audit_logs` | PR #57 draft; CI berjalan, staging pending |
+| `adminCsReplyComplaint` | `functions/csFunctions.js` | `admin-cs.reply` | Sudah dipanggil dari Supabase; parity staging pending |
+| `adminCsUpdateComplaint` | `functions/csFunctions.js` | `admin-cs.update` | Sudah dipanggil dari Supabase; parity staging pending |
+| `adminCsComplaintReport` | `functions/csFunctions.js` | `admin-cs.report` | Sudah dipanggil dari Supabase; parity staging pending |
+| `adminCsGetComplaintContext` | `functions/csFunctions.js` | `admin-cs.context` | Sudah dipanggil dari Supabase; parity staging pending |
+| `adminCsRequestRefund` | `functions/csFunctions.js` | `admin-cs.refund_request` | Implementasi Edge Function ada; audit parity ditunda ke batch refund/transaksi |
+| `adminCsRecheckDigiflazzStatus` | `functions/csFunctions.js` | `admin-cs.recheck_provider` | Implementasi Edge Function ada; audit parity ditunda ke batch provider/transaksi |
 | `pinHasPin` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
 | `pinCreate` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
 | `pinVerify` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
 | `pinChange` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
 | `pinAuthorizePurchase` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
 | `pinAuthorizeBelanjaku` | `functions/pinFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminSyncDigiflazzProducts` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminListPricingProducts` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `getCatalogPrices` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminPreviewPricing` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminApplyPricing` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminRollbackPricing` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminSetProductActive` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminUpdateProductDisplay` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminSetSkuMargin` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminPreviewProductImport` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminApplyProductImport` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
-| `adminListPriceHistory` | `functions/pricingFunctions.js` | Belum dipastikan | Belum diaudit |
+| `adminSyncDigiflazzProducts` | `functions/pricingFunctions.js` | `pricing.sync_products` | PR #56 draft; CI hijau, staging Digiflazz pending |
+| `adminListPricingProducts` | `functions/pricingFunctions.js` | `pricing.admin_list_products` | PR #56 draft; CI hijau, staging pending |
+| `getCatalogPrices` | `functions/pricingFunctions.js` | `pricing.catalog_prices` | PR #56 draft; CI hijau, parity staging pending |
+| `adminPreviewPricing` | `functions/pricingFunctions.js` | `pricing.preview_pricing` | PR #56 draft; CI hijau, parity staging pending |
+| `adminApplyPricing` | `functions/pricingFunctions.js` | `pricing.apply_pricing` | PR #56 draft; CI hijau, multi-batch retry test pending |
+| `adminRollbackPricing` | `functions/pricingFunctions.js` | `pricing.rollback_pricing` | PR #56 draft; CI hijau, parity staging pending |
+| `adminSetProductActive` | `functions/pricingFunctions.js` | `pricing.set_product_active` | PR #56 draft; CI hijau, parity staging pending |
+| `adminUpdateProductDisplay` | `functions/pricingFunctions.js` | `pricing.update_product_display` | PR #56 draft; CI hijau, parity staging pending |
+| `adminSetSkuMargin` | `functions/pricingFunctions.js` | `pricing.set_sku_margin` | PR #56 draft; CI hijau, parity staging pending |
+| `adminPreviewProductImport` | `functions/pricingFunctions.js` | `pricing.preview_product_import` | PR #56 draft; CI hijau, import staging pending |
+| `adminApplyProductImport` | `functions/pricingFunctions.js` | `pricing.apply_product_import` | PR #56 draft; CI hijau, import staging pending |
+| `adminListPriceHistory` | `functions/pricingFunctions.js` | `pricing.list_price_history` | PR #56 draft; CI hijau, parity staging pending |
 | `processTransactionRequest` | `functions/transactionFlow.js` | Belum dipastikan | Belum diaudit |
 | `reconcileDigiflazzTransactions` | `functions/transactionFlow.js` | Belum dipastikan | Belum diaudit |
 | `digiflazzWebhook` | `functions/transactionFlow.js` | Belum dipastikan | Belum diaudit |

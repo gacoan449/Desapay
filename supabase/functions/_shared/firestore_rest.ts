@@ -242,3 +242,51 @@ export function deleteWrite(collection: string, id: string, updateTime: string):
     currentDocument: { updateTime },
   };
 }
+
+
+export async function queryDocumentsWithCursor(
+  collection: string,
+  filters: Array<{ field: string; value: unknown; op?: string }>,
+  limit: number,
+  orderBy: Array<{ field: string; direction?: "ASCENDING" | "DESCENDING" }>,
+  startAfterValues?: Array<Record<string, unknown>>,
+): Promise<FirestoreDocument[]> {
+  const where = filters.length === 0 ? null : filters.length === 1
+    ? { fieldFilter: { field: { fieldPath: filters[0].field }, op: filters[0].op || "EQUAL", value: toFirestore(filters[0].value) } }
+    : {
+      compositeFilter: {
+        op: "AND",
+        filters: filters.map((filter) => ({
+          fieldFilter: { field: { fieldPath: filter.field }, op: filter.op || "EQUAL", value: toFirestore(filter.value) },
+        })),
+      },
+    };
+  const structuredQuery: Record<string, unknown> = {
+    from: [{ collectionId: collection }],
+    limit,
+    orderBy: orderBy.map((item) => ({
+      field: { fieldPath: item.field }, direction: item.direction || "ASCENDING",
+    })),
+  };
+  if (where) structuredQuery.where = where;
+  if (startAfterValues?.length) structuredQuery.startAt = { values: startAfterValues, before: false };
+  const rows = await request(":runQuery", { method: "POST", body: JSON.stringify({ structuredQuery }) });
+  return (Array.isArray(rows) ? rows : [])
+    .map((row) => row.document)
+    .filter((doc): doc is FirestoreDocument => Boolean(doc));
+}
+
+export function updateWriteWithDelete(
+  collection: string,
+  id: string,
+  data: Json,
+  updateTime: string,
+  deleteFields: string[],
+): Json {
+  const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, toFirestore(value)]));
+  return {
+    update: { name: `${ROOT}/${collection}/${id}`, fields },
+    updateMask: { fieldPaths: [...new Set([...Object.keys(data), ...deleteFields])] },
+    currentDocument: { updateTime },
+  };
+}

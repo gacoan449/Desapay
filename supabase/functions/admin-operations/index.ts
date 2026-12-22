@@ -1,0 +1,358 @@
+import { randomUUID } from "node:crypto";
+import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { ADMIN_ROLE_VALUES, buildNextCustomClaims, parseAuditCursor, sanitizeAuditValue, sameClaims, mapAdminProduct } from "./core.ts";
+import {
+  commitWrites, createWrite, decodeDocument, documentId, getDocument,
+  queryDocuments, queryDocumentsWithCursor, updateWrite, updateWriteWithDelete,
+} from "../_shared/firestore_rest.ts";
+
+const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const DB_ROOT = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+const AUTH_ROOT = `https://identitytoolkit.googleapis.com/v1/projects/${PROJECT_ID}`;
+const corsHeaders = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
+  "access-control-allow-methods": "POST, OPTIONS",
+  "cache-control": "no-store",
+};
+type Json = Record<string, unknown>;
+type Actor = { uid: string; role: string };
+
+function json(data: unknown, status = 200): Response {
+  return Response.json(data, { status, headers: corsHeaders });
+}
+function cleanText(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+function pemBytes(pem: string): Uint8Array {
+  const body = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\s/g, "");
+  const binary = atob(body);
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+function b64url(value: Uint8Array | string): string {
+  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+let cachedAccessToken: { value: string; expiresAt: number } | null = null;
+async function googleAccessToken(): Promise<string> {
+  if (cachedAccessToken && cachedAccessToken.expiresAt > Date.now() + 60_000) return cachedAccessToken.value;
+  const raw = Deno.env.get("FIREBASE_AUTH_ADMIN_SERVICE_ACCOUNT_JSON") || "";
+  if (!raw) throw new Error("firebase_service_account_not_configured");
+  const account = JSON.parse(raw);
+  if (!account.client_email || !account.private_key) throw new Error("invalid_service_account");
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const body = b64url(JSON.stringify({
+    iss: account.client_email,
+    scope: "https://www.googleapis.com/auth/cloud-platform",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  }));
+  const unsigned = `${head}.${body}`;
+  const keyData = new Uint8Array(pemBytes(account.private_key)).buffer as ArrayBuffer;
+  const key = await crypto.subtle.importKey(
+    "pkcs8", keyData, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"],
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned),
+  ));
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: `${unsigned}.${b64url(signature)}`,
+    }),
+  });
+  if (!response.ok) throw new Error("google_oauth_failed");
+  const token = await response.json();
+  cachedAccessToken = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
+  return token.access_token;
+}
+
+type AuthUser = { localId: string; customAttributes?: string; disabled?: boolean };
+async function lookupAuthUser(uid: string): Promise<AuthUser | null> {
+  const response = await fetch(`${AUTH_ROOT}/accounts:lookup`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${await googleAccessToken()}`, "content-type": "application/json" },
+    body: JSON.stringify({ localId: [uid] }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("firebase_auth_lookup_failed");
+  const user = Array.isArray(payload.users) ? payload.users[0] : null;
+  return user && user.localId === uid ? user as AuthUser : null;
+}
+function parseCustomClaims(raw: unknown): Json {
+  if (typeof raw !== "string" || !raw.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Json : {};
+  } catch {
+    throw new Error("firebase_custom_claims_invalid");
+  }
+}
+async function setCustomClaims(uid: string, claims: Json): Promise<void> {
+  const serialized = JSON.stringify(claims);
+  if (new TextEncoder().encode(serialized).length > 1000) throw new Error("custom_claims_too_large");
+  const response = await fetch(`${AUTH_ROOT}/accounts:update`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${await googleAccessToken()}`, "content-type": "application/json" },
+    body: JSON.stringify({ localId: uid, customAttributes: serialized }),
+  });
+  if (!response.ok) throw new Error("firebase_auth_claim_update_failed");
+}
+async function requireActor(token: string, allowedRoles: string[]): Promise<Actor | null> {
+  const claims = await verifyFirebaseIdToken(token, { projectId: PROJECT_ID });
+  if (!claims) return null;
+  const role = cleanText(claims.adminRole, 40);
+  if (!allowedRoles.includes(role)) return null;
+  if (role === "super_admin" &&
+      (claims.firebase as Json | undefined)?.sign_in_second_factor !== "totp") return null;
+  const current = await lookupAuthUser(claims.sub);
+  if (!current || current.disabled) return null;
+  const currentClaims = parseCustomClaims(current.customAttributes);
+  if (currentClaims.adminRole !== role) return null;
+  return { uid: claims.sub, role };
+}
+function mapUser(doc: { name: string; fields?: Record<string, unknown> }): Json {
+  const data = decodeDocument(doc as never) as Json;
+  const uid = documentId(doc as never);
+  return {
+    uid,
+    name: cleanText(data.nama || data.name || data.displayName || "Pengguna", 120),
+    email: cleanText(data.email, 160),
+    phone: cleanText(data.phone || data.telepon, 40),
+    role: data.role === "courier" ? "courier" : "user",
+    isActive: data.isActive !== false,
+    serviceAreaIds: Array.isArray(data.serviceAreaIds) ? data.serviceAreaIds : [],
+  };
+}
+async function courierCandidates(): Promise<Json> {
+  const [users, couriers, areas] = await Promise.all([
+    queryDocuments("users", [{ field: "role", value: "user" }], 50),
+    queryDocuments("users", [{ field: "role", value: "courier" }], 50),
+    queryDocuments("belanjaku_delivery_areas", [], 100),
+  ]);
+  return {
+    users: users.map(mapUser),
+    couriers: couriers.map(mapUser),
+    areas: areas.filter((doc) => decodeDocument(doc).isActive !== false).map((doc) => {
+      const data = decodeDocument(doc);
+      const id = documentId(doc);
+      return { id, name: cleanText(data.name || data.nama || data.title || id, 120) };
+    }),
+  };
+}
+async function listAuditLogs(input: Json): Promise<Json> {
+  const cursor = parseAuditCursor(input.cursor, DB_ROOT);
+  const startAfterValues = cursor?.startAfterValues;
+  const docs = await queryDocumentsWithCursor(
+    "audit_logs", [], 26,
+    [{ field: "createdAt", direction: "DESCENDING" }, { field: "__name__", direction: "DESCENDING" }],
+    startAfterValues,
+  );
+  const page = docs.slice(0, 25);
+  const items = page.map((doc) => {
+    const data = decodeDocument(doc) as Json;
+    const createdAtMs = typeof data.createdAt === "string" ? Date.parse(data.createdAt) : null;
+    return {
+      id: documentId(doc),
+      action: data.action || "ADMIN_ACTION",
+      actorUid: data.actorUid || "",
+      actorRole: data.actorRole || "",
+      targetUid: data.targetUid || "",
+      resourceId: data.resourceId || "",
+      resourcePath: data.resourcePath || "",
+      status: data.status || "",
+      amount: typeof data.amount === "number" ? data.amount : null,
+      reason: data.reason || "",
+      previousRole: data.previousRole || "",
+      nextRole: data.nextRole || "",
+      before: sanitizeAuditValue(data.before),
+      after: sanitizeAuditValue(data.after),
+      createdAtMs: createdAtMs !== null && Number.isFinite(createdAtMs) ? createdAtMs : null,
+    };
+  });
+  const last = items.length ? items[items.length - 1] : null;
+  return {
+    items,
+    nextCursor: docs.length > 25 && last && typeof last.createdAtMs === "number"
+      ? { createdAtMs: last.createdAtMs, id: last.id } : null,
+  };
+}
+async function updateAuditStatus(auditId: string, status: string, extra: Json = {}): Promise<void> {
+  const doc = await getDocument(`audit_logs/${auditId}`);
+  if (!doc) throw new Error("audit_record_missing");
+  await commitWrites([updateWrite("audit_logs", auditId, {
+    status, ...extra, completedAt: new Date().toISOString(),
+  }, doc.updateTime || "")]);
+}
+async function setRole(actor: Actor, input: Json): Promise<Json> {
+  const uid = cleanText(input.uid, 128);
+  const role = cleanText(input.role, 40);
+  if (!uid || uid.includes("/") || uid === actor.uid || !ADMIN_ROLE_VALUES.has(role)) {
+    throw new Error("invalid_role_target");
+  }
+  const [target, profile] = await Promise.all([
+    lookupAuthUser(uid),
+    getDocument(`users/${encodeURIComponent(uid)}`),
+  ]);
+  if (!target || target.disabled) throw new Error("auth_user_not_found");
+  if (!profile) throw new Error("user_profile_not_found");
+  const previousClaims = parseCustomClaims(target.customAttributes);
+  const previousRole = cleanText(previousClaims.adminRole, 40) || "user";
+  const nextClaims = buildNextCustomClaims(previousClaims, role);
+  const auditId = randomUUID();
+  await commitWrites([createWrite("audit_logs", auditId, {
+    action: "ADMIN_ROLE_CHANGE",
+    actorUid: actor.uid,
+    actorRole: "super_admin",
+    targetUid: uid,
+    previousRole,
+    nextRole: role,
+    status: "PENDING",
+    createdAt: new Date().toISOString(),
+  })]);
+  let claimsChanged = false;
+  try {
+    await setCustomClaims(uid, nextClaims);
+    claimsChanged = true;
+    await commitWrites([updateWriteWithDelete("users", encodeURIComponent(uid), {
+      role: role === "user" ? "user" : (role === "super_admin" ? "admin" : role),
+      updatedAt: new Date().toISOString(),
+    }, profile.updateTime || "", role === "user" ? ["adminRole"] : [])]);
+    await updateAuditStatus(auditId, "SUCCESS");
+    return { success: true, uid, role };
+  } catch {
+    let rollbackRequired = claimsChanged;
+    let manualReviewRequired = false;
+    if (!claimsChanged) {
+      // A network failure can occur after Identity Platform accepted the
+      // claims update. Re-read before deciding whether rollback is necessary.
+      try {
+        const latest = await lookupAuthUser(uid);
+        if (!latest) {
+          manualReviewRequired = true;
+        } else {
+          const latestClaims = parseCustomClaims(latest.customAttributes);
+          if (sameClaims(latestClaims, nextClaims)) rollbackRequired = true;
+          else if (!sameClaims(latestClaims, previousClaims)) manualReviewRequired = true;
+        }
+      } catch {
+        manualReviewRequired = true;
+      }
+    }
+    if (rollbackRequired) {
+      try {
+        await setCustomClaims(uid, previousClaims);
+      } catch {
+        manualReviewRequired = true;
+      }
+    }
+    if (manualReviewRequired) {
+      await updateAuditStatus(auditId, "MANUAL_REVIEW", {
+        errorCode: "CLAIMS_STATE_UNCERTAIN_OR_ROLLBACK_FAILED",
+      }).catch(() => undefined);
+      throw new Error("role_update_requires_manual_review");
+    }
+    await updateAuditStatus(auditId, "FAILED", { errorCode: "ROLE_UPDATE_FAILED" }).catch(() => undefined);
+    throw new Error("role_update_failed");
+  }
+}
+
+async function listProducts(input: Json): Promise<Json> {
+  const pageSizeRaw = input.pageSize === undefined ? 25 : Number(input.pageSize);
+  if (!Number.isInteger(pageSizeRaw) || pageSizeRaw < 1 || pageSizeRaw > 50) throw new Error('invalid_page_size');
+  const cursor = input.cursor == null ? null : cleanText(input.cursor, 1500);
+  if (input.cursor != null && (!cursor || cursor.includes('/'))) throw new Error('invalid_product_cursor');
+  const startAfterValues = cursor ? [{ referenceValue: `${DB_ROOT}/products/${encodeURIComponent(cursor)}` }] : undefined;
+  const docs = await queryDocumentsWithCursor('products', [], pageSizeRaw + 1,
+    [{ field: '__name__', direction: 'ASCENDING' }], startAfterValues);
+  const page = docs.slice(0, pageSizeRaw);
+  return { items: page.map((doc) => mapAdminProduct(documentId(doc), decodeDocument(doc))),
+    nextCursor: docs.length > pageSizeRaw && page.length ? documentId(page[page.length - 1]) : null };
+}
+async function setCourierRole(actor: Actor, input: Json): Promise<Json> {
+  const uid = cleanText(input.uid, 128);
+  const makeCourier = input.makeCourier === true;
+  const areaIds = Array.isArray(input.serviceAreaIds)
+    ? [...new Set(input.serviceAreaIds.filter((value): value is string => typeof value === 'string').map((value) => value.trim()).filter(Boolean))].slice(0, 50)
+    : [];
+  if (!uid || uid.includes('/') || uid === actor.uid) throw new Error('invalid_courier_target');
+  if (makeCourier && !areaIds.length) throw new Error('courier_service_area_required');
+  const profile = await getDocument('users/' + encodeURIComponent(uid));
+  if (!profile) throw new Error('user_profile_not_found');
+  const current = decodeDocument(profile) as Json;
+  if (current.role === 'admin') throw new Error('admin_role_cannot_be_changed');
+  const now = new Date().toISOString();
+  const fields: Json = makeCourier ? {
+    role: 'courier', serviceAreaIds: areaIds, courierApproved: true,
+    courierApprovedBy: actor.uid, courierApprovedAt: now, isActive: true, updatedAt: now,
+  } : {
+    role: 'user', courierApproved: false, courierRevokedBy: actor.uid,
+    courierRevokedAt: now, updatedAt: now,
+  };
+  const auditId = randomUUID();
+  const writes = [
+    updateWriteWithDelete('users', encodeURIComponent(uid), fields, profile.updateTime || '', makeCourier ? [] : ['serviceAreaIds']),
+    createWrite('audit_logs', auditId, {
+      action: makeCourier ? 'BELANJAKU_COURIER_ROLE_GRANTED' : 'BELANJAKU_COURIER_ROLE_REVOKED',
+      actorUid: actor.uid, actorRole: actor.role, targetUid: uid,
+      before: { role: current.role || 'user' },
+      after: makeCourier ? { role: 'courier', serviceAreaIds: areaIds } : { role: 'user' },
+      createdAt: now,
+    }),
+  ];
+  await commitWrites(writes);
+  return makeCourier ? { success: true, uid, role: 'courier', serviceAreaIds: areaIds } : { success: true, uid, role: 'user' };
+}
+
+async function setBelanjakuRelease(input: Json, actor: Actor): Promise<Json> {
+  if (typeof input.enabled !== 'boolean') throw new Error('invalid_release_status');
+  const now = new Date().toISOString();
+  const setting = await getDocument('settings/belanjaku');
+  const write = setting
+    ? updateWrite('settings', 'belanjaku', { releaseEnabled: input.enabled, releaseUpdatedAt: now, releaseUpdatedBy: actor.uid }, setting.updateTime || '')
+    : createWrite('settings', 'belanjaku', { releaseEnabled: input.enabled, releaseUpdatedAt: now, releaseUpdatedBy: actor.uid });
+  await commitWrites([write, createWrite('audit_logs', randomUUID(), {
+    action: 'BELANJAKU_RELEASE_TOGGLED', actorUid: actor.uid, actorRole: actor.role,
+    resourceId: 'settings/belanjaku', after: { releaseEnabled: input.enabled }, createdAt: now,
+  })]);
+  return { success: true, releaseEnabled: input.enabled };
+}
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const authorization = request.headers.get("authorization") || "";
+  const bearer = authorization.toLowerCase().startsWith("bearer ")
+    ? authorization.slice(7).trim() : authorization.trim();
+  let input: Json;
+  try {
+    input = await request.json();
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+  const action = cleanText(input.action, 40);
+  if (!action) return json({ error: "invalid_action" }, 400);
+  try {
+    const allowed = action === "courier_candidates" || action === "set_courier_role" || action === "set_belanjaku_release" ? ["ops", "super_admin"] :
+      action === "audit_logs" || action === "set_role" ? ["super_admin"] :
+      action === "list_products" ? ["finance", "super_admin"] : [];
+    if (!allowed.length) return json({ error: "unknown_action" }, 400);
+    const actor = await requireActor(bearer, allowed);
+    if (!actor) return json({ error: "forbidden" }, 403);
+    if (action === "courier_candidates") return json(await courierCandidates());
+    if (action === "audit_logs") return json(await listAuditLogs(input));
+    if (action === "set_role") return json(await setRole(actor, input));
+    if (action === "list_products") return json(await listProducts(input));
+    if (action === "set_courier_role") return json(await setCourierRole(actor, input));
+    if (action === "set_belanjaku_release") return json(await setBelanjakuRelease(input, actor));
+    return json({ error: "unknown_action" }, 400);
+  } catch {
+    return json({ error: "admin_operation_failed" }, 503);
+  }
+});

@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
+import '../../../services/admin_operations_backend_service.dart';
 import 'package:flutter/material.dart';
 
 import 'admin_orders_screen.dart';
@@ -37,10 +37,8 @@ class BelanjakuAdminDashboardScreen extends StatelessWidget {
                   ));
                   if (confirmed != true || !context.mounted) return;
                   try {
-                    await FirebaseFunctions.instanceFor(region: 'asia-southeast2').httpsCallable('belanjakuSetRelease').call({'enabled': true});
+                    await AdminOperationsBackendService.invoke('set_belanjaku_release', {'enabled': true});
                     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belanjaku berhasil dirilis. Tombol rilis akan disembunyikan.')));
-                  } on FirebaseFunctionsException catch (e) {
-                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Rilis gagal.')));
                   } catch (e) {
                     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rilis gagal: $e')));
                   }
