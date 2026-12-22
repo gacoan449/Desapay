@@ -387,6 +387,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Mini Game: coin mutations are server-only; clients may only read their own ledger.
+    match /desapay_games/{gameId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /coin_transactions/{transactionId} {
+      allow read: if isAdmin() || isFinance() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+    match /game_daily/{dailyId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+    match /game_players/{playerId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }
