@@ -99,7 +99,7 @@ create or replace function public.record_ai_chat_output_usage(
   p_user_id text, p_output_tokens_est integer
 ) returns void
 language sql
-security definer
+security invoker
 set search_path = ''
 as $$
   update public.ai_chat_quotas
