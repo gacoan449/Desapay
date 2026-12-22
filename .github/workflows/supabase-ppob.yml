@@ -6,13 +6,15 @@ on:
       - "supabase/functions/ppob/**"
       - "supabase/functions/digiflazz-admin/**"
       - "supabase/functions/pin/**"
-      - "supabase/migrations/*ppob*"`
+      - "supabase/config.toml"
+      - "supabase/migrations/*ppob*"
       - "supabase/config.toml"
       - ".github/workflows/supabase-ppob.yml"
   push:
     branches:
       - main
       - migration/phase4-ppob-digiflazz-audit
+      - migration/ppob-purchase-ledger
     paths:
       - "supabase/functions/ppob/**"
       - "supabase/functions/pin/**"
