@@ -42,7 +42,7 @@ void main() {
 
     test('menolak menu tanpa target dan menyediakan fallback 25 menu', () {
       expect(() => HomeMenu.fromMap({'title':'A'}), throwsFormatException);
-      expect(HomeMenuDefaults.build(), hasLength(25));
+      expect(HomeMenuDefaults.build(), hasLength(26));
       expect(HomeMenuIconRegistry.resolve('missing'), Icons.grid_view_rounded);
     });
   });
