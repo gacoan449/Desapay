@@ -51,3 +51,60 @@ Deno.serve(async (request) => {
     return jsonResponse(400, { error: "invalid_callback_fields" });
   }
   const eventId = await tripayEventId(payload);
+
+  let supabase: ReturnType<typeof createAdminClient>;
+  try { supabase = createAdminClient(); } catch { return jsonResponse(503, { error: "service_unavailable" }); }
+  const { data: rpcResult, error: updateError } = await supabase.rpc("record_payment_callback", {
+    p_provider_ref: providerRef,
+    p_event_id: eventId,
+    p_status: status,
+    p_message: String(payload.note || "").slice(0, 500),
+    p_sn: tripayReference.slice(0, 180),
+    p_amount: totalAmount,
+  });
+
+  if (updateError) {
+    console.error("Callback database update failed", updateError.code);
+    return jsonResponse(500, { error: "callback_persist_failed" });
+  }
+
+  if (!rpcResult?.found) return jsonResponse(404, { error: "transaction_not_found" });
+  if (rpcResult.amountMismatch) return jsonResponse(409, { error: "callback_amount_mismatch" });
+  if (rpcResult.eventCollision) return jsonResponse(409, { error: "event_id_collision" });
+  if (!rpcResult.changed) return jsonResponse(200, {
+    success: true,
+    duplicate: Boolean(rpcResult.duplicate),
+    ignoredTerminal: Boolean(rpcResult.ignoredTerminal),
+  });
+
+  const { data: devices, error: tokenError } = await supabase
+    .from("push_tokens")
+    .select("token")
+    .eq("user_id", rpcResult.userId)
+    .limit(20);
+  if (tokenError) {
+    console.error("Push token lookup failed", tokenError.code);
+    return jsonResponse(500, { error: "notification_lookup_failed" });
+  }
+
+  const title = status === "SUCCESS" ? "Transaksi berhasil" : status === "FAILED" ? "Transaksi gagal" : "Status transaksi diperbarui";
+  const body = status === "SUCCESS" ? "Transaksi Anda telah berhasil diproses." :
+    status === "FAILED" ? "Transaksi Anda gagal diproses. Periksa riwayat untuk detail." :
+      "Status transaksi Anda telah diperbarui.";
+  const sendResults = await Promise.all((devices || []).map(async ({ token }) => {
+    try {
+      const fcmResult = await sendFcm(firebaseServiceAccount, token, title, body, String(rpcResult.transactionId));
+      if (fcmResult.unregistered) {
+        await supabase.from("push_tokens").delete().eq("token", token).eq("user_id", rpcResult.userId);
+      }
+      return fcmResult.ok;
+    } catch (error) {
+      console.error("FCM send failed", error instanceof Error ? error.message : "unknown");
+      return false;
+    }
+  }));
+
+  // Provider receives success once the event is durably stored. FCM is best
+  // effort; a retry of the same event remains idempotent at the DB layer.
+  return jsonResponse(200, { success: true, notificationSent: sendResults.filter(Boolean).length });
+});
