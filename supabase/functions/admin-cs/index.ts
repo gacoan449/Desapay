@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isAllowedAdminCsClaims, verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { buildComplaintReport } from "./core.ts";
 import {
   beginTransaction, commitTransaction, createWrite, decodeDocument,
   getDocument, queryDocuments, rollbackTransaction, updateWrite,
@@ -159,27 +160,7 @@ Deno.serve(async (request) => {
       const docs = await queryDocuments("keluhan_pelanggan", [], 500, undefined,
         { field: "waktuMasuk", direction: "DESCENDING" });
       const rows = docs.map((doc) => decodeDocument(doc));
-      const categories: Record<string, number> = {};
-      let completed = 0, responseTotal = 0, responseCount = 0;
-      for (const data of rows) {
-        const category = safeString(data.kategori || "lainnya", 100) || "lainnya";
-        categories[category] = (categories[category] || 0) + 1;
-        if (data.status === "Selesai") completed++;
-        const created = Date.parse(String(data.waktuMasuk || ""));
-        const replied = Date.parse(String(data.firstReplyAt || ""));
-        if (Number.isFinite(created) && Number.isFinite(replied) && replied >= created) {
-          responseTotal += replied - created;
-          responseCount++;
-        }
-      }
-      return json({
-        sampleSize: rows.length,
-        categories,
-        completed,
-        completionRate: rows.length ? completed / rows.length : 0,
-        averageResponseMinutes: responseCount ? Math.round(responseTotal / responseCount / 60_000) : null,
-        limited: rows.length === 500,
-      });
+      return json(buildComplaintReport(rows));
     }
     if (!ticketId) return json({ error: "ticket_required" }, 400);
     const ticket = await getDoc(`keluhan_pelanggan/${encodeURIComponent(ticketId)}`);
