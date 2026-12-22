@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import '../config/app_tokens.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/riwayat/riwayat_screen.dart';
-import '../screens/ppob/ppob_generic_screen.dart';
 import '../screens/profil/profil_screen.dart';
 import '../features/ai_chat/sahabat_desapay_page.dart';
 import '../features/wallet/wallet_hub_page.dart';
