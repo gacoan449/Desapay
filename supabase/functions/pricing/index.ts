@@ -293,7 +293,7 @@ async function setProductActive(actor: Actor, data: Json): Promise<Json> {
     if (product.data.providerAvailable !== true) throw new Error("provider_unavailable");
     const prices = await memberPriceMap(product.data, sku);
     const cost = safeInteger(product.data.cost ?? product.data.price);
-    if (!prices || cost === null || Object.values(prices).some((price) => price <= cost)) throw new Error("price_not_above_cost");
+    if (!prices || cost === null || Object.values(prices).some((price) => price < cost)) throw new Error("price_below_cost");
   }
   const before = { active: product.data.active === true };
   const after = { active };
