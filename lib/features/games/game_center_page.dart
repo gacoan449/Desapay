@@ -99,6 +99,7 @@ class _GameCenterPageState extends State<GameCenterPage> {
     try {
       final result = await GameBackendService.redeem();
       if (mounted) setState(() => _message = 'Permintaan penukaran ${result['rewardTitle']} berhasil dikirim. Menunggu pemrosesan admin.');
+      await _refreshCoinWallet();
     } catch (error) {
       if (mounted) setState(() => _message = error.toString().replaceFirst('Bad state: ', ''));
     }
