@@ -275,6 +275,54 @@ async function listProducts(input: Json): Promise<Json> {
   return { items: page.map((doc) => mapAdminProduct(documentId(doc), decodeDocument(doc))),
     nextCursor: docs.length > pageSizeRaw && page.length ? documentId(page[page.length - 1]) : null };
 }
+async function setCourierRole(actor: Actor, input: Json): Promise<Json> {
+  const uid = cleanText(input.uid, 128);
+  const makeCourier = input.makeCourier === true;
+  const areaIds = Array.isArray(input.serviceAreaIds)
+    ? [...new Set(input.serviceAreaIds.filter((value): value is string => typeof value === 'string').map((value) => value.trim()).filter(Boolean))].slice(0, 50)
+    : [];
+  if (!uid || uid.includes('/') || uid === actor.uid) throw new Error('invalid_courier_target');
+  if (makeCourier && !areaIds.length) throw new Error('courier_service_area_required');
+  const profile = await getDocument('users/' + encodeURIComponent(uid));
+  if (!profile) throw new Error('user_profile_not_found');
+  const current = decodeDocument(profile) as Json;
+  if (current.role === 'admin') throw new Error('admin_role_cannot_be_changed');
+  const now = new Date().toISOString();
+  const fields: Json = makeCourier ? {
+    role: 'courier', serviceAreaIds: areaIds, courierApproved: true,
+    courierApprovedBy: actor.uid, courierApprovedAt: now, isActive: true, updatedAt: now,
+  } : {
+    role: 'user', courierApproved: false, courierRevokedBy: actor.uid,
+    courierRevokedAt: now, updatedAt: now,
+  };
+  const auditId = randomUUID();
+  const writes = [
+    updateWriteWithDelete('users', encodeURIComponent(uid), fields, profile.updateTime || '', makeCourier ? [] : ['serviceAreaIds']),
+    createWrite('audit_logs', auditId, {
+      action: makeCourier ? 'BELANJAKU_COURIER_ROLE_GRANTED' : 'BELANJAKU_COURIER_ROLE_REVOKED',
+      actorUid: actor.uid, actorRole: actor.role, targetUid: uid,
+      before: { role: current.role || 'user' },
+      after: makeCourier ? { role: 'courier', serviceAreaIds: areaIds } : { role: 'user' },
+      createdAt: now,
+    }),
+  ];
+  await commitWrites(writes);
+  return makeCourier ? { success: true, uid, role: 'courier', serviceAreaIds: areaIds } : { success: true, uid, role: 'user' };
+}
+
+async function setBelanjakuRelease(input: Json, actor: Actor): Promise<Json> {
+  if (typeof input.enabled !== 'boolean') throw new Error('invalid_release_status');
+  const now = new Date().toISOString();
+  const setting = await getDocument('settings/belanjaku');
+  const write = setting
+    ? updateWrite('settings', 'belanjaku', { releaseEnabled: input.enabled, releaseUpdatedAt: now, releaseUpdatedBy: actor.uid }, setting.updateTime || '')
+    : createWrite('settings', 'belanjaku', { releaseEnabled: input.enabled, releaseUpdatedAt: now, releaseUpdatedBy: actor.uid });
+  await commitWrites([write, createWrite('audit_logs', randomUUID(), {
+    action: 'BELANJAKU_RELEASE_TOGGLED', actorUid: actor.uid, actorRole: actor.role,
+    resourceId: 'settings/belanjaku', after: { releaseEnabled: input.enabled }, createdAt: now,
+  })]);
+  return { success: true, releaseEnabled: input.enabled };
+}
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -290,7 +338,7 @@ Deno.serve(async (request) => {
   const action = cleanText(input.action, 40);
   if (!action) return json({ error: "invalid_action" }, 400);
   try {
-    const allowed = action === "courier_candidates" ? ["ops", "super_admin"] :
+    const allowed = action === "courier_candidates" || action === "set_courier_role" || action === "set_belanjaku_release" ? ["ops", "super_admin"] :
       action === "audit_logs" || action === "set_role" ? ["super_admin"] :
       action === "list_products" ? ["finance", "super_admin"] : [];
     if (!allowed.length) return json({ error: "unknown_action" }, 400);
@@ -300,6 +348,8 @@ Deno.serve(async (request) => {
     if (action === "audit_logs") return json(await listAuditLogs(input));
     if (action === "set_role") return json(await setRole(actor, input));
     if (action === "list_products") return json(await listProducts(input));
+    if (action === "set_courier_role") return json(await setCourierRole(actor, input));
+    if (action === "set_belanjaku_release") return json(await setBelanjakuRelease(input, actor));
     return json({ error: "unknown_action" }, 400);
   } catch {
     return json({ error: "admin_operation_failed" }, 503);
