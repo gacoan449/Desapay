@@ -190,7 +190,7 @@ service cloud.firestore {
           || (request.resource.data.attachmentPaths is list
             && request.resource.data.attachmentPaths.size() <= 3));
       allow read: if isAdmin() || isCs() || (signedIn() && resource.data.uid == request.auth.uid);
-      // All staff mutations go through authenticated callable functions.
+      // All staff mutations go through authenticated Supabase Edge Functions.
       allow update, delete: if false;
 
       match /percakapan/{messageId} {
