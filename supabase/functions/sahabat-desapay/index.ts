@@ -98,7 +98,7 @@ Deno.serve(async (request) => {
       const { data } = await db!.from("ai_chat_quotas").select("used_count").eq("user_id",uid).eq("quota_date",date).maybeSingle();
       const limit = int(cfg.daily_limit,20,0,500), used = int(data?.used_count,0,0,100000);
       return response(request,{enabled:cfg.enabled===true,dailyLimit:limit,used,remaining:Math.max(0,limit-used),
-        maxContextMessages:int(cfg.max_context_messages,6,1,12),defaultTone:text(cfg.default_tone,20),
+        maxContextMessages:MAX_CONTEXT_MESSAGES,defaultTone:text(cfg.default_tone,20),
         maintenanceMessage:text(cfg.maintenance_message,240)});
     }
     let body: Json;
