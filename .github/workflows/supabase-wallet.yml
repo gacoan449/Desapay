@@ -35,6 +35,8 @@ jobs:
           deno-version: v2.x
       - name: Type check
         run: |
+          deno check supabase/functions/belanjaku/index.ts
+          deno check supabase/functions/admin-wallet-operations/index.ts
           deno check supabase/functions/pin/index.ts
           deno check supabase/functions/request-withdrawal/index.ts
           deno check supabase/functions/_shared/scrypt_test.ts
@@ -43,6 +45,7 @@ jobs:
       - name: PIN scrypt parity and benchmark
         run: |
           deno test supabase/functions/_shared/scrypt_test.ts
+          deno test supabase/functions/admin-wallet-operations/core_test.ts
           deno test supabase/functions/_shared/firebase_request_auth_test.ts
           deno check supabase/functions/publish-notification/index.ts
           deno test supabase/functions/publish-notification/index_test.ts
@@ -85,3 +88,40 @@ jobs:
         run: |
           psql -h localhost -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612210001_app_notifications_broadcast.sql
           psql -h localhost -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/app_notifications_rls_test.sql
+
+  postgres-wallet-ledger:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: desapay_wallet_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d desapay_wallet_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated Supabase roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_wallet_test -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create schema auth;
+          create or replace function auth.jwt() returns jsonb
+          language sql stable
+          as $fn$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $fn$;
+          grant usage on schema auth to authenticated, anon;
+          grant execute on function auth.jwt() to authenticated, anon;
+          SQL
+      - name: Test wallet foundation, PIN, withdrawal and PPOB atomic ledger
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d desapay_wallet_test -v ON_ERROR_STOP=1 -f functions/scripts/test-wallet-pin-withdrawal.sql
