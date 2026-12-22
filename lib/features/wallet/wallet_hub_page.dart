@@ -1,13 +1,16 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../screens/saldo/topup_saldo_screen.dart';
 import '../../screens/saldo/penarikan_saldo_screen.dart';
+import '../../services/saldo_service.dart';
+
+class _SaldoServiceFactory { const _SaldoServiceFactory(); ISaldoService create() => SaldoService(); }
 
 const _walletBlue=Color(0xFF125BC3);
 class WalletHubPage extends StatelessWidget {
  const WalletHubPage({super.key});
+ final ISaldoService _saldoService = const _SaldoServiceFactory().create();
  String _money(dynamic value){final amount=value is num?value.toInt():int.tryParse(value?.toString()??'')??0;return NumberFormat.currency(locale:'id_ID',symbol:'Rp ',decimalDigits:0).format(amount);}
  @override Widget build(BuildContext context){
   final user=FirebaseAuth.instance.currentUser;
