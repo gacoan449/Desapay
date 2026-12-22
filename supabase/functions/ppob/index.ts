@@ -172,7 +172,7 @@ Deno.serve(async (request) => {
     if (action === "purchase") {
       const sku = text(data.buyer_sku_code, 100);
       const customerNo = text(data.customer_no, 100);
-      const requestId = text(data.request_id, 128);
+      const requestId = text(data.idempotency_key || data.idempotencyKey || data.request_id, 128);
       const pinAuthorizationId = text(data.pin_authorization_id, 64).toLowerCase();
       const coinAmount = safeInteger(data.coin_amount ?? data.coinAmount) ?? 0;
       if (!sku || !customerNo || coinAmount < 0 || !/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) return json({ error: "invalid_transaction_input" }, 400);
