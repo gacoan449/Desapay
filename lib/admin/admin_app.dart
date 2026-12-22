@@ -19,6 +19,7 @@ import 'admin_home_layout_page.dart';
 import 'admin_belanjaku_layout_page.dart';
 import 'admin_menu_services_page.dart';
 import 'admin_theme_editor_page.dart';
+import '../services/admin_operations_backend_service.dart';
 import 'admin_banner_editor_page.dart';
 
 const _brand = Color(0xFF125BC3);
@@ -1140,9 +1141,7 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('belanjakuListCourierCandidates').call();
-      final data = response.data;
+      final data = await AdminOperationsBackendService.invoke('courier_candidates');
       if (data is! Map) throw StateError('Format data kurir tidak valid.');
       List<Map<String, dynamic>> parseList(Object? value) {
         if (value is! List) return [];
@@ -1349,10 +1348,9 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminListAuditLogs')
-          .call({'cursor': _cursorStack.last});
-      final data = response.data;
+      final data = await AdminOperationsBackendService.invoke(
+        'audit_logs', {'cursor': _cursorStack.last},
+      );
       if (data is! Map) throw StateError('Format audit log tidak valid.');
       final rawItems = data['items'];
       final items = rawItems is List
@@ -1559,12 +1557,10 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
     }
     setState(() { _busy = true; _message = null; });
     try {
-      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminSetRole')
-          .call({'uid': _uid.text.trim(), 'role': _role});
+      await AdminOperationsBackendService.invoke('set_role', {
+        'uid': _uid.text.trim(), 'role': _role,
+      });
       setState(() => _message = 'Peran berhasil diperbarui. Minta pengguna login ulang agar token diperbarui.');
-    } on FirebaseFunctionsException catch (error) {
-      setState(() => _message = error.message ?? 'Gagal memperbarui peran.');
     } catch (_) {
       setState(() => _message = 'Gagal memperbarui peran.');
     } finally {
@@ -1578,7 +1574,7 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
     children: [
       const Text('Manajemen peran admin', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
-      const Text('Perubahan role hanya dilakukan melalui Cloud Function. Jangan mengubah custom claims dari browser.'),
+      const Text('Perubahan role diproses oleh backend Supabase yang memverifikasi Super Admin + TOTP. Jangan mengubah custom claims dari browser.'),
       const SizedBox(height: 20),
       TextField(controller: _uid, decoration: const InputDecoration(labelText: 'UID pengguna', border: OutlineInputBorder())),
       const SizedBox(height: 14),
