@@ -17,7 +17,7 @@ function response(request: Request, data: unknown, status = 200): Response {
   const origin = request.headers.get("origin");
   const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com")
     .split(",").map((v) => v.trim()).filter(Boolean);
-  const corsOrigin = origin && allowed.includes(origin) ? origin : "*";
+  const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
   return Response.json(data, { status, headers: {
     "content-type": "application/json", "cache-control": "no-store",
     "access-control-allow-origin": corsOrigin,
