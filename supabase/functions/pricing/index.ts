@@ -364,7 +364,7 @@ async function setSkuMargin(actor: Actor, data: Json): Promise<Json> {
   const version = (safeInteger(previous?.version) ?? 0) + 1;
   const nextRule = normalizeRule({
     mode: "fixed", value: margin, rounding: safeInteger(previous?.rounding) ?? 0,
-    memberMargins: previous?.memberMargins || {}, startsAtMs: 0,
+    memberMargins: previous?.memberMargins || {}, startsAtMs: 0, activatedAt: null,
     disableLossProducts: previous?.disableLossProducts === true,
     scope: "sku", key: sku, version, updatedBy: actor.uid, updatedAt: new Date().toISOString(),
   });
@@ -661,7 +661,7 @@ async function applyProductImport(actor:Actor,data:Json):Promise<Json>{
     if(item.margin!==null){
       previousRule=await readRule("sku",item.sku);nextVersion=(safeInteger(previousRule?.version)??0)+1;
       const nextRule=normalizeRule({mode:"fixed",value:item.margin,rounding:0,memberMargins:{},startsAtMs:0,
-        scope:"sku",key:item.sku,version:nextVersion,updatedBy:actor.uid,updatedAt:now});
+        activatedAt:null,scope:"sku",key:item.sku,version:nextVersion,updatedBy:actor.uid,updatedAt:now});
       prices=await memberPriceMap(p.data,item.sku,{scope:"sku",key:item.sku,rule:nextRule});
       const cost=safeInteger(p.data.cost??p.data.price);
       if(!prices||cost===null||prices.Silver<=cost) throw new Error(`margin_not_above_cost_${item.sku}`);
