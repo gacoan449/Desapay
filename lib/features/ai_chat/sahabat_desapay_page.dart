@@ -36,11 +36,18 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     await HybridBackendService.initialize();
     final user=FirebaseAuth.instance.currentUser;if(user==null)throw StateError('Silakan login kembali.');
     final token=await user.getIdToken();if(token==null)throw StateError('Sesi login tidak tersedia.');
-    final res=await HybridBackendService.client.functions.invoke('sahabat-desapay',method:method=='GET'?HttpMethod.get:HttpMethod.post,headers:{'Authorization':'Bearer $token'},body:body);
-    if(res.data is! Map)throw StateError('Respons Sahabat tidak valid.');
-    final data=Map<String,dynamic>.from(res.data as Map);
-    if(res.status<200||res.status>=300) {if(res.status==429) data['_status']=429;throw _ChatException(data);}
-    return data;
+    try {
+      final res=await HybridBackendService.client.functions.invoke('sahabat-desapay',method:method=='GET'?HttpMethod.get:HttpMethod.post,headers:{'Authorization':'Bearer $token'},body:body);
+      if(res.data is! Map)throw StateError('Respons Sahabat tidak valid.');
+      final data=Map<String,dynamic>.from(res.data as Map);
+      if(res.status<200||res.status>=300) {if(res.status==429) data['_status']=429;throw _ChatException(data);}
+      return data;
+    } on FunctionException catch(error) {
+      final details=error.details;
+      final data=details is Map?Map<String,dynamic>.from(details):<String,dynamic>{'message':error.reasonPhrase??'Permintaan chat gagal.'};
+      if(error.status==429)data['_status']=429;
+      throw _ChatException(data);
+    }
   }
   Future<void> _refresh() async {try{final d=await _invoke('GET');if(mounted)setState(()=>_applyStatus(d));}catch(e){if(mounted)setState(()=>_maintenance=e.toString());}}
   void _applyStatus(Map<String,dynamic> d){_enabled=d['enabled']==true;_dailyLimit=(d['dailyLimit'] as num?)?.toInt()??20;_remaining=(d['remaining'] as num?)?.toInt()??20;_context=(d['maxContextMessages'] as num?)?.toInt()??6;_maintenance=(d['maintenanceMessage']??'').toString();}
