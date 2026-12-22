@@ -57,9 +57,8 @@ class DigiflazzService implements IDigiflazzService {
     try {
       final data = await _readOnlyProvider('price_list');
 
-      if (data is Map && data['data'] is List) {
-        return List<dynamic>.from(data['data']);
-      }
+      if (data['data'] is List) {
+        return List<dynamic>.from(data['data'] as List);
       }
 
       throw Exception('Data produk tidak valid.');
