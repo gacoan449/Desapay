@@ -51,7 +51,7 @@ class _GameCenterPageState extends State<GameCenterPage> {
               children: [
                 _wallet(coins),
                 const SizedBox(height: 10),
-                OutlinedButton.icon(onPressed: _claimCheckin, icon: const Icon(Icons.calendar_today_rounded), label: const Text('Check-in harian +10 Koin')),
+                Row(children: [Expanded(child: OutlinedButton.icon(onPressed: _claimCheckin, icon: const Icon(Icons.calendar_today_rounded), label: const Text('Check-in +10'))), const SizedBox(width: 8), Expanded(child: OutlinedButton.icon(onPressed: _redeem, icon: const Icon(Icons.redeem_rounded), label: const Text('Tukar Koin')))]),
                 const SizedBox(height: 18),
                 Row(children: [const Expanded(child: Text('Pilih permainan', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _navy))), Text('${games.length} game', style: const TextStyle(color: Colors.black54))]),
                 const SizedBox(height: 12),
@@ -64,6 +64,15 @@ class _GameCenterPageState extends State<GameCenterPage> {
       },
     ),
   );
+
+  Future<void> _redeem() async {
+    try {
+      final result = await GameBackendService.redeem();
+      if (mounted) setState(() => _message = 'Permintaan penukaran ${result['rewardTitle']} berhasil dikirim. Menunggu pemrosesan admin.');
+    } catch (error) {
+      if (mounted) setState(() => _message = error.toString().replaceFirst('Bad state: ', ''));
+    }
+  }
 
   Future<void> _claimCheckin() async {
     try {
