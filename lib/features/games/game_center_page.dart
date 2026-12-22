@@ -45,11 +45,13 @@ class _GameCenterPageState extends State<GameCenterPage> {
         return StreamBuilder<List<Map<String, dynamic>>>(
           stream: GameBackendService.games(),
           builder: (context, snapshot) {
-            final games = snapshot.data ?? _defaults;
+            final games = (snapshot.data == null || snapshot.data!.isEmpty) ? _defaults : snapshot.data!;
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 _wallet(coins),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(onPressed: _claimCheckin, icon: const Icon(Icons.calendar_today_rounded), label: const Text('Check-in harian +10 Koin')),
                 const SizedBox(height: 18),
                 Row(children: [const Expanded(child: Text('Pilih permainan', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _navy))), Text('${games.length} game', style: const TextStyle(color: Colors.black54))]),
                 const SizedBox(height: 12),
@@ -62,6 +64,16 @@ class _GameCenterPageState extends State<GameCenterPage> {
       },
     ),
   );
+
+  Future<void> _claimCheckin() async {
+    try {
+      final result = await GameBackendService.checkIn();
+      await _sound.playCoin();
+      if (mounted) setState(() => _message = 'Check-in berhasil: +${result['awarded'] ?? 10} Koin!');
+    } catch (error) {
+      if (mounted) setState(() => _message = error.toString().replaceFirst('Bad state: ', ''));
+    }
+  }
 
   Widget _wallet(int coins) => Container(
     padding: const EdgeInsets.all(18),
