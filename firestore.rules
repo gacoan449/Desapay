@@ -71,7 +71,7 @@ service cloud.firestore {
 
     function isMenuManager() { return isMarketing() || isAdmin(); }
     function validHomeMenu(data) {
-      return data.keys().hasOnly(["id","title","iconKey","badgeColor","iconColor","target","enabled","order","imageUrl","startAt","endAt","updatedBy","updatedAt"])
+      return data.keys().hasOnly(["id","title","iconKey","badgeColor","iconColor","target","enabled","order","imageUrl","highlight","startAt","endAt","updatedBy","updatedAt"])
       && data.keys().hasAll(["title","iconKey","badgeColor","iconColor","target","enabled","order","updatedBy","updatedAt"])
       && (!("id" in data) || (data.id is string && data.id.size() >= 2 && data.id.size() <= 48))
       && data.title is string && data.title.size() > 0 && data.title.size() <= 40
