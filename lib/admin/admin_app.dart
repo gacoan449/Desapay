@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../screens/admin/admin_main_dashboard_screen.dart';
+import '../services/admin_operations_backend_service.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
 import 'widgets/admin_cursor_table.dart';
 import 'admin_pricing_page.dart';
@@ -1140,9 +1141,7 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('belanjakuListCourierCandidates').call();
-      final data = response.data;
+      final data = await AdminOperationsBackendService.invoke('courier_candidates');
       if (data is! Map) throw StateError('Format data kurir tidak valid.');
       List<Map<String, dynamic>> parseList(Object? value) {
         if (value is! List) return [];
@@ -1349,10 +1348,10 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminListAuditLogs')
-          .call({'cursor': _cursorStack.last});
-      final data = response.data;
+      final data = await AdminOperationsBackendService.invoke(
+        'audit_logs',
+        {'cursor': _cursorStack.last},
+      );
       if (data is! Map) throw StateError('Format audit log tidak valid.');
       final rawItems = data['items'];
       final items = rawItems is List
@@ -1559,9 +1558,10 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
     }
     setState(() { _busy = true; _message = null; });
     try {
-      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminSetRole')
-          .call({'uid': _uid.text.trim(), 'role': _role});
+      await AdminOperationsBackendService.invoke('set_role', {
+        'uid': _uid.text.trim(),
+        'role': _role,
+      });
       setState(() => _message = 'Peran berhasil diperbarui. Minta pengguna login ulang agar token diperbarui.');
     } on FirebaseFunctionsException catch (error) {
       setState(() => _message = error.message ?? 'Gagal memperbarui peran.');
