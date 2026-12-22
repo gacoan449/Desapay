@@ -36,7 +36,7 @@ Deno.test("below-cost and provider unavailable are rejected", () => {
   const below = trustedPriceResult({ cost: 10000, sellingPrice: 9000 }, "Silver", null);
   if (!below || below.price !== null || below.reason !== "BELOW_COST") throw new Error("below-cost accepted");
   const unavailable = trustedPriceResult({ cost: 10000, providerAvailable: false }, "Silver", null);
-  if (!unavailable || unavailable.reason !== "PROVIDER_UNAVAILABLE") throw new Error("provider unavailable accepted");
+  if (!unavailable || unavailable.price !== null || unavailable.reason !== "PROVIDER_UNAVAILABLE") throw new Error("provider unavailable accepted");
 });
 
 Deno.test("import rejects duplicate SKUs and accepts valid rows", () => {
