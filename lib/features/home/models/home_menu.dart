@@ -85,6 +85,7 @@ class HomeMenu {
 /// Data default mempertahankan daftar layanan yang sudah ada di beranda.
 class HomeMenuDefaults {
   static const List<Map<String, dynamic>> data = [
+    {'id':'game-desapay','title':'Game DesaPay','iconKey':'sports_esports','badgeColor':'#FFF7E6','iconColor':'#D97706','target':'screen:game_center','order':0},
     {'id':'belanjaku','title':'Belanjaku','iconKey':'shopping_cart','badgeColor':'#EAF3FF','iconColor':'#0866D9','target':'screen:belanjaku','order':0},
     {'id':'pulsa','title':'Pulsa','iconKey':'phone_android','badgeColor':'#EFF6FF','iconColor':'#0A55D6','target':'screen:pulsa','order':1},
     {'id':'paket-data','title':'Paket Data','iconKey':'wifi','badgeColor':'#F0FDF4','iconColor':'#16A34A','target':'ppob:Data','order':2},
