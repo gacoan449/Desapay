@@ -1,3 +1,4 @@
+import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { createHash } from "node:crypto";
 import { isAllowedAdminCsClaims, verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { buildComplaintReport } from "./core.ts";
@@ -155,6 +156,7 @@ Deno.serve(async (request) => {
   const action = safeString(input.action, 40);
   const ticketId = safeString(input.ticketId, 150);
   if (!action) return json({ error: "invalid_action" }, 400);
+  await writeAdminAudit({ actorUid, actorRole: role, action, resourceType: "customer_support", metadata: { ticketId }, request });
 
   try {
     if (action === "report") {

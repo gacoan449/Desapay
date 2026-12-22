@@ -9,7 +9,7 @@ begin
     where status='RESERVED' and updated_at < now()-interval '10 minutes'
     order by updated_at
     for update skip locked
-    limit 100
+    limit 50
   loop
     select * into v_account from public.accounts where user_id=v_tx.user_id for update;
     if not found or v_account.reserved_balance < v_tx.reserved_amount then
@@ -42,7 +42,7 @@ as $$
 declare v_url text; v_secret text;
 begin
   select decrypted_secret into v_url from vault.decrypted_secrets where name='DESAPAY_SUPABASE_URL' limit 1;
-  select decrypted_secret into v_secret from vault.decrypted_secrets where name='PPOB_RECONCILE_SECRET' limit 1;
+  select decrypted_secret into v_secret from vault.decrypted_secrets where name='RECONCILE_CRON_SECRET' limit 1;
   if coalesce(v_url,'')='' or coalesce(v_secret,'')='' then
     raise notice 'PPOB reconciliation skipped: Vault secrets are not configured';
     return;
@@ -50,7 +50,7 @@ begin
   perform net.http_post(
     url:=rtrim(v_url,'/')||'/functions/v1/ppob-reconcile',
     headers:=jsonb_build_object('content-type','application/json','x-reconcile-secret',v_secret),
-    body:='{}'::jsonb,
+    body:='{ "batch_size": 20 }'::jsonb,
     timeout_milliseconds:=10000
   );
 end;

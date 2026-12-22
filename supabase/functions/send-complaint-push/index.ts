@@ -1,3 +1,4 @@
+import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { firebaseUidFromVerifiedRequest } from "../_shared/firebase_uid.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { sendFcm } from "../_shared/fcm.ts";
@@ -36,6 +37,7 @@ Deno.serve(async (request) => {
       (role === "super_admin" && firebase.sign_in_second_factor !== "totp")) {
     return json({ error: "forbidden" }, { status: 403 });
   }
+  await writeAdminAudit({ actorUid: actorUid, actorRole: String(role), action: "send_complaint_push", resourceType: "customer_support", request });
   let input: Record<string, unknown>;
   try { input = await request.json(); } catch { return json({ error: "invalid_json" }, { status: 400 }); }
   const uid = typeof input.uid === "string" ? input.uid.trim() : "";

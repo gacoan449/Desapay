@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { writeAdminAudit, listAdminAuditLogs } from "../_shared/admin_audit.ts";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
-import { ADMIN_ROLE_VALUES, buildNextCustomClaims, parseAuditCursor, sanitizeAuditValue, sameClaims, mapAdminProduct } from "./core.ts";
+import { ADMIN_ROLE_VALUES, buildNextCustomClaims, sameClaims, mapAdminProduct } from "./core.ts";
 import {
   commitWrites, createWrite, decodeDocument, documentId, getDocument,
   queryDocuments, queryDocumentsWithCursor, updateWrite, updateWriteWithDelete,
@@ -148,48 +148,12 @@ async function courierCandidates(): Promise<Json> {
   };
 }
 async function listAuditLogs(input: Json): Promise<Json> {
-  const cursor = parseAuditCursor(input.cursor, DB_ROOT);
-  const startAfterValues = cursor?.startAfterValues;
-  const docs = await queryDocumentsWithCursor(
-    "audit_logs", [], 26,
-    [{ field: "createdAt", direction: "DESCENDING" }, { field: "__name__", direction: "DESCENDING" }],
-    startAfterValues,
-  );
-  const page = docs.slice(0, 25);
-  const items = page.map((doc) => {
-    const data = decodeDocument(doc) as Json;
-    const createdAtMs = typeof data.createdAt === "string" ? Date.parse(data.createdAt) : null;
-    return {
-      id: documentId(doc),
-      action: data.action || "ADMIN_ACTION",
-      actorUid: data.actorUid || "",
-      actorRole: data.actorRole || "",
-      targetUid: data.targetUid || "",
-      resourceId: data.resourceId || "",
-      resourcePath: data.resourcePath || "",
-      status: data.status || "",
-      amount: typeof data.amount === "number" ? data.amount : null,
-      reason: data.reason || "",
-      previousRole: data.previousRole || "",
-      nextRole: data.nextRole || "",
-      before: sanitizeAuditValue(data.before),
-      after: sanitizeAuditValue(data.after),
-      createdAtMs: createdAtMs !== null && Number.isFinite(createdAtMs) ? createdAtMs : null,
-    };
+  const cursor = input.cursor && typeof input.cursor === "object"
+    ? Number((input.cursor as Json).createdAtMs) : NaN;
+  return await listAdminAuditLogs({
+    cursorCreatedAtMs: Number.isFinite(cursor) ? cursor : null,
+    limit: 25,
   });
-  const last = items.length ? items[items.length - 1] : null;
-  return {
-    items,
-    nextCursor: docs.length > 25 && last && typeof last.createdAtMs === "number"
-      ? { createdAtMs: last.createdAtMs, id: last.id } : null,
-  };
-}
-async function updateAuditStatus(auditId: string, status: string, extra: Json = {}): Promise<void> {
-  const doc = await getDocument(`audit_logs/${auditId}`);
-  if (!doc) throw new Error("audit_record_missing");
-  await commitWrites([updateWrite("audit_logs", auditId, {
-    status, ...extra, completedAt: new Date().toISOString(),
-  }, doc.updateTime || "")]);
 }
 async function setRole(actor: Actor, input: Json): Promise<Json> {
   const uid = cleanText(input.uid, 128);
@@ -206,17 +170,6 @@ async function setRole(actor: Actor, input: Json): Promise<Json> {
   const previousClaims = parseCustomClaims(target.customAttributes);
   const previousRole = cleanText(previousClaims.adminRole, 40) || "user";
   const nextClaims = buildNextCustomClaims(previousClaims, role);
-  const auditId = randomUUID();
-  await commitWrites([createWrite("audit_logs", auditId, {
-    action: "ADMIN_ROLE_CHANGE",
-    actorUid: actor.uid,
-    actorRole: "super_admin",
-    targetUid: uid,
-    previousRole,
-    nextRole: role,
-    status: "PENDING",
-    createdAt: new Date().toISOString(),
-  })]);
   let claimsChanged = false;
   try {
     await setCustomClaims(uid, nextClaims);
@@ -225,7 +178,7 @@ async function setRole(actor: Actor, input: Json): Promise<Json> {
       role: role === "user" ? "user" : (role === "super_admin" ? "admin" : role),
       updatedAt: new Date().toISOString(),
     }, profile.updateTime || "", role === "user" ? ["adminRole"] : [])]);
-    await updateAuditStatus(auditId, "SUCCESS");
+    await writeAdminAudit({ actorUid: actor.uid, actorRole: actor.role, action: "ADMIN_ROLE_CHANGE", resourceType: "users", resourceId: uid, targetUid: uid, outcome: "SUCCESS", metadata: { previousRole, nextRole: role } }).catch(() => undefined);
     return { success: true, uid, role };
   } catch {
     let rollbackRequired = claimsChanged;
@@ -254,12 +207,10 @@ async function setRole(actor: Actor, input: Json): Promise<Json> {
       }
     }
     if (manualReviewRequired) {
-      await updateAuditStatus(auditId, "MANUAL_REVIEW", {
-        errorCode: "CLAIMS_STATE_UNCERTAIN_OR_ROLLBACK_FAILED",
-      }).catch(() => undefined);
+      await writeAdminAudit({ actorUid: actor.uid, actorRole: actor.role, action: "ADMIN_ROLE_CHANGE", resourceType: "users", resourceId: uid, targetUid: uid, outcome: "MANUAL_REVIEW", metadata: { previousRole, nextRole: role, errorCode: "CLAIMS_STATE_UNCERTAIN_OR_ROLLBACK_FAILED" } }).catch(() => undefined);
       throw new Error("role_update_requires_manual_review");
     }
-    await updateAuditStatus(auditId, "FAILED", { errorCode: "ROLE_UPDATE_FAILED" }).catch(() => undefined);
+    await writeAdminAudit({ actorUid: actor.uid, actorRole: actor.role, action: "ADMIN_ROLE_CHANGE", resourceType: "users", resourceId: uid, targetUid: uid, outcome: "FAILED", metadata: { previousRole, nextRole: role, errorCode: "ROLE_UPDATE_FAILED" } }).catch(() => undefined);
     throw new Error("role_update_failed");
   }
 }
@@ -296,18 +247,11 @@ async function setCourierRole(actor: Actor, input: Json): Promise<Json> {
     role: 'user', courierApproved: false, courierRevokedBy: actor.uid,
     courierRevokedAt: now, updatedAt: now,
   };
-  const auditId = randomUUID();
   const writes = [
     updateWriteWithDelete('users', encodeURIComponent(uid), fields, profile.updateTime || '', makeCourier ? [] : ['serviceAreaIds']),
-    createWrite('audit_logs', auditId, {
-      action: makeCourier ? 'BELANJAKU_COURIER_ROLE_GRANTED' : 'BELANJAKU_COURIER_ROLE_REVOKED',
-      actorUid: actor.uid, actorRole: actor.role, targetUid: uid,
-      before: { role: current.role || 'user' },
-      after: makeCourier ? { role: 'courier', serviceAreaIds: areaIds } : { role: 'user' },
-      createdAt: now,
-    }),
   ];
   await commitWrites(writes);
+  await writeAdminAudit({ actorUid: actor.uid, actorRole: actor.role, action: makeCourier ? "BELANJAKU_COURIER_ROLE_GRANTED" : "BELANJAKU_COURIER_ROLE_REVOKED", resourceType: "users", resourceId: uid, targetUid: uid, outcome: "SUCCESS", metadata: { before: { role: current.role || "user" }, after: makeCourier ? { role: "courier", serviceAreaIds: areaIds } : { role: "user" } } }).catch(() => undefined);
   return makeCourier ? { success: true, uid, role: 'courier', serviceAreaIds: areaIds } : { success: true, uid, role: 'user' };
 }
 
@@ -318,10 +262,8 @@ async function setBelanjakuRelease(input: Json, actor: Actor): Promise<Json> {
   const write = setting
     ? updateWrite('settings', 'belanjaku', { releaseEnabled: input.enabled, releaseUpdatedAt: now, releaseUpdatedBy: actor.uid }, setting.updateTime || '')
     : createWrite('settings', 'belanjaku', { releaseEnabled: input.enabled, releaseUpdatedAt: now, releaseUpdatedBy: actor.uid });
-  await commitWrites([write, createWrite('audit_logs', randomUUID(), {
-    action: 'BELANJAKU_RELEASE_TOGGLED', actorUid: actor.uid, actorRole: actor.role,
-    resourceId: 'settings/belanjaku', after: { releaseEnabled: input.enabled }, createdAt: now,
-  })]);
+  await commitWrites([write]);
+  await writeAdminAudit({ actorUid: actor.uid, actorRole: actor.role, action: "BELANJAKU_RELEASE_TOGGLED", resourceType: "settings", resourceId: "belanjaku", outcome: "SUCCESS", metadata: { after: { releaseEnabled: input.enabled } } }).catch(() => undefined);
   return { success: true, releaseEnabled: input.enabled };
 }
 
@@ -432,6 +374,7 @@ Deno.serve(async (request) => {
     if (!allowed.length) return json({ error: "unknown_action" }, 400);
     const actor = await requireActor(bearer, allowed);
     if (!actor) return json({ error: "forbidden" }, 403);
+    await writeAdminAudit({ actorUid: actor.uid, actorRole: actor.role, action, resourceType: "admin_operations", metadata: input, request });
     if (action === "courier_candidates") return json(await courierCandidates());
     if (action === "audit_logs") return json(await listAuditLogs(input));
     if (action === "set_role") return json(await setRole(actor, input));

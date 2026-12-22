@@ -1,3 +1,4 @@
+import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { isAllowedAdminCsClaims } from "../_shared/firebase_jwt.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
@@ -26,6 +27,7 @@ Deno.serve(async (request) => {
   const auth = await firebaseAuthGate(request, PROJECT_ID);
   if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, { status: 401 });
   if (!isAllowedAdminCsClaims(auth.claims)) return json({ error: "forbidden" }, { status: 403 });
+  await writeAdminAudit({ actorUid: String(auth.claims.sub), actorRole: String(auth.claims.adminRole || "cs"), action: "send_announcement", resourceType: "announcements", request });
 
   let input: Record<string, unknown>;
   try {

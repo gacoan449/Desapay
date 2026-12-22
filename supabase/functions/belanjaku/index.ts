@@ -1,3 +1,4 @@
+import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { createHash } from "node:crypto";
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
@@ -66,7 +67,7 @@ Deno.serve(async(request)=>{
       return json(result);
     }
     if(action==="admin_process_order"){
-      const actor=await adminActor(request,["ops","super_admin"]);if(!actor)return json({error:"forbidden"},403);
+      const actor=await adminActor(request,["ops","super_admin"]);if(!actor)return json({error:"forbidden"},403);await writeAdminAudit({actorUid:actor.uid,actorRole:actor.role,action,resourceType:"belanjaku",metadata:data,request});
       const orderId=text(data.orderId,64),decision=text(data.action,30).toUpperCase(),reason=text(data.reason,500);
       if(!orderId||!["CONFIRM","ASSIGN_AUTO","CANCEL"].includes(decision))return json({error:"invalid_order_action"},400);
       if(decision==="ASSIGN_AUTO")await syncCouriers();
@@ -85,6 +86,7 @@ Deno.serve(async(request)=>{
     }
     if(action==="set_release"){
       const actor=await adminActor(request,["ops","super_admin"]);if(!actor)return json({error:"forbidden"},403);
+      await writeAdminAudit({actorUid:actor.uid,actorRole:actor.role,action,resourceType:"belanjaku",metadata:data,request});
       const enabled=data.enabled===true;
       const settingsDoc=await getDocument("settings/belanjaku");
       const settings=settingsDoc?decodeDocument(settingsDoc) as Json:{};
@@ -97,6 +99,7 @@ Deno.serve(async(request)=>{
     }
     if(action==="set_courier_role"){
       const actor=await adminActor(request,["ops","super_admin"]);if(!actor)return json({error:"forbidden"},403);
+      await writeAdminAudit({actorUid:actor.uid,actorRole:actor.role,action,resourceType:"belanjaku",metadata:data,request});
       const targetUid=text(data.uid,128),makeCourier=data.makeCourier===true;
       if(!targetUid||targetUid===actor.uid)return json({error:"invalid_target"},400);
       const targetDoc=await getDocument(`users/${encodeURIComponent(targetUid)}`);if(!targetDoc)return json({error:"user_not_found"},404);

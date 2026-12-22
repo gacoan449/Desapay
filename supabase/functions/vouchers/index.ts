@@ -1,3 +1,4 @@
+import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import {
   beginTransaction,
@@ -463,6 +464,7 @@ Deno.serve(async (request) => {
     if (["admin_upsert", "admin_generate", "admin_list", "admin_report"].includes(action)) {
       if (!marketingAllowed(claims)) return json({ error: "forbidden" }, 403);
       const role = String(claims.adminRole || "");
+      await writeAdminAudit({ actorUid: claims.sub, actorRole: role, action, resourceType: "vouchers", metadata: input, request });
       if (action === "admin_upsert") return json(await adminUpsertVoucher(claims.sub, role, input));
       if (action === "admin_generate") return json(await adminGenerateVoucherCodes(claims.sub, role, input));
       if (action === "admin_list") return json(await adminListVouchers());
