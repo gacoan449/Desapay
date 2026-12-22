@@ -71,7 +71,7 @@ export function sameClaims(left: Record<string, unknown>, right: Record<string, 
 export function mapAdminProduct(id: string, value: unknown): Record<string, unknown> {
   const product = value && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : {};
-  const text = (v: unknown) => typeof v === "string" || typeof v === "number"
+  const text = (v: unknown) => typeof v === "string" || typeof v === "number" || typeof v === "boolean"
     ? String(v) : "";
   const price = product.price;
   return {
