@@ -164,10 +164,10 @@ export async function queryDocuments(
   };
   if (where) structuredQuery.where = where;
   if (orderBy) structuredQuery.orderBy = [{ field: { fieldPath: orderBy.field }, direction: orderBy.direction || "ASCENDING" }];
-  const documentCursor = (id: string) => ({ values: [{ referenceValue: `${ROOT}/${collection}/${encodeURIComponent(id)}` }], before: true });
-  if (cursor?.startAt) structuredQuery.startAt = documentCursor(cursor.startAt);
-  if (cursor?.startAfter) structuredQuery.startAt = { ...documentCursor(cursor.startAfter), before: false };
-  if (cursor?.endAt) structuredQuery.endAt = documentCursor(cursor.endAt);
+  const documentCursor = (id: string, before: boolean) => ({ values: [{ referenceValue: `${ROOT}/${collection}/${encodeURIComponent(id)}` }], before });
+  if (cursor?.startAt) structuredQuery.startAt = documentCursor(cursor.startAt, true);
+  if (cursor?.startAfter) structuredQuery.startAt = documentCursor(cursor.startAfter, false);
+  if (cursor?.endAt) structuredQuery.endAt = documentCursor(cursor.endAt, false);
   const body: Record<string, unknown> = { structuredQuery };
   if (transaction) body.transaction = transaction;
   const rows = await request(":runQuery", { method: "POST", body: JSON.stringify(body) });
@@ -211,7 +211,7 @@ export async function commitTransaction(transaction: string, writes: Json[]): Pr
 
 export async function getDocuments(paths: string[]): Promise<FirestoreDocument[]> {
   if (!paths.length) return [];
-  if (paths.length > 1000 || paths.some((path) => !path || path.startsWith("/") || path.includes(".."))) {
+  if (paths.length > 1000 || paths.some((path) => !path || path.startsWith("/") || path.split("/").some((part) => part === ".."))) {
     throw new Error("firestore_batch_get_invalid_paths");
   }
   const documents = paths.map((path) => `${ROOT}/${path}`);
