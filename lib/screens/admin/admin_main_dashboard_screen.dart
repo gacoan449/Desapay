@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import '../../services/pricing_backend_service.dart';
 
 import '../../services/firestore_service.dart';
+import '../../services/pricing_backend_service.dart';
 import '../../services/digiflazz_service.dart';
 import '../belanjaku/admin/admin_belanjaku_dashboard_screen.dart' as belanjaku_admin;
 import 'courier_management_screen.dart';
@@ -602,7 +602,7 @@ class _AdminDashboardScreenState
                                   }
 
                                   try {
-                                    await PricingBackendService.call('adminSetProductActive', {
+                                    await PricingBackendService.invokeLegacyName('adminSetProductActive', {
                                       'sku': sku,
                                       'active': value,
                                     });

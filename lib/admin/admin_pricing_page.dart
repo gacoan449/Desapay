@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 
-import '../services/pricing_backend_service.dart';
 import 'package:excel/excel.dart' as xls;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../services/pricing_backend_service.dart';
 
 class AdminPricingPage extends StatefulWidget {
   const AdminPricingPage({super.key});
@@ -32,8 +32,8 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
     return NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0).format(value);
   }
 
-  Future<dynamic> _call(String name, Map<String, dynamic> data) {
-    return PricingBackendService.call(name, data);
+  Future<dynamic> _call(String name, Map<String, dynamic> data) async {
+    return PricingBackendService.invokeLegacyName(name, data);
   }
 
   @override
