@@ -286,7 +286,27 @@ Deno.serve(async (request) => {
       } catch {
         // SQL idempotency row remains authoritative; a later retry can repair the legacy read-model.
       }
-      return json(providerResponse ?? { status, request_id: begun.id });
+      return json({ ...(providerResponse ?? {}), request_id: begun.id, status });
+    }
+
+    if (action === "check_deposit") {
+      if (!await financeActor(request, auth.claims)) return json({ error: "forbidden" }, 403);
+      const requestId = text(data.request_id || data.requestId, 36);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
+        return json({ error: "deposit_request_id_required" }, 400);
+      }
+      const url = new URL(`${SUPABASE_URL}/rest/v1/digiflazz_deposit_requests`);
+      url.searchParams.set("id", `eq.${requestId}`);
+      url.searchParams.set("admin_uid", `eq.${uid}`);
+      url.searchParams.set("select", "id,status,provider_response");
+      url.searchParams.set("limit", "1");
+      const response = await fetch(url, { headers: serviceHeaders() });
+      const rows = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(rows)) return json({ error: "deposit_status_lookup_failed" }, 503);
+      const row = rows[0] as Json | undefined;
+      if (!row) return json({ error: "deposit_request_not_found" }, 404);
+      const provider = row.provider_response && typeof row.provider_response === "object" ? row.provider_response as Json : {};
+      return json({ ...provider, request_id: row.id, status: row.status });
     }
 
     return json({ error: "invalid_action" }, 400);
