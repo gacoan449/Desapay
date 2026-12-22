@@ -543,7 +543,9 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
         action:"MARGIN_RULE_UPDATED",actorUid:actor.uid,createdAt:now}));
       if((rule.startsAtMs ?? 0)<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice?.price??prices.Silver,
         sellingPrice:prices.Silver,selling_price:prices.Silver,margin:prices.Silver-(safeInteger(p.data.cost??p.data.price)??0),
-        memberPrices:prices,pricingRuleId:docId,pricingRuleVersion:version,priceUpdatedAt:now},p.updateTime));
+        memberPrices:prices,pricingRuleId:docId,pricingRuleVersion:version,priceUpdatedAt:now,
+        ...(data.disableLossProducts===true&&Object.values(prices).some(price=>price<=(safeInteger(p.data.cost??p.data.price)??0))
+          ?{active:false,priceDisabledReason:"BELOW_COST",priceDisabledAt:now}: {})},p.updateTime));
       updated++;
     }
     writes.push(createWrite("audit_logs",randomUUID(),{action:"PRICING_BULK_SKU_UPDATED",actorUid:actor.uid,actorRole:actor.role,
@@ -567,7 +569,9 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
           action:"MARGIN_RULE_UPDATED",actorUid:actor.uid,createdAt:now}));
         if((rule.startsAtMs ?? 0)<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice?.price??prices.Silver,
           sellingPrice:prices.Silver,selling_price:prices.Silver,margin:prices.Silver-(safeInteger(p.data.cost??p.data.price)??0),
-          memberPrices:prices,pricingRuleId:docId,pricingRuleVersion:version,priceUpdatedAt:now},p.updateTime));
+          memberPrices:prices,pricingRuleId:docId,pricingRuleVersion:version,priceUpdatedAt:now,
+          ...(data.disableLossProducts===true&&Object.values(prices).some(price=>price<=(safeInteger(p.data.cost??p.data.price)??0))
+            ?{active:false,priceDisabledReason:"BELOW_COST",priceDisabledAt:now}: {})},p.updateTime));
       }
       if(offset+150>=targets.length) writes.push(createWrite("audit_logs",randomUUID(),{action:"PRICING_RULE_UPDATED",actorUid:actor.uid,
         actorRole:actor.role,resourcePath:`pricing_rules/${docId}`,before:previous,after:nextRule,groupId,skuCount:targets.length,createdAt:now}));
