@@ -9,7 +9,7 @@ Target arsitektur: Firebase Spark untuk Authentication, FCM, dan Firestore yang 
 - Ditemukan **56 ekspor handler** dari 8 modul Firebase Functions.
 - Supabase project saat audit memiliki **9 Edge Functions berstatus ACTIVE**: `admin-cs`, `health`, `payment-webhook`, `pin`, `publish-notification`, `register-device`, `request-withdrawal`, `send-announcement`, dan `send-complaint-push`.
 - Nama yang mirip tidak otomatis berarti implementasinya setara. Setiap pasangan harus diaudit kontrak input/output, autentikasi Firebase ID token, otorisasi admin/TOTP, database yang disentuh, idempotensi, retry, dan efek samping sebelum status migrasi dinaikkan.
-- Pemetaan saat ini: 34 dari 56 handler sudah memiliki pengganti Supabase dalam source aktif atau PR migrasi; 22 handler masih memerlukan migrasi. Angka 34 tidak berarti seluruhnya sudah merge/deploy atau lolos staging.
+- Pemetaan saat ini: 36 dari 56 handler sudah memiliki pengganti Supabase dalam source aktif atau PR migrasi; 20 handler masih memerlukan migrasi. Angka 34 tidak berarti seluruhnya sudah merge/deploy atau lolos staging.
 - PR terkait: #54 (voucher, merged), #56 (pricing, draft), #57 (admin/CS, draft), #58 (PPOB read-only/fondasi, draft), #60 (Flutter caller, draft).
 - Dokumen ini adalah inventaris, bukan klaim bahwa 56 handler sudah dipindahkan.
 
