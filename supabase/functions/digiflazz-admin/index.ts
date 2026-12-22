@@ -55,7 +55,8 @@ Deno.serve(async (request) => {
     const username = Deno.env.get("DIGIFLAZZ_USERNAME") || "";
     const apiKey = Deno.env.get("DIGIFLAZZ_API_KEY") || "";
     if (!username || !apiKey) return json({ error: "digiflazz_credentials_missing" }, 503);
-    const payload = await requestDigiflazzReadOnly(action, { username, apiKey });
+    const baseUrl = (Deno.env.get("DIGIFLAZZ_PROXY_URL") || "https://api.digiflazz.com/v1").replace(/\/$/, "");
+    const payload = await requestDigiflazzReadOnly(action, { username, apiKey, baseUrl });
     return json(payload);
   } catch (error) {
     const message = error instanceof Error ? error.message : "digiflazz_read_only_failed";
