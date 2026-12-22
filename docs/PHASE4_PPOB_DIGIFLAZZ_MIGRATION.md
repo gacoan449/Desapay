@@ -107,3 +107,16 @@ Pengguna akan menambahkan seluruh secret sendiri pada tahap rilis. Sampai saat i
 - Tidak menjalankan Firebase Functions, tidak upgrade Firebase Blaze, tidak membuat Supabase branch berbayar.
 - Tidak menghapus Firebase callable lama sampai caller, trafik, dan rekonsiliasi terbukti aman.
 - Tidak mengklaim Tahap 4 selesai sampai seluruh batch 4A–4F lulus test, staging parity, dan release gate.
+
+
+## Progress update — 22 Desember 2026
+
+### Implementasi tambahan 4C (fondasi provider, belum terhubung ke transaksi)
+
+- `digiflazz_transaction.ts` menambahkan adapter submit satu-kali ke endpoint transaksi Digiflazz dengan kontrak legacy yang diverifikasi dari source: `cmd=topup`, SKU, customer number, ref_id, dan MD5(username + apiKey + ref_id).
+- Adapter tidak melakukan retry otomatis. Network exception, HTTP 5xx, dan response malformed setelah request dikirim dinormalisasi menjadi `UNKNOWN`; caller wajib mempertahankan reservasi dan melakukan status lookup berdasarkan ref_id.
+- Status provider `SUKSES` dipetakan ke SUCCESS, `GAGAL` ke FAILED, dan status lain ke PENDING. Input divalidasi sebelum transport dipanggil.
+- Mock tests mencakup signature, payload, satu kali request, sukses, gagal, pending, network ambiguity, 5xx, malformed response, dan input invalid.
+- Workflow PPOB kini memasukkan adapter submit ke `deno check`; run terbaru pada SHA `a41e394781efc2fd2701c0469347a48ad8f5edff` lulus untuk workflow PPOB Provider Tests.
+
+**Batas:** adapter ini belum dipanggil oleh Edge Function transaksi, belum terhubung ke PostgreSQL reservation/PIN/ledger, dan tidak ada secret/provider request nyata. Ini bukan bukti bahwa 4C, 4D, atau Tahap 4 selesai.
