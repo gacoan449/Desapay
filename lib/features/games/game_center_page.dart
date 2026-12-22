@@ -107,8 +107,8 @@ class _GameCenterPageState extends State<GameCenterPage> {
   Future<void> _claimCheckin() async {
     try {
       final result = await GameBackendService.checkIn();
-      await _sound.playCoin();
       final earned = (result['awarded'] as num?)?.toInt() ?? 0;
+      if (earned > 0) await _sound.playCoin();
       if (mounted) setState(() => _message = earned == 0
         ? 'Batas koin harianmu (${result['todayEarnedCoins'] ?? 20}/${result['dailyCoinCap'] ?? 20} koin) sudah tercapai! Kembali lagi besok ya.'
         : 'Check-in berhasil: +$earned Koin!');
@@ -283,7 +283,7 @@ class _MiniGamePageState extends State<_MiniGamePage> with TickerProviderStateMi
       } else { await _sound.playCashRegister(); }
       await _sound.playCoin();
       if (mounted) setState(() { _progress++; _localLevel = 1 + _progress ~/ 10; _ready = false; _floating = '+$earned Koin'; });
-      await GameBackendService.wallet();
+      await _refreshCoinWallet();
     } catch (error) {
       if (mounted) setState(() => _floating = error.toString().replaceFirst('Bad state: ', ''));
     } finally {
