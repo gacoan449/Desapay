@@ -261,3 +261,74 @@ do $$ begin
 end $$;
 
 select 'PPOB wallet reservation and Digiflazz deposit PostgreSQL tests passed' as result;
+
+\ir ../../supabase/migrations/202612220004_admin_wallet_operations.sql
+
+-- Finance balance adjustments append one ledger row and one audit row atomically.
+insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+values ('adjust-user-a',20000,0,'active'),('adjust-user-b',20000,15000,'active');
+select public.adjust_wallet_balance(
+ 'finance-admin','finance','adjust-user-a',5000,'Koreksi saldo staging',
+ 'adjustment-key-000001',repeat('9',64)
+);
+select public.adjust_wallet_balance(
+ 'finance-admin','finance','adjust-user-a',5000,'Koreksi saldo staging',
+ 'adjustment-key-000001',repeat('9',64)
+);
+do $$ begin
+  if (select ledger_balance from public.accounts where user_id='adjust-user-a') <> 25000
+    or (select count(*) from public.wallet_ledger where idempotency_key='admin-adjust:finance-admin:adjustment-key-000001') <> 1
+    or (select count(*) from public.wallet_admin_audit_logs where action='ADMIN_BALANCE_ADJUSTMENT' and idempotency_key='adjustment-key-000001') <> 1 then
+    raise exception 'admin adjustment idempotency/ledger/audit failed';
+  end if;
+  begin
+    perform public.adjust_wallet_balance(
+      'finance-admin','finance','adjust-user-a',-20000,'Koreksi saldo staging',
+      'adjustment-key-000002',repeat('a',64)
+    );
+    raise exception 'admin adjustment reduced balance below reserved amount';
+  exception when check_violation then null; when numeric_value_out_of_range then null; end;
+end $$;
+
+-- Withdrawal approval retains the reservation; rejection releases it once.
+insert into public.withdrawal_requests(
+  user_id,amount,destination_type,destination_name,destination_account,destination_account_name,
+  destination_fingerprint,request_fingerprint,idempotency_key,status
+) values
+ ('adjust-user-b',10000,'bank','Bank Test','123456','User B',repeat('b',64),repeat('c',64),'withdraw-admin-key-0001','REQUESTED');
+select public.review_wallet_withdrawal(
+ (select id from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0001'),
+ 'APPROVE','finance-admin','finance','review-key-approve-0001',repeat('d',64),'Approved in isolated test'
+);
+select public.review_wallet_withdrawal(
+ (select id from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0001'),
+ 'APPROVE','finance-admin','finance','review-key-approve-0001',repeat('d',64),'Approved in isolated test'
+);
+do $$ begin
+  if (select status from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0001') <> 'APPROVED'
+    or (select reserved_balance from public.accounts where user_id='adjust-user-b') <> 15000 then
+    raise exception 'withdrawal approval changed reserved funds';
+  end if;
+end $$;
+
+insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+values ('adjust-user-c',20000,0,'active');
+insert into public.withdrawal_requests(
+  user_id,amount,destination_type,destination_name,destination_account,destination_account_name,
+  destination_fingerprint,request_fingerprint,idempotency_key,status
+) values
+ ('adjust-user-c',7000,'bank','Bank Test','789012','User C',repeat('e',64),repeat('f',64),'withdraw-admin-key-0002','REQUESTED');
+update public.accounts set reserved_balance=7000 where user_id='adjust-user-c';
+select public.review_wallet_withdrawal(
+ (select id from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0002'),
+ 'REJECT','finance-admin','finance','review-key-reject-0001',repeat('1',64),'Rejected in isolated test'
+);
+do $$ begin
+  if (select status from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0002') <> 'REJECTED'
+    or (select reserved_balance from public.accounts where user_id='adjust-user-c') <> 0
+    or (select count(*) from public.wallet_admin_audit_logs where action='WITHDRAWAL_REVIEW' and idempotency_key='review-key-reject-0001') <> 1 then
+    raise exception 'withdrawal rejection did not release reservation and audit once';
+  end if;
+end $$;
+
+select 'Finance wallet operations PostgreSQL tests passed' as result;
