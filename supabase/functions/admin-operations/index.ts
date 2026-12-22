@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { ADMIN_ROLE_VALUES, buildNextCustomClaims, parseAuditCursor, sanitizeAuditValue } from "./core.ts";
 import {
   commitWrites, createWrite, decodeDocument, documentId, getDocument,
   queryDocuments, updateWrite,
@@ -8,7 +9,6 @@ import {
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const DB_ROOT = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 const AUTH_ROOT = `https://identitytoolkit.googleapis.com/v1/projects/${PROJECT_ID}`;
-const ROLE_VALUES = new Set(["super_admin", "finance", "cs", "marketing", "ops", "user"]);
 const corsHeaders = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
@@ -119,22 +119,6 @@ async function requireActor(token: string, allowedRoles: string[]): Promise<Acto
   if (currentClaims.adminRole !== role) return null;
   return { uid: claims.sub, role };
 }
-function sanitizeAuditValue(value: unknown, depth = 0): unknown {
-  if (value === null || value === undefined) return value;
-  if (depth > 4) return "[TRUNCATED]";
-  if (typeof value === "string") return value.length > 500 ? value.slice(0, 500) : value;
-  if (typeof value === "number" || typeof value === "boolean") return value;
-  if (Array.isArray(value)) return value.slice(0, 20).map((item) => sanitizeAuditValue(item, depth + 1));
-  if (typeof value === "object") {
-    const output: Json = {};
-    for (const [key, child] of Object.entries(value as Json).slice(0, 80)) {
-      output[key] = /password|pin|token|secret|apikey|api_key|ktp|selfie|photo|image|file|credential/i.test(key)
-        ? "[REDACTED]" : sanitizeAuditValue(child, depth + 1);
-    }
-    return output;
-  }
-  return String(value);
-}
 function mapUser(doc: { name: string; fields?: Record<string, unknown> }): Json {
   const data = decodeDocument(doc as never) as Json;
   const uid = documentId(doc as never);
@@ -165,17 +149,8 @@ async function courierCandidates(): Promise<Json> {
   };
 }
 async function listAuditLogs(input: Json): Promise<Json> {
-  const cursor = input.cursor && typeof input.cursor === "object" ? input.cursor as Json : null;
-  let startAfterValues: Array<Record<string, unknown>> | undefined;
-  if (cursor) {
-    const ms = Number(cursor.createdAtMs);
-    const id = cleanText(cursor.id, 1500);
-    if (!Number.isFinite(ms) || ms <= 0 || !id || id.includes("/")) throw new Error("invalid_audit_cursor");
-    startAfterValues = [
-      { timestampValue: new Date(ms).toISOString() },
-      { referenceValue: `${DB_ROOT}/audit_logs/${encodeURIComponent(id)}` },
-    ];
-  }
+  const cursor = parseAuditCursor(input.cursor, DB_ROOT);
+  const startAfterValues = cursor?.startAfterValues;
   const docs = await queryDocuments(
     "audit_logs", [], 26, undefined,
     [{ field: "createdAt", direction: "DESCENDING" }, { field: "__name__", direction: "DESCENDING" }],
@@ -220,7 +195,7 @@ async function updateAuditStatus(auditId: string, status: string, extra: Json = 
 async function setRole(actor: Actor, input: Json): Promise<Json> {
   const uid = cleanText(input.uid, 128);
   const role = cleanText(input.role, 40);
-  if (!uid || uid.includes("/") || uid === actor.uid || !ROLE_VALUES.has(role)) {
+  if (!uid || uid.includes("/") || uid === actor.uid || !ADMIN_ROLE_VALUES.has(role)) {
     throw new Error("invalid_role_target");
   }
   const [target, profile] = await Promise.all([
@@ -231,14 +206,7 @@ async function setRole(actor: Actor, input: Json): Promise<Json> {
   if (!profile) throw new Error("user_profile_not_found");
   const previousClaims = parseCustomClaims(target.customAttributes);
   const previousRole = cleanText(previousClaims.adminRole, 40) || "user";
-  const nextClaims: Json = { ...previousClaims, role: "authenticated" };
-  if (role === "user") {
-    delete nextClaims.adminRole;
-    delete nextClaims.admin;
-  } else {
-    nextClaims.adminRole = role;
-    nextClaims.admin = true;
-  }
+  const nextClaims = buildNextCustomClaims(previousClaims, role);
   const auditId = randomUUID();
   await commitWrites([createWrite("audit_logs", auditId, {
     action: "ADMIN_ROLE_CHANGE",
