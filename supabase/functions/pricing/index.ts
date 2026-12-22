@@ -375,6 +375,195 @@ async function listPriceHistory(data: Json): Promise<Json> {
   return {items,nextCursor:docs.length>pageSize?{createdAtMs:items[items.length-1]?.createdAtMs||0,id:items[items.length-1]?.id||""}:null};
 }
 
+
+async function previewPricing(data: Json): Promise<Json> {
+  const scope=cleanText(data.scope,20), key=cleanText(data.key,120);
+  if(!["global","category","brand","sku","selection"].includes(scope)||(!["global","selection"].includes(scope)&&!key)||key.includes("/")) throw new Error("invalid_pricing_scope");
+  const rule=normalizeRule(data.rule||{});
+  const skus=Array.isArray(data.skus)?[...new Set(data.skus.map(v=>cleanText(v,120)).filter(v=>v&&!v.includes("/")))]:[];
+  if(scope==="selection"&&(!skus.length||skus.length>150)) throw new Error("invalid_selection_size");
+  let docs: Array<{id:string;data:Json}>=[];
+  let sampleOnly=false, affectedCount=0;
+  if(scope==="selection"||skus.length){
+    if(skus.length>150) throw new Error("invalid_preview_sku_count");
+    for(const sku of skus){const p=await readProduct(sku);if(p)docs.push({id:sku,data:p.data});}
+    affectedCount=docs.length;
+  }else if(scope==="sku"){
+    const p=await readProduct(key);if(p)docs=[{id:key,data:p.data}];affectedCount=docs.length;
+  }else{
+    const filters=scope==="category"?[{field:"category",value:key}]:scope==="brand"?[{field:"brand",value:key}]:[];
+    const all=await queryDocuments("products",filters,5001);
+    if(all.length>5000) throw new Error("pricing_scope_exceeds_safe_limit");
+    affectedCount=all.length;sampleOnly=all.length>150;
+    docs=all.slice(0,150).map(doc=>({id:documentId(doc),data:decodeDocument(doc) as Json}));
+  }
+  const items:Json[]=[];
+  const statChanges:number[]=[];
+  for(const doc of docs){
+    const cost=safeInteger(doc.data.cost??doc.data.price);
+    const old=trustedPriceResult(doc.data,"Silver",await resolveStoredRule(doc.data,doc.id));
+    const overrideScope=scope==="selection"?"sku":scope as "sku"|"brand"|"category"|"global";
+    const overrideKey=scope==="selection"?doc.id:key;
+    const next=await memberPriceMap(doc.data,doc.id,{scope:overrideScope,key:overrideKey,rule});
+    if(!next){items.push({sku:doc.id,name:cleanText(doc.data.product_name||doc.data.name,200),cost,oldPrice:old?.price??null,newPrice:null,warning:"Harga baru tidak valid atau tidak aman."});continue;}
+    const newPrice=next.Silver, margin=newPrice-(cost??0), warnings:string[]=[];
+    if(Object.values(next).some(v=>v<=(cost??0))) warnings.push("Ada level member dengan harga tidak melebihi modal.");
+    if(margin<(safeInteger(data.minimumMargin)??0)) warnings.push("Margin di bawah batas minimum.");
+    if(doc.data.providerAvailable!==true) warnings.push("SKU sedang gangguan dari provider.");
+    if(old?.price!==null&&old?.price!==undefined&&old.price>0) statChanges.push(Math.abs((newPrice-old.price)/old.price)*100);
+    items.push({sku:doc.id,name:cleanText(doc.data.product_name||doc.data.productName||doc.data.name,200),cost,
+      oldPrice:old?.price??null,newPrice,margin,memberPrices:next,warning:warnings.join(" ")});
+  }
+  const previous=scope==="selection"?null:await readRule(scope,key);
+  const averageChangePercent=statChanges.length?statChanges.reduce((a,b)=>a+b,0)/statChanges.length:0;
+  return {scope,key,count:items.length,affectedCount,averageChangePercent,largePriceChange:averageChangePercent>30,
+    sampleOnly,items,previousRule:previous,hasWarnings:items.some(i=>!!i.warning)||averageChangePercent>30};
+}
+async function applyPricing(actor:Actor,data:Json):Promise<Json>{
+  if(data.confirmed!==true) throw new Error("preview_confirmation_required");
+  const scope=cleanText(data.scope,20),key=cleanText(data.key,120);
+  if(!["global","category","brand","sku","selection"].includes(scope)||(!["global","selection"].includes(scope)&&!key)||key.includes("/")) throw new Error("invalid_pricing_scope");
+  const rule=normalizeRule(data.rule||{});
+  const skus=Array.isArray(data.skus)?[...new Set(data.skus.map(v=>cleanText(v,120)).filter(v=>v&&!v.includes("/")))]:[];
+  if(!skus.length||skus.length>150) throw new Error("invalid_apply_sku_list");
+  let targets:Array<{id:string;data:Json;updateTime:string}>=[];
+  let affectedCount=skus.length;
+  if(scope==="selection"){
+    for(const sku of skus){const p=await readProduct(sku);if(p)targets.push(p);}
+  }else if(scope==="sku"){
+    const p=await readProduct(key);if(p)targets=[p];affectedCount=targets.length;
+  }else{
+    const filters=scope==="category"?[{field:"category",value:key}]:scope==="brand"?[{field:"brand",value:key}]:[];
+    const docs=await queryDocuments("products",filters,5001);
+    if(docs.length>5000) throw new Error("pricing_scope_exceeds_safe_limit");
+    targets=docs.map(doc=>({id:documentId(doc),data:decodeDocument(doc) as Json,updateTime:doc.updateTime||""}));
+    affectedCount=targets.length;
+  }
+  if(!targets.length) throw new Error("no_matching_products");
+  if((scope==="global"||affectedCount>150)&&safeInteger(data.confirmAffectedCount)!==affectedCount) throw new Error("affected_count_confirmation_mismatch");
+  if(scope!=="selection"&&scope!=="sku"&&targets.length!==affectedCount) throw new Error("pricing_scope_changed_retry");
+  const changes:number[]=[];
+  for(const p of targets){
+    const old=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,p.id));
+    const overrideScope=scope==="selection"?"sku":scope as "sku"|"brand"|"category"|"global";
+    const overrideKey=scope==="selection"?p.id:key;
+    const next=await memberPriceMap(p.data,p.id,{scope:overrideScope,key:overrideKey,rule});
+    if(!next) throw new Error("invalid_result_price");
+    if(old?.price&&old.price>0) changes.push(Math.abs((next.Silver-old.price)/old.price)*100);
+  }
+  const average=changes.length?changes.reduce((a,b)=>a+b,0)/changes.length:0;
+  if(average>30&&data.allowLargePriceChange!==true) throw new Error("large_price_change_confirmation_required");
+  const groupId=randomUUID(), now=new Date().toISOString();
+  let updated=0;
+  if(scope==="selection"){
+    const writes:Json[]=[];
+    for(const p of targets){
+      const ruleKey=p.id,docId=ruleId("sku",ruleKey),oldRule=await readRule("sku",ruleKey);
+      const version=(safeInteger(oldRule?.version)??0)+1;
+      const nextRule={...rule,...(rule.startsAtMs>Date.now()&&oldRule?{fallbackRule:oldRule}:{}),scope:"sku",key:ruleKey,version,
+        activatedAt:null,disableLossProducts:data.disableLossProducts===true,updatedBy:actor.uid,updatedAt:now};
+      const oldPrice=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,p.id));
+      const oldMemberPrices=p.data.memberPrices||null;
+      const prices=await memberPriceMap(p.data,p.id,{scope:"sku",key:ruleKey,rule:nextRule as PricingRule});
+      if(!prices) throw new Error("invalid_result_price");
+      const ruleDoc=await getDocument(`pricing_rules/${docId}`);
+      writes.push(ruleDoc?updateWrite("pricing_rules",docId,nextRule,ruleDoc.updateTime||""):createWrite("pricing_rules",docId,nextRule));
+      writes.push(createWrite("price_history",randomUUID(),{groupId,sku:p.id,scope:"sku",key:p.id,ruleId:docId,previousRule:oldRule,
+        nextRuleVersion:version,oldPrice:oldPrice?.price??null,newPrice:prices.Silver,oldMemberPrices,newMemberPrices:prices,
+        action:"MARGIN_RULE_UPDATED",actorUid:actor.uid,createdAt:now}));
+      if(rule.startsAtMs<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice?.price??prices.Silver,
+        sellingPrice:prices.Silver,selling_price:prices.Silver,margin:prices.Silver-(safeInteger(p.data.cost??p.data.price)??0),
+        memberPrices:prices,pricingRuleId:docId,pricingRuleVersion:version,priceUpdatedAt:now},p.updateTime));
+      updated++;
+    }
+    writes.push(createWrite("audit_logs",randomUUID(),{action:"PRICING_BULK_SKU_UPDATED",actorUid:actor.uid,actorRole:actor.role,
+      resourcePath:"pricing_rules",groupId,skuCount:updated,createdAt:now}));
+    await commitWrites(writes);
+  }else{
+    const docId=ruleId(scope,key),previous=await readRule(scope,key),version=(safeInteger(previous?.version)??0)+1;
+    const nextRule={...rule,...(rule.startsAtMs>Date.now()&&previous?{fallbackRule:previous}:{}),scope,key,version,activatedAt:null,
+      disableLossProducts:data.disableLossProducts===true,updatedBy:actor.uid,updatedAt:now};
+    const ruleDoc=await getDocument(`pricing_rules/${docId}`);
+    for(let offset=0;offset<targets.length;offset+=150){
+      const writes:Json[]=[];
+      if(offset===0) writes.push(ruleDoc?updateWrite("pricing_rules",docId,nextRule,ruleDoc.updateTime||""):createWrite("pricing_rules",docId,nextRule));
+      for(const p of targets.slice(offset,offset+150)){
+        const oldPrice=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,p.id));
+        const oldMemberPrices=p.data.memberPrices||null;
+        const prices=await memberPriceMap(p.data,p.id,{scope:scope as "sku"|"brand"|"category"|"global",key,rule:nextRule as PricingRule});
+        if(!prices) throw new Error("invalid_result_price");
+        writes.push(createWrite("price_history",randomUUID(),{groupId,sku:p.id,scope,key,ruleId:docId,previousRule:previous,
+          nextRuleVersion:version,oldPrice:oldPrice?.price??null,newPrice:prices.Silver,oldMemberPrices,newMemberPrices:prices,
+          action:"MARGIN_RULE_UPDATED",actorUid:actor.uid,createdAt:now}));
+        if(rule.startsAtMs<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice?.price??prices.Silver,
+          sellingPrice:prices.Silver,selling_price:prices.Silver,margin:prices.Silver-(safeInteger(p.data.cost??p.data.price)??0),
+          memberPrices:prices,pricingRuleId:docId,pricingRuleVersion:version,priceUpdatedAt:now},p.updateTime));
+      }
+      if(offset+150>=targets.length) writes.push(createWrite("audit_logs",randomUUID(),{action:"PRICING_RULE_UPDATED",actorUid:actor.uid,
+        actorRole:actor.role,resourcePath:`pricing_rules/${docId}`,before:previous,after:nextRule,groupId,skuCount:targets.length,createdAt:now}));
+      await commitWrites(writes);
+      updated+=Math.min(150,targets.length-offset);
+    }
+  }
+  return {success:true,groupId,updated,ruleVersion:scope==="selection"?null:(safeInteger((await readRule(scope,key))?.version)??null)};
+}
+async function previewProductImport(data:Json):Promise<Json>{
+  const raw=Array.isArray(data.items)?data.items:[];
+  const normalized=normalizeImportItems(raw);
+  const items:Json[]=[];
+  for(const item of normalized){
+    const p=await readProduct(item.sku);if(!p) throw new Error(`product_not_found_${item.sku}`);
+    const old=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,item.sku));
+    const next=item.margin===null?old:trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,item.sku,
+      {scope:"sku",key:item.sku,rule:normalizeRule({mode:"fixed",value:item.margin,rounding:0})}));
+    if(item.promoPrice!==null&&(!next||next.price===null||item.promoPrice<=next.price)) throw new Error(`invalid_promo_price_${item.sku}`);
+    const warning:string[]=[];
+    if(next&&next.price!==null&&next.price<=(safeInteger(p.data.cost??p.data.price)??0)) warning.push("Harga jual tidak melebihi modal.");
+    if(p.data.providerAvailable!==true) warning.push("SKU sedang gangguan dari provider.");
+    items.push({sku:item.sku,margin:item.margin,oldPrice:old?.price??null,newPrice:next?.price??null,warning:warning.join(" ")});
+  }
+  return {items,count:items.length,hasWarnings:items.some(i=>!!i.warning)};
+}
+async function applyProductImport(actor:Actor,data:Json):Promise<Json>{
+  if(data.confirmed!==true) throw new Error("import_confirmation_required");
+  const normalized=normalizeImportItems(Array.isArray(data.items)?data.items:[]);
+  const groupId=randomUUID(),now=new Date().toISOString(),writes:Json[]=[];
+  for(const item of normalized){
+    const p=await readProduct(item.sku);if(!p) throw new Error(`product_not_found_${item.sku}`);
+    const old=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,item.sku));
+    let prices=await memberPriceMap(p.data,item.sku);
+    let nextRuleId:string|null=null,previousRule:Json|null=null,nextVersion:number|null=null;
+    if(item.margin!==null){
+      previousRule=await readRule("sku",item.sku);nextVersion=(safeInteger(previousRule?.version)??0)+1;
+      const nextRule=normalizeRule({mode:"fixed",value:item.margin,rounding:0,memberMargins:{},startsAtMs:0,
+        scope:"sku",key:item.sku,version:nextVersion,updatedBy:actor.uid,updatedAt:now});
+      prices=await memberPriceMap(p.data,item.sku,{scope:"sku",key:item.sku,rule:nextRule});
+      const cost=safeInteger(p.data.cost??p.data.price);
+      if(!prices||cost===null||prices.Silver<=cost) throw new Error(`margin_not_above_cost_${item.sku}`);
+      nextRuleId=ruleId("sku",item.sku);
+      const existing=await getDocument(`pricing_rules/${nextRuleId}`);
+      writes.push(existing?updateWrite("pricing_rules",nextRuleId,nextRule,existing.updateTime||""):createWrite("pricing_rules",nextRuleId,nextRule));
+    }
+    const newPrice=prices?.Silver??old?.price??null;
+    if(item.promoPrice!==null&&(!newPrice||item.promoPrice<=newPrice)) throw new Error(`invalid_promo_price_${item.sku}`);
+    const patch:Json={priceLabel:item.label,displayOrder:item.displayOrder,promoPrice:item.promoPrice,updatedAt:now};
+    if(item.margin!==null&&prices){
+      patch.legacySellingPrice=safeInteger(p.data.legacySellingPrice)??old?.price??newPrice;
+      patch.sellingPrice=newPrice;patch.selling_price=newPrice;patch.margin=newPrice-(safeInteger(p.data.cost??p.data.price)??0);
+      patch.memberPrices=prices;patch.pricingRuleId=nextRuleId;patch.pricingRuleVersion=nextVersion;patch.priceUpdatedAt=now;
+    }
+    writes.push(updateWrite("products",item.sku,patch,p.updateTime));
+    writes.push(createWrite("price_history",randomUUID(),{groupId,sku:item.sku,action:item.margin!==null?"MARGIN_RULE_UPDATED":"DISPLAY_IMPORTED",
+      scope:item.margin!==null?"sku":null,key:item.margin!==null?item.sku:null,ruleId:nextRuleId,previousRule,nextRuleVersion:nextVersion,
+      oldPrice:old?.price??null,newPrice,actorUid:actor.uid,createdAt:now}));
+  }
+  writes.push(createWrite("audit_logs",randomUUID(),{action:"PRODUCT_CATALOG_EXCEL_IMPORT",actorUid:actor.uid,actorRole:actor.role,
+    resourcePath:"products",groupId,skuCount:normalized.length,createdAt:now}));
+  if(writes.length>500) throw new Error("import_write_limit_exceeded");
+  await commitWrites(writes);
+  return {success:true,imported:normalized.length,groupId};
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return fail("method_not_allowed", 405);
