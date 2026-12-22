@@ -18,6 +18,19 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+      - name: Verify Firebase Cloud Functions retirement
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -d functions
+          if grep -RInE 'httpsCallable|cloudfunctions\\.net|transaction_requests|edpoinTransactionRequest|bridgeTransactionNotification|onDocument(Created|Written)|onSchedule|firebase-functions(/v[0-9]+)?' lib .github/workflows firebase.json firestore.rules; then
+            echo "Legacy Firebase Cloud Functions reference remains in active code/config/workflow."
+            exit 1
+          fi
+          if grep -Eq '"functions"[[:space:]]*:' firebase.json; then
+            echo "Firebase Functions deployment config remains in firebase.json."
+            exit 1
+          fi
       - name: Set up Java JDK
         uses: actions/setup-java@v4
         with:
