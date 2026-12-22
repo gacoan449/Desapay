@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 const _blue = Color(0xFF1769D2);
@@ -43,7 +44,7 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
       title: Text((data['title'] ?? id).toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text('${data['template'] ?? '-'} • ${data['rewardPerTap'] ?? 0} koin/tap • batas ${data['dailyLimit'] ?? 0}/hari • pemain ${data['totalPlayers'] ?? 0} • dibagikan ${data['totalCoinsAwarded'] ?? 0} koin'),
       trailing: Wrap(spacing: 0, children: [
-        Switch(value: data['enabled'] == true, onChanged: (value) => _db.collection('desapay_games').doc(id).update({'enabled': value, 'updatedAt': FieldValue.serverTimestamp(), 'updatedBy': 'admin'})),
+        Switch(value: data['enabled'] == true, onChanged: (value) => _db.collection('desapay_games').doc(id).update({'enabled': value, 'updatedAt': FieldValue.serverTimestamp(), 'updatedBy': FirebaseAuth.instance.currentUser?.uid ?? ''})),
         IconButton(tooltip: 'Edit', onPressed: () => _edit(id: id, data: data), icon: const Icon(Icons.edit_outlined)),
       ]),
     ),
@@ -77,7 +78,7 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
         actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')), FilledButton(onPressed: () { if (formKey.currentState!.validate()) Navigator.pop(dialogContext, true); }, child: const Text('Simpan'))],
       )));
       if (saved != true) return;
-      final gameId = id ?? template;
+      final gameId = id ?? _db.collection('desapay_games').doc().id;
       await _db.collection('desapay_games').doc(gameId).set({
         'title': title.text.trim(), 'description': description.text.trim(), 'template': template,
         'imageUrl': image.text.trim(), 'rewardPerTap': int.parse(reward.text), 'dailyLimit': int.parse(limit.text),
