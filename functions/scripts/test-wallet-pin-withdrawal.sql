@@ -148,3 +148,301 @@ begin
 end $$;
 
 select 'PR37 PIN and withdrawal PostgreSQL tests passed' as result;
+
+\ir ../../supabase/migrations/202612220001_ppob_purchase_ledger.sql
+\ir ../../supabase/migrations/202612220002_digiflazz_deposit_idempotency.sql
+
+-- PPOB purchase reservation consumes one PIN token and is idempotent.
+insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+values ('ppob-user-a',50000,0,'active'),('ppob-user-b',50000,0,'active');
+insert into public.purchase_pin_authorizations(token_hash,user_id,purpose,request_id,sku,customer_no,expires_at)
+values
+ (repeat('7',64),'ppob-user-a','ppob','ppob-request-0001','SKU-A','081234567890',now()+interval '2 minutes'),
+ (repeat('8',64),'ppob-user-b','ppob','ppob-request-0002','SKU-B','081234567891',now()+interval '2 minutes');
+
+select public.reserve_ppob_purchase(
+ 'ppob-user-a','ppob-request-0001',repeat('a',64),'dp-user123-ppob-request-0001',
+ 'SKU-A','081234567890','Test product',10000,repeat('7',64)
+);
+select public.reserve_ppob_purchase(
+ 'ppob-user-a','ppob-request-0001',repeat('a',64),'dp-user123-ppob-request-0001',
+ 'SKU-A','081234567890','Test product',10000,repeat('7',64)
+);
+do $$ begin
+  if (select reserved_balance from public.accounts where user_id='ppob-user-a') <> 10000
+    or (select count(*) from public.wallet_provider_transactions where user_id='ppob-user-a') <> 1
+    or (select consumed_at is null from public.purchase_pin_authorizations where token_hash=repeat('7',64)) then
+    raise exception 'PPOB reservation idempotency or PIN consumption failed';
+  end if;
+  begin
+    perform public.reserve_ppob_purchase(
+      'ppob-user-a','ppob-request-0001',repeat('b',64),'dp-user123-ppob-request-0001',
+      'SKU-A','081234567890','Test product',10000,repeat('7',64)
+    );
+    raise exception 'PPOB idempotency payload conflict accepted';
+  exception when unique_violation then null; end;
+end $$;
+
+select public.mark_ppob_submitting((select id from public.wallet_provider_transactions where user_id='ppob-user-a'));
+select public.record_ppob_provider_result(
+ (select id from public.wallet_provider_transactions where user_id='ppob-user-a'),
+ 'test-unknown-event',repeat('c',64),'UNKNOWN','UNKNOWN',null,'provider timeout','{"status":"UNKNOWN"}'::jsonb
+);
+do $$ begin
+  if (select status from public.wallet_provider_transactions where user_id='ppob-user-a') <> 'UNKNOWN'
+    or (select reserved_balance from public.accounts where user_id='ppob-user-a') <> 10000
+    or (select ledger_balance from public.accounts where user_id='ppob-user-a') <> 50000 then
+    raise exception 'UNKNOWN did not retain reservation without debit';
+  end if;
+end $$;
+select public.record_ppob_provider_result(
+ (select id from public.wallet_provider_transactions where user_id='ppob-user-a'),
+ 'test-unknown-event',repeat('c',64),'UNKNOWN','UNKNOWN',null,'provider timeout','{"status":"UNKNOWN"}'::jsonb
+);
+select public.record_ppob_provider_result(
+ (select id from public.wallet_provider_transactions where user_id='ppob-user-a'),
+ 'test-success-event',repeat('d',64),'SUCCESS','SUKSES','provider-ref-1','done','{"status":"Sukses"}'::jsonb
+);
+select public.record_ppob_provider_result(
+ (select id from public.wallet_provider_transactions where user_id='ppob-user-a'),
+ 'test-success-event',repeat('d',64),'SUCCESS','SUKSES','provider-ref-1','done','{"status":"Sukses"}'::jsonb
+);
+do $$ begin
+  if (select status from public.wallet_provider_transactions where user_id='ppob-user-a') <> 'SUCCEEDED'
+    or (select ledger_balance from public.accounts where user_id='ppob-user-a') <> 40000
+    or (select reserved_balance from public.accounts where user_id='ppob-user-a') <> 0
+    or (select count(*) from public.wallet_ledger where idempotency_key like 'ppob-debit:%') <> 1 then
+    raise exception 'PPOB success did not debit exactly once';
+  end if;
+end $$;
+
+-- A definitive provider failure releases the reservation and never debits.
+select public.reserve_ppob_purchase(
+ 'ppob-user-b','ppob-request-0002',repeat('e',64),'dp-user456-ppob-request-0002',
+ 'SKU-B','081234567891','Test product',12000,repeat('8',64)
+);
+select public.mark_ppob_submitting((select id from public.wallet_provider_transactions where user_id='ppob-user-b'));
+select public.record_ppob_provider_result(
+ (select id from public.wallet_provider_transactions where user_id='ppob-user-b'),
+ 'test-failed-event',repeat('f',64),'FAILED','GAGAL',null,'provider rejected','{"status":"Gagal"}'::jsonb
+);
+do $$ begin
+  if (select status from public.wallet_provider_transactions where user_id='ppob-user-b') <> 'FAILED'
+    or (select reserved_balance from public.accounts where user_id='ppob-user-b') <> 0
+    or (select ledger_balance from public.accounts where user_id='ppob-user-b') <> 50000 then
+    raise exception 'PPOB definitive failure did not release reservation safely';
+  end if;
+end $$;
+
+-- Deposit ticket retries reuse the same request and do not create another provider submission.
+select public.begin_digiflazz_deposit('finance-admin','deposit-request-0001',repeat('1',64),250000,'BCA','Finance User');
+select public.begin_digiflazz_deposit('finance-admin','deposit-request-0001',repeat('1',64),250000,'BCA','Finance User');
+do $$ begin
+  if (select count(*) from public.digiflazz_deposit_requests where admin_uid='finance-admin') <> 1 then
+    raise exception 'Digiflazz deposit idempotency failed';
+  end if;
+  begin
+    perform public.begin_digiflazz_deposit('finance-admin','deposit-request-0001',repeat('2',64),250000,'BCA','Finance User');
+    raise exception 'Digiflazz deposit payload conflict accepted';
+  exception when unique_violation then null; end;
+end $$;
+select public.finish_digiflazz_deposit(
+ (select id from public.digiflazz_deposit_requests where admin_uid='finance-admin'),
+ 'UNKNOWN','{"status":"UNKNOWN"}'::jsonb
+);
+select public.finish_digiflazz_deposit(
+ (select id from public.digiflazz_deposit_requests where admin_uid='finance-admin'),
+ 'SUCCESS','{"status":"SUCCESS"}'::jsonb
+);
+do $$ begin
+  if (select status from public.digiflazz_deposit_requests where admin_uid='finance-admin') <> 'UNKNOWN' then
+    raise exception 'ambiguous deposit result was overwritten on retry';
+  end if;
+end $$;
+
+select 'PPOB wallet reservation and Digiflazz deposit PostgreSQL tests passed' as result;
+
+\ir ../../supabase/migrations/202612220004_admin_wallet_operations.sql
+
+-- Finance balance adjustments append one ledger row and one audit row atomically.
+insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+values ('adjust-user-a',20000,0,'active'),('adjust-user-b',20000,15000,'active');
+select public.adjust_wallet_balance(
+ 'finance-admin','finance','adjust-user-a',5000,'Koreksi saldo staging',
+ 'adjustment-key-000001',repeat('9',64)
+);
+select public.adjust_wallet_balance(
+ 'finance-admin','finance','adjust-user-a',5000,'Koreksi saldo staging',
+ 'adjustment-key-000001',repeat('9',64)
+);
+do $$ begin
+  if (select ledger_balance from public.accounts where user_id='adjust-user-a') <> 25000
+    or (select count(*) from public.wallet_ledger where idempotency_key='admin-adjust:finance-admin:adjustment-key-000001') <> 1
+    or (select count(*) from public.wallet_admin_audit_logs where action='ADMIN_BALANCE_ADJUSTMENT' and idempotency_key='adjustment-key-000001') <> 1 then
+    raise exception 'admin adjustment idempotency/ledger/audit failed';
+  end if;
+  -- Reserve part of the post-adjustment balance so the next debit must be rejected.
+  update public.accounts set reserved_balance=10000 where user_id='adjust-user-a';
+  begin
+    perform public.adjust_wallet_balance(
+      'finance-admin','finance','adjust-user-a',-20000,'Koreksi saldo staging',
+      'adjustment-key-000002',repeat('a',64)
+    );
+    raise exception 'admin adjustment reduced balance below reserved amount';
+  exception when check_violation then null; when numeric_value_out_of_range then null; end;
+end $$;
+
+-- Withdrawal approval retains the reservation; rejection releases it once.
+insert into public.withdrawal_requests(
+  user_id,amount,destination_type,destination_name,destination_account,destination_account_name,
+  destination_fingerprint,request_fingerprint,idempotency_key,status
+) values
+ ('adjust-user-b',10000,'bank','Bank Test','123456','User B',repeat('b',64),repeat('c',64),'withdraw-admin-key-0001','REQUESTED');
+select public.review_wallet_withdrawal(
+ (select id from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0001'),
+ 'APPROVE','finance-admin','finance','review-key-approve-0001',repeat('d',64),'Approved in isolated test'
+);
+select public.review_wallet_withdrawal(
+ (select id from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0001'),
+ 'APPROVE','finance-admin','finance','review-key-approve-0001',repeat('d',64),'Approved in isolated test'
+);
+do $$ begin
+  if (select status from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0001') <> 'APPROVED'
+    or (select reserved_balance from public.accounts where user_id='adjust-user-b') <> 15000 then
+    raise exception 'withdrawal approval changed reserved funds';
+  end if;
+end $$;
+
+insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+values ('adjust-user-c',20000,0,'active');
+insert into public.withdrawal_requests(
+  user_id,amount,destination_type,destination_name,destination_account,destination_account_name,
+  destination_fingerprint,request_fingerprint,idempotency_key,status
+) values
+ ('adjust-user-c',7000,'bank','Bank Test','789012','User C',repeat('e',64),repeat('f',64),'withdraw-admin-key-0002','REQUESTED');
+update public.accounts set reserved_balance=7000 where user_id='adjust-user-c';
+select public.review_wallet_withdrawal(
+ (select id from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0002'),
+ 'REJECT','finance-admin','finance','review-key-reject-0001',repeat('1',64),'Rejected in isolated test'
+);
+do $$ begin
+  if (select status from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0002') <> 'REJECTED'
+    or (select reserved_balance from public.accounts where user_id='adjust-user-c') <> 0
+    or (select count(*) from public.wallet_admin_audit_logs where action='WITHDRAWAL_REVIEW' and idempotency_key='review-key-reject-0001') <> 1 then
+    raise exception 'withdrawal rejection did not release reservation and audit once';
+  end if;
+end $$;
+
+select 'Finance wallet operations PostgreSQL tests passed' as result;
+
+\ir ../../supabase/migrations/202612220005_belanjaku_order_ledger.sql
+
+-- Belanjaku COD checkout is idempotent and stock is decremented exactly once.
+update public.belanjaku_settings set release_enabled=true,shipping_fee=2000 where singleton=true;
+insert into public.belanjaku_delivery_areas(id,name,subdistrict,is_active)
+values('area-test','Area Test','Kecamatan Test',true);
+insert into public.belanjaku_products(id,name,unit,price,stock,is_active,status)
+values('product-test','Produk Test','pcs',1000,5,true,'available');
+select public.belanjaku_create_order(
+ 'belanja-user-a',repeat('1',32),repeat('b',64),repeat('a',64),
+ 'COD','area-test','Alamat lengkap untuk pengujian','081234567890','',
+ '[{"productId":"product-test","quantity":2}]'::jsonb,null,'Pembeli Test'
+);
+select public.belanjaku_create_order(
+ 'belanja-user-a',repeat('1',32),repeat('b',64),repeat('a',64),
+ 'COD','area-test','Alamat lengkap untuk pengujian','081234567890','',
+ '[{"productId":"product-test","quantity":2}]'::jsonb,null,'Pembeli Test'
+);
+do $$ begin
+  if (select stock from public.belanjaku_products where id='product-test') <> 3
+    or (select count(*) from public.belanjaku_orders where user_id='belanja-user-a') <> 1 then
+    raise exception 'Belanjaku COD order idempotency/stock decrement failed';
+  end if;
+end $$;
+
+-- BALANCE checkout consumes one-time PIN and posts one ledger debit; cancellation refunds once.
+insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+values('belanja-user-b',20000,0,'active');
+insert into public.purchase_pin_authorizations(token_hash,user_id,purpose,request_id,sku,customer_no,expires_at)
+values(repeat('9',64),'belanja-user-b','belanjaku',repeat('2',32),'BELANJAKU_BALANCE',repeat('c',64),now()+interval '2 minutes');
+select public.belanjaku_create_order(
+ 'belanja-user-b',repeat('2',32),repeat('c',64),repeat('d',64),
+ 'BALANCE','area-test','Alamat lengkap untuk pengujian','081234567891','',
+ '[{"productId":"product-test","quantity":1}]'::jsonb,repeat('9',64),'Pembeli Saldo'
+);
+do $$ begin
+  if (select ledger_balance from public.accounts where user_id='belanja-user-b') <> 17000
+    or (select consumed_at is null from public.purchase_pin_authorizations where token_hash=repeat('9',64))
+    or (select count(*) from public.wallet_ledger where idempotency_key='belanjaku-debit:'||repeat('d',64)) <> 1 then
+    raise exception 'Belanjaku BALANCE checkout did not consume PIN and debit once';
+  end if;
+end $$;
+select public.belanjaku_admin_process_order(repeat('d',64),'CANCEL','ops-admin','ops','belanjaku-cancel-00001','Cancel staging order');
+select public.belanjaku_admin_process_order(repeat('d',64),'CANCEL','ops-admin','ops','belanjaku-cancel-00001','Cancel staging order');
+do $$ begin
+  if (select ledger_balance from public.accounts where user_id='belanja-user-b') <> 20000
+    or (select payment_status from public.belanjaku_orders where id=repeat('d',64)) <> 'REFUNDED'
+    or (select count(*) from public.wallet_ledger where idempotency_key='belanjaku-refund:'||repeat('d',64)) <> 1 then
+    raise exception 'Belanjaku cancel refund was not exactly once';
+  end if;
+end $$;
+
+-- Auto assignment and courier state transitions preserve the server-side order state.
+insert into public.belanjaku_couriers(user_id,display_name,service_area_ids,is_active)
+values('courier-test','Kurir Test',array['area-test'],true);
+select public.belanjaku_admin_process_order(repeat('a',64),'CONFIRM','ops-admin','ops','belanjaku-confirm-0001','');
+select public.belanjaku_admin_process_order(repeat('a',64),'ASSIGN_AUTO','ops-admin','ops','belanjaku-assign-0001','');
+select public.belanjaku_courier_update_order(repeat('a',64),'courier-test','ACCEPT',false,'courier-accept-000001');
+select public.belanjaku_courier_update_order(repeat('a',64),'courier-test','PICK_UP',false,'courier-pickup-000001');
+select public.belanjaku_courier_update_order(repeat('a',64),'courier-test','START_DELIVERY',false,'courier-delivery-00001');
+select public.belanjaku_courier_update_order(repeat('a',64),'courier-test','DELIVER',true,'courier-deliver-000001');
+do $$ begin
+  if (select status from public.belanjaku_orders where id=repeat('a',64)) <> 'DELIVERED'
+    or (select payment_status from public.belanjaku_orders where id=repeat('a',64)) <> 'PAID' then
+    raise exception 'Belanjaku courier transition failed';
+  end if;
+end $$;
+
+select 'Belanjaku stock, checkout, ledger, refund and courier PostgreSQL tests passed' as result;
+
+-- Minimal isolated equivalents of the pre-existing hybrid-backend tables used by the TriPay callback migration.
+create table if not exists public.transactions (
+  id uuid primary key default gen_random_uuid(),
+  user_id text not null,
+  provider_ref text not null unique,
+  amount bigint not null check(amount>0),
+  status text not null default 'PENDING' check(status in ('PENDING','PROCESSING','SUCCESS','FAILED')),
+  provider_message text,
+  provider_sn text,
+  provider_event_id text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.provider_callback_events (
+  event_id text primary key,
+  provider_ref text not null,
+  created_at timestamptz not null default now()
+);
+
+\ir ../../supabase/migrations/202612220006_tripay_wallet_ledger.sql
+
+-- TriPay SUCCESS callbacks credit accounts and append the ledger exactly once.
+insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+values('tripay-user-a',0,0,'active'),('tripay-user-b',0,0,'active');
+insert into public.transactions(user_id,provider_ref,amount,status)
+values('tripay-user-a','tripay-ref-ledger-001',15000,'PENDING'),
+      ('tripay-user-b','tripay-ref-ledger-002',25000,'PENDING');
+select public.record_payment_callback('tripay-ref-ledger-001','tripay-event-001','SUCCESS','paid','TRIPAY-SN-1',15000);
+select public.record_payment_callback('tripay-ref-ledger-001','tripay-event-001','SUCCESS','paid','TRIPAY-SN-1',15000);
+select public.record_payment_callback('tripay-ref-ledger-001','tripay-event-002','SUCCESS','paid','TRIPAY-SN-1',15000);
+select public.record_payment_callback('tripay-ref-ledger-002','tripay-event-003','FAILED','failed','TRIPAY-SN-2',25000);
+do $$ begin
+  if (select ledger_balance from public.accounts where user_id='tripay-user-a') <> 15000
+    or (select count(*) from public.wallet_ledger where idempotency_key like 'tripay-topup:%') <> 1
+    or (select status from public.transactions where provider_ref='tripay-ref-ledger-001') <> 'SUCCESS'
+    or (select ledger_balance from public.accounts where user_id='tripay-user-b') <> 0 then
+    raise exception 'TriPay callback did not credit exactly once through ledger';
+  end if;
+end $$;
+
+select 'TriPay callback ledger idempotency tests passed' as result;

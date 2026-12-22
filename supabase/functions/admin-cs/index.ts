@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isAllowedAdminCsClaims, verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { buildComplaintReport } from "./core.ts";
+import { lookupDigiflazzTransaction } from "../ppob/providers/digiflazz_transaction.ts";
 import {
   beginTransaction, commitTransaction, createWrite, decodeDocument,
   getDocument, queryDocuments, rollbackTransaction, updateWrite,
@@ -402,21 +403,17 @@ Deno.serve(async (request) => {
       }
       try {
         await patchDoc(`transaction_requests/${encodeURIComponent(txId)}`, { lastProviderCheckAt: now });
-        const signature = createHash("md5").update(username + apiKey + providerRefId, "utf8").digest("hex");
-        const response = await fetch("https://api.digiflazz.com/v1/transaction", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          signal: AbortSignal.timeout(15_000),
-          body: JSON.stringify({ username, buyer_sku_code: sku, customer_no: customerNo, ref_id: providerRefId, sign: signature }),
-        });
-        if (!response.ok) return json({ error: "digiflazz_unavailable" }, 503);
-        const payload = await response.json();
-        const provider = payload && payload.data ? payload.data : payload;
+        const providerResult = await lookupDigiflazzTransaction({
+          username, apiKey,
+          baseUrl: (Deno.env.get("DIGIFLAZZ_PROXY_URL") || "https://api.digiflazz.com/v1").replace(/\/$/, ""),
+        }, { buyerSkuCode: sku, customerNo, refId: providerRefId });
+        const payload = providerResult.raw || {};
+        const provider = payload && payload.data ? payload.data as Record<string, unknown> : payload;
         const result = {
-          status: safeString(provider.status, 40),
+          status: safeString(provider.status, 40) || providerResult.providerStatus || "",
           rc: safeString(provider.rc, 40),
-          message: safeString(provider.message, 500),
-          sn: safeString(provider.sn, 200),
+          message: safeString(provider.message, 500) || providerResult.message || "",
+          sn: safeString(provider.sn, 200) || providerResult.serialNumber || "",
         };
         await patchDoc(`transaction_requests/${encodeURIComponent(txId)}`, {
           providerCheckResult: { ...result, checkedAt: now, checkedBy: actorUid },

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 export type DigiflazzReadOnlyKind = "price_list" | "balance";
-export type DigiflazzCredentials = { username: string; apiKey: string };
+export type DigiflazzCredentials = { username: string; apiKey: string; baseUrl?: string };
 export type DigiflazzJson = Record<string, unknown>;
 
 export class DigiflazzProviderError extends Error {
@@ -38,7 +38,7 @@ export async function requestDigiflazzReadOnly(
   const sign = digiflazzSignature(username, apiKey, endpoint.suffix);
   let response: Response;
   try {
-    response = await fetcher(`https://api.digiflazz.com/v1/${endpoint.path}`, {
+    response = await fetcher(`${(credentials.baseUrl || "https://api.digiflazz.com/v1").replace(/\/$/, "")}/${endpoint.path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ cmd: endpoint.cmd, username, sign }),

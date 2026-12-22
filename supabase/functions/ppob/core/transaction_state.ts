@@ -43,10 +43,10 @@ export function applyProviderEvent(
     return { transaction: { ...current, status: event.status === "UNKNOWN" ? "UNKNOWN" : "PENDING_PROVIDER", lastProviderEventId: event.id }, changed: true, reason: "non_terminal_provider_state" };
   }
   if (event.status === "SUCCESS") {
-    return { transaction: { ...current, status: "SUCCEEDED", providerReference: event.providerReference, lastProviderEventId: event.id }, changed: true, reason: "provider_success" };
+    return { transaction: { ...current, status: "SUCCEEDED", reservedAmount: 0, debitApplied: true, providerReference: event.providerReference, lastProviderEventId: event.id }, changed: true, reason: "provider_success" };
   }
   // A provider failure is not itself permission to reverse money. Reversal is a separate, ledger-backed action.
-  return { transaction: { ...current, status: current.debitApplied ? "MANUAL_REVIEW" : "FAILED", providerReference: event.providerReference, lastProviderEventId: event.id }, changed: true, reason: current.debitApplied ? "failure_requires_ledger_reversal" : "provider_failure_without_debit" };
+  return { transaction: { ...current, status: current.debitApplied ? "MANUAL_REVIEW" : "FAILED", reservedAmount: current.debitApplied ? current.reservedAmount : 0, providerReference: event.providerReference, lastProviderEventId: event.id }, changed: true, reason: current.debitApplied ? "failure_requires_ledger_reversal" : "provider_failure_without_debit" };
 }
 
 export function assertReservationInvariant(tx: ProviderTransaction): void {
@@ -57,4 +57,11 @@ export function assertReservationInvariant(tx: ProviderTransaction): void {
     throw new Error("unknown_provider_result_must_hold_funds");
   }
   if (tx.status === "REVERSED" && !tx.reversalApplied) throw new Error("reversed_state_without_ledger_reversal");
+}
+
+export function assertWalletBalanceInvariant(ledgerBalance: number, reservedBalance: number): void {
+  if (!Number.isSafeInteger(ledgerBalance) || !Number.isSafeInteger(reservedBalance) ||
+      ledgerBalance < 0 || reservedBalance < 0 || reservedBalance > ledgerBalance) {
+    throw new Error("wallet_balance_invariant_violation");
+  }
 }

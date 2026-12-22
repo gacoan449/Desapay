@@ -1,3 +1,4 @@
+import { normalizeTripayStatus, tripayEventId, verifyTripaySignature } from "./payment_webhook_core.ts";
 import { sendFcm } from "../_shared/fcm.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
 
@@ -14,39 +15,6 @@ function jsonResponse(status: number, body: Record<string, unknown>): Response {
   });
 }
 
-function toHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
-}
-
-function constantTimeEqual(left: string, right: string): boolean {
-  if (left.length !== right.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < left.length; i++) mismatch |= left.charCodeAt(i) ^ right.charCodeAt(i);
-  return mismatch === 0;
-}
-
-async function validSignature(rawBody: string, supplied: string, secret: string): Promise<boolean> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody));
-  const received = supplied.replace(/^sha256=/i, "").trim().toLowerCase();
-  return constantTimeEqual(toHex(new Uint8Array(signature)), received);
-}
-
-function normalizeStatus(value: unknown): "PENDING" | "PROCESSING" | "SUCCESS" | "FAILED" | null {
-  const status = String(value || "").trim().toUpperCase();
-  if (["PENDING", "WAITING"].includes(status)) return "PENDING";
-  if (["PROCESSING", "IN_PROGRESS"].includes(status)) return "PROCESSING";
-  if (["SUCCESS", "SUCCEEDED", "PAID", "SETTLED"].includes(status)) return "SUCCESS";
-  if (["FAILED", "FAIL", "CANCELLED", "CANCELED", "EXPIRED"].includes(status)) return "FAILED";
-  return null;
-}
-
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return jsonResponse(405, { error: "method_not_allowed" });
@@ -60,7 +28,7 @@ Deno.serve(async (request) => {
 
   const rawBody = await request.text();
   const signature = request.headers.get("x-callback-signature") || "";
-  if (!await validSignature(rawBody, signature, webhookSecret)) {
+  if (!await verifyTripaySignature(rawBody, signature, webhookSecret)) {
     return jsonResponse(401, { error: "invalid_signature" });
   }
 
@@ -77,16 +45,12 @@ Deno.serve(async (request) => {
   }
   const providerRef = String(payload.merchant_ref || "").trim();
   const tripayReference = String(payload.reference || "").trim();
-  const status = normalizeStatus(payload.status);
+  const status = normalizeTripayStatus(payload.status);
   const totalAmount = Number(payload.total_amount);
   if (!providerRef || providerRef.length > 128 || !tripayReference || tripayReference.length > 128 || !status || !Number.isSafeInteger(totalAmount) || totalAmount <= 0) {
     return jsonResponse(400, { error: "invalid_callback_fields" });
   }
-  const eventDigest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(`${tripayReference}\n${providerRef}\n${payload.status}\n${payload.paid_at ?? ""}`),
-  );
-  const eventId = `tripay_${toHex(new Uint8Array(eventDigest))}`;
+  const eventId = await tripayEventId(payload);
 
   let supabase: ReturnType<typeof createAdminClient>;
   try { supabase = createAdminClient(); } catch { return jsonResponse(503, { error: "service_unavailable" }); }

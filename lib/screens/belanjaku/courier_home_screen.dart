@@ -1,19 +1,19 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import '../../services/supabase_business_functions.dart';
 
 class BelanjakuCourierHomeScreen extends StatelessWidget {
   const BelanjakuCourierHomeScreen({super.key});
 
   Future<void> _act(BuildContext context, String orderId, String action, {bool codCollected = false}) async {
     try {
-      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('belanjakuCourierUpdateOrder')
-          .call({'orderId': orderId, 'action': action, 'codCollected': codCollected});
+      await SupabaseBusinessFunctions.invoke(
+        'belanjaku',
+        action: 'courier_update_order',
+        data: {'orderId': orderId, 'action': action, 'codCollected': codCollected},
+      );
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Status pesanan berhasil diperbarui.')));
-    } on FirebaseFunctionsException catch (e) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Status gagal diperbarui.')));
     } catch (_) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Terjadi kesalahan. Silakan coba lagi.')));
     }

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 export type DigiflazzTransactionCredentials = {
   username: string;
   apiKey: string;
+  baseUrl?: string;
 };
 
 export type DigiflazzTransactionInput = {
@@ -49,7 +50,7 @@ export async function submitDigiflazzTransaction(
     .digest("hex");
   let response: Response;
   try {
-    response = await fetcher("https://api.digiflazz.com/v1/transaction", {
+    response = await fetcher(`${(credentials.baseUrl || "https://api.digiflazz.com/v1").replace(/\/$/, "")}/transaction`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -148,7 +149,7 @@ export async function lookupDigiflazzTransaction(
     .digest("hex");
   let response: Response;
   try {
-    response = await fetcher("https://api.digiflazz.com/v1/transaction", {
+    response = await fetcher(`${(credentials.baseUrl || "https://api.digiflazz.com/v1").replace(/\/$/, "")}/transaction`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
