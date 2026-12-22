@@ -1,8 +1,10 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Pricing/catalog Edge Function client. Firebase ID tokens are sent explicitly;
-/// the Edge Function validates Firebase RS256/JWKS and never trusts client roles.
+import 'hybrid_backend_service.dart';
+
+/// Supabase Edge Function client for pricing/catalog actions.
+/// Firebase ID tokens are attached by HybridBackendService's accessToken
+/// provider and verified inside the Edge Function.
 class PricingBackendService {
   PricingBackendService._();
 
@@ -21,32 +23,28 @@ class PricingBackendService {
     'adminListPriceHistory': 'list_price_history',
   };
 
-  static Future<dynamic> call(
-    String callableName,
+  static Future<dynamic> invokeLegacyName(
+    String legacyName,
     Map<String, dynamic> data,
   ) async {
-    final action = _actions[callableName];
+    final action = _actions[legacyName];
     if (action == null) {
-      throw ArgumentError.value(callableName, 'callableName', 'Unknown pricing action');
+      throw ArgumentError.value(legacyName, 'legacyName', 'Unknown pricing action');
     }
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) throw StateError('Login diperlukan.');
-    final idToken = await user.getIdToken();
-    if (idToken == null || idToken.isEmpty) {
-      throw StateError('Firebase ID token tidak tersedia.');
+    if (!HybridBackendService.isConfigured) {
+      throw StateError('Backend pricing Supabase belum dikonfigurasi.');
     }
-    final response = await Supabase.instance.client.functions.invoke(
+    final response = await HybridBackendService.client.functions.invoke(
       'pricing',
-      headers: {'Authorization': 'Bearer $idToken'},
       body: {'action': action, 'data': data},
     );
-    final payload = response.data;
     if (response.status < 200 || response.status >= 300) {
-      final message = payload is Map && payload['error'] != null
-          ? payload['error'].toString()
-          : 'pricing_http_${response.status}';
-      throw StateError(message);
+      throw FunctionException(
+        status: response.status,
+        details: response.data,
+        reasonPhrase: 'Pricing Edge Function request failed',
+      );
     }
-    return payload;
+    return response.data;
   }
 }
