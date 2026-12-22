@@ -118,6 +118,61 @@ using((select auth.jwt()->>'iss')='https://securetoken.google.com/desapay-9918f'
   and (select auth.jwt()->>'aud')='desapay-9918f'
   and (select auth.jwt()->>'sub')=user_id);
 
+
+create or replace function public.sync_belanjaku_product(
+  p_id text,p_name text,p_unit text,p_price bigint,p_stock bigint,p_is_active boolean,p_status text,p_source_updated_at timestamptz
+) returns void language plpgsql security definer set search_path=''
+as $
+begin
+  if p_id is null or p_name is null or p_price is null or p_price<=0 or p_stock is null or p_stock<0 then
+    raise exception 'invalid_belanjaku_product' using errcode='22023';
+  end if;
+  insert into public.belanjaku_products(id,name,unit,price,stock,is_active,status,source_updated_at)
+    values(p_id,left(p_name,200),coalesce(nullif(p_unit,''),'pcs'),p_price,p_stock,coalesce(p_is_active,false),coalesce(p_status,'unavailable'),p_source_updated_at)
+    on conflict(id) do update set name=excluded.name,unit=excluded.unit,price=excluded.price,stock=excluded.stock,
+      is_active=excluded.is_active,status=excluded.status,source_updated_at=excluded.source_updated_at,updated_at=now()
+      where public.belanjaku_products.source_updated_at is null
+        or excluded.source_updated_at>public.belanjaku_products.source_updated_at;
+end;
+$;
+
+create or replace function public.sync_belanjaku_area(
+  p_id text,p_name text,p_subdistrict text,p_is_active boolean,p_source_updated_at timestamptz
+) returns void language plpgsql security definer set search_path=''
+as $
+begin
+  if p_id is null or p_name is null then raise exception 'invalid_belanjaku_area' using errcode='22023'; end if;
+  insert into public.belanjaku_delivery_areas(id,name,subdistrict,is_active,source_updated_at)
+    values(p_id,left(p_name,150),left(coalesce(p_subdistrict,''),150),coalesce(p_is_active,false),p_source_updated_at)
+    on conflict(id) do update set name=excluded.name,subdistrict=excluded.subdistrict,is_active=excluded.is_active,
+      source_updated_at=excluded.source_updated_at,updated_at=now()
+      where public.belanjaku_delivery_areas.source_updated_at is null
+        or excluded.source_updated_at>public.belanjaku_delivery_areas.source_updated_at;
+end;
+$;
+
+create or replace function public.sync_belanjaku_voucher(
+  p_code text,p_discount_type text,p_value bigint,p_max_discount bigint,p_min_subtotal bigint,
+  p_usage_limit bigint,p_used_count bigint,p_starts_at timestamptz,p_ends_at timestamptz,
+  p_is_active boolean,p_source_updated_at timestamptz
+) returns void language plpgsql security definer set search_path=''
+as $
+begin
+  if p_code is null or p_discount_type not in ('AMOUNT','PERCENT') or p_value is null or p_value<1
+    or p_usage_limit is null or p_usage_limit<0 or p_used_count is null or p_used_count<0 then
+    raise exception 'invalid_belanjaku_voucher' using errcode='22023';
+  end if;
+  insert into public.belanjaku_vouchers(code,discount_type,value,max_discount,min_subtotal,usage_limit,used_count,starts_at,ends_at,is_active,source_updated_at)
+    values(p_code,p_discount_type,p_value,p_max_discount,coalesce(p_min_subtotal,0),p_usage_limit,p_used_count,p_starts_at,p_ends_at,coalesce(p_is_active,false),p_source_updated_at)
+    on conflict(code) do update set discount_type=excluded.discount_type,value=excluded.value,max_discount=excluded.max_discount,
+      min_subtotal=excluded.min_subtotal,usage_limit=excluded.usage_limit,used_count=excluded.used_count,
+      starts_at=excluded.starts_at,ends_at=excluded.ends_at,is_active=excluded.is_active,
+      source_updated_at=excluded.source_updated_at,updated_at=now()
+      where public.belanjaku_vouchers.source_updated_at is null
+        or excluded.source_updated_at>public.belanjaku_vouchers.source_updated_at;
+end;
+$;
+
 create or replace function public.belanjaku_create_order(
   p_user_id text,p_request_id text,p_request_fingerprint text,p_order_id text,
   p_payment_method text,p_area_id text,p_address text,p_phone text,p_voucher_code text,
@@ -248,24 +303,24 @@ begin
 end;
 $$;
 
-create or replace function public.belanjaku_set_release(p_enabled boolean,p_actor_uid text,p_actor_role text,p_idempotency_key text)
+create or replace function public.belanjaku_set_release(p_enabled boolean,p_shipping_fee bigint,p_actor_uid text,p_actor_role text,p_idempotency_key text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
 declare v_hash text; v_existing public.belanjaku_admin_audit%rowtype;
 begin
-  if p_actor_uid is null or p_actor_role is null or p_actor_role not in ('ops','super_admin') or p_idempotency_key is null then
+  if p_actor_uid is null or p_actor_role is null or p_actor_role not in ('ops','super_admin') or p_idempotency_key is null or p_shipping_fee is null or p_shipping_fee<0 then
     raise exception 'forbidden' using errcode='42501';
   end if;
-  v_hash:=encode(digest(p_enabled::text,'sha256'),'hex');
+  v_hash:=encode(digest(p_enabled::text||':'||p_shipping_fee::text,'sha256'),'hex');
   select * into v_existing from public.belanjaku_admin_audit where actor_uid=p_actor_uid and idempotency_key=p_idempotency_key;
   if found then
     if v_existing.request_hash<>v_hash then raise exception 'idempotency_conflict' using errcode='23505'; end if;
     return jsonb_build_object('success',true,'releaseEnabled',(v_existing.after_state->>'releaseEnabled')::boolean,'reused',true);
   end if;
-  update public.belanjaku_settings set release_enabled=p_enabled,updated_at=now() where singleton=true;
+  update public.belanjaku_settings set release_enabled=p_enabled,shipping_fee=p_shipping_fee,updated_at=now() where singleton=true;
   insert into public.belanjaku_admin_audit(action,actor_uid,actor_role,target_id,idempotency_key,request_hash,after_state)
-    values('SET_RELEASE',p_actor_uid,p_actor_role,'settings/belanjaku',p_idempotency_key,v_hash,jsonb_build_object('releaseEnabled',p_enabled));
-  return jsonb_build_object('success',true,'releaseEnabled',p_enabled,'reused',false);
+    values('SET_RELEASE',p_actor_uid,p_actor_role,'settings/belanjaku',p_idempotency_key,v_hash,jsonb_build_object('releaseEnabled',p_enabled,'shippingFee',p_shipping_fee));
+  return jsonb_build_object('success',true,'releaseEnabled',p_enabled,'shippingFee',p_shipping_fee,'reused',false);
 end;
 $$;
 
@@ -413,12 +468,18 @@ end;
 $$;
 
 revoke all on function public.belanjaku_create_order(text,text,text,text,text,text,text,text,text,jsonb,text,text) from public,anon,authenticated;
-revoke all on function public.belanjaku_set_release(boolean,text,text,text) from public,anon,authenticated;
+revoke all on function public.sync_belanjaku_product(text,text,text,bigint,bigint,boolean,text,timestamptz) from public,anon,authenticated;
+revoke all on function public.sync_belanjaku_area(text,text,text,boolean,timestamptz) from public,anon,authenticated;
+revoke all on function public.sync_belanjaku_voucher(text,text,bigint,bigint,bigint,bigint,bigint,timestamptz,timestamptz,boolean,timestamptz) from public,anon,authenticated;
+revoke all on function public.belanjaku_set_release(boolean,bigint,text,text,text) from public,anon,authenticated;
 revoke all on function public.belanjaku_set_courier_role(text,boolean,text[],text,text,text,text) from public,anon,authenticated;
 revoke all on function public.belanjaku_admin_process_order(text,text,text,text,text,text) from public,anon,authenticated;
 revoke all on function public.belanjaku_courier_update_order(text,text,text,boolean,text) from public,anon,authenticated;
 grant execute on function public.belanjaku_create_order(text,text,text,text,text,text,text,text,text,jsonb,text,text) to service_role;
-grant execute on function public.belanjaku_set_release(boolean,text,text,text) to service_role;
+grant execute on function public.sync_belanjaku_product(text,text,text,bigint,bigint,boolean,text,timestamptz) to service_role;
+grant execute on function public.sync_belanjaku_area(text,text,text,boolean,timestamptz) to service_role;
+grant execute on function public.sync_belanjaku_voucher(text,text,bigint,bigint,bigint,bigint,bigint,timestamptz,timestamptz,boolean,timestamptz) to service_role;
+grant execute on function public.belanjaku_set_release(boolean,bigint,text,text,text) to service_role;
 grant execute on function public.belanjaku_set_courier_role(text,boolean,text[],text,text,text,text) to service_role;
 grant execute on function public.belanjaku_admin_process_order(text,text,text,text,text,text) to service_role;
 grant execute on function public.belanjaku_courier_update_order(text,text,text,boolean,text) to service_role;
