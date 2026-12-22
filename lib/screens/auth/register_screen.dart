@@ -96,20 +96,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
       password: passwordController.text.trim(),
     );
 
+    if (!mounted) return;
     setState(() {
       loading = false;
     });
 
-    if (!mounted) return;
-
-    // REVISI LOGIKA: Jika bernilai null, berarti registrasi sukses tanpa pesan error
+    // The auth gate now owns the next screen. Returning to it immediately
+    // reveals the email-verification page instead of briefly showing login
+    // or a stale account-check error while the profile write settles.
     if (berhasil == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Pendaftaran berhasil. Tautan verifikasi dikirim ke email Anda."),
-        ),
-      );
-
       Navigator.pop(context);
     } else {
       // Menampilkan pesan error asli yang dikirim dari server Firebase/AuthService Anda
