@@ -74,11 +74,20 @@ Deno.serve(async (request) => {
       if (action === "award" && game.enabled !== true) throw new Error("game_unavailable");
       if (action === "wallet") {
         const nowMs = Date.now();
-        const activeLots = lotDocs.map((doc) => ({ id: documentId(doc), doc, data: decodeDocument(doc) }))
-          .filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) > nowMs);
+        const lots = lotDocs.map((doc) => ({ id: documentId(doc), doc, data: decodeDocument(doc) }));
+        const expiredLots = lots.filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) <= nowMs);
+        const expiredCoins = expiredLots.reduce((sum, lot) => sum + Number(lot.data.remaining || 0), 0);
+        const balance = Math.max(0, Number(user.coin_balance || 0) - expiredCoins);
+        const activeLots = lots.filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) > nowMs);
         const nextExpiry = activeLots.map((lot) => Date.parse(String(lot.data.expires_at))).sort((a,b) => a-b)[0] || null;
-        await commitTransaction(transaction, []);
-        return json({ ok: true, coinBalance: Number(user.coin_balance || 0), nextExpiry, activeCoins: activeLots.reduce((sum, lot) => sum + Number(lot.data.remaining || 0), 0) });
+        const writes: Record<string, unknown>[] = [];
+        if (expiredCoins > 0) {
+          writes.push(updateWrite("users", uid, { coin_balance: balance, coin_updated_at: new Date().toISOString() }, userDoc.updateTime));
+          for (const lot of expiredLots) writes.push(updateWrite("coin_lots", lot.id, { remaining: 0, expiredAt: new Date().toISOString(), status: "EXPIRED" }, lot.doc.updateTime!));
+          writes.push(createWrite("coin_transactions", crypto.randomUUID(), { uid, type: "expired", amount: -expiredCoins, balanceAfter: balance, createdAt: new Date().toISOString(), idempotencyKey: "expiry_wallet_" + today }));
+        }
+        await commitTransaction(transaction, writes);
+        return json({ ok: true, coinBalance: balance, nextExpiry, activeCoins: activeLots.reduce((sum, lot) => sum + Number(lot.data.remaining || 0), 0) });
       }
       const limit = action === "checkin" ? 1 : Math.max(1, Math.min(500, Number(game.dailyLimit || 50)));
       const used = Number(daily.playCount || 0);
