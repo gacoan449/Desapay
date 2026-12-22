@@ -240,7 +240,7 @@ async function adminListProducts(data: Json): Promise<Json> {
   if (brand) filters.push({field:"brand",value:brand});
   if (status === "available") filters.push({field:"providerAvailable",value:true});
   if (status === "unavailable") filters.push({field:"providerAvailable",value:false});
-  const docs = await queryDocuments("products", filters, 1000);
+  const docs = await queryDocuments("products", filters, 5001);\n  if (docs.length > 5000) throw new Error("product_catalog_exceeds_safe_page_window");
   const prefix = cleanText(data.skuPrefix, 120), cursor = cleanText(data.cursor, 1500);
   const ordered = docs.map((doc) => ({ id: documentId(doc), data: decodeDocument(doc) as Json, updateTime: doc.updateTime || "" }))
     .filter((doc) => (!prefix || doc.id.startsWith(prefix)) && (!cursor || doc.id > cursor))
@@ -249,18 +249,8 @@ async function adminListProducts(data: Json): Promise<Json> {
   const items: Json[] = [];
   for (const doc of page.slice(0, pageSize)) {
     const p = doc.data, cost = safeInteger(p.cost ?? p.price);
-    const rules = { sku: await readRule("sku", doc.id), brand: await readRule("brand", cleanText(p.brand,100)),
-      category: await readRule("category", cleanText(p.category,80)), global: await readRule("global","") };
-    let resolved = null;
-    for (const scope of ["sku","brand","category","global"] as const) {
-      const candidate=rules[scope]; if(candidate){const effective=(safeInteger(candidate.startsAtMs)??0)>Date.now()?candidate.fallbackRule:candidate;if(effective&&typeof effective==="object"){try{resolved={rule:normalizeRule(effective) as PricingRule,scope,key:scope==="sku"?doc.id:scope==="brand"?cleanText(p.brand,100):scope==="category"?cleanText(p.category,80):""};break;}catch{/* Ignore malformed persisted rule and continue precedence. */}}}
-    }
-    const price = trustedPriceResult(p,"Silver",resolved);
-    const memberPrices: Json = {};
-    for (const level of ["Silver","Gold","Platinum","Diamond"] as const) {
-      const value=trustedPriceResult(p,level,resolved); memberPrices[level]=value && value.price!==null?value.price:null;
-    }
-    const sellingPrice=price?.price ?? safeInteger(p.sellingPrice ?? p.selling_price);
+    const memberPrices = await memberPriceMap(p, doc.id);
+    const sellingPrice = memberPrices?.Silver ?? safeInteger(p.sellingPrice ?? p.selling_price);
     items.push({sku:doc.id,name:cleanText(p.product_name||p.productName||p.name,200),category:cleanText(p.category,80),
       brand:cleanText(p.brand,100),cost,status:p.providerAvailable===true?"available":"unavailable",active:p.active!==false,
       label:cleanText(p.priceLabel,30),displayOrder:safeInteger(p.displayOrder)??0,promoPrice:safeInteger(p.promoPrice),
