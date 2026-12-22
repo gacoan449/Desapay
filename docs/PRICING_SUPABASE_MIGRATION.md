@@ -65,3 +65,18 @@ Internal `trustedPrice` / `computeProductPrice` are not public admin actions. Tr
 - No changes to login, MFA, admin bootstrap, wallet balance, ledger, PIN, debit, refund, TriPay, Digiflazz transaction submission, or production data.
 - No production cutover, secret creation, provider call, or Supabase deployment as part of code-only migration.
 - No merge until all checks and staging gates are green and the user explicitly approves.
+
+
+## Status implementasi PR #56 (22 Desember 2026)
+
+Branch kerja: `migration/pricing-catalog-supabase`, bertumpu pada PR #54 untuk helper verifikasi Firebase JWT dan Firestore REST.
+
+- Sudah ada router `supabase/functions/pricing/index.ts` dengan Firebase RS256 verification di handler.
+- Sudah tersedia action route untuk 12 nama F4: `sync_products`, `admin_list_products`, `catalog_prices`, `preview_pricing`, `apply_pricing`, `rollback_pricing`, `set_product_active`, `update_product_display`, `set_sku_margin`, `preview_product_import`, `apply_product_import`, `list_price_history`.
+- Caller `AdminPricingPage`, `FirestoreService`, dan toggle produk di admin dashboard sudah diarahkan ke `PricingBackendService`/Supabase.
+- `supabase/config.toml` menetapkan `verify_jwt=false` untuk `pricing`; handler tetap memverifikasi Firebase ID token sendiri. Catalog read mengizinkan user login biasa; aksi admin memerlukan role Finance/Super Admin dan bukti TOTP.
+- Workflow Deno terakhir yang terverifikasi hijau adalah commit `3f23459705236f0dbfd1bb934371cd245b0088dc` (type-check router, engine, dan lima tes engine). Perubahan setelah commit tersebut belum seluruhnya tercakup oleh run hijau; CI harus dijalankan ulang pada head terbaru.
+- Belum ada staging parity test, Flutter analyze/test, Admin Web build, atau Release APK build yang terverifikasi.
+- Belum dibuat secret, belum deploy Edge Function, belum ada panggilan provider, belum ada cutover produksi, belum merge.
+
+**Peringatan review sebelum merge:** periksa batas paging katalog (maksimum 5.000 dokumen pada implementasi awal), batas aman refresh scope, perilaku batch multi-commit saat apply massal, serta parity data Firestore Timestamp/history dan scheduled rules. Jika katalog melampaui batas tersebut, action harus gagal jelas, bukan mengembalikan daftar parsial. Sinkronisasi provider tetap belum boleh dijalankan sebelum secret dan staging disiapkan.
