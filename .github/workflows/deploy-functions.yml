@@ -55,11 +55,16 @@ jobs:
           set -euo pipefail
           functions=(
             admin-cs
+            admin-wallet-operations
+            belanjaku
             admin-operations
             digiflazz-admin
+            digiflazz-webhook
             health
             payment-webhook
             pin
+            ppob
+            ppob-reconcile
             pricing
             publish-notification
             register-device
