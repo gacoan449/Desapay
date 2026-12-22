@@ -68,3 +68,7 @@ verify_jwt = false
 # Firebase Finance/Super Admin tokens are verified in the wallet operations handler.
 [functions.admin-wallet-operations]
 verify_jwt = false
+
+# Firebase ID tokens and role/TOTP claims are verified in the Belanjaku handler.
+[functions.belanjaku]
+verify_jwt = false
