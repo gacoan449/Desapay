@@ -5,7 +5,7 @@ import {
   documentId, getDocument, getDocuments, queryDocuments, rollbackTransaction, updateWrite,
 } from "../_shared/firestore_rest.ts";
 import {
-  calculatePrice, cleanText, normalizeImportItems, normalizeRule, resolveRuleFromLookup, safeInteger, trustedPriceResult, PricingRule,
+  calculatePrice, cleanText, normalizeImportItems, normalizeRule, resolveRuleFromLookup, safeInteger, PricingRule,
 } from "./pricing_engine.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
@@ -609,7 +609,7 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
       const writes:Json[]=[];
       if(offset===0) writes.push(ruleDoc?updateWrite("pricing_rules",docId,nextRule,ruleDoc.updateTime||""):createWrite("pricing_rules",docId,nextRule));
       for(const p of targets.slice(offset,offset+150)){
-        const oldPrice=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,p.id));
+        const oldPrices=await memberPriceMap(p.data,p.id); const oldPrice=oldPrices?.Silver??null;
         const oldMemberPrices=p.data.memberPrices||null;
         const prices=await memberPriceMap(p.data,p.id,{scope:scope as "sku"|"brand"|"category"|"global",key,rule:nextRule as PricingRule});
         if(!prices) throw new Error("invalid_result_price");
