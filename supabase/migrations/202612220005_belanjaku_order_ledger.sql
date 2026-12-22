@@ -311,42 +311,33 @@ $$;
 create or replace function public.belanjaku_set_release(
   p_enabled boolean,p_shipping_fee bigint,p_actor_uid text,p_actor_role text,p_idempotency_key text
 ) returns jsonb language plpgsql security definer set search_path=''
-as $
+as $$
+declare v_before public.belanjaku_settings%rowtype; v_hash text; v_existing public.belanjaku_admin_audit%rowtype;
 begin
   if p_actor_uid is null or p_actor_role not in ('ops','super_admin')
     or p_idempotency_key is null or length(p_idempotency_key) not between 16 and 128
     or p_shipping_fee is null or p_shipping_fee<0 or p_shipping_fee>9000000000000000 then
     raise exception 'invalid_belanjaku_release_settings' using errcode='22023';
   end if;
+  v_hash:=encode(public.digest(p_enabled::text||':'||p_shipping_fee::text,'sha256'),'hex');
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_actor_uid||':'||p_idempotency_key,0));
+  select * into v_existing from public.belanjaku_admin_audit
+    where actor_uid=p_actor_uid and idempotency_key=p_idempotency_key;
+  if found then
+    if v_existing.request_hash<>v_hash then raise exception 'idempotency_conflict' using errcode='23505'; end if;
+    return jsonb_build_object('success',true,
+      'releaseEnabled',(v_existing.after_state->>'releaseEnabled')::boolean,
+      'shippingFee',(v_existing.after_state->>'shippingFee')::bigint,'reused',true);
+  end if;
+  select * into v_before from public.belanjaku_settings where singleton=true for update;
+  if not found then raise exception 'belanjaku_settings_missing' using errcode='P0002'; end if;
   update public.belanjaku_settings set release_enabled=p_enabled,shipping_fee=p_shipping_fee,updated_at=now()
     where singleton=true;
-  insert into public.belanjaku_order_audit(order_id,action,actor_uid,actor_role,idempotency_key,request_hash,after_state)
-    values('settings','SET_RELEASE',p_actor_uid,p_actor_role,p_idempotency_key,
-      encode(public.digest(p_enabled::text||':'||p_shipping_fee::text,'sha256'),'hex'),
-      jsonb_build_object('releaseEnabled',p_enabled,'shippingFee',p_shipping_fee))
-    on conflict(action,actor_uid,idempotency_key) do nothing;
-  return jsonb_build_object('success',true,'releaseEnabled',p_enabled,'shippingFee',p_shipping_fee);
-end;
-$;
-
-create or replace function public.belanjaku_set_courier_role(
-  p_user_id text,p_make_courier boolean,p_service_area_ids text[],p_display_name text,
-  p_actor_uid text,p_actor_role text,p_idempotency_key text
-) returns jsonb language plpgsql security definer set search_path=''
-as $$
-begin
-  if p_user_id is null or p_user_id=p_actor_uid or p_actor_role not in ('ops','super_admin')
-    or p_idempotency_key is null then raise exception 'invalid_courier_role_change' using errcode='42501'; end if;
-  if p_make_courier then
-    if coalesce(array_length(p_service_area_ids,1),0)=0 then raise exception 'courier_service_area_required' using errcode='22023'; end if;
-    insert into public.belanjaku_couriers(user_id,display_name,service_area_ids,is_active)
-      values(p_user_id,left(coalesce(p_display_name,''),150),p_service_area_ids,true)
-      on conflict(user_id) do update set display_name=excluded.display_name,
-        service_area_ids=excluded.service_area_ids,is_active=true,updated_at=now();
-  else
-    update public.belanjaku_couriers set is_active=false,service_area_ids='{}',updated_at=now() where user_id=p_user_id;
-  end if;
-  return jsonb_build_object('success',true,'uid',p_user_id,'isCourier',p_make_courier);
+  insert into public.belanjaku_admin_audit(action,actor_uid,actor_role,target_id,idempotency_key,request_hash,before_state,after_state)
+    values('SET_RELEASE',p_actor_uid,p_actor_role,'settings',p_idempotency_key,v_hash,
+      jsonb_build_object('releaseEnabled',v_before.release_enabled,'shippingFee',v_before.shipping_fee),
+      jsonb_build_object('releaseEnabled',p_enabled,'shippingFee',p_shipping_fee));
+  return jsonb_build_object('success',true,'releaseEnabled',p_enabled,'shippingFee',p_shipping_fee,'reused',false);
 end;
 $$;
 
