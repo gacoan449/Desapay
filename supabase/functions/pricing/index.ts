@@ -271,13 +271,12 @@ async function adminListProducts(data: Json): Promise<Json> {
   if (brand) filters.push({field:"brand",value:brand});
   if (status === "available") filters.push({field:"providerAvailable",value:true});
   if (status === "unavailable") filters.push({field:"providerAvailable",value:false});
-  const docs = await queryDocuments("products", filters, 5001);
-  if (docs.length > 5000) throw new Error("product_catalog_exceeds_safe_page_window");
   const prefix = cleanText(data.skuPrefix, 120), cursor = cleanText(data.cursor, 1500);
-  const ordered = docs.map((doc) => ({ id: documentId(doc), data: decodeDocument(doc) as Json, updateTime: doc.updateTime || "" }))
-    .filter((doc) => (!prefix || doc.id.startsWith(prefix)) && (!cursor || doc.id > cursor))
-    .sort((a,b) => a.id.localeCompare(b.id));
-  const page = ordered.slice(0, pageSize + 1);
+  const docs = await queryDocuments("products", filters, pageSize + 1, undefined,
+    { field: "__name__", direction: "ASCENDING" },
+    { ...(prefix && !cursor ? { startAt: prefix } : {}), ...(cursor ? { startAfter: cursor } : {}),
+      ...(prefix ? { endAt: prefix + "\\uf8ff" } : {}) });
+  const page = docs.map((doc) => ({ id: documentId(doc), data: decodeDocument(doc) as Json, updateTime: doc.updateTime || "" }));
   const items: Json[] = [];
   for (const doc of page.slice(0, pageSize)) {
     const p = doc.data, cost = safeInteger(p.cost ?? p.price);
