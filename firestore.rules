@@ -400,6 +400,14 @@ service cloud.firestore {
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow create, update, delete: if false;
     }
+    match /coin_daily_earned/{dailyId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+    match /coin_lots/{lotId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
     match /game_players/{playerId} {
       allow read: if isAdmin();
       allow create, update, delete: if false;
