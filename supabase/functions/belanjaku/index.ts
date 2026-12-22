@@ -45,8 +45,10 @@ Deno.serve(async(request)=>{
       const paymentMethod=text(data.paymentMethod,20).toUpperCase(),areaId=text(data.areaId,128);
       const address=text(data.address,1000),phone=text(data.phone,40),voucherCode=text(data.voucherCode,24).toUpperCase();
       const requestId=text(data.requestId,32);
+      const coinAmount=integer(data.coinAmount??data.coin_amount)??0;
+      const checkoutKey=text(data.idempotencyKey||data.idempotency_key,128)||`belanjaku:${uid}:${requestId}`;
       const rawItems=Array.isArray(data.items)?data.items:[];
-      if(!["COD","BALANCE"].includes(paymentMethod)||!areaId||address.length<8||!phone||!/^[A-Fa-f0-9]{32}$/.test(requestId)||rawItems.length<1||rawItems.length>30) return json({error:"invalid_order_input"},400);
+      if(!["COD","BALANCE"].includes(paymentMethod)||coinAmount<0||!areaId||address.length<8||!phone||!/^[A-Fa-f0-9]{32}$/.test(requestId)||rawItems.length<1||rawItems.length>30) return json({error:"invalid_order_input"},400);
       const items:{productId:string;quantity:number}[]=[];const seen=new Set<string>();
       for(const item of rawItems){const productId=text((item as Json)?.productId,128);const quantity=integer((item as Json)?.quantity);if(!productId||seen.has(productId)||quantity===null||quantity<1||quantity>100)return json({error:"invalid_order_item"},400);seen.add(productId);items.push({productId,quantity});}
       for(const item of items)await syncProduct(item.productId);
@@ -63,6 +65,7 @@ Deno.serve(async(request)=>{
         p_voucher_code:voucherCode||null,p_items:items,
         p_authorization_hash:paymentMethod==="BALANCE"?sha(pinAuthorizationId):null,
         p_customer_name:text(profile.nama||profile.name||profile.displayName,150),
+        p_coin_amount:coinAmount,p_idempotency_key:checkoutKey,
       });
       return json(result);
     }
