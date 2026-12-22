@@ -75,7 +75,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       setState(()=>_remaining=(d['remaining'] as num?)?.toInt()??(_remaining-1));
       _messages.add({'role':'ai','text':d['reply']??'Maaf, belum ada jawaban.','action':d['action']});
       await _saveThread();_toBottom();
-    } on _ChatException catch(e){if(e.status==429)setState(()=>_remaining=0);_messages.add({'role':'ai','text':e.data['message']??'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!'});await _saveThread();}
+    } on _ChatException catch(e){if(generation!=_requestGeneration)return;if(e.status==429)setState(()=>_remaining=0);_messages.add({'role':'ai','text':e.data['message']??'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!'});await _saveThread();}
     catch(e){if(generation==_requestGeneration){_messages.add({'role':'ai','text':'Maaf, Sahabat belum bisa tersambung. Periksa koneksi lalu coba lagi ya.'});_snack(e.toString());}}
     finally{if(generation==_requestGeneration){_activeAbort=null;if(mounted)setState(()=>_sending=false);}}
   }
@@ -95,10 +95,96 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     SwitchListTile(contentPadding:EdgeInsets.zero,value:save,title:const Text('Simpan riwayat obrolan'),subtitle:const Text('Riwayat tersimpan lokal pada perangkat ini.'),onChanged:(v)=>set(()=>save=v)),
     SizedBox(width:double.infinity,child:FilledButton(onPressed:(){setState((){_tone=tone;_context=ctx;_saveHistory=save;});Navigator.pop(c);},child:const Text('Simpan pengaturan'))),
   ]))));}
-  Future<void> _history() async {final search=TextEditingController();await showModalBottomSheet<void>(context:context,isScrollControlled:true,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(24))),builder:(c)=>StatefulBuilder(builder:(c,set)=>Padding(padding:EdgeInsets.fromLTRB(18,18,18,MediaQuery.viewInsetsOf(c).bottom+20),child:SizedBox(height:MediaQuery.sizeOf(c).height*.65,child:Column(children:[
-    const Text('Riwayat Obrolan',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800)),const SizedBox(height:12),TextField(controller:search,decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Cari obrolan...',border:OutlineInputBorder()),onChanged:(_)=>set((){})),const SizedBox(height:10),
-    Expanded(child:ListView(children:[for(final t in _threads.where((t)=>(t['title']??'').toString().toLowerCase().contains(search.text.toLowerCase())))ListTile(leading:Icon(t['pinned']==true?Icons.push_pin:Icons.chat_bubble_outline,color:_blue),title:Text(t['title']??'Obrolan'),subtitle:Text(t['updated']??'',maxLines:1),onTap:(){setState((){for(final thread in _threads){thread['active']=false;}t['active']=true;_messages..clear()..addAll((t['messages'] as List? ?? []).whereType<Map>().map((m)=>Map<String,dynamic>.from(m)));});_persist();Navigator.pop(c);_toBottom();},trailing:PopupMenuButton<String>(onSelected:(v)async{if(v=='pin')t['pinned']=!(t['pinned']==true);if(v=='delete')_threads.remove(t);await _persist();set((){});},itemBuilder:(_)=>const [PopupMenuItem(value:'pin',child:Text('Pin / Lepas pin')),PopupMenuItem(value:'delete',child:Text('Hapus'))]))]))),
-  ])))));}
+  Future<void> _history() async {
+    final search = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refreshSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18, 18, 18, MediaQuery.viewInsetsOf(sheetContext).bottom + 20,
+          ),
+          child: SizedBox(
+            height: MediaQuery.sizeOf(sheetContext).height * .65,
+            child: Column(
+              children: [
+                const Text('Riwayat Obrolan',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: search,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Cari obrolan...',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => refreshSheet(() {}),
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: ListView(
+                    children: [
+                      for (final thread in _threads.where((item) =>
+                        (item['title'] ?? '').toString().toLowerCase()
+                          .contains(search.text.toLowerCase())))
+                        ListTile(
+                          leading: Icon(
+                            thread['pinned'] == true
+                              ? Icons.push_pin : Icons.chat_bubble_outline,
+                            color: _blue,
+                          ),
+                          title: Text((thread['title'] ?? 'Obrolan').toString()),
+                          subtitle: Text((thread['updated'] ?? '').toString(),
+                            maxLines: 1),
+                          onTap: () {
+                            setState(() {
+                              for (final item in _threads) {
+                                item['active'] = false;
+                              }
+                              thread['active'] = true;
+                              _messages
+                                ..clear()
+                                ..addAll((thread['messages'] as List? ?? [])
+                                  .whereType<Map>()
+                                  .map((item) => Map<String, dynamic>.from(item)));
+                            });
+                            _persist();
+                            Navigator.pop(sheetContext);
+                            _toBottom();
+                          },
+                          trailing: PopupMenuButton<String>(
+                            onSelected: (value) async {
+                              if (value == 'pin') {
+                                thread['pinned'] = thread['pinned'] != true;
+                              } else if (value == 'delete') {
+                                _threads.remove(thread);
+                              }
+                              await _persist();
+                              refreshSheet(() {});
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'pin',
+                                child: Text('Pin / Lepas pin')),
+                              PopupMenuItem(value: 'delete',
+                                child: Text('Hapus')),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    search.dispose();
+  }
   void _action(String target){Navigator.pop(context,target);}
   @override Widget build(BuildContext context){return Scaffold(backgroundColor:const Color(0xFFF4F7FD),body:SafeArea(child:Column(children:[
     Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(12,8,12,12),child:Row(children:[
