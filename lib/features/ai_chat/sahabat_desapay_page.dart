@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -22,13 +21,12 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   final _scroll = ScrollController();
   final List<Map<String,dynamic>> _messages=[];
   List<Map<String,dynamic>> _threads=[];
-  bool _loading=true,_sending=false,_saveHistory=true;
+  bool _sending=false,_saveHistory=true;
   bool _enabled=true;
   int _remaining=20,_dailyLimit=20,_context=6;
   String _tone='santai',_maintenance='';
-  Timer? _typing;
   @override void initState(){super.initState();_loadLocal();_refresh();}
-  @override void dispose(){_typing?.cancel();_input.dispose();_scroll.dispose();super.dispose();}
+  @override void dispose(){_input.dispose();_scroll.dispose();super.dispose();}
   String get _uid=>FirebaseAuth.instance.currentUser?.uid??'guest';
   String get _storageKey=>'sahabat_threads_$_uid';
   Future<void> _loadLocal() async {final p=await SharedPreferences.getInstance();final raw=p.getString(_storageKey);if(raw!=null){try{_threads=(jsonDecode(raw) as List).whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList();}catch(_){}} if(mounted)setState((){});}
@@ -44,7 +42,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     if(res.status<200||res.status>=300) {if(res.status==429) data['_status']=429;throw _ChatException(data);}
     return data;
   }
-  Future<void> _refresh() async {try{final d=await _invoke('GET');if(mounted)setState(()=>_applyStatus(d));}catch(e){if(mounted)setState(()=>_maintenance=e.toString());}finally{if(mounted)setState(()=>_loading=false);}}
+  Future<void> _refresh() async {try{final d=await _invoke('GET');if(mounted)setState(()=>_applyStatus(d));}catch(e){if(mounted)setState(()=>_maintenance=e.toString());}finally{}}
   void _applyStatus(Map<String,dynamic> d){_enabled=d['enabled']==true;_dailyLimit=(d['dailyLimit'] as num?)?.toInt()??20;_remaining=(d['remaining'] as num?)?.toInt()??20;_context=(d['maxContextMessages'] as num?)?.toInt()??6;_maintenance=(d['maintenanceMessage']??'').toString();}
   Future<void> _send([String? starter]) async {
     final message=(starter??_input.text).trim();if(message.isEmpty||_sending||_remaining<=0||!_enabled)return;
