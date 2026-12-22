@@ -245,7 +245,9 @@ async function setRole(actor: Actor, input: Json): Promise<Json> {
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const authorization = request.headers.get("authorization") || "";
+  const bearer = authorization.toLowerCase().startsWith("bearer ")
+    ? authorization.slice(7).trim() : authorization.trim();
   let input: Json;
   try {
     input = await request.json();
