@@ -200,7 +200,7 @@ $$;
 drop function if exists public.belanjaku_create_order(text,text,text,text,text,text,text,text,text,jsonb,text,text);
 create or replace function public.coin_refund_purchase(p_reservation_id uuid,p_refund_key text)
 returns jsonb language plpgsql security definer set search_path=''
-as $
+as $$
 declare r public.coin_purchase_reservations%rowtype; a record; v_ledger bigint; v_restore bigint; v_balance bigint; v_account public.accounts%rowtype;
 begin
  if p_refund_key is null or length(p_refund_key) not between 8 and 160 then raise exception 'invalid_refund_key' using errcode='22023'; end if;
@@ -246,7 +246,7 @@ begin
  values(p_refund_key,p_reservation_id,v_restore);
  update public.coin_purchase_reservations set status='REFUNDED',updated_at=now() where reservation_id=p_reservation_id;
  return jsonb_build_object('success',true,'reused',false,'restored_coins',v_restore,'balance',coalesce(v_balance,0));
-end; $;
+end; $$;
 
 create or replace function public.belanjaku_create_order(
   p_user_id text,p_request_id text,p_request_fingerprint text,p_order_id text,
