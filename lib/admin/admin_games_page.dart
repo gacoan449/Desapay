@@ -55,6 +55,8 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
           _metric('Koin dibagikan', totalCoins.toString(), Icons.monetization_on_outlined),
         ]),
         const SizedBox(height: 20),
+        _redemptionQueue(),
+        const SizedBox(height: 20),
         const Text('Daftar permainan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
         const SizedBox(height: 10),
         if (snapshot.hasError) Text('Gagal memuat game: ${snapshot.error}'),
@@ -79,6 +81,45 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
   );
 
   IconData _icon(Object? template) => switch (template) {'mancing' => Icons.phishing_rounded, 'lumbung_padi' => Icons.agriculture_rounded, _ => Icons.storefront_rounded};
+
+  Widget _redemptionQueue() => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    stream: _db.collection('coin_redemptions').orderBy('createdAt', descending: true).limit(50).snapshots(),
+    builder: (context, snapshot) {
+      final rows = snapshot.data?.docs ?? [];
+      return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Permintaan penukaran koin', style: TextStyle(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        if (rows.isEmpty) const Text('Belum ada permintaan penukaran.', style: TextStyle(color: Colors.black54)),
+        for (final doc in rows) ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text((doc.data()['rewardTitle'] ?? 'Voucher').toString()),
+          subtitle: Text('UID: ${doc.data()['uid']} • ${doc.data()['coinCost']} koin • ${doc.data()['status']}'),
+          trailing: doc.data()['status'] == 'FULFILLED'
+            ? const Icon(Icons.check_circle, color: Colors.green)
+            : TextButton(onPressed: () => _fulfill(doc.id), child: const Text('Proses')),
+        ),
+      ])));
+    },
+  );
+
+  Future<void> _fulfill(String id) async {
+    final code = TextEditingController();
+    try {
+      final confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Selesaikan penukaran'),
+        content: TextField(controller: code, decoration: const InputDecoration(labelText: 'Kode voucher Belanjaku / promo')),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Tandai selesai'))],
+      ));
+      if (confirmed != true || code.text.trim().isEmpty) return;
+      await _db.collection('coin_redemptions').doc(id).update({
+        'status': 'FULFILLED', 'voucherCode': code.text.trim(),
+        'processedAt': FieldValue.serverTimestamp(),
+        'processedBy': FirebaseAuth.instance.currentUser?.uid ?? '',
+      });
+    } finally {
+      code.dispose();
+    }
+  }
 
   Future<void> _editRedemption() async {
     final ref = _db.collection('game_settings').doc('coin_redemption');
