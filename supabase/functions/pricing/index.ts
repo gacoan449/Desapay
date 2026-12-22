@@ -18,7 +18,7 @@ const corsHeaders = {
   "cache-control": "no-store",
 };
 type Json = Record<string, unknown>;
-type Session = { uid: string; claims: Record<string, unknown> };
+type Session = { uid: string; claims: Record<string, unknown>; idToken: string };
 type Actor = { uid: string; role: "finance" | "super_admin" };
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: corsHeaders });
@@ -39,16 +39,35 @@ async function authenticate(request: Request): Promise<Session | Response> {
   if (!match) return fail("unauthorized", 401);
   const claims = await verifyFirebaseIdToken(match[1], { projectId: PROJECT_ID });
   if (!claims) return fail("unauthorized", 401);
-  return { uid: claims.sub, claims };
+  return { uid: claims.sub, claims, idToken: match[1] };
 }
 function isResponse(value: Session | Response): value is Response {
   return value instanceof Response;
 }
-function financeActor(session: Session): Actor | null {
+async function financeActor(session: Session): Promise<Actor | null> {
   const role = session.claims.adminRole;
   const firebase = session.claims.firebase && typeof session.claims.firebase === "object"
     ? session.claims.firebase as Record<string, unknown> : {};
   if ((role !== "finance" && role !== "super_admin") || firebase.sign_in_second_factor !== "totp") return null;
+
+  // Match the legacy callable's live custom-claim check; a stale token alone
+  // must not keep Finance/Super Admin access after claims have been revoked.
+  const apiKey = Deno.env.get("FIREBASE_WEB_API_KEY") || "";
+  if (!apiKey) throw new Error("firebase_current_claim_verification_not_configured");
+  const response = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken: session.idToken }) },
+  );
+  if (!response.ok) throw new Error("firebase_current_claim_lookup_failed");
+  const payload = await response.json() as Json;
+  const user = Array.isArray(payload.users) ? payload.users[0] as Json | undefined : undefined;
+  if (!user || user.localId !== session.uid || user.disabled === true) return null;
+  let customAttributes = user.customAttributes;
+  if (typeof customAttributes === "string") {
+    try { customAttributes = JSON.parse(customAttributes); } catch { return null; }
+  }
+  if (!customAttributes || typeof customAttributes !== "object" ||
+      (customAttributes as Json).adminRole !== role) return null;
   return { uid: session.uid, role };
 }
 async function readProduct(sku: string): Promise<{ id: string; data: Json; updateTime: string } | null> {
@@ -284,7 +303,7 @@ async function memberPriceMap(product: Json, sku: string, override: {scope:"sku"
       output[level] = price;
     }
   } else {
-    const legacy = safeInteger(product.legacySellingPrice ?? product.sellingPrice ?? product.selling_price);
+    const legacy = safeInteger(product.legacySellingPrice ?? product.sellingPrice ?? product.selling_price ?? product.hargaJual ?? product.harga_jual);
     const margin = safeInteger(product.margin) ?? 0;
     const price = legacy !== null && legacy > 0 ? legacy : cost + margin;
     if (!Number.isSafeInteger(price) || price <= 0) return null;
@@ -676,7 +695,12 @@ Deno.serve(async (request: Request) => {
   const actorOrResponse = await authenticate(request);
   if (isResponse(actorOrResponse)) return actorOrResponse;
   const session = actorOrResponse;
-  const actor = financeActor(session);
+  let actor: Actor | null;
+  try {
+    actor = await financeActor(session);
+  } catch {
+    return fail("admin_claim_verification_unavailable", 503);
+  }
   try {
     if (action === "catalog_prices") return json(await catalogPrices(data));
     if (action === "admin_list_products") {
