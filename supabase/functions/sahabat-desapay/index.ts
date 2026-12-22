@@ -86,6 +86,7 @@ Deno.serve(async (request) => {
   try {
     const cfg = await config();
     if (request.method === "GET") {
+      if (await adminAllowed(claims as Json)) return response(request,{config:cfg});
       const today = new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Jakarta"}));
       const date = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
       const { data } = await db!.from("ai_chat_quotas").select("used_count").eq("user_id",uid).eq("quota_date",date).maybeSingle();
