@@ -31,7 +31,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   Completer<void>? _activeAbort;
   int _requestGeneration=0;
   @override void initState(){super.initState();_loadLocal();_refresh();}
-  @override void dispose(){_input.dispose();_scroll.dispose();super.dispose();}
+  @override void dispose(){_requestGeneration++;final abort=_activeAbort;if(abort!=null&&!abort.isCompleted)abort.complete();_activeAbort=null;_input.dispose();_scroll.dispose();super.dispose();}
   String get _uid=>FirebaseAuth.instance.currentUser?.uid??'guest';
   String get _storageKey=>'sahabat_threads_$_uid';
   Future<void> _loadLocal() async {final p=await SharedPreferences.getInstance();final raw=p.getString(_storageKey);if(raw!=null){try{_threads=(jsonDecode(raw) as List).whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList();}catch(_){}} if(mounted)setState((){});}
