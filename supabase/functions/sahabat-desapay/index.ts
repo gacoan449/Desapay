@@ -15,7 +15,7 @@ const db = SUPABASE_URL && SERVICE_KEY
 
 function response(request: Request, data: unknown, status = 200): Response {
   const origin = request.headers.get("origin");
-  const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://gacoan449.github.io")
+  const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com,https://gacoan449.github.io")
     .split(",").map((v) => v.trim()).filter(Boolean);
   const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
   return Response.json(data, { status, headers: {
