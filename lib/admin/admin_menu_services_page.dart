@@ -22,6 +22,9 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
   final _menus = FirebaseFirestore.instance.collection('home_menus');
   bool _busy = false;
   String? _error;
+  String _searchQuery = '';
+  String _categoryFilter = 'Semua';
+  String _sortMode = 'Urutan';
 
   static const _iconKeys = <String>[
     'shopping_cart', 'phone_android', 'wifi', 'phone', 'bolt',
@@ -71,6 +74,7 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
         'target': menu.target,
         'enabled': menu.enabled,
         'order': menu.order,
+        if (menu.highlight != null) 'highlight': menu.highlight,
         if (menu.imageUrl != null && menu.imageUrl!.isNotEmpty)
           'imageUrl': menu.imageUrl,
         if (menu.startAt != null) 'startAt': Timestamp.fromDate(menu.startAt!),
@@ -172,6 +176,7 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
     String iconToken = _tokenForColor(tokensAtOpen, existing?.iconColor, 'primary');
     String? imageUrl = existing?.imageUrl;
     bool enabled = existing?.enabled ?? true;
+    String? highlight = existing?.highlight;
     final formKey = GlobalKey<FormState>();
 
     final result = await showDialog<HomeMenu>(
@@ -315,6 +320,18 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
                           () => iconToken = value,
                         ),
                       ),
+                      DropdownButtonFormField<String?>(
+                        value: highlight,
+                        decoration: const InputDecoration(labelText: 'Label highlight di aplikasi'),
+                        items: const [
+                          DropdownMenuItem<String?>(value: null, child: Text('Tanpa label')),
+                          DropdownMenuItem<String?>(value: 'HOT', child: Text('HOT')),
+                          DropdownMenuItem<String?>(value: 'BARU', child: Text('BARU')),
+                          DropdownMenuItem<String?>(value: 'PROMO', child: Text('PROMO')),
+                        ],
+                        onChanged: (value) => setDialogState(() => highlight = value),
+                      ),
+                      const SizedBox(height: 8),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Tampilkan di Beranda'),
@@ -383,6 +400,7 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
                     order: existing?.order ?? current.length,
                     enabled: enabled,
                     imageUrl: imageUrl,
+                    highlight: highlight,
                     startAt: existing?.startAt,
                     endAt: existing?.endAt,
                   ));
@@ -465,6 +483,7 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
           order: i,
           enabled: reordered[i].enabled,
           imageUrl: reordered[i].imageUrl,
+          highlight: reordered[i].highlight,
           startAt: reordered[i].startAt,
           endAt: reordered[i].endAt,
         ),
@@ -490,6 +509,7 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
             order: item.order,
             enabled: enabled,
             imageUrl: item.imageUrl,
+            highlight: item.highlight,
             startAt: item.startAt,
             endAt: item.endAt,
           )
@@ -499,15 +519,157 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
     } catch (_) {}
   }
 
+  String _category(HomeMenu item) =>
+      item.target.startsWith('screen:belanjaku')
+          ? 'Belanjaku'
+          : item.target.startsWith('ppob:')
+              ? 'PPOB'
+              : 'Layanan';
+
+  Widget _metricCard(String label, String value, String detail, IconData icon,
+      Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: const [
+            BoxShadow(color: Color(0x080F172A), blurRadius: 14, offset: Offset(0, 5)),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 18, color: color),
+              ),
+              const Spacer(),
+              Icon(Icons.more_horiz, color: Colors.blueGrey.shade300),
+            ]),
+            const SizedBox(height: 14),
+            Text(value, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF0F172A))),
+            const SizedBox(height: 3),
+            Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
+            const SizedBox(height: 3),
+            Text(detail, style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tag(String label, Color background, Color foreground) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: foreground.withOpacity(0.12)),
+    ),
+    child: Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: foreground)),
+  );
+
+  Widget _mobilePreview(List<HomeMenu> items) {
+    final visible = items.where((item) => item.enabled).toList()
+      ..sort((a, b) => a.order.compareTo(b.order));
+    return Container(
+      width: 300,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            const Icon(Icons.smartphone_rounded, color: Color(0xFF155EEF)),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Live mobile preview', style: TextStyle(fontWeight: FontWeight.w900))),
+            _tag('LIVE', const Color(0xFFDCFCE7), const Color(0xFF15803D)),
+          ]),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: const Color(0xFFCBD5E1), width: 5),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  height: 10,
+                  width: 70,
+                  decoration: BoxDecoration(color: const Color(0xFFCBD5E1), borderRadius: BorderRadius.circular(10)),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: const Color(0xFF155EEF), borderRadius: BorderRadius.circular(14)),
+                  child: const Text('DesaPay', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+                ),
+                const SizedBox(height: 12),
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: visible.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3, mainAxisSpacing: 10, crossAxisSpacing: 5, childAspectRatio: 0.9,
+                  ),
+                  itemBuilder: (context, index) {
+                    final item = visible[index];
+                    return Column(children: [
+                      Stack(clipBehavior: Clip.none, children: [
+                        Container(
+                          width: 40, height: 40,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(colors: [item.badgeColor, Color.lerp(item.badgeColor, item.iconColor, 0.14)!]),
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [BoxShadow(color: item.iconColor.withOpacity(0.12), blurRadius: 7, offset: const Offset(0, 3))],
+                          ),
+                          child: item.imageUrl != null && item.imageUrl!.startsWith('https://')
+                              ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(item.imageUrl!, fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Icon(HomeMenuIconRegistry.resolve(item.iconKey), color: item.iconColor, size: 20)))
+                              : Icon(HomeMenuIconRegistry.resolve(item.iconKey), color: item.iconColor, size: 20),
+                        ),
+                        if (item.highlight != null)
+                          Positioned(right: -8, top: -5, child: _tag(item.highlight!, const Color(0xFFFFE4E6), const Color(0xFFBE123C))),
+                      ]),
+                      const SizedBox(height: 5),
+                      Text(item.title, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700)),
+                    ]);
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text('${visible.length} menu tampil • mengikuti data Firestore', textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _menus.orderBy('order').snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Center(
-            child: Text('Menu layanan tidak dapat dimuat: ${snapshot.error}'),
-          );
+          return Center(child: Text('Menu layanan tidak dapat dimuat: ${snapshot.error}'));
         }
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
@@ -517,124 +679,200 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
           try {
             items.add(HomeMenu.fromMap({...doc.data(), 'id': doc.id}, documentId: doc.id));
           } on FormatException {
-            // Data rusak dilewati tanpa memutus pengelolaan menu lain.
+            // Lewati data tidak valid agar katalog lain tetap dapat dikelola.
           }
         }
         if (items.isEmpty) items.addAll(HomeMenuDefaults.build());
-        items.sort((a, b) {
-          final byOrder = a.order.compareTo(b.order);
-          return byOrder != 0 ? byOrder : a.id.compareTo(b.id);
-        });
+        items.sort((a, b) => a.order.compareTo(b.order));
+        final active = items.where((item) => item.enabled).length;
+        final hidden = items.length - active;
+        final ppob = items.where((item) => item.target.startsWith('ppob:')).length;
+        final query = _searchQuery.trim().toLowerCase();
+        final filtered = items.where((item) {
+          final matchesQuery = query.isEmpty ||
+              item.title.toLowerCase().contains(query) ||
+              item.id.toLowerCase().contains(query) ||
+              item.target.toLowerCase().contains(query);
+          final matchesCategory = _categoryFilter == 'Semua' ||
+              (_categoryFilter == 'Nonaktif' && !item.enabled) ||
+              (_categoryFilter == 'Aktif' && item.enabled) ||
+              (_categoryFilter == 'PPOB' && _category(item) == 'PPOB') ||
+              (_categoryFilter == 'Belanjaku' && _category(item) == 'Belanjaku');
+          return matchesQuery && matchesCategory;
+        }).toList();
+        if (_sortMode == 'Nama A–Z') {
+          filtered.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        } else if (_sortMode == 'Kategori') {
+          filtered.sort((a, b) => _category(a).compareTo(_category(b)));
+        } else {
+          filtered.sort((a, b) => a.order.compareTo(b.order));
+        }
 
-        return Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            children: [
-              Row(children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Menu Layanan',
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Tambah, ubah, urutkan, dan sembunyikan layanan Beranda. Perubahan tersimpan ke katalog menu.',
-                      ),
-                    ],
-                  ),
-                ),
-                FilledButton.icon(
-                  onPressed: _busy ? null : () => _editMenu(current: items),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Tambah menu'),
-                ),
-              ]),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(_error!, style: const TextStyle(color: Colors.red)),
-                  ),
-                ),
-              if (_busy) const LinearProgressIndicator(),
-              const SizedBox(height: 14),
-              Expanded(
-                child: Card(
-                  child: ReorderableListView.builder(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: items.length,
-                    onReorder: _busy
-                        ? (_, __) {}
-                        : (oldIndex, newIndex) =>
-                            _reorder(items, oldIndex, newIndex),
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      return ListTile(
-                        key: ValueKey(item.id),
-                        leading: Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: item.badgeColor,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: item.imageUrl != null &&
-                                  item.imageUrl!.startsWith('https://')
-                              ? ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Image.network(
-                                    item.imageUrl!,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Icon(
-                                      HomeMenuIconRegistry.resolve(item.iconKey),
-                                      color: item.iconColor,
-                                    ),
-                                  ),
-                                )
-                              : Icon(
-                                  HomeMenuIconRegistry.resolve(item.iconKey),
-                                  color: item.iconColor,
-                                ),
-                        ),
-                        title: Text(
-                          item.title,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          '${item.id} • ${item.target} • ${item.enabled ? 'Tampil' : 'Tersembunyi'}',
-                        ),
-                        trailing: Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Switch(
-                              value: item.enabled,
-                              onChanged: _busy
-                                  ? null
-                                  : (value) => _toggle(item, items, value),
-                            ),
-                            IconButton(
-                              tooltip: 'Ubah menu',
-                              onPressed: _busy
-                                  ? null
-                                  : () => _editMenu(
-                                        existing: item,
-                                        current: items,
-                                      ),
-                              icon: const Icon(Icons.edit_outlined),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ],
+        final width = MediaQuery.sizeOf(context).width;
+        final preview = _mobilePreview(items);
+        final list = Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
           ),
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: Row(children: [
+                const Expanded(child: Text('Katalog layanan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900))),
+                _tag('${filtered.length} hasil', const Color(0xFFEFF6FF), const Color(0xFF1D4ED8)),
+              ]),
+            ),
+            const Divider(height: 1),
+            if (filtered.isEmpty)
+              const Padding(padding: EdgeInsets.all(28), child: Text('Tidak ada menu yang cocok dengan filter.'))
+            else
+              ReorderableListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                itemCount: filtered.length,
+                onReorder: _busy || _searchQuery.isNotEmpty || _categoryFilter != 'Semua' || _sortMode != 'Urutan'
+                    ? (_, __) {}
+                    : (oldIndex, newIndex) => _reorder(items, oldIndex, newIndex),
+                itemBuilder: (context, index) {
+                  final item = filtered[index];
+                  final category = _category(item);
+                  final categoryColor = category == 'PPOB' ? const Color(0xFF6D28D9) : category == 'Belanjaku' ? const Color(0xFF047857) : const Color(0xFF1D4ED8);
+                  return Container(
+                    key: ValueKey(item.id),
+                    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: item.enabled ? Colors.white : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: const Color(0xFFE8EDF4)),
+                    ),
+                    child: Row(children: [
+                      ReorderableDragStartListener(index: index, child: Icon(Icons.drag_indicator_rounded, color: Colors.blueGrey.shade300)),
+                      const SizedBox(width: 8),
+                      Container(
+                        width: 46, height: 46,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(colors: [item.badgeColor, Color.lerp(item.badgeColor, item.iconColor, 0.14)!]),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: item.iconColor.withOpacity(0.12)),
+                          boxShadow: [BoxShadow(color: item.iconColor.withOpacity(0.12), blurRadius: 9, offset: const Offset(0, 3))],
+                        ),
+                        child: item.imageUrl != null && item.imageUrl!.startsWith('https://')
+                            ? ClipRRect(borderRadius: BorderRadius.circular(13), child: Image.network(item.imageUrl!, fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Icon(HomeMenuIconRegistry.resolve(item.iconKey), color: item.iconColor)))
+                            : Icon(HomeMenuIconRegistry.resolve(item.iconKey), color: item.iconColor),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            Flexible(child: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontWeight: FontWeight.w800, color: item.enabled ? const Color(0xFF0F172A) : const Color(0xFF94A3B8)))),
+                            if (item.highlight != null) ...[
+                              const SizedBox(width: 7),
+                              _tag(item.highlight!, const Color(0xFFFFF1F2), const Color(0xFFBE123C)),
+                            ],
+                          ]),
+                          const SizedBox(height: 6),
+                          Wrap(spacing: 5, runSpacing: 4, children: [
+                            _tag(category, categoryColor.withOpacity(0.09), categoryColor),
+                            _tag(item.target, const Color(0xFFF1F5F9), const Color(0xFF475569)),
+                            _tag(item.enabled ? 'TAMPIL' : 'NONAKTIF',
+                              item.enabled ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9),
+                              item.enabled ? const Color(0xFF15803D) : const Color(0xFF64748B)),
+                          ]),
+                        ]),
+                      ),
+                      const SizedBox(width: 8),
+                      Switch(value: item.enabled, onChanged: _busy ? null : (value) => _toggle(item, items, value)),
+                      IconButton(tooltip: 'Ubah menu', onPressed: _busy ? null : () => _editMenu(existing: item, current: items),
+                        icon: const Icon(Icons.edit_outlined)),
+                    ]),
+                  );
+                },
+              ),
+            if (_busy) const LinearProgressIndicator(minHeight: 3),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(children: [
+                const Icon(Icons.info_outline, size: 16, color: Color(0xFF64748B)),
+                const SizedBox(width: 7),
+                const Expanded(child: Text('Tarik ikon untuk mengubah urutan. Perubahan urutan tersimpan otomatis.',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF64748B)))),
+                TextButton.icon(onPressed: _busy ? null : () => _persist(items),
+                  icon: const Icon(Icons.save_outlined, size: 16), label: const Text('Simpan urutan')),
+              ]),
+            ),
+          ]),
+        );
+
+        return Container(
+          color: const Color(0xFFF1F5F9),
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Menu Beranda', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: Color(0xFF0F172A))),
+                SizedBox(height: 4),
+                Text('Command Center • Kelola katalog layanan aplikasi DesaPay', style: TextStyle(color: Color(0xFF64748B), fontSize: 12)),
+              ])),
+              FilledButton.icon(onPressed: _busy ? null : () => _editMenu(current: items),
+                icon: const Icon(Icons.add_rounded), label: const Text('Tambah menu')),
+            ]),
+            const SizedBox(height: 16),
+            Row(children: [
+              _metricCard('Total menu', '${items.length}', 'Seluruh katalog', Icons.grid_view_rounded, const Color(0xFF2563EB)),
+              const SizedBox(width: 10),
+              _metricCard('Menu aktif', '$active', 'Tampil di beranda', Icons.check_circle_outline, const Color(0xFF059669)),
+              const SizedBox(width: 10),
+              _metricCard('Menu nonaktif', '$hidden', 'Disembunyikan', Icons.visibility_off_outlined, const Color(0xFF64748B)),
+              const SizedBox(width: 10),
+              _metricCard('Layanan PPOB', '$ppob', 'Target kategori PPOB', Icons.bolt_rounded, const Color(0xFF7C3AED)),
+            ]),
+            const SizedBox(height: 16),
+            Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              SizedBox(width: 260, child: TextField(
+                onChanged: (value) => setState(() => _searchQuery = value),
+                decoration: InputDecoration(
+                  hintText: 'Cari nama, ID, atau target...',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  filled: true, fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                ),
+              )),
+              SizedBox(width: 160, child: DropdownButtonFormField<String>(
+                value: _categoryFilter, decoration: const InputDecoration(labelText: 'Filter'),
+                items: const ['Semua','PPOB','Belanjaku','Aktif','Nonaktif'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+                onChanged: (v) => setState(() => _categoryFilter = v ?? 'Semua'),
+              )),
+              SizedBox(width: 170, child: DropdownButtonFormField<String>(
+                value: _sortMode, decoration: const InputDecoration(labelText: 'Urutkan'),
+                items: const ['Urutan','Nama A–Z','Kategori'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+                onChanged: (v) => setState(() => _sortMode = v ?? 'Urutan'),
+              )),
+              if (_searchQuery.isNotEmpty || _categoryFilter != 'Semua' || _sortMode != 'Urutan')
+                TextButton.icon(onPressed: () => setState(() { _searchQuery = ''; _categoryFilter = 'Semua'; _sortMode = 'Urutan'; }),
+                  icon: const Icon(Icons.filter_alt_off), label: const Text('Reset filter')),
+            ]),
+            const SizedBox(height: 14),
+            if (_error != null)
+              Container(margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: const Color(0xFFFFF1F2), borderRadius: BorderRadius.circular(12)),
+                child: Text(_error!, style: const TextStyle(color: Color(0xFFBE123C)))),
+            Expanded(
+              child: width >= 1280
+                  ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(child: SingleChildScrollView(child: list)),
+                      const SizedBox(width: 16),
+                      SingleChildScrollView(child: preview),
+                    ])
+                  : ListView(children: [list, const SizedBox(height: 14), Center(child: preview)]),
+            ),
+          ]),
         );
       },
     );
