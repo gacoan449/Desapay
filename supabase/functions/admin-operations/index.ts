@@ -269,8 +269,9 @@ async function listProducts(input: Json): Promise<Json> {
   if (!Number.isInteger(pageSizeRaw) || pageSizeRaw < 1 || pageSizeRaw > 50) throw new Error('invalid_page_size');
   const cursor = input.cursor == null ? null : cleanText(input.cursor, 1500);
   if (input.cursor != null && (!cursor || cursor.includes('/'))) throw new Error('invalid_product_cursor');
-  const docs = await queryDocuments('products', [], pageSizeRaw + 1, undefined,
-    { field: '__name__', direction: 'ASCENDING' }, cursor ? { startAfter: cursor } : {});
+  const startAfterValues = cursor ? [{ referenceValue: `${DB_ROOT}/products/${encodeURIComponent(cursor)}` }] : undefined;
+  const docs = await queryDocumentsWithCursor('products', [], pageSizeRaw + 1,
+    [{ field: '__name__', direction: 'ASCENDING' }], startAfterValues);
   const page = docs.slice(0, pageSizeRaw);
   return { items: page.map((doc) => mapAdminProduct(documentId(doc), decodeDocument(doc))),
     nextCursor: docs.length > pageSizeRaw && page.length ? documentId(page[page.length - 1]) : null };
