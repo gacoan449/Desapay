@@ -13,6 +13,7 @@ class HomeMenu {
     required this.order,
     this.enabled = true,
     this.imageUrl,
+    this.highlight,
     this.startAt,
     this.endAt,
   });
@@ -26,6 +27,7 @@ class HomeMenu {
   final int order;
   final bool enabled;
   final String? imageUrl;
+  final String? highlight;
   final DateTime? startAt;
   final DateTime? endAt;
 
@@ -58,6 +60,7 @@ class HomeMenu {
       order: data['order'] is num ? (data['order'] as num).toInt() : 0,
       enabled: data['enabled'] is bool ? data['enabled'] as bool : true,
       imageUrl: imageUrl,
+      highlight: data['highlight'] is String && const {'HOT', 'BARU', 'PROMO'}.contains(data['highlight']) ? data['highlight'] as String : null,
       startAt: _parseSchedule(data['startAt']),
       endAt: _parseSchedule(data['endAt']),
     );
