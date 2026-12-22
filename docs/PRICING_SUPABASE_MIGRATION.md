@@ -79,7 +79,7 @@ Branch kerja: `migration/pricing-catalog-supabase`, bertumpu pada PR #54 untuk h
 - Belum ada staging parity test, Flutter analyze/test, Admin Web build, atau Release APK build yang terverifikasi.
 - Belum dibuat secret, belum deploy Edge Function, belum ada panggilan provider, belum ada cutover produksi, belum merge.
 
-**Peringatan review sebelum merge:** periksa batas paging katalog (maksimum 5.000 dokumen pada implementasi awal), batas aman refresh scope, perilaku batch multi-commit saat apply massal, serta parity data Firestore Timestamp/history dan scheduled rules. Jika katalog melampaui batas tersebut, action harus gagal jelas, bukan mengembalikan daftar parsial. Sinkronisasi provider tetap belum boleh dijalankan sebelum secret dan staging disiapkan.
+**Peringatan review sebelum merge:** periksa batas paging katalog (maksimum 5.000 dokumen pada implementasi awal), batas aman refresh scope, perilaku batch multi-commit saat apply massal, serta parity data Firestore Timestamp/history dan scheduled rules. Jika katalog melampaui batas tersebut, action harus gagal jelas, bukan mengembalikan daftar parsial. Sinkronisasi provider memakai Firestore batchGet untuk membaca produk per chunk dan tetap belum boleh dijalankan sebelum secret dan staging disiapkan.
 
 ## Secret yang diperlukan saat staging (belum dibuat/diatur)
 
