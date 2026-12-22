@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import {
-  commitWrites, createWrite, decodeDocument, documentId, getDocument,
-  listDocuments, queryDocuments, updateWrite,
+  beginTransaction, commitTransaction, commitWrites, createWrite, decodeDocument, deleteWrite,
+  documentId, getDocument, queryDocuments, rollbackTransaction, updateWrite,
 } from "../_shared/firestore_rest.ts";
 import {
   calculatePrice, cleanText, normalizeImportItems, normalizeRule, resolveRuleFromLookup, safeInteger, trustedPriceResult, PricingRule,
