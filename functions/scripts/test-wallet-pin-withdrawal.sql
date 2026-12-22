@@ -402,3 +402,26 @@ do $$ begin
 end $$;
 
 select 'Belanjaku stock, checkout, ledger, refund and courier PostgreSQL tests passed' as result;
+
+\ir ../../supabase/migrations/202612220006_tripay_wallet_ledger.sql
+
+-- TriPay SUCCESS callbacks credit accounts and append the ledger exactly once.
+insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+values('tripay-user-a',0,0,'active'),('tripay-user-b',0,0,'active');
+insert into public.transactions(user_id,provider_ref,amount,status)
+values('tripay-user-a','tripay-ref-ledger-001',15000,'PENDING'),
+      ('tripay-user-b','tripay-ref-ledger-002',25000,'PENDING');
+select public.record_payment_callback('tripay-ref-ledger-001','tripay-event-001','SUCCESS','paid','TRIPAY-SN-1',15000);
+select public.record_payment_callback('tripay-ref-ledger-001','tripay-event-001','SUCCESS','paid','TRIPAY-SN-1',15000);
+select public.record_payment_callback('tripay-ref-ledger-001','tripay-event-002','SUCCESS','paid','TRIPAY-SN-1',15000);
+select public.record_payment_callback('tripay-ref-ledger-002','tripay-event-003','FAILED','failed','TRIPAY-SN-2',25000);
+do $$ begin
+  if (select ledger_balance from public.accounts where user_id='tripay-user-a') <> 15000
+    or (select count(*) from public.wallet_ledger where idempotency_key like 'tripay-topup:%') <> 1
+    or (select status from public.transactions where provider_ref='tripay-ref-ledger-001') <> 'SUCCESS'
+    or (select ledger_balance from public.accounts where user_id='tripay-user-b') <> 0 then
+    raise exception 'TriPay callback did not credit exactly once through ledger';
+  end if;
+end $$;
+
+select 'TriPay callback ledger idempotency tests passed' as result;
