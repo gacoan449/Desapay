@@ -121,6 +121,8 @@ jobs:
         run: |
           npm install --no-save --package-lock=false @firebase/rules-unit-testing firebase firebase-tools
           npx firebase --config ../../firebase.json emulators:exec --only firestore,storage --project demo-desapay-rules "node test-firestore-rules.js"
+      - name: Clean emulator dependencies before Flutter analysis
+        run: rm -rf tests/firestore/node_modules
       - name: Restore Java 21 for Android build
         uses: actions/setup-java@v4
         with:
