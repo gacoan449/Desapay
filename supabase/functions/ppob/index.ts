@@ -58,6 +58,25 @@ async function selectTransaction(refId: string): Promise<Json | null> {
   if (!response.ok || !Array.isArray(rows)) throw new Error("transaction_lookup_failed");
   return rows[0] ?? null;
 }
+async function canViewOtherTransactions(request: Request, claims: Record<string, unknown>): Promise<boolean> {
+  const role = text(claims.adminRole, 40);
+  if (!["finance", "cs", "super_admin"].includes(role)) return false;
+  const firebase = claims.firebase && typeof claims.firebase === "object" ? claims.firebase as Json : {};
+  if ((role === "finance" || role === "super_admin") && firebase.sign_in_second_factor !== "totp") return false;
+  const token = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") || "";
+  const apiKey = Deno.env.get("FIREBASE_WEB_API_KEY") || "";
+  if (!apiKey) throw new Error("admin_claim_verification_not_configured");
+  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken: token }),
+  });
+  if (!response.ok) throw new Error("admin_claim_verification_failed");
+  const result = await response.json() as Json;
+  const user = Array.isArray(result.users) ? result.users[0] as Json | undefined : undefined;
+  if (!user || user.disabled === true || user.localId !== claims.sub) return false;
+  let attrs = user.customAttributes;
+  if (typeof attrs === "string") { try { attrs = JSON.parse(attrs); } catch { return false; } }
+  return !!attrs && typeof attrs === "object" && (attrs as Json).adminRole === role;
+}
 async function financeActor(request: Request, claims: Record<string, unknown>): Promise<boolean> {
   const role = text(claims.adminRole, 40);
   const firebase = claims.firebase && typeof claims.firebase === "object" ? claims.firebase as Json : {};
@@ -188,7 +207,7 @@ Deno.serve(async (request) => {
       if (!refId) return json({ error: "ref_id_required" }, 400);
       const tx = await selectTransaction(refId);
       if (!tx) return json({ error: "transaction_not_found" }, 404);
-      const admin = await financeActor(request, auth.claims).catch(() => false);
+      const admin = await canViewOtherTransactions(request, auth.claims).catch(() => false);
       if (tx.user_id !== uid && !admin) return json({ error: "forbidden" }, 403);
       if (["SUCCEEDED", "FAILED", "REVERSED"].includes(text(tx.status, 40))) {
         return json(responseFromTransaction(tx, { reused: true }));
