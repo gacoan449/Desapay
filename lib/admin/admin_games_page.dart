@@ -55,6 +55,8 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
           _metric('Koin dibagikan', totalCoins.toString(), Icons.monetization_on_outlined),
         ]),
         const SizedBox(height: 20),
+        _coinEconomyCard(),
+        const SizedBox(height: 20),
         _redemptionQueue(),
         const SizedBox(height: 20),
         const Text('Daftar permainan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
@@ -64,6 +66,96 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
       ]);
     },
   );
+
+  Widget _coinEconomyCard() => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+    stream: _db.collection('game_settings').doc('coin_economy').snapshots(),
+    builder: (context, snapshot) {
+      final data = snapshot.data?.data() ?? const <String, dynamic>{};
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Ekonomi Koin Global', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            const Text('Plafon hadiah, kurs, pemakaian checkout, dan masa berlaku koin.', style: TextStyle(color: Colors.black54, fontSize: 12)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 12, runSpacing: 10, children: [
+              _economyValue('daily_coin_cap', 'Plafon gratis / akun / hari', data['daily_coin_cap'] ?? 20, 'koin'),
+              _economyValue('random_coin_min', 'Hadiah acak minimum', data['random_coin_min'] ?? 2, 'koin'),
+              _economyValue('random_coin_max', 'Hadiah acak maksimum', data['random_coin_max'] ?? 5, 'koin'),
+              _economyValue('coin_to_idr_rate', 'Nilai 1 koin', data['coin_to_idr_rate'] ?? 10, 'rupiah'),
+              _economyValue('max_coin_usage_percent', 'Maks. pemakaian transaksi', data['max_coin_usage_percent'] ?? 20, '%'),
+              _economyValue('coin_expiry_days', 'Masa berlaku koin', data['coin_expiry_days'] ?? 30, 'hari'),
+            ]),
+            const SizedBox(height: 12),
+            Align(alignment: Alignment.centerRight, child: FilledButton.icon(
+              onPressed: _editCoinEconomy,
+              icon: const Icon(Icons.tune_rounded),
+              label: const Text('Ubah aturan ekonomi'),
+            )),
+          ]),
+        ),
+      );
+    },
+  );
+
+  Widget _economyValue(String key, String label, Object value, String suffix) => SizedBox(
+    width: 190,
+    child: InputDecorator(
+      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
+      child: Text('$value $suffix', style: const TextStyle(fontWeight: FontWeight.w800)),
+    ),
+  );
+
+  Future<void> _editCoinEconomy() async {
+    final ref = _db.collection('game_settings').doc('coin_economy');
+    final current = (await ref.get()).data() ?? const <String, dynamic>{};
+    final controllers = <String, TextEditingController>{
+      'daily_coin_cap': TextEditingController(text: (current['daily_coin_cap'] ?? 20).toString()),
+      'random_coin_min': TextEditingController(text: (current['random_coin_min'] ?? 2).toString()),
+      'random_coin_max': TextEditingController(text: (current['random_coin_max'] ?? 5).toString()),
+      'coin_to_idr_rate': TextEditingController(text: (current['coin_to_idr_rate'] ?? 10).toString()),
+      'max_coin_usage_percent': TextEditingController(text: (current['max_coin_usage_percent'] ?? 20).toString()),
+      'coin_expiry_days': TextEditingController(text: (current['coin_expiry_days'] ?? 30).toString()),
+    };
+    const labels = {
+      'daily_coin_cap': 'Plafon koin gratis per akun per hari',
+      'random_coin_min': 'Hadiah acak minimum',
+      'random_coin_max': 'Hadiah acak maksimum',
+      'coin_to_idr_rate': 'Nilai rupiah per 1 koin',
+      'max_coin_usage_percent': 'Maksimal pemakaian koin (%)',
+      'coin_expiry_days': 'Masa berlaku koin (hari)',
+    };
+    try {
+      final save = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Aturan ekonomi koin'),
+        content: SizedBox(width: 460, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final entry in controllers.entries) TextField(
+            controller: entry.value,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: labels[entry.key]),
+          ),
+        ]))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Simpan aturan')),
+        ],
+      ));
+      if (save != true) return;
+      final values = {for (final entry in controllers.entries) entry.key: int.tryParse(entry.value.text.trim()) ?? -1};
+      if (values.values.any((v) => v < 1) ||
+          values['random_coin_min']! > values['random_coin_max']! ||
+          values['max_coin_usage_percent']! > 100 ||
+          values['coin_expiry_days']! > 3650) {
+        throw StateError('Periksa nilai: semua angka harus positif, minimum tidak boleh melebihi maksimum, dan persentase maksimal 100%.');
+      }
+      await ref.set({...values, 'updatedAt': FieldValue.serverTimestamp(), 'updatedBy': FirebaseAuth.instance.currentUser?.uid ?? ''}, SetOptions(merge: true));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      for (final controller in controllers.values) { controller.dispose(); }
+    }
+  }
 
   Widget _metric(String title, String value, IconData icon) => SizedBox(width: 210, child: Card(child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [Icon(icon, color: _blue, size: 28), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(color: Colors.black54, fontSize: 11)), Text(value, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800))]))]))));
 
