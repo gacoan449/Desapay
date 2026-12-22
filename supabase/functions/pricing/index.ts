@@ -323,7 +323,7 @@ async function setProductActive(actor: Actor, data: Json): Promise<Json> {
     if (product.data.providerAvailable !== true) throw new Error("provider_unavailable");
     const prices = await memberPriceMap(product.data, sku);
     const cost = safeInteger(product.data.cost ?? product.data.price);
-    if (!prices || cost === null || Object.values(prices).some((price) => price < cost)) throw new Error("price_below_cost");
+    if (!prices || cost === null || Object.values(prices).some((price) => price <= cost)) throw new Error("price_below_cost");
   }
   const before = { active: product.data.active === true };
   const after = { active };
@@ -368,17 +368,17 @@ async function setSkuMargin(actor: Actor, data: Json): Promise<Json> {
     disableLossProducts: previous?.disableLossProducts === true,
     scope: "sku", key: sku, version, updatedBy: actor.uid, updatedAt: new Date().toISOString(),
   });
-  const oldPrice = trustedPriceResult(product.data, "Silver", await resolveStoredRule(product.data, sku));
+  const oldPrices = await memberPriceMap(product.data, sku);\n  const oldPrice = oldPrices?.Silver ?? null;
   const nextPrices = await memberPriceMap(product.data, sku, { scope: "sku", key: sku, rule: nextRule });
   const cost = safeInteger(product.data.cost ?? product.data.price);
-  if (!nextPrices || cost === null || Object.values(nextPrices).some((price) => price <= cost)) throw new Error("price_not_above_cost");
+  if (!nextPrices || cost === null) throw new Error("invalid_result_price");
   const ruleDocumentId = ruleId("sku", sku);
   const ruleDoc = await getDocument(`pricing_rules/${ruleDocumentId}`);
   const historyId = randomUUID(), auditId = randomUUID();
   const writes = [
     ruleDoc ? updateWrite("pricing_rules", ruleDocumentId, nextRule, ruleDoc.updateTime || "") : createWrite("pricing_rules", ruleDocumentId, nextRule),
     updateWrite("products", sku, {
-      legacySellingPrice: safeInteger(product.data.legacySellingPrice) ?? (oldPrice?.price ?? nextPrices.Silver),
+      legacySellingPrice: safeInteger(product.data.legacySellingPrice) ?? (oldPrice ?? nextPrices.Silver),
       sellingPrice: nextPrices.Silver, selling_price: nextPrices.Silver,
       margin: nextPrices.Silver - cost, memberPrices: nextPrices,
       pricingRuleId: ruleDocumentId, pricingRuleVersion: version,
@@ -387,19 +387,19 @@ async function setSkuMargin(actor: Actor, data: Json): Promise<Json> {
     createWrite("price_history", historyId, {
       groupId: randomUUID(), sku, action: "MARGIN_RULE_UPDATED", scope: "sku", key: sku,
       ruleId: ruleDocumentId, previousRule: previous, nextRuleVersion: version,
-      oldPrice: oldPrice?.price ?? null, newPrice: nextPrices.Silver,
+      oldPrice, newPrice: nextPrices.Silver,
       oldMemberPrices: product.data.memberPrices || null, newMemberPrices: nextPrices,
       actorUid: actor.uid, createdAt: new Date().toISOString(),
     }),
     createWrite("audit_logs", auditId, {
       action: "SKU_MARGIN_UPDATED", actorUid: actor.uid, actorRole: actor.role,
-      resourcePath: `products/${sku}`, before: { margin: safeInteger(product.data.margin), sellingPrice: oldPrice?.price ?? null },
+      resourcePath: `products/${sku}`, before: { margin: safeInteger(product.data.margin), sellingPrice: oldPrice },
       after: { margin, sellingPrice: nextPrices.Silver }, createdAt: new Date().toISOString(),
     }),
   ];
   await commitWrites(writes);
   invalidatePricingRuleCache();
-  return { success: true, oldPrice: oldPrice?.price ?? null, newPrice: nextPrices.Silver, memberPrices: nextPrices };
+  return { success: true, oldPrice, newPrice: nextPrices.Silver, memberPrices: nextPrices };
 }
 
 async function refreshProductsForScope(scope:string,key:string,actorUid:string):Promise<number>{
@@ -509,18 +509,18 @@ async function previewPricing(data: Json): Promise<Json> {
   const statChanges:number[]=[];
   for(const doc of docs){
     const cost=safeInteger(doc.data.cost??doc.data.price);
-    const old=trustedPriceResult(doc.data,"Silver",await resolveStoredRule(doc.data,doc.id));
+    const oldPrices=await memberPriceMap(doc.data,doc.id);\n    const oldPrice=oldPrices?.Silver??null;
     const overrideScope=scope==="selection"?"sku":scope as "sku"|"brand"|"category"|"global";
     const overrideKey=scope==="selection"?doc.id:key;
     const next=await memberPriceMap(doc.data,doc.id,{scope:overrideScope,key:overrideKey,rule});
-    if(!next){items.push({sku:doc.id,name:cleanText(doc.data.product_name||doc.data.name,200),cost,oldPrice:old?.price??null,newPrice:null,warning:"Harga baru tidak valid atau tidak aman."});continue;}
+    if(!next){items.push({sku:doc.id,name:cleanText(doc.data.product_name||doc.data.name,200),cost,oldPrice,newPrice:null,warning:"Harga baru tidak valid atau tidak aman."});continue;}
     const newPrice=next.Silver, margin=newPrice-(cost??0), warnings:string[]=[];
     if(Object.values(next).some(v=>v<=(cost??0))) warnings.push("Ada level member dengan harga tidak melebihi modal.");
     if(margin<(safeInteger(data.minimumMargin)??0)) warnings.push("Margin di bawah batas minimum.");
     if(doc.data.providerAvailable!==true) warnings.push("SKU sedang gangguan dari provider.");
-    if(old?.price!==null&&old?.price!==undefined&&old.price>0) statChanges.push(Math.abs((newPrice-old.price)/old.price)*100);
+    if(oldPrice!==null&&oldPrice>0) statChanges.push(Math.abs((newPrice-oldPrice)/oldPrice)*100);
     items.push({sku:doc.id,name:cleanText(doc.data.product_name||doc.data.productName||doc.data.name,200),cost,
-      oldPrice:old?.price??null,newPrice,margin,memberPrices:next,warning:warnings.join(" ")});
+      oldPrice,newPrice,margin,memberPrices:next,warning:warnings.join(" ")});
   }
   const previous=scope==="selection"?null:await readRule(scope,key);
   if(sampleOnly){
@@ -529,7 +529,7 @@ async function previewPricing(data: Json): Promise<Json> {
       const old=trustedPriceResult(doc.data,"Silver",await resolveStoredRule(doc.data,doc.id));
       const overrideScope=scope as "category"|"brand"|"global";
       const next=await memberPriceMap(doc.data,doc.id,{scope:overrideScope,key,rule});
-      if(old?.price!==null&&old?.price!==undefined&&old.price>0&&next) statChanges.push(Math.abs((next.Silver-old.price)/old.price)*100);
+      if(oldPrice!==null&&oldPrice>0&&next) statChanges.push(Math.abs((next.Silver-oldPrice)/oldPrice)*100);
     }
   }
   const averageChangePercent=statChanges.length?statChanges.reduce((a,b)=>a+b,0)/statChanges.length:0;
@@ -566,7 +566,7 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
     const overrideKey=scope==="selection"?p.id:key;
     const next=await memberPriceMap(p.data,p.id,{scope:overrideScope,key:overrideKey,rule});
     if(!next) throw new Error("invalid_result_price");
-    if(old?.price&&old.price>0) changes.push(Math.abs((next.Silver-old.price)/old.price)*100);
+    if(oldPrice!==null&&oldPrice>0) changes.push(Math.abs((next.Silver-oldPrice)/oldPrice)*100);
   }
   const average=changes.length?changes.reduce((a,b)=>a+b,0)/changes.length:0;
   if(average>30&&data.allowLargePriceChange!==true) throw new Error("large_price_change_confirmation_required");
@@ -586,9 +586,9 @@ async function applyPricing(actor:Actor,data:Json):Promise<Json>{
       const ruleDoc=await getDocument(`pricing_rules/${docId}`);
       writes.push(ruleDoc?updateWrite("pricing_rules",docId,nextRule,ruleDoc.updateTime||""):createWrite("pricing_rules",docId,nextRule));
       writes.push(createWrite("price_history",randomUUID(),{groupId,sku:p.id,scope:"sku",key:p.id,ruleId:docId,previousRule:oldRule,
-        nextRuleVersion:version,oldPrice:oldPrice?.price??null,newPrice:prices.Silver,oldMemberPrices,newMemberPrices:prices,
+        nextRuleVersion:version,oldPrice,newPrice:prices.Silver,oldMemberPrices,newMemberPrices:prices,
         action:"MARGIN_RULE_UPDATED",actorUid:actor.uid,createdAt:now}));
-      if((rule.startsAtMs ?? 0)<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice?.price??prices.Silver,
+      if((rule.startsAtMs ?? 0)<=Date.now()) writes.push(updateWrite("products",p.id,{legacySellingPrice:safeInteger(p.data.legacySellingPrice)??oldPrice??prices.Silver,
         sellingPrice:prices.Silver,selling_price:prices.Silver,margin:prices.Silver-(safeInteger(p.data.cost??p.data.price)??0),
         memberPrices:prices,pricingRuleId:docId,pricingRuleVersion:version,priceUpdatedAt:now,
         ...(data.disableLossProducts===true&&Object.values(prices).some(price=>price<=(safeInteger(p.data.cost??p.data.price)??0))
@@ -667,18 +667,18 @@ async function applyProductImport(actor:Actor,data:Json):Promise<Json>{
       const existing=await getDocument(`pricing_rules/${nextRuleId}`);
       writes.push(existing?updateWrite("pricing_rules",nextRuleId,nextRule,existing.updateTime||""):createWrite("pricing_rules",nextRuleId,nextRule));
     }
-    const newPrice=prices?.Silver??old?.price??null;
+    const newPrice=prices?.Silver??oldPrice;
     if(item.promoPrice!==null&&(!newPrice||item.promoPrice<=newPrice)) throw new Error(`invalid_promo_price_${item.sku}`);
     const patch:Json={priceLabel:item.label,displayOrder:item.displayOrder,promoPrice:item.promoPrice,updatedAt:now};
     if(item.margin!==null&&prices){
-      patch.legacySellingPrice=safeInteger(p.data.legacySellingPrice)??old?.price??newPrice;
+      patch.legacySellingPrice=safeInteger(p.data.legacySellingPrice)??oldPrice??newPrice;
       patch.sellingPrice=prices.Silver;patch.selling_price=prices.Silver;patch.margin=prices.Silver-(safeInteger(p.data.cost??p.data.price)??0);
       patch.memberPrices=prices;patch.pricingRuleId=nextRuleId;patch.pricingRuleVersion=nextVersion;patch.priceUpdatedAt=now;
     }
     writes.push(updateWrite("products",item.sku,patch,p.updateTime));
     writes.push(createWrite("price_history",randomUUID(),{groupId,sku:item.sku,action:item.margin!==null?"MARGIN_RULE_UPDATED":"DISPLAY_IMPORTED",
       scope:item.margin!==null?"sku":null,key:item.margin!==null?item.sku:null,ruleId:nextRuleId,previousRule,nextRuleVersion:nextVersion,
-      oldPrice:old?.price??null,newPrice,actorUid:actor.uid,createdAt:now}));
+      oldPrice,newPrice,actorUid:actor.uid,createdAt:now}));
   }
   writes.push(createWrite("audit_logs",randomUUID(),{action:"PRODUCT_CATALOG_EXCEL_IMPORT",actorUid:actor.uid,actorRole:actor.role,
     resourcePath:"products",groupId,skuCount:normalized.length,createdAt:now}));
