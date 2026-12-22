@@ -64,3 +64,7 @@ verify_jwt = false
 
 [functions.ppob-reconcile]
 verify_jwt = false
+
+# Firebase Finance/Super Admin tokens are verified in the wallet operations handler.
+[functions.admin-wallet-operations]
+verify_jwt = false
