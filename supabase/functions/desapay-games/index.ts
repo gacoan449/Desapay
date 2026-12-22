@@ -55,7 +55,6 @@ Deno.serve(async (request) => {
       if (!userDoc?.updateTime) throw new Error("profile_not_found");
       const user = decodeDocument(userDoc);
       const daily = dailyDoc ? decodeDocument(dailyDoc) : {};
-      const player = playerDoc ? decodeDocument(playerDoc) : {};
       const presets: Record<string, Record<string, unknown>> = {
         desamart: { title: "DesaMart / Lapak Sayur Keliling", template: "desamart", enabled: true, rewardPerTap: 5, dailyLimit: 100 },
         mancing: { title: "Mancing di Empang Desa", template: "mancing", enabled: true, rewardPerTap: 5, dailyLimit: 40 },
