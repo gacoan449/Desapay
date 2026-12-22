@@ -91,6 +91,7 @@ declare
   v_tx public.wallet_provider_transactions%rowtype;
 begin
   if p_user_id is null or length(p_user_id) not between 1 and 128
+    or p_request_hash is null or p_authorization_hash is null
     or p_idempotency_key is null or length(p_idempotency_key) not between 1 and 128
     or p_request_hash !~ '^[a-f0-9]{64}$'
     or p_ref_id !~ '^[A-Za-z0-9_-]{8,180}$'
@@ -267,6 +268,10 @@ begin
   return jsonb_build_object('success',true,'status','FAILED','reserved',false);
 end;
 $$;
+
+grant all on public.wallet_provider_transactions, public.purchase_pin_authorizations,
+  public.provider_event_inbox to service_role;
+grant usage, select on sequence public.provider_event_inbox_id_seq to service_role;
 
 revoke all on function public.reserve_ppob_purchase(text,text,text,text,text,text,text,bigint,text) from public,anon,authenticated;
 revoke all on function public.mark_ppob_submitting(uuid) from public,anon,authenticated;
