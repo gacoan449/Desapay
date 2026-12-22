@@ -332,3 +332,73 @@ do $$ begin
 end $$;
 
 select 'Finance wallet operations PostgreSQL tests passed' as result;
+
+\ir ../../supabase/migrations/202612220005_belanjaku_order_ledger.sql
+
+-- Belanjaku COD checkout is idempotent and stock is decremented exactly once.
+update public.belanjaku_settings set release_enabled=true,shipping_fee=2000 where singleton=true;
+insert into public.belanjaku_delivery_areas(id,name,subdistrict,is_active)
+values('area-test','Area Test','Kecamatan Test',true);
+insert into public.belanjaku_products(id,name,unit,price,stock,is_active,status)
+values('product-test','Produk Test','pcs',1000,5,true,'available');
+select public.belanjaku_create_order(
+ 'belanja-user-a',repeat('1',32),repeat('b',64),repeat('a',64),
+ 'COD','area-test','Alamat lengkap untuk pengujian','081234567890','',
+ '[{"productId":"product-test","quantity":2}]'::jsonb,null,'Pembeli Test'
+);
+select public.belanjaku_create_order(
+ 'belanja-user-a',repeat('1',32),repeat('b',64),repeat('a',64),
+ 'COD','area-test','Alamat lengkap untuk pengujian','081234567890','',
+ '[{"productId":"product-test","quantity":2}]'::jsonb,null,'Pembeli Test'
+);
+do $$ begin
+  if (select stock from public.belanjaku_products where id='product-test') <> 3
+    or (select count(*) from public.belanjaku_orders where user_id='belanja-user-a') <> 1 then
+    raise exception 'Belanjaku COD order idempotency/stock decrement failed';
+  end if;
+end $$;
+
+-- BALANCE checkout consumes one-time PIN and posts one ledger debit; cancellation refunds once.
+insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+values('belanja-user-b',20000,0,'active');
+insert into public.purchase_pin_authorizations(token_hash,user_id,purpose,request_id,sku,customer_no,expires_at)
+values(repeat('9',64),'belanja-user-b','belanjaku',repeat('2',32),'BELANJAKU_BALANCE',repeat('c',64),now()+interval '2 minutes');
+select public.belanjaku_create_order(
+ 'belanja-user-b',repeat('2',32),repeat('c',64),repeat('d',64),
+ 'BALANCE','area-test','Alamat lengkap untuk pengujian','081234567891','',
+ '[{"productId":"product-test","quantity":1}]'::jsonb,repeat('9',64),'Pembeli Saldo'
+);
+do $$ begin
+  if (select ledger_balance from public.accounts where user_id='belanja-user-b') <> 17000
+    or (select consumed_at is null from public.purchase_pin_authorizations where token_hash=repeat('9',64))
+    or (select count(*) from public.wallet_ledger where idempotency_key='belanjaku-debit:'||repeat('d',64)) <> 1 then
+    raise exception 'Belanjaku BALANCE checkout did not consume PIN and debit once';
+  end if;
+end $$;
+select public.belanjaku_admin_process_order(repeat('d',64),'CANCEL','ops-admin','ops','belanjaku-cancel-00001','Cancel staging order');
+select public.belanjaku_admin_process_order(repeat('d',64),'CANCEL','ops-admin','ops','belanjaku-cancel-00001','Cancel staging order');
+do $$ begin
+  if (select ledger_balance from public.accounts where user_id='belanja-user-b') <> 20000
+    or (select payment_status from public.belanjaku_orders where id=repeat('d',64)) <> 'REFUNDED'
+    or (select count(*) from public.wallet_ledger where idempotency_key='belanjaku-refund:'||repeat('d',64)) <> 1 then
+    raise exception 'Belanjaku cancel refund was not exactly once';
+  end if;
+end $$;
+
+-- Auto assignment and courier state transitions preserve the server-side order state.
+insert into public.belanjaku_couriers(user_id,display_name,service_area_ids,is_active)
+values('courier-test','Kurir Test',array['area-test'],true);
+select public.belanjaku_admin_process_order(repeat('a',64),'CONFIRM','ops-admin','ops','belanjaku-confirm-0001','');
+select public.belanjaku_admin_process_order(repeat('a',64),'ASSIGN_AUTO','ops-admin','ops','belanjaku-assign-0001','');
+select public.belanjaku_courier_update_order(repeat('a',64),'courier-test','ACCEPT',false,'courier-accept-000001');
+select public.belanjaku_courier_update_order(repeat('a',64),'courier-test','PICK_UP',false,'courier-pickup-000001');
+select public.belanjaku_courier_update_order(repeat('a',64),'courier-test','START_DELIVERY',false,'courier-delivery-00001');
+select public.belanjaku_courier_update_order(repeat('a',64),'courier-test','DELIVER',true,'courier-deliver-000001');
+do $$ begin
+  if (select status from public.belanjaku_orders where id=repeat('a',64)) <> 'DELIVERED'
+    or (select payment_status from public.belanjaku_orders where id=repeat('a',64)) <> 'PAID' then
+    raise exception 'Belanjaku courier transition failed';
+  end if;
+end $$;
+
+select 'Belanjaku stock, checkout, ledger, refund and courier PostgreSQL tests passed' as result;
