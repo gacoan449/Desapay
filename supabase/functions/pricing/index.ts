@@ -368,7 +368,8 @@ async function setSkuMargin(actor: Actor, data: Json): Promise<Json> {
     disableLossProducts: previous?.disableLossProducts === true,
     scope: "sku", key: sku, version, updatedBy: actor.uid, updatedAt: new Date().toISOString(),
   });
-  const oldPrices = await memberPriceMap(product.data, sku);\n  const oldPrice = oldPrices?.Silver ?? null;
+  const oldPrices = await memberPriceMap(product.data, sku);
+  const oldPrice = oldPrices?.Silver ?? null;
   const nextPrices = await memberPriceMap(product.data, sku, { scope: "sku", key: sku, rule: nextRule });
   const cost = safeInteger(product.data.cost ?? product.data.price);
   if (!nextPrices || cost === null) throw new Error("invalid_result_price");
@@ -509,7 +510,8 @@ async function previewPricing(data: Json): Promise<Json> {
   const statChanges:number[]=[];
   for(const doc of docs){
     const cost=safeInteger(doc.data.cost??doc.data.price);
-    const oldPrices=await memberPriceMap(doc.data,doc.id);\n    const oldPrice=oldPrices?.Silver??null;
+    const oldPrices=await memberPriceMap(doc.data,doc.id);
+    const oldPrice=oldPrices?.Silver??null;
     const overrideScope=scope==="selection"?"sku":scope as "sku"|"brand"|"category"|"global";
     const overrideKey=scope==="selection"?doc.id:key;
     const next=await memberPriceMap(doc.data,doc.id,{scope:overrideScope,key:overrideKey,rule});
