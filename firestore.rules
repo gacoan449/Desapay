@@ -82,6 +82,7 @@ service cloud.firestore {
       && (data.target.matches('^ppob:.{1,100}$') || data.target.matches('^screen:(pulsa|belanjaku|semua_layanan|topup_saldo|notifikasi)$'))
       && data.enabled is bool && data.order is int && data.order >= 0 && data.order <= 10000
       && data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedAt is timestamp
+      && (!("highlight" in data) || data.highlight in ["HOT", "BARU", "PROMO"])
       && (!("imageUrl" in data) || (data.imageUrl is string
         && data.imageUrl.matches('^https://sukqrxsolvukqunrurfw[.]supabase[.]co/storage/v1/object/public/home-menu-icons/[A-Za-z0-9_-]{1,128}/[a-z0-9][a-z0-9_-]{1,47}/[A-Za-z0-9._-]+$')
         && data.imageUrl.size() <= 2048))
@@ -368,7 +369,7 @@ service cloud.firestore {
       allow update: if isMenuManager()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           "id","title","iconKey","badgeColor","iconColor","target","enabled","order",
-          "imageUrl","startAt","endAt","updatedBy","updatedAt"
+          "imageUrl","highlight","startAt","endAt","updatedBy","updatedAt"
         ])
         && validHomeMenu(request.resource.data)
         && (!("id" in request.resource.data) || request.resource.data.id == menuId)
