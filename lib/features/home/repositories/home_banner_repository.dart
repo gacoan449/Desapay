@@ -12,14 +12,22 @@ class HomeBannerRepository {
   Stream<List<HomeBanner>> watchBanners({
     bool includeDefaults = true,
     String? target,
+    String placement = 'home',
   }) {
     return _firestore.collection('banners').snapshots().map((snapshot) {
       final items = <HomeBanner>[];
       final requestedTarget = (target ?? '').trim().toLowerCase();
+      final requestedPlacement = placement.trim().toLowerCase();
       for (final document in snapshot.docs) {
         try {
           final banner = HomeBanner.fromMap(document.data(), documentId: document.id);
           if (!banner.isAvailableAt(DateTime.now())) continue;
+          final bannerPlacement = banner.placement.trim().toLowerCase();
+          final isGlobalPlacement = bannerPlacement.isEmpty ||
+              bannerPlacement == 'all' || bannerPlacement == 'general';
+          final matchesPlacement = requestedPlacement.isEmpty ||
+              isGlobalPlacement || bannerPlacement == requestedPlacement;
+          if (!matchesPlacement) continue;
 
           final bannerTarget = (banner.target ?? '').trim().toLowerCase();
           final isGlobal = bannerTarget.isEmpty || bannerTarget == 'all';
