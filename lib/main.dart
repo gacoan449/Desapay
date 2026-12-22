@@ -562,7 +562,7 @@ class _AccountLoadingScreenState extends State<_AccountLoadingScreen>
                   style: TextStyle(
                     fontSize: 21,
                     fontWeight: FontWeight.w800,
-                    color: WarnaDesaPay.textPrimary,
+                    color: WarnaDesaPay.textMain,
                   ),
                 ),
                 const SizedBox(height: 10),
