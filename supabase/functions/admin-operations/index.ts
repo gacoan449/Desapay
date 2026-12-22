@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
-import { ADMIN_ROLE_VALUES, buildNextCustomClaims, parseAuditCursor, sanitizeAuditValue, sameClaims } from "./core.ts";
+import { ADMIN_ROLE_VALUES, buildNextCustomClaims, parseAuditCursor, sanitizeAuditValue, sameClaims, mapAdminProduct } from "./core.ts";
 import {
   commitWrites, createWrite, decodeDocument, documentId, getDocument,
   queryDocuments, queryDocumentsWithCursor, updateWrite, updateWriteWithDelete,
@@ -264,6 +264,17 @@ async function setRole(actor: Actor, input: Json): Promise<Json> {
   }
 }
 
+async function listProducts(input: Json): Promise<Json> {
+  const pageSizeRaw = input.pageSize === undefined ? 25 : Number(input.pageSize);
+  if (!Number.isInteger(pageSizeRaw) || pageSizeRaw < 1 || pageSizeRaw > 50) throw new Error('invalid_page_size');
+  const cursor = input.cursor == null ? null : cleanText(input.cursor, 1500);
+  if (input.cursor != null && (!cursor || cursor.includes('/'))) throw new Error('invalid_product_cursor');
+  const docs = await queryDocuments('products', [], pageSizeRaw + 1, undefined,
+    { field: '__name__', direction: 'ASCENDING' }, cursor ? { startAfter: cursor } : {});
+  const page = docs.slice(0, pageSizeRaw);
+  return { items: page.map((doc) => mapAdminProduct(documentId(doc), decodeDocument(doc))),
+    nextCursor: docs.length > pageSizeRaw && page.length ? documentId(page[page.length - 1]) : null };
+}
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -280,13 +291,15 @@ Deno.serve(async (request) => {
   if (!action) return json({ error: "invalid_action" }, 400);
   try {
     const allowed = action === "courier_candidates" ? ["ops", "super_admin"] :
-      action === "audit_logs" || action === "set_role" ? ["super_admin"] : [];
+      action === "audit_logs" || action === "set_role" ? ["super_admin"] :
+      action === "list_products" ? ["finance", "super_admin"] : [];
     if (!allowed.length) return json({ error: "unknown_action" }, 400);
     const actor = await requireActor(bearer, allowed);
     if (!actor) return json({ error: "forbidden" }, 403);
     if (action === "courier_candidates") return json(await courierCandidates());
     if (action === "audit_logs") return json(await listAuditLogs(input));
     if (action === "set_role") return json(await setRole(actor, input));
+    if (action === "list_products") return json(await listProducts(input));
     return json({ error: "unknown_action" }, 400);
   } catch {
     return json({ error: "admin_operation_failed" }, 503);
