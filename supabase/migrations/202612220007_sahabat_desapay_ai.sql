@@ -63,6 +63,11 @@ begin
      or p_daily_limit < 0 or p_daily_limit > 500 then
     raise exception 'invalid_quota_arguments';
   end if;
+  if p_daily_limit = 0 then
+    select q.used_count, q.input_tokens_est into v_used, v_input from public.ai_chat_quotas q
+      where q.user_id = p_user_id and q.quota_date = v_date;
+    return jsonb_build_object('allowed', false, 'used_count', coalesce(v_used,0), 'remaining', 0, 'quota_date', v_date, 'input_tokens_est', coalesce(v_input,0));
+  end if;
   insert into public.ai_chat_quotas(user_id, quota_date, used_count, input_tokens_est)
   values (p_user_id, v_date, 1, greatest(0, least(coalesce(p_input_tokens_est,0), 1000000)))
   on conflict (user_id, quota_date) do update
