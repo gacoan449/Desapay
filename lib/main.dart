@@ -239,12 +239,25 @@ class _DesaPayHomeState extends State<DesaPayHome> {
 
   Future<_AccountDestination> _loadAccountDestination(User user) async {
     try {
-      final DocumentSnapshot<Map<String, dynamic>> snapshot =
-          await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+      // Firebase Auth emits the newly-created user immediately. The
+      // registration flow writes users/{uid} just after that event, so the
+      // first Firestore read can legitimately race the profile write.
+      // Retry briefly before showing a hard account error.
+      DocumentSnapshot<Map<String, dynamic>>? snapshot;
+      for (var attempt = 0; attempt < 5; attempt++) {
+        snapshot = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+        if (snapshot.exists) break;
+        if (attempt < 4) {
+          await Future.delayed(Duration(milliseconds: 350 * (attempt + 1)));
+        }
+      }
 
-      if (!snapshot.exists) {
+      if (snapshot == null || !snapshot.exists) {
         return _AccountDestination.error(
-          'Data akun tidak ditemukan di database DesaPay. Hubungi administrator.',
+          'Profil akun belum tersedia. Periksa koneksi internet lalu coba lagi.',
         );
       }
 
