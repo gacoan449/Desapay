@@ -281,6 +281,8 @@ do $$ begin
     or (select count(*) from public.wallet_admin_audit_logs where action='ADMIN_BALANCE_ADJUSTMENT' and idempotency_key='adjustment-key-000001') <> 1 then
     raise exception 'admin adjustment idempotency/ledger/audit failed';
   end if;
+  -- Reserve part of the post-adjustment balance so the next debit must be rejected.
+  update public.accounts set reserved_balance=10000 where user_id='adjust-user-a';
   begin
     perform public.adjust_wallet_balance(
       'finance-admin','finance','adjust-user-a',-20000,'Koreksi saldo staging',
