@@ -324,6 +324,91 @@ async function setBelanjakuRelease(input: Json, actor: Actor): Promise<Json> {
   })]);
   return { success: true, releaseEnabled: input.enabled };
 }
+
+function firestoreValue(value: unknown): Json {
+  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "number" && Number.isInteger(value)) return { integerValue: String(value) };
+  if (typeof value === "number") return { doubleValue: value };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(firestoreValue) } };
+  return { nullValue: null };
+}
+function aggregationWhere(filters: Array<{field:string;op:string;value:unknown}>): Json | undefined {
+  if (!filters.length) return undefined;
+  const mapped=filters.map((f)=>({fieldFilter:{field:{fieldPath:f.field},op:f.op,value:firestoreValue(f.value)}}));
+  return mapped.length===1?mapped[0]:{compositeFilter:{op:"AND",filters:mapped}};
+}
+async function firestoreAggregate(collection:string,filters:Array<{field:string;op:string;value:unknown}>,aggregations:Array<Json>):Promise<Json>{
+  const structuredQuery:Json={from:[{collectionId:collection}]};
+  const where=aggregationWhere(filters);if(where)structuredQuery.where=where;
+  const token=await googleAccessToken();
+  const response=await fetch(`${DB_ROOT}:runAggregationQuery`,{
+    method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},
+    body:JSON.stringify({structuredAggregationQuery:{structuredQuery,aggregations}}),
+  });
+  if(!response.ok)throw new Error(`firestore_aggregation_http_${response.status}`);
+  const payload=await response.json();
+  const row=Array.isArray(payload)?payload.find((item)=>item.result):payload;
+  return (row?.result?.aggregateFields||{}) as Json;
+}
+function aggregateNumber(value:unknown):number{
+  if(!value||typeof value!=="object")return 0;
+  const v=value as Json;
+  const n=Number(v.integerValue??v.doubleValue??0);
+  return Number.isFinite(n)?n:0;
+}
+async function dailyKpis(input:Json,role:string):Promise<Json>{
+  const startMs=Number(input.startAtMs),endMs=Number(input.endAtMs),now=Date.now();
+  if(!Number.isFinite(startMs)||!Number.isFinite(endMs)||endMs<=startMs||
+    endMs-startMs>26*60*60*1000||endMs>now+5*60*1000)throw new Error("invalid_kpi_range");
+  const start=new Date(startMs).toISOString(),end=new Date(endMs).toISOString();
+  const result:Json={role};
+  const financeAccess=role==="finance"||role==="super_admin";
+  const csAccess=role==="cs"||role==="super_admin";
+  const marketingAccess=role==="marketing"||role==="super_admin";
+  const opsAccess=role==="ops"||role==="super_admin";
+  const count=[{alias:"count",count:{}}];
+  if(financeAccess){
+    const [all,failed,totals,withdrawals]=await Promise.all([
+      firestoreAggregate("transactions",[{field:"createdAt",op:"GREATER_THAN_OR_EQUAL",value:{timestampValue:start}},{field:"createdAt",op:"LESS_THAN",value:{timestampValue:end}}],count),
+      firestoreAggregate("transactions",[{field:"createdAt",op:"GREATER_THAN_OR_EQUAL",value:{timestampValue:start}},{field:"createdAt",op:"LESS_THAN",value:{timestampValue:end}},{field:"status",op:"EQUAL",value:"FAILED"}],count),
+      firestoreAggregate("transactions",[{field:"createdAt",op:"GREATER_THAN_OR_EQUAL",value:{timestampValue:start}},{field:"createdAt",op:"LESS_THAN",value:{timestampValue:end}},{field:"status",op:"EQUAL",value:"SUCCESS"}],[
+        {alias:"omzet",sum:{field:{fieldPath:"amount"}}},
+        {alias:"margin",sum:{field:{fieldPath:"margin"}}},
+        {alias:"fee",sum:{field:{fieldPath:"fee"}}},
+      ]),
+      firestoreAggregate("withdrawal_requests",[{field:"status",op:"EQUAL",value:"PENDING"}],count),
+    ]);
+    const omzet=aggregateNumber(totals.omzet),margin=aggregateNumber(totals.margin),fee=aggregateNumber(totals.fee);
+    result.transactionCount=aggregateNumber(all.count);
+    result.failedCount=aggregateNumber(failed.count);
+    result.omzet=omzet;
+    result.marginNet=Number.isFinite(margin-fee)?margin-fee:0;
+    result.withdrawalsPending=aggregateNumber(withdrawals.count);
+  }
+  if(csAccess){
+    const [complaints,kyc]=await Promise.all([
+      firestoreAggregate("keluhan_pelanggan",[{field:"status",op:"EQUAL",value:"Pending"}],count),
+      firestoreAggregate("users",[{field:"kycStatus",op:"EQUAL",value:"Pending"}],count),
+    ]);
+    result.complaintsNew=aggregateNumber(complaints.count);
+    result.kycPending=aggregateNumber(kyc.count);
+  }
+  if(marketingAccess){
+    const [promos,banners]=await Promise.all([
+      firestoreAggregate("promos",[],count),
+      firestoreAggregate("banners",[],count),
+    ]);
+    result.promosTotal=aggregateNumber(promos.count);
+    result.bannersTotal=aggregateNumber(banners.count);
+  }
+  if(opsAccess){
+    const orders=await firestoreAggregate("belanjaku_orders",[{field:"status",op:"IN",value:["CONFIRMED","ASSIGNED","PREPARING"]}],count);
+    result.belanjakuOrdersPending=aggregateNumber(orders.count);
+  }
+  return result;
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -341,7 +426,8 @@ Deno.serve(async (request) => {
   try {
     const allowed = action === "courier_candidates" || action === "set_courier_role" || action === "set_belanjaku_release" ? ["ops", "super_admin"] :
       action === "audit_logs" || action === "set_role" ? ["super_admin"] :
-      action === "list_products" ? ["finance", "super_admin"] : [];
+      action === "list_products" ? ["finance", "super_admin"] :
+      action === "daily_kpis" ? ["super_admin", "finance", "cs", "marketing", "ops"] : [];
     if (!allowed.length) return json({ error: "unknown_action" }, 400);
     const actor = await requireActor(bearer, allowed);
     if (!actor) return json({ error: "forbidden" }, 403);
@@ -351,6 +437,7 @@ Deno.serve(async (request) => {
     if (action === "list_products") return json(await listProducts(input));
     if (action === "set_courier_role") return json(await setCourierRole(actor, input));
     if (action === "set_belanjaku_release") return json(await setBelanjakuRelease(input, actor));
+    if (action === "daily_kpis") return json(await dailyKpis(input, actor.role));
     return json({ error: "unknown_action" }, 400);
   } catch {
     return json({ error: "admin_operation_failed" }, 503);
