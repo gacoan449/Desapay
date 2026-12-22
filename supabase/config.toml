@@ -53,3 +53,22 @@ verify_jwt = false
 # Firebase RS256 ID tokens are verified inside the Digiflazz admin handler.
 [functions.digiflazz-admin]
 verify_jwt = false
+
+# Firebase RS256 ID tokens are verified inside the PPOB handler.
+[functions.ppob]
+verify_jwt = false
+
+# Provider webhook and scheduled reconciliation authenticate their own secrets.
+[functions.digiflazz-webhook]
+verify_jwt = false
+
+[functions.ppob-reconcile]
+verify_jwt = false
+
+# Firebase Finance/Super Admin tokens are verified in the wallet operations handler.
+[functions.admin-wallet-operations]
+verify_jwt = false
+
+# Firebase ID tokens and role/TOTP claims are verified in the Belanjaku handler.
+[functions.belanjaku]
+verify_jwt = false
