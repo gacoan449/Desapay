@@ -2,10 +2,10 @@ import 'dart:math';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import '../../services/belanjaku/cart_service.dart';
 import '../../services/pin_service.dart';
+import '../../services/supabase_business_functions.dart';
 import 'delivery_area_screen.dart';
 
 class BelanjakuCheckoutScreen extends StatefulWidget {
@@ -105,18 +105,20 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
           pin: pin, requestId: _requestId!, fingerprint: fingerprint,
         );
       }
-      final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2').httpsCallable('belanjakuCreateOrder');
-      final result = await callable.call(<String, dynamic>{
-        'requestId': _requestId,
-        'paymentMethod': payment,
-        'areaId': areaId,
-        'address': address,
-        'phone': phone,
-        'items': items,
-        'voucherCode': voucherCode,
-        if (pinAuthorizationId != null) 'pinAuthorizationId': pinAuthorizationId,
-      });
-      final data = Map<String, dynamic>.from(result.data as Map);
+      final data = await SupabaseBusinessFunctions.invoke(
+        'belanjaku',
+        action: 'create_order',
+        data: <String, dynamic>{
+          'requestId': _requestId,
+          'paymentMethod': payment,
+          'areaId': areaId,
+          'address': address,
+          'phone': phone,
+          'items': items,
+          'voucherCode': voucherCode,
+          if (pinAuthorizationId != null) 'pinAuthorizationId': pinAuthorizationId,
+        },
+      );
       cart.clear();
       _requestId = null;
       if (!mounted) return;
@@ -126,8 +128,6 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Selesai'))],
       ));
       if (mounted) Navigator.pop(context, true);
-    } on FirebaseFunctionsException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Pesanan gagal diproses.')));
     } on StateError catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
     } catch (_) {

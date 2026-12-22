@@ -1,18 +1,18 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import '../../../services/supabase_business_functions.dart';
 
 class BelanjakuAdminOrdersScreen extends StatelessWidget {
   const BelanjakuAdminOrdersScreen({super.key});
 
   Future<void> _process(BuildContext context, String id, String action, {String? reason}) async {
     try {
-      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('belanjakuAdminProcessOrder')
-          .call({'orderId': id, 'action': action, if (reason != null) 'reason': reason});
+      await SupabaseBusinessFunctions.invoke(
+        'belanjaku',
+        action: 'admin_process_order',
+        data: {'orderId': id, 'action': action, if (reason != null) 'reason': reason},
+      );
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tindakan pesanan berhasil diproses.')));
-    } on FirebaseFunctionsException catch (e) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Tindakan gagal.')));
     } catch (_) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Terjadi kesalahan. Coba lagi.')));
     }

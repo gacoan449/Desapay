@@ -1,10 +1,12 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../services/firestore_service.dart';
 import '../../services/pricing_backend_service.dart';
 import '../../services/digiflazz_service.dart';
+import '../../services/supabase_business_functions.dart';
 import '../belanjaku/admin/admin_belanjaku_dashboard_screen.dart' as belanjaku_admin;
 import 'courier_management_screen.dart';
 
@@ -40,14 +42,10 @@ class _AdminDashboardScreenState
   List<Map<String, dynamic>> mutations = [];
   List<Map<String, dynamic>> announcements = [];
 
-  // =========================================================
-  // CLOUD FUNCTIONS
-  // =========================================================
-
-  late final FirebaseFunctions functions =
-      FirebaseFunctions.instanceFor(
-    region: 'asia-southeast2',
-  );
+  String _newWalletIdempotencyKey() {
+    final random = Random.secure();
+    return List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join();
+  }
 
   @override
   void initState() {
@@ -958,25 +956,16 @@ class _AdminDashboardScreenState
                             // PANGGIL CLOUD FUNCTION adminAdjustBalance
                             // =================================================
 
-                            final callable =
-                                functions
-                                    .httpsCallable(
-                              'adminAdjustBalance',
-                            );
-
-                            final result =
-                                await callable.call(
-                              {
+                            final resultData = await SupabaseBusinessFunctions.invoke(
+                              'admin-wallet-operations',
+                              action: 'adjust_balance',
+                              data: {
                                 'uid': uid,
-                                'amount':
-                                    amount,
-                                'alasan':
-                                    alasan,
+                                'amount': amount,
+                                'alasan': alasan,
+                                'idempotencyKey': _newWalletIdempotencyKey(),
                               },
                             );
-
-                            final resultData =
-                                result.data;
 
                             if (!mounted) {
                               return;
@@ -1055,68 +1044,10 @@ class _AdminDashboardScreenState
                             }
 
                             _msg(message);
-                          } on FirebaseFunctionsException catch (e) {
-                            if (!mounted) {
-                              return;
-                            }
-
-                            String message;
-
-                            switch (e.code) {
-                              case 'unauthenticated':
-                                message =
-                                    'Admin harus login.';
-                                break;
-
-                              case 'permission-denied':
-                                message =
-                                    'Akses ditolak. Akun bukan admin.';
-                                break;
-
-                              case 'invalid-argument':
-                                message =
-                                    e.message ??
-                                        'Data perubahan saldo tidak valid.';
-                                break;
-
-                              case 'not-found':
-                                message =
-                                    e.message ??
-                                        'User tidak ditemukan.';
-                                break;
-
-                              case 'failed-precondition':
-                                message =
-                                    e.message ??
-                                        'Saldo user tidak memenuhi syarat.';
-                                break;
-
-                              case 'out-of-range':
-                                message =
-                                    e.message ??
-                                        'Nominal saldo terlalu besar.';
-                                break;
-
-                              case 'internal':
-                                message =
-                                    e.message ??
-                                        'Server gagal memproses perubahan saldo.';
-                                break;
-
-                              default:
-                                message =
-                                    e.message ??
-                                        'Gagal mengubah saldo.';
-                            }
-
-                            setDialogState(() {
-                              submitting =
-                                  false;
-                            });
-
-                            _msg(
-                              message,
-                            );
+                          } on StateError catch (e) {
+                            if (!mounted) return;
+                            setDialogState(() => submitting = false);
+                            _msg(e.message);
                           } catch (e) {
                             if (!mounted) {
                               return;
@@ -2071,17 +2002,21 @@ class _AdminDashboardScreenState
     reasonController.dispose();
     if (reason == null) return;
     try {
-      final result = await functions.httpsCallable('adminReviewWithdrawal').call({
-        'request_id': requestId,
-        'action': action,
-        'reason': reason,
-      });
-      final data = Map<String, dynamic>.from(result.data as Map);
+      final data = await SupabaseBusinessFunctions.invoke(
+        'admin-wallet-operations',
+        action: 'review_withdrawal',
+        data: {
+          'request_id': requestId,
+          'action': action,
+          'reason': reason,
+          'idempotencyKey': _newWalletIdempotencyKey(),
+        },
+      );
       _msg(action == 'REJECT'
           ? 'Penarikan ditolak. Saldo dikembalikan.'
           : 'Penarikan disetujui. Lakukan transfer secara terpisah.');
-    } on FirebaseFunctionsException catch (e) {
-      _msg(e.message ?? 'Gagal memproses penarikan.');
+    } on StateError catch (e) {
+      _msg(e.message);
     } catch (_) {
       _msg('Gagal memproses penarikan.');
     }
