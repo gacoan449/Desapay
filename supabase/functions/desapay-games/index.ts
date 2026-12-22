@@ -44,11 +44,12 @@ Deno.serve(async (request) => {
     const playerId = `${gameId}_${uid}`;
     const transaction = await beginTransaction();
     try {
-      const [userDoc, dailyDoc, playerDoc, gameDoc] = await Promise.all([
+      const [userDoc, dailyDoc, playerDoc, gameDoc, redemptionDoc] = await Promise.all([
         getDocument(`users/${uid}`, transaction),
         getDocument(`game_daily/${dailyId}`, transaction),
         getDocument(`game_players/${playerId}`, transaction),
         action === "award" ? getDocument(`desapay_games/${gameId}`, transaction) : Promise.resolve(null),
+        action === "redeem" ? getDocument("game_settings/coin_redemption", transaction) : Promise.resolve(null),
       ]);
       if (!userDoc?.updateTime) throw new Error("profile_not_found");
       const user = decodeDocument(userDoc);
@@ -60,24 +61,35 @@ Deno.serve(async (request) => {
         lumbung_padi: { title: "Lumbung Padi Desa", template: "lumbung_padi", enabled: true, rewardPerTap: 5, dailyLimit: 60 },
       };
       const game = gameDoc ? decodeDocument(gameDoc) : (presets[gameId] || {});
+      const redemption = redemptionDoc ? decodeDocument(redemptionDoc) : {};
       if (action === "award" && game.enabled !== true) throw new Error("game_unavailable");
       const limit = action === "checkin" ? 1 : Math.max(1, Math.min(500, Number(game.dailyLimit || 50)));
       const used = Number(daily.playCount || 0);
-      if (used >= limit) throw new Error("daily_limit_reached");
+      if (action !== "redeem" && used >= limit) throw new Error("daily_limit_reached");
       const reward = action === "checkin"
         ? 10
+        : action === "redeem" ? -Math.max(1, Math.floor(Number(redemption.coinCost || 0)))
         : Math.max(1, Math.min(1000, Math.floor(Number(game.rewardPerTap || 5))));
+      if (action === "redeem" && (redemption.enabled !== true || reward >= 0)) throw new Error("redemption_unavailable");
       const previousBalance = Math.max(0, Number(user.coin_balance || 0));
+      if (action === "redeem" && previousBalance < Math.abs(reward)) throw new Error("insufficient_coins");
       const balance = previousBalance + reward;
       const now = new Date().toISOString();
       const writes: Record<string, unknown>[] = [
         updateWrite("users", uid, { coin_balance: balance, coin_updated_at: now }, userDoc.updateTime),
         createWrite("coin_transactions", crypto.randomUUID(), {
-          uid, type: action === "checkin" ? "daily_checkin" : "game_reward",
+          uid, type: action === "checkin" ? "daily_checkin" : action === "redeem" ? "redemption" : "game_reward",
           gameId, amount: reward, balanceAfter: balance, createdAt: now,
           idempotencyKey: dailyId + "_" + String(used + 1),
         }),
       ];
+      if (action === "redeem") {
+        writes.push(createWrite("coin_redemptions", crypto.randomUUID(), {
+          uid, coinCost: Math.abs(reward), rewardType: redemption.rewardType || "belanjaku_voucher",
+          rewardTitle: redemption.rewardTitle || "Voucher Belanjaku", rewardValue: Number(redemption.rewardValue || 0),
+          status: "PENDING", createdAt: now,
+        }));
+      }
       if (dailyDoc?.updateTime) {
         writes.push(updateWrite("game_daily", dailyId, { uid, gameId, day: today, playCount: used + 1, updatedAt: now }, dailyDoc.updateTime));
       } else {
@@ -106,7 +118,15 @@ Deno.serve(async (request) => {
         }
       }
       await commitTransaction(transaction, writes);
-      return json({ ok: true, awarded: reward, coinBalance: balance, dailyUsed: used + 1, dailyLimit: limit });
+      return json({
+        ok: true,
+        awarded: action === "redeem" ? 0 : reward,
+        spent: action === "redeem" ? Math.abs(reward) : 0,
+        rewardTitle: action === "redeem" ? String(redemption.rewardTitle || "Voucher Belanjaku") : "",
+        coinBalance: balance,
+        dailyUsed: used + (action === "redeem" ? 0 : 1),
+        dailyLimit: limit,
+      });
     } catch (error) {
       await import("../_shared/firestore_rest.ts").then((m) => m.rollbackTransaction(transaction)).catch(() => {});
       throw error;
