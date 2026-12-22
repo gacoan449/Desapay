@@ -15,7 +15,7 @@ const db = SUPABASE_URL && SERVICE_KEY
 
 function response(request: Request, data: unknown, status = 200): Response {
   const origin = request.headers.get("origin");
-  const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com")
+  const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://gacoan449.github.io")
     .split(",").map((v) => v.trim()).filter(Boolean);
   const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
   return Response.json(data, { status, headers: {
@@ -66,11 +66,11 @@ function detectAction(input: string): Json | null {
   return null;
 }
 function estimateTokens(s: string): number { return Math.max(1, Math.ceil(s.length / 4)); }
-async function gemini(model: string, prompt: string, history: Array<{role:string;parts:Array<{text:string}>}>, tone: string, maxOutputTokens: number) {
+async function gemini(model: string, prompt: string, history: Array<{role:string;parts:Array<{text:string}>}>, tone: string, maxOutputTokens: number, signal?: AbortSignal) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
   const toneText = tone === "solutif" ? "solutif dan langsung memberi langkah praktis" : tone === "seimbang" ? "ramah, rapi, dan seimbang" : "santai, hangat, akrab, dan sopan";
   const contents = [...history, {role:"user",parts:[{text:prompt}]}];
-  return await fetch(url, { method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({
+  return await fetch(url, { method:"POST", signal, headers:{"content-type":"application/json"}, body:JSON.stringify({
     system_instruction:{parts:[{text:`Kamu Sahabat DesaPay, teman ngobrol, curhat, dan asisten harian pengguna DesaPay. Gunakan bahasa Indonesia ${toneText}. Dengarkan dengan empati, jangan menghakimi. Jawab maksimal 2-3 kalimat ringkas. Bila relevan arahkan dengan ramah ke fitur Top Up, PPOB, Belanjaku, atau Customer Service. Jangan pernah meminta PIN, OTP, password, kode keamanan, atau rahasia akun. Jangan mengaku bisa melihat saldo atau melakukan transaksi. Untuk masalah darurat/berbahaya, sarankan menghubungi bantuan manusia yang tepat.`}]},
     contents, generationConfig:{temperature:0.8,maxOutputTokens}
   })});
@@ -122,9 +122,9 @@ Deno.serve(async (request) => {
     if (quotaError) throw new Error("quota_service_unavailable");
     if (!quota?.allowed) return response(request,{error:"quota_exhausted",message:"Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!",remaining:0,used:quota?.used_count??limit},429);
     const outputLimit = int(cfg.max_output_tokens,180,32,1024);
-    let result = await gemini(PRIMARY_MODEL,prompt,history,text(body.tone,20)||text(cfg.default_tone,20),outputLimit);
+    let result = await gemini(PRIMARY_MODEL,prompt,history,text(body.tone,20)||text(cfg.default_tone,20),outputLimit,request.signal);
     if (result.status === 404 || result.status === 429 || result.status >= 500) {
-      result = await gemini(FALLBACK_MODEL,prompt,history,text(body.tone,20)||text(cfg.default_tone,20),outputLimit);
+      result = await gemini(FALLBACK_MODEL,prompt,history,text(body.tone,20)||text(cfg.default_tone,20),outputLimit,request.signal);
     }
     if (!result.ok) return response(request,{error:"model_unavailable",message:"Sahabat sedang sulit tersambung. Coba lagi sebentar ya.",remaining:quota.remaining},503);
     const payload = await result.json() as Json;
