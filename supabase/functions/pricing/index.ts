@@ -136,8 +136,8 @@ async function releaseSyncLock(owner: string): Promise<void> {
   const data = decodeDocument(state) as Json;
   if (data.lockOwner !== owner) return;
   await commitWrites([updateWrite("settings", "pricing_sync", {
-    lockOwner: null, lockUntil: 0, lockReleasedAt: new Date().toISOString(),
-  }, state.updateTime || "")]);
+    lockUntil: 0, lockReleasedAt: new Date().toISOString(),
+  }, state.updateTime || "", ["lockOwner"])]);
 }
 async function syncProducts(actor: Actor, force: boolean): Promise<Json> {
   const owner = randomUUID();
@@ -328,7 +328,7 @@ async function setProductActive(actor: Actor, data: Json): Promise<Json> {
   const before = { active: product.data.active === true };
   const after = { active };
   await commitWrites([
-    updateWrite("products", sku, { active, ...(active ? { priceDisabledReason: null } : {}), updatedAt: new Date().toISOString() }, product.updateTime),
+    updateWrite("products", sku, { active, updatedAt: new Date().toISOString() }, product.updateTime, active ? ["priceDisabledReason"] : []),
     createWrite("price_history", randomUUID(), { sku, action: "PRODUCT_ACTIVE_CHANGED", before, after, actorUid: actor.uid, createdAt: new Date().toISOString() }),
     createWrite("audit_logs", randomUUID(), { action: "PRODUCT_ACTIVE_CHANGED", actorUid: actor.uid, actorRole: actor.role, resourcePath: `products/${sku}`, before, after, createdAt: new Date().toISOString() }),
   ]);
