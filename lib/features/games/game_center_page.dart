@@ -18,6 +18,26 @@ class GameCenterPage extends StatefulWidget {
 }
 
 class _GameCenterPageState extends State<GameCenterPage> {
+  static const Map<String, String> _nativeGameAssets = {
+    'mancing': 'assets/games/mancing_di_kali_desa.png',
+    'desamart': 'assets/games/desamart.png',
+    'lumbung_padi': 'assets/games/lumbung_padi_desa.png',
+  };
+
+  static String? _localGameAsset(String id) => _nativeGameAssets[id];
+
+  List<Map<String, dynamic>> _composeGames(List<Map<String, dynamic>> configured) {
+    final byId = {for (final game in configured) (game['id'] ?? '').toString(): game};
+    final result = <Map<String, dynamic>>[];
+    for (final nativeGame in _defaults) {
+      final id = nativeGame['id']!.toString();
+      final override = byId.remove(id);
+      if (override?['enabled'] == false) continue;
+      result.add({...nativeGame, if (override != null) ...override, 'id': id});
+    }
+    result.addAll(byId.values.where((game) => game['enabled'] != false));
+    return result;
+  }
   final _sound = DesaPaySoundEngine.instance;
   String? _busyGame;
   String? _message;
@@ -65,7 +85,7 @@ class _GameCenterPageState extends State<GameCenterPage> {
         return StreamBuilder<List<Map<String, dynamic>>>(
           stream: GameBackendService.games(),
           builder: (context, snapshot) {
-            final games = (snapshot.data == null || snapshot.data!.isEmpty) ? _defaults : snapshot.data!;
+            final games = _composeGames(snapshot.data ?? const []);
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -140,7 +160,9 @@ class _GameCenterPageState extends State<GameCenterPage> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         AspectRatio(aspectRatio: 4 / 3, child: Stack(fit: StackFit.expand, children: [
-          if (imageUrl.startsWith('https://')) CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _art(template))
+          if (_localGameAsset(id) != null)
+            Image.asset(_localGameAsset(id)!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => imageUrl.startsWith('https://') ? CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _art(template)) : _art(template))
+          else if (imageUrl.startsWith('https://')) CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _art(template))
           else _art(template),
           Positioned(left: 12, top: 12, child: _pill('${(game['levelLabel'] ?? 'LEVEL 1').toString()}')),
           Positioned(right: 12, top: 12, child: _pill('+ ${game['rewardPerTap'] ?? 5} koin')),
@@ -243,7 +265,9 @@ class _MiniGamePageState extends State<_MiniGamePage> with TickerProviderStateMi
   String get _buttonLabel => _template == 'mancing' ? (_ready ? 'TARIK KAIL!' : 'LEMPAR KAIL') : _template == 'lumbung_padi' ? (['SIRAM','PUPUK','RAWAT','PANEN'][_progress % 4]) : 'LAYANI PEMBELI';
 
   Widget _scene() {
+    final asset = _localGameAsset(_id);
     final imageUrl = (widget.game['imageUrl'] ?? '').toString();
+    if (asset != null) return Image.asset(asset, fit: BoxFit.cover, errorBuilder: (_, __, ___) => imageUrl.startsWith('https://') ? CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallbackScene()) : _fallbackScene());
     if (imageUrl.startsWith('https://')) return CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallbackScene());
     return _fallbackScene();
   }
