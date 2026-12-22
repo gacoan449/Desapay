@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { hasFinanceTotpClaims } from "./core.ts";
 
 const PROJECT_ID=Deno.env.get("FIREBASE_PROJECT_ID")||"desapay-9918f";
 const SUPABASE_URL=Deno.env.get("SUPABASE_URL")||"";
@@ -34,8 +35,7 @@ async function financeActor(request:Request) {
   const claims=await verifyFirebaseIdToken(token,{projectId:PROJECT_ID});
   if(!claims) return null;
   const role=text(claims.adminRole,40);
-  const firebase=claims.firebase&&typeof claims.firebase==="object"?claims.firebase as Json:{};
-  if(!["finance","super_admin"].includes(role)||firebase.sign_in_second_factor!=="totp") return null;
+  if(!hasFinanceTotpClaims(claims)) return null;
   const apiKey=Deno.env.get("FIREBASE_WEB_API_KEY")||"";
   if(!apiKey) throw new Error("admin_claim_verification_not_configured");
   const response=await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,{
