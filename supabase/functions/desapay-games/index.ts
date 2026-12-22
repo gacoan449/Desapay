@@ -85,7 +85,8 @@ Deno.serve(async (request) => {
       const todayEarned = earnedDoc ? Number(decodeDocument(earnedDoc).today_earned_coins || 0) : 0;
       if (action !== "redeem" && action !== "wallet" && todayEarned >= dailyCap) {
         await commitTransaction(transaction, []);
-        return json({ ok: true, awarded: 0, coinBalance: Number(user.coin_balance || 0), todayEarnedCoins: todayEarned, dailyCoinCap: dailyCap, capReached: true });
+        const snapshot = await coinRpc("coin_wallet_snapshot", { p_user_id: uid });
+        return json({ ok: true, awarded: 0, coinBalance: Number(snapshot.balance || 0), todayEarnedCoins: todayEarned, dailyCoinCap: dailyCap, capReached: true });
       }
       if (action === "award" && game.enabled !== true) throw new Error("game_unavailable");
       if (action === "wallet") {
@@ -143,8 +144,10 @@ Deno.serve(async (request) => {
           idempotencyKey: dailyId + "_" + String(used + 1),
         }));
       }
-      for (const lot of expiredLots) {
-        writes.push(updateWrite("coin_lots", lot.id, { remaining: 0, expiredAt: now, status: "EXPIRED" }, lot.doc.updateTime!));
+      if (LEGACY_FIRESTORE_COIN_WRITES_ENABLED) {
+        for (const lot of expiredLots) {
+          writes.push(updateWrite("coin_lots", lot.id, { remaining: 0, expiredAt: now, status: "EXPIRED" }, lot.doc.updateTime!));
+        }
       }
       if (expiredCoins > 0 && LEGACY_FIRESTORE_COIN_WRITES_ENABLED) {
         writes.push(createWrite("coin_transactions", crypto.randomUUID(), {
