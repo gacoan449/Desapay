@@ -46,7 +46,7 @@ Deno.serve(async(request)=>{
       const address=text(data.address,1000),phone=text(data.phone,40),voucherCode=text(data.voucherCode,24).toUpperCase();
       const requestId=text(data.requestId,32);
       const coinAmount=integer(data.coinAmount??data.coin_amount)??0;
-      const checkoutKey=text(data.idempotencyKey||data.idempotency_key,128)||`belanjaku:${uid}:${requestId}`;
+      const checkoutKey=text(data.idempotencyKey||data.idempotency_key,128)||`belanjaku:${sha(uid+":"+requestId)}`;
       const rawItems=Array.isArray(data.items)?data.items:[];
       if(!["COD","BALANCE"].includes(paymentMethod)||coinAmount<0||!areaId||address.length<8||!phone||!/^[A-Fa-f0-9]{32}$/.test(requestId)||rawItems.length<1||rawItems.length>30) return json({error:"invalid_order_input"},400);
       const items:{productId:string;quantity:number}[]=[];const seen=new Set<string>();
