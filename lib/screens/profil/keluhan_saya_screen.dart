@@ -121,28 +121,15 @@ class _BantuanCsScreenState extends State<BuatKeluhanScreen> {
             onChanged: _busy ? null : (v) => setState(() => _category = v ?? 'lainnya'),
           ),
           const SizedBox(height: 14),
-          if (user != null) StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance.collection('transaction_requests')
-                .where('uid', isEqualTo: user.uid).limit(20).snapshots(),
-            builder: (context, snapshot) {
-              final docs = snapshot.data?.docs ?? [];
-              return DropdownButtonFormField<String?>(
-                value: _transactionId,
-                decoration: const InputDecoration(
-                  labelText: 'Transaksi terkait (opsional)',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem<String?>(value: null, child: Text('Tidak terkait transaksi')),
-                  ...docs.map((d) => DropdownMenuItem(
-                    value: d.id,
-                    child: Text('${d.data()['productName'] ?? d.data()['sku'] ?? d.id}',
-                        overflow: TextOverflow.ellipsis),
-                  )),
-                ],
-                onChanged: _busy ? null : (v) => setState(() => _transactionId = v),
-              );
-            },
+          TextFormField(
+            initialValue: _transactionId,
+            decoration: const InputDecoration(
+              labelText: 'ID transaksi terkait (opsional)',
+              hintText: 'Masukkan ID transaksi PPOB',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (value) => _transactionId = value.trim().isEmpty ? null : value.trim(),
+            enabled: !_busy,
           ),
           const SizedBox(height: 14),
           TextField(
