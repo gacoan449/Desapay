@@ -50,6 +50,9 @@ Deno.serve(async (request) => {
     if (action !== "award" && action !== "checkin" && action !== "redeem" && action !== "wallet") {
       return json({ ok: false, error: "unsupported_action" }, 400);
     }
+    if (action === "redeem" && !LEGACY_FIRESTORE_COIN_WRITES_ENABLED) {
+      return json({ ok: false, error: "coin_redemption_temporarily_unavailable" }, 409);
+    }
 
     const gameId = action === "checkin" ? "daily_checkin" : action === "redeem" ? "coin_redemption" : action === "wallet" ? "coin_wallet" : safeId(body.gameId);
     const today = dayKey();
