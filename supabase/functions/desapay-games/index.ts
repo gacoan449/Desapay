@@ -1,7 +1,7 @@
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import {
   beginTransaction, commitTransaction, createWrite, decodeDocument, getDocument,
-  updateWrite,
+  queryDocuments, documentId, updateWrite,
 } from "../_shared/firestore_rest.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
@@ -35,22 +35,25 @@ Deno.serve(async (request) => {
   try {
     const body = await request.json();
     const action = String(body.action || "");
-    if (action !== "award" && action !== "checkin" && action !== "redeem") {
+    if (action !== "award" && action !== "checkin" && action !== "redeem" && action !== "wallet") {
       return json({ ok: false, error: "unsupported_action" }, 400);
     }
 
-    const gameId = action === "checkin" ? "daily_checkin" : action === "redeem" ? "coin_redemption" : safeId(body.gameId);
+    const gameId = action === "checkin" ? "daily_checkin" : action === "redeem" ? "coin_redemption" : action === "wallet" ? "coin_wallet" : safeId(body.gameId);
     const today = dayKey();
     const dailyId = `${uid}_${today}_${gameId}`;
     const playerId = `${gameId}_${uid}`;
     const transaction = await beginTransaction();
     try {
-      const [userDoc, dailyDoc, playerDoc, gameDoc, redemptionDoc] = await Promise.all([
+      const [userDoc, dailyDoc, playerDoc, gameDoc, redemptionDoc, economyDoc, earnedDoc, lotDocs] = await Promise.all([
         getDocument(`users/${uid}`, transaction),
         getDocument(`game_daily/${dailyId}`, transaction),
         getDocument(`game_players/${playerId}`, transaction),
         action === "award" ? getDocument(`desapay_games/${gameId}`, transaction) : Promise.resolve(null),
         action === "redeem" ? getDocument("game_settings/coin_redemption", transaction) : Promise.resolve(null),
+        getDocument("game_settings/coin_economy", transaction),
+        getDocument(`coin_daily_earned/${uid}_${today}`, transaction),
+        queryDocuments("coin_lots", [{ field: "uid", value: uid }], 500, transaction),
       ]);
       if (!userDoc?.updateTime) throw new Error("profile_not_found");
       const user = decodeDocument(userDoc);
@@ -62,15 +65,27 @@ Deno.serve(async (request) => {
       };
       const game = gameDoc ? decodeDocument(gameDoc) : (presets[gameId] || {});
       const redemption = redemptionDoc ? decodeDocument(redemptionDoc) : {};
+      const economy = economyDoc ? decodeDocument(economyDoc) : {};
+      const dailyCap = Math.max(1, Math.min(100000, Number(economy.daily_coin_cap ?? 20)));
+      const randomMin = Math.max(1, Math.min(1000, Number(economy.random_coin_min ?? 2)));
+      const randomMax = Math.max(randomMin, Math.min(1000, Number(economy.random_coin_max ?? 5)));
+      const expiryDays = Math.max(1, Math.min(3650, Number(economy.coin_expiry_days ?? 30)));
+      const todayEarned = earnedDoc ? Number(decodeDocument(earnedDoc).today_earned_coins || 0) : 0;
       if (action === "award" && game.enabled !== true) throw new Error("game_unavailable");
+      if (action === "wallet") {
+        const nowMs = Date.now();
+        const activeLots = lotDocs.map((doc) => ({ id: documentId(doc), doc, data: decodeDocument(doc) }))
+          .filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) > nowMs);
+        const nextExpiry = activeLots.map((lot) => Date.parse(String(lot.data.expires_at))).sort((a,b) => a-b)[0] || null;
+        await commitTransaction(transaction, []);
+        return json({ ok: true, coinBalance: Number(user.coin_balance || 0), nextExpiry, activeCoins: activeLots.reduce((sum, lot) => sum + Number(lot.data.remaining || 0), 0) });
+      }
       const limit = action === "checkin" ? 1 : Math.max(1, Math.min(500, Number(game.dailyLimit || 50)));
       const used = Number(daily.playCount || 0);
       if (action !== "redeem" && used >= limit) throw new Error("daily_limit_reached");
       let fish: string | null = null;
-      let reward = action === "checkin"
-        ? 10
-        : action === "redeem" ? -Math.max(1, Math.floor(Number(redemption.coinCost || 0)))
-        : Math.max(1, Math.min(1000, Math.floor(Number(game.rewardPerTap || 5))));
+      let reward = action === "redeem" ? -Math.max(1, Math.floor(Number(redemption.coinCost || 0)))
+        : Math.floor(randomMin + Math.random() * (randomMax - randomMin + 1));
       if (action === "award" && game.template === "mancing") {
         const roll = Math.random() * 100;
         const caught = roll < 2
@@ -82,19 +97,59 @@ Deno.serve(async (request) => {
         reward = Math.min(5000, Math.round(reward * caught.multiplier));
       }
       if (action === "redeem" && (redemption.enabled !== true || reward >= 0)) throw new Error("redemption_unavailable");
+      const nowDate = new Date();
+      const now = nowDate.toISOString();
+      const nowMs = nowDate.getTime();
+      const lots = lotDocs.map((doc) => ({ id: documentId(doc), doc, data: decodeDocument(doc) }));
+      const expiredLots = lots.filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) <= nowMs);
+      const expiredCoins = expiredLots.reduce((sum, lot) => sum + Number(lot.data.remaining || 0), 0);
       const previousBalance = Math.max(0, Number(user.coin_balance || 0));
-      if (action === "redeem" && previousBalance < Math.abs(reward)) throw new Error("insufficient_coins");
-      const balance = previousBalance + reward;
-      const now = new Date().toISOString();
+      const activeBalance = Math.max(0, previousBalance - expiredCoins);
+      if (action === "redeem" && activeBalance < Math.abs(reward)) throw new Error("insufficient_coins");
+      const cappedReward = action === "redeem" ? reward : Math.max(0, Math.min(reward, dailyCap - todayEarned));
+      const balance = activeBalance + cappedReward;
       const writes: Record<string, unknown>[] = [
         updateWrite("users", uid, { coin_balance: balance, coin_updated_at: now }, userDoc.updateTime),
         createWrite("coin_transactions", crypto.randomUUID(), {
           uid, type: action === "checkin" ? "daily_checkin" : action === "redeem" ? "redemption" : "game_reward",
-          gameId, amount: reward, balanceAfter: balance, createdAt: now,
+          gameId, amount: cappedReward, balanceAfter: balance, createdAt: now,
           idempotencyKey: dailyId + "_" + String(used + 1),
         }),
       ];
+      for (const lot of expiredLots) {
+        writes.push(updateWrite("coin_lots", lot.id, { remaining: 0, expiredAt: now, status: "EXPIRED" }, lot.doc.updateTime!));
+      }
+      if (expiredCoins > 0) {
+        writes.push(createWrite("coin_transactions", crypto.randomUUID(), {
+          uid, type: "expired", amount: -expiredCoins, balanceAfter: balance,
+          createdAt: now, idempotencyKey: "expiry_" + today,
+        }));
+      }
+      if (action !== "redeem" && cappedReward > 0) {
+        const expiresAt = new Date(nowMs + expiryDays * 86400000).toISOString();
+        writes.push(createWrite("coin_lots", crypto.randomUUID(), {
+          uid, originalAmount: cappedReward, remaining: cappedReward,
+          earned_at: now, expires_at: expiresAt, status: "ACTIVE",
+          source: action === "checkin" ? "daily_checkin" : "game_reward",
+        }));
+        const earnedAfter = todayEarned + cappedReward;
+        if (earnedDoc?.updateTime) {
+          writes.push(updateWrite("coin_daily_earned", uid + "_" + today, { uid, day: today, today_earned_coins: earnedAfter, updatedAt: now }, earnedDoc.updateTime));
+        } else {
+          writes.push(createWrite("coin_daily_earned", uid + "_" + today, { uid, day: today, today_earned_coins: earnedAfter, updatedAt: now }));
+        }
+      }
       if (action === "redeem") {
+        let toSpend = Math.abs(reward);
+        const activeLots = lots.filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) > nowMs)
+          .sort((a,b) => Date.parse(String(a.data.expires_at)) - Date.parse(String(b.data.expires_at)));
+        for (const lot of activeLots) {
+          if (toSpend <= 0) break;
+          const remaining = Number(lot.data.remaining || 0);
+          const usedFromLot = Math.min(remaining, toSpend);
+          writes.push(updateWrite("coin_lots", lot.id, { remaining: remaining - usedFromLot, status: remaining === usedFromLot ? "CONSUMED" : "ACTIVE" }, lot.doc.updateTime!));
+          toSpend -= usedFromLot;
+        }
         writes.push(createWrite("coin_redemptions", crypto.randomUUID(), {
           uid, coinCost: Math.abs(reward), rewardType: redemption.rewardType || "belanjaku_voucher",
           rewardTitle: redemption.rewardTitle || "Voucher Belanjaku", rewardValue: Number(redemption.rewardValue || 0),
@@ -133,11 +188,17 @@ Deno.serve(async (request) => {
       await commitTransaction(transaction, writes);
       return json({
         ok: true,
-        awarded: action === "redeem" ? 0 : reward,
+        awarded: action === "redeem" ? 0 : cappedReward,
+        dailyCoinCap: dailyCap,
+        todayEarnedCoins: action === "redeem" ? todayEarned : todayEarned + cappedReward,
+        capReached: action !== "redeem" && todayEarned + cappedReward >= dailyCap,
         fish,
         spent: action === "redeem" ? Math.abs(reward) : 0,
         rewardTitle: action === "redeem" ? String(redemption.rewardTitle || "Voucher Belanjaku") : "",
         coinBalance: balance,
+        coinToIdrRate: Number(economy.coin_to_idr_rate ?? 10),
+        maxCoinUsagePercent: Number(economy.max_coin_usage_percent ?? 20),
+        coinExpiryDays: expiryDays,
         dailyUsed: used + (action === "redeem" ? 0 : 1),
         dailyLimit: limit,
       });
