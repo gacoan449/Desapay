@@ -113,7 +113,7 @@ Pengguna akan menambahkan seluruh secret sendiri pada tahap rilis. Sampai saat i
 
 ### Implementasi tambahan 4C (fondasi provider, belum terhubung ke transaksi)
 
-- `digiflazz_transaction.ts` menambahkan adapter submit satu-kali ke endpoint transaksi Digiflazz dengan kontrak legacy yang diverifikasi dari source: `cmd=topup`, SKU, customer number, ref_id, dan MD5(username + apiKey + ref_id).
+- `digiflazz_transaction.ts` menambahkan adapter submit satu-kali ke endpoint transaksi Digiflazz dengan kontrak legacy yang diverifikasi dari source: `cmd=topup`, SKU, customer number, ref_id, dan MD5(username + apiKey + ref_id). Adapter status lookup memakai `cmd=status` dan MD5(username + apiKey + `status` + ref_id), hanya membaca status transaksi yang sudah ada.
 - Adapter tidak melakukan retry otomatis. Network exception, HTTP 5xx, dan response malformed setelah request dikirim dinormalisasi menjadi `UNKNOWN`; caller wajib mempertahankan reservasi dan melakukan status lookup berdasarkan ref_id.
 - Status provider `SUKSES` dipetakan ke SUCCESS, `GAGAL` ke FAILED, dan status lain ke PENDING. Input divalidasi sebelum transport dipanggil.
 - Mock tests mencakup signature, payload, satu kali request, sukses, gagal, pending, network ambiguity, 5xx, malformed response, dan input invalid.
