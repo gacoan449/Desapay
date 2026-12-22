@@ -275,7 +275,7 @@ async function adminListProducts(data: Json): Promise<Json> {
   const docs = await queryDocuments("products", filters, pageSize + 1, undefined,
     { field: "__name__", direction: "ASCENDING" },
     { ...(prefix && !cursor ? { startAt: prefix } : {}), ...(cursor ? { startAfter: cursor } : {}),
-      ...(prefix ? { endAt: prefix + "\\uf8ff" } : {}) });
+      ...(prefix ? { endAt: prefix + "\uf8ff" } : {}) });
   const page = docs.map((doc) => ({ id: documentId(doc), data: decodeDocument(doc) as Json, updateTime: doc.updateTime || "" }));
   const items: Json[] = [];
   for (const doc of page.slice(0, pageSize)) {
