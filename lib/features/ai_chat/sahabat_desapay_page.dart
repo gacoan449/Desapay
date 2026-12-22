@@ -6,6 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'package:http/http.dart' as http;
 import '../../services/hybrid_backend_service.dart';
+import '../home/models/home_banner.dart';
+import '../home/repositories/home_banner_repository.dart';
+import 'widgets/slim_chat_promo_strip.dart';
 
 const _blue = Color(0xFF125BC3);
 const _sky = Color(0xFF08A7E8);
@@ -22,6 +25,8 @@ class SahabatDesaPayPage extends StatefulWidget {
 class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
+  final HomeBannerRepository _bannerRepository = HomeBannerRepository();
+  late final Stream<List<HomeBanner>> _chatBanners;
   final List<Map<String,dynamic>> _messages=[];
   List<Map<String,dynamic>> _threads=[];
   bool _sending=false,_saveHistory=true;
@@ -30,7 +35,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   String _tone='santai',_maintenance='';
   Completer<void>? _activeAbort;
   int _requestGeneration=0;
-  @override void initState(){super.initState();_loadLocal();_refresh();}
+  @override void initState(){super.initState();_chatBanners=_bannerRepository.watchBanners(includeDefaults:false,placement:'chat_ai');_loadLocal();_refresh();}
   @override void dispose(){_requestGeneration++;final abort=_activeAbort;if(abort!=null&&!abort.isCompleted)abort.complete();_activeAbort=null;_input.dispose();_scroll.dispose();super.dispose();}
   String get _uid=>FirebaseAuth.instance.currentUser?.uid??'guest';
   String get _storageKey=>'sahabat_threads_$_uid';
@@ -85,7 +90,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   void _repeatLast(){final previous=_messages.where((x)=>x['role']=='user').toList();if(previous.isNotEmpty)_send(previous.last['text']?.toString());}
   void _toBottom(){WidgetsBinding.instance.addPostFrameCallback((_){if(_scroll.hasClients)_scroll.animateTo(_scroll.position.maxScrollExtent,duration:const Duration(milliseconds:250),curve:Curves.easeOut);});}
   void _snack(String s)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));
-  Future<void> _settings() async {String tone=_tone;int ctx=_context;bool save=_saveHistory;await showModalBottomSheet<void>(context:context,isScrollControlled:true,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),builder:(c)=>StatefulBuilder(builder:(c,set)=>Padding(padding:EdgeInsets.fromLTRB(22,20,22,MediaQuery.viewInsetsOf(c).bottom+24),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Future<void> _settings() async {String tone=_tone;int ctx=_context;bool save=_saveHistory;await showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),builder:(c)=>SafeArea(top:false,child:StatefulBuilder(builder:(c,set)=>Padding(padding:EdgeInsets.fromLTRB(22,20,22,MediaQuery.viewInsetsOf(c).bottom+20),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
     const Center(child:Text('Pengaturan Ngobrol & Hemat Token',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800,color:_ink))),
     const SizedBox(height:8),const Text('Atur panjang ingatan dan gaya bahasa agar kuota tetap awet.',style:TextStyle(color:_muted)),
     const SizedBox(height:22),const Text('Gaya bahasa',style:TextStyle(fontWeight:FontWeight.w700)),
@@ -94,7 +99,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     for(final n in [4,6,10])RadioListTile<int>(contentPadding:EdgeInsets.zero,value:n,groupValue:ctx,title:Text(n==4?'Hemat · 4 pesan':n==6?'Standar · 6 pesan':'Panjang · 10 pesan'),subtitle:n>_context?Text('Dibatasi admin (maks. $_context)',style:const TextStyle(color:_muted)):null,onChanged:n>_context?null:(v)=>set(()=>ctx=v??ctx)),
     SwitchListTile(contentPadding:EdgeInsets.zero,value:save,title:const Text('Simpan riwayat obrolan'),subtitle:const Text('Riwayat tersimpan lokal pada perangkat ini.'),onChanged:(v)=>set(()=>save=v)),
     SizedBox(width:double.infinity,child:FilledButton(onPressed:(){setState((){_tone=tone;_context=ctx;_saveHistory=save;});Navigator.pop(c);},child:const Text('Simpan pengaturan'))),
-  ]))));}
+  ])))));}
   Future<void> _history() async {
     final search = TextEditingController();
     await showModalBottomSheet<void>(
@@ -186,7 +191,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     search.dispose();
   }
   void _action(String target){Navigator.pop(context,target);}
-  @override Widget build(BuildContext context){return Scaffold(backgroundColor:const Color(0xFFF4F7FD),body:SafeArea(child:Column(children:[
+  @override Widget build(BuildContext context){return AnnotatedRegion<SystemUiOverlayStyle>(value:SystemUiOverlayStyle.dark.copyWith(statusBarColor:Colors.white,statusBarIconBrightness:Brightness.dark,statusBarBrightness:Brightness.light),child:Scaffold(backgroundColor:Colors.white,body:SafeArea(child:Column(children:[
     Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(12,8,12,12),child:Row(children:[
       IconButton(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.arrow_back,color:_ink)),const CircleAvatar(backgroundColor:_blue,child:Icon(Icons.auto_awesome,color:Colors.white)),const SizedBox(width:10),
       const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Sahabat DesaPay',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800,color:_ink)),Text('Teman ngobrol & asisten harian',style:TextStyle(fontSize:11,color:_muted))])),
@@ -195,8 +200,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(18,0,18,14),child:Row(children:[Expanded(child:Text(' $_remaining/$_dailyLimit chat tersisa · Konteks $_context',style:const TextStyle(color:_muted,fontSize:12))),Text('${_remaining} tersisa',style:const TextStyle(color:_blue,fontWeight:FontWeight.w700,fontSize:12))])),
     Expanded(child:_messages.isEmpty?_empty():ListView.builder(controller:_scroll,padding:const EdgeInsets.all(16),itemCount:_messages.length+( _sending?1:0),itemBuilder:(c,i){if(i==_messages.length)return const Align(alignment:Alignment.centerLeft,child:Padding(padding:EdgeInsets.all(12),child:Text('Sahabat sedang mengetik…',style:TextStyle(color:_muted,fontStyle:FontStyle.italic))));final m=_messages[i];final ai=m['role']=='ai';final action=m['action'];return Align(alignment:ai?Alignment.centerLeft:Alignment.centerRight,child:Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.all(14),constraints:const BoxConstraints(maxWidth:310),decoration:BoxDecoration(color:ai?Colors.white:_blue,borderRadius:BorderRadius.circular(20),boxShadow:[BoxShadow(color:Colors.black.withOpacity(.04),blurRadius:12)]),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(m['text']??'',style:TextStyle(color:ai?_ink:Colors.white,height:1.4)),if(ai&&action is Map&&action['target']!=null)Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton(onPressed:()=>_action(action['target'].toString()),child:Text(action['label']??'Buka layanan'))),if(ai)Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:()=>Clipboard.setData(ClipboardData(text:m['text']??'')),icon:const Icon(Icons.copy,size:17)),IconButton(onPressed:()=>_snack('Terima kasih atas penilaianmu.'),icon:const Icon(Icons.thumb_up_alt_outlined,size:17)),IconButton(onPressed:()=>_snack('Masukan diterima.'),icon:const Icon(Icons.thumb_down_alt_outlined,size:17)),IconButton(onPressed:()=>_repeatLast(),icon:const Icon(Icons.refresh,size:17))])]))); })),
     if(!_enabled||_remaining<=0)Container(margin:const EdgeInsets.all(14),padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16)),child:Text(!_enabled?(_maintenance.isEmpty?'Sahabat sedang dalam perawatan.':_maintenance):'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!',style:const TextStyle(color:_muted))),
-    Container(padding:const EdgeInsets.fromLTRB(14,8,14,14),color:const Color(0xFFF4F7FD),child:Column(children:[Padding(padding:const EdgeInsets.fromLTRB(8,0,8,7),child:Row(children:[Text('Mode ${_tone[0].toUpperCase()}${_tone.substring(1)} · Konteks $_context pesan',style:const TextStyle(color:_muted,fontSize:11)),const Spacer(),Text('${_input.text.length}/600',style:const TextStyle(color:_muted,fontSize:11))])),Row(children:[Expanded(child:TextField(controller:_input,maxLength:600,minLines:1,maxLines:4,enabled:_enabled&&_remaining>0&&!_sending,onChanged:(_)=>setState((){}),decoration:InputDecoration(counterText:'',hintText:'Tulis cerita atau pertanyaanmu...',filled:true,fillColor:Colors.white,border:OutlineInputBorder(borderRadius:BorderRadius.circular(28),borderSide:BorderSide.none),contentPadding:const EdgeInsets.symmetric(horizontal:18,vertical:14)))),const SizedBox(width:8),CircleAvatar(radius:26,backgroundColor:_sky,child:IconButton(onPressed:_sending?_stop:()=>_send(),icon:Icon(_sending?Icons.stop:Icons.arrow_upward,color:Colors.white)))]) ])),
-  ])));}
+    SlimChatPromoStrip(banners:_chatBanners),
+    Container(padding:const EdgeInsets.fromLTRB(14,8,14,14),color:const Color(0xFFF4F7FD),child:Column(children:[Padding(padding:const EdgeInsets.fromLTRB(8,0,8,7),child:Row(children:[Expanded(child:Text('Mode ${_tone[0].toUpperCase()}${_tone.substring(1)} · $_context pesan konteks · ${_input.text.length}/600',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_muted,fontSize:11)))])),Row(children:[Expanded(child:TextField(controller:_input,maxLength:600,minLines:1,maxLines:4,enabled:_enabled&&_remaining>0&&!_sending,onChanged:(_)=>setState((){}),decoration:InputDecoration(counterText:'',hintText:'Tulis cerita atau pertanyaanmu...',filled:true,fillColor:Colors.white,border:OutlineInputBorder(borderRadius:BorderRadius.circular(28),borderSide:BorderSide.none),contentPadding:const EdgeInsets.symmetric(horizontal:18,vertical:14)))),const SizedBox(width:8),CircleAvatar(radius:26,backgroundColor:_sky,child:IconButton(onPressed:_sending?_stop:()=>_send(),icon:Icon(_sending?Icons.stop:Icons.arrow_upward,color:Colors.white)))]) ])),
+  ]))));}
   Widget _empty()=>SingleChildScrollView(padding:const EdgeInsets.all(18),child:Column(children:[
     Container(width:double.infinity,padding:const EdgeInsets.all(22),decoration:BoxDecoration(gradient:const LinearGradient(colors:[_blue,_sky]),borderRadius:BorderRadius.circular(26),boxShadow:[BoxShadow(color:_blue.withOpacity(.2),blurRadius:20,offset:const Offset(0,10))]),child:Column(children:[const Icon(Icons.auto_awesome,size:38,color:Colors.white),const SizedBox(height:12),const Text('Halo, Sahabat DesaPay!',style:TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w800)),const SizedBox(height:6),const Text('Mau cerita, tanya sesuatu, atau butuh ide hari ini?',textAlign:TextAlign.center,style:TextStyle(color:Colors.white)),const SizedBox(height:18),LinearProgressIndicator(value:_dailyLimit==0?0:_remaining/_dailyLimit,minHeight:5,backgroundColor:Colors.white30,color:Colors.white,borderRadius:BorderRadius.circular(8))])),
     const SizedBox(height:26),const Align(alignment:Alignment.centerLeft,child:Text('Mulai cepat',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16,color:_ink))),const SizedBox(height:12),
