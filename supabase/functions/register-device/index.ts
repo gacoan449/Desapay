@@ -29,6 +29,12 @@ Deno.serve(async (request) => {
     console.error("Device registration failed", error.code);
     return Response.json({ error: "registration_failed" }, { status: 500 });
   }
-  if (registered !== true) return Response.json({ error: "token_already_registered" }, { status: 409 });
+  // The database RPC is idempotent: an existing FCM token is reassigned
+  // to the authenticated Firebase UID and returns true. Any non-true result
+  // is an unexpected registration failure, not a token ownership conflict.
+  if (registered !== true) {
+    console.error("Device registration returned an unexpected result");
+    return Response.json({ error: "registration_failed" }, { status: 500 });
+  }
   return Response.json({ registered: true });
 });
