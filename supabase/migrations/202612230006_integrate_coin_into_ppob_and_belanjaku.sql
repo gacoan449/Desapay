@@ -30,6 +30,7 @@ begin
     or p_sku is null or length(p_sku) not between 1 and 100
     or p_customer_no is null or length(p_customer_no) not between 1 and 100
     or p_amount is null or p_amount <= 0 or p_amount > 100000000
+    or coalesce(p_coin_amount,0)<0
     or p_authorization_hash !~ '^[a-f0-9]{64}$' then
     raise exception 'invalid_ppob_purchase' using errcode = '22023';
   end if;
@@ -64,7 +65,7 @@ begin
   if v_account.account_status <> 'active' then
     raise exception 'wallet_account_not_active' using errcode = '42501';
   end if;
-  v_coin:=public.coin_reserve_purchase(p_user_id,p_ref_id,'PPOB',p_amount,coalesce(p_coin_amount,0),'ppob:'||p_idempotency_key);
+  v_coin:=public.coin_reserve_purchase(p_user_id,p_ref_id,'PPOB',p_amount,coalesce(p_coin_amount,0),'ppob:'||encode(public.digest(p_idempotency_key,'sha256'),'hex'));
   v_rupiah:=(v_coin->>'rupiah_amount')::bigint;
 
   insert into public.wallet_provider_transactions(
@@ -139,8 +140,12 @@ begin
   end if;
 
   select * into v_account from public.accounts where user_id=v_tx.user_id for update;
+  if not found then
+    update public.wallet_provider_transactions set status='MANUAL_REVIEW',provider_message='wallet_account_not_found',updated_at=now() where id=p_transaction_id;
+    return jsonb_build_object('success',false,'status','MANUAL_REVIEW');
+  end if;
   select reservation_id into v_coin_reservation from public.coin_purchase_reservations where purchase_type='PPOB' and tx_ref=v_tx.ref_id;
-  if not found or v_account.reserved_balance < v_tx.reserved_amount then
+  if v_account.reserved_balance < v_tx.reserved_amount then
     update public.wallet_provider_transactions set status='MANUAL_REVIEW',
       provider_status=left(coalesce(p_provider_status,''),80),
       provider_message='wallet_reservation_inconsistent',updated_at=now()
@@ -193,6 +198,56 @@ begin
 end;
 $$;
 drop function if exists public.belanjaku_create_order(text,text,text,text,text,text,text,text,text,jsonb,text,text);
+create or replace function public.coin_refund_purchase(p_reservation_id uuid,p_refund_key text)
+returns jsonb language plpgsql security definer set search_path=''
+as $
+declare r public.coin_purchase_reservations%rowtype; a record; v_ledger bigint; v_restore bigint; v_balance bigint; v_account public.accounts%rowtype;
+begin
+ if p_refund_key is null or length(p_refund_key) not between 8 and 160 then raise exception 'invalid_refund_key' using errcode='22023'; end if;
+ select * into r from public.coin_purchase_reservations where reservation_id=p_reservation_id for update;
+ if not found then raise exception 'coin_reservation_not_found' using errcode='P0002'; end if;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('refund:'||p_refund_key,0));
+ if exists(select 1 from public.coin_refund_requests where idempotency_key=p_refund_key) then
+  select restored_coins into v_restore from public.coin_refund_requests where idempotency_key=p_refund_key;
+  return jsonb_build_object('success',true,'reused',true,'status','REFUNDED','restored_coins',v_restore);
+ end if;
+ select * into v_account from public.accounts where user_id=r.user_id for update;
+ if not found then raise exception 'wallet_account_not_found' using errcode='P0002'; end if;
+ insert into public.coin_accounts(user_id) values(r.user_id) on conflict do nothing;
+ perform 1 from public.coin_accounts where user_id=r.user_id for update;
+ if r.status='RESERVED' then
+  update public.accounts set reserved_balance=reserved_balance-r.rupiah_amount,version=version+1,updated_at=now()
+   where user_id=r.user_id and reserved_balance>=r.rupiah_amount;
+  if not found then raise exception 'wallet_reservation_inconsistent' using errcode='23514'; end if;
+ elsif r.status='SETTLED' then
+  update public.accounts set ledger_balance=ledger_balance+r.rupiah_amount,version=version+1,updated_at=now()
+   where user_id=r.user_id;
+  insert into public.wallet_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
+   values(r.user_id,r.rupiah_amount,case r.purchase_type when 'PPOB' then 'PPOB_REFUND' else 'BELANJAKU_REFUND' end,
+    lower(r.purchase_type),r.tx_ref,'coin-rupiah-refund:'||p_refund_key,jsonb_build_object('reservation_id',p_reservation_id));
+ end if;
+ v_restore:=0;
+ for a in select x.*,l.expires_at from public.coin_lot_allocations x join public.coin_lots l on l.lot_id=x.lot_id
+   where x.tx_ref=r.tx_ref and x.refunded_amount<x.amount order by l.expires_at,x.lot_id for update of l,x
+ loop
+  if a.expires_at>now() then
+   update public.coin_lots set remaining_amount=remaining_amount+(a.amount-a.refunded_amount) where lot_id=a.lot_id;
+   v_restore:=v_restore+(a.amount-a.refunded_amount);
+  end if;
+  update public.coin_lot_allocations set refunded_amount=amount where id=a.id;
+ end loop;
+ if v_restore>0 then
+  update public.coin_accounts set balance=balance+v_restore,updated_at=now() where user_id=r.user_id returning balance into v_balance;
+  insert into public.coin_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
+   values(r.user_id,v_restore,'REFUND',lower(r.purchase_type),r.tx_ref,'coin-refund:'||p_refund_key,
+    jsonb_build_object('reservation_id',p_reservation_id,'expired_lot_coins_not_restored',r.coin_amount-v_restore));
+ end if;
+ insert into public.coin_refund_requests(idempotency_key,reservation_id,restored_coins)
+ values(p_refund_key,p_reservation_id,v_restore);
+ update public.coin_purchase_reservations set status='REFUNDED',updated_at=now() where reservation_id=p_reservation_id;
+ return jsonb_build_object('success',true,'reused',false,'restored_coins',v_restore,'balance',coalesce(v_balance,0));
+end; $;
+
 create or replace function public.belanjaku_create_order(
   p_user_id text,p_request_id text,p_request_fingerprint text,p_order_id text,
   p_payment_method text,p_area_id text,p_address text,p_phone text,p_voucher_code text,
