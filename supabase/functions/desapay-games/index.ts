@@ -71,7 +71,7 @@ Deno.serve(async (request) => {
       const randomMax = Math.max(randomMin, Math.min(1000, Number(economy.random_coin_max ?? 5)));
       const expiryDays = Math.max(1, Math.min(3650, Number(economy.coin_expiry_days ?? 30)));
       const todayEarned = earnedDoc ? Number(decodeDocument(earnedDoc).today_earned_coins || 0) : 0;
-      if (action !== "redeem" && todayEarned >= dailyCap) {
+      if (action !== "redeem" && action !== "wallet" && todayEarned >= dailyCap) {
         await commitTransaction(transaction, []);
         return json({ ok: true, awarded: 0, coinBalance: Number(user.coin_balance || 0), todayEarnedCoins: todayEarned, dailyCoinCap: dailyCap, capReached: true });
       }
@@ -181,24 +181,17 @@ Deno.serve(async (request) => {
       if (action === "award") {
         if (playerDoc?.updateTime) {
           writes.push(updateWrite("game_players", playerId, { uid, gameId, lastPlayedAt: now }, playerDoc.updateTime));
-          writes.push(gameDoc?.updateTime
-            ? updateWrite("desapay_games", gameId, {
-              totalCoinsAwarded: Number(game.totalCoinsAwarded || 0) + cappedReward,
-            }, gameDoc.updateTime)
-            : createWrite("desapay_games", gameId, {
-              ...game, totalPlayers: 1, totalCoinsAwarded: cappedReward, createdAt: now, updatedAt: now,
-            }));
         } else {
           writes.push(createWrite("game_players", playerId, { uid, gameId, firstPlayedAt: now, lastPlayedAt: now }));
-          writes.push(gameDoc?.updateTime
-            ? updateWrite("desapay_games", gameId, {
-              totalPlayers: Number(game.totalPlayers || 0) + 1,
-              totalCoinsAwarded: Number(game.totalCoinsAwarded || 0) + cappedReward,
-            }, gameDoc.updateTime)
-            : createWrite("desapay_games", gameId, {
-              ...game, totalPlayers: 1, totalCoinsAwarded: reward, createdAt: now, updatedAt: now,
-            }));
         }
+        const gameStats = {
+          totalPlayers: Number(game.totalPlayers || 0) + (playerDoc?.updateTime ? 0 : 1),
+          totalCoinsAwarded: Number(game.totalCoinsAwarded || 0) + cappedReward,
+          updatedAt: now,
+        };
+        writes.push(gameDoc?.updateTime
+          ? updateWrite("desapay_games", gameId, gameStats, gameDoc.updateTime)
+          : createWrite("desapay_games", gameId, { ...game, ...gameStats, createdAt: now }));
       }
       await commitTransaction(transaction, writes);
       return json({
