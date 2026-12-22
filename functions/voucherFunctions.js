@@ -242,6 +242,9 @@ exports.adminGetVoucherReport = onCall({region: REGION, timeoutSeconds: 30}, asy
 
 exports.claimVoucher = onCall({region: REGION, timeoutSeconds: 30}, async (request) => {
   if (!request.auth || !request.auth.uid) throw new HttpsError("unauthenticated", "Silakan login.");
+  if (request.auth.token.email_verified !== true) {
+    throw new HttpsError("failed-precondition", "Verifikasi email Anda terlebih dahulu sebelum mengklaim voucher.");
+  }
   const uid = request.auth.uid;
   let code;
   try {

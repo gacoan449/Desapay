@@ -21,6 +21,7 @@ import 'services/notification_navigation.dart';
 
 import 'screens/splash/splash_screen.dart';
 import 'screens/login/login_screen.dart';
+import 'screens/auth/email_verification_screen.dart';
 import 'widgets/bottom_nav.dart';
 import 'screens/belanjaku/courier_home_screen.dart';
 
@@ -230,15 +231,16 @@ class DesaPayHome extends StatefulWidget {
 
 class _DesaPayHomeState extends State<DesaPayHome> {
   String? _loadedUid;
+  bool? _loadedEmailVerified;
   Future<_AccountDestination>? _destinationFuture;
 
   Stream<User?> get _authStream =>
-      FirebaseAuth.instance.authStateChanges();
+      FirebaseAuth.instance.idTokenChanges();
 
-  Future<_AccountDestination> _loadAccountDestination(String uid) async {
+  Future<_AccountDestination> _loadAccountDestination(User user) async {
     try {
       final DocumentSnapshot<Map<String, dynamic>> snapshot =
-          await FirebaseFirestore.instance.collection('users').doc(uid).get();
+          await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
 
       if (!snapshot.exists) {
         return _AccountDestination.error(
@@ -286,6 +288,9 @@ class _DesaPayHomeState extends State<DesaPayHome> {
       if (role == 'courier') {
         return const _AccountDestination.courier();
       }
+      if (role == 'user' && !user.emailVerified) {
+        return const _AccountDestination.emailVerification();
+      }
       if (role == 'user') {
         return const _AccountDestination.user();
       }
@@ -313,14 +318,18 @@ class _DesaPayHomeState extends State<DesaPayHome> {
     if (!mounted) return;
     setState(() {
       _loadedUid = null;
+      _loadedEmailVerified = null;
       _destinationFuture = null;
     });
   }
 
   void _prepareDestination(User user) {
-    if (_loadedUid == user.uid && _destinationFuture != null) return;
+    if (_loadedUid == user.uid &&
+        _loadedEmailVerified == user.emailVerified &&
+        _destinationFuture != null) return;
     _loadedUid = user.uid;
-    _destinationFuture = _loadAccountDestination(user.uid);
+    _loadedEmailVerified = user.emailVerified;
+    _destinationFuture = _loadAccountDestination(user);
   }
 
   @override
@@ -380,6 +389,9 @@ class _DesaPayHomeState extends State<DesaPayHome> {
             if (destination.isAdmin) {
               return const AdminWebOnlyScreen();
             }
+            if (destination.isEmailVerification) {
+              return const EmailVerificationScreen();
+            }
             if (destination.isCourier) {
               return const BelanjakuCourierHomeScreen();
             }
@@ -409,12 +421,14 @@ class _AccountDestination {
   final bool isAdmin;
   final bool isUser;
   final bool isCourier;
+  final bool isEmailVerification;
   final String? errorMessage;
 
   const _AccountDestination({
     this.isAdmin = false,
     this.isUser = false,
     this.isCourier = false,
+    this.isEmailVerification = false,
     this.errorMessage,
   });
 
@@ -422,24 +436,35 @@ class _AccountDestination {
       : isAdmin = true,
         isUser = false,
         isCourier = false,
+        isEmailVerification = false,
         errorMessage = null;
 
   const _AccountDestination.user()
       : isAdmin = false,
         isUser = true,
         isCourier = false,
+        isEmailVerification = false,
         errorMessage = null;
 
   const _AccountDestination.courier()
       : isAdmin = false,
         isUser = false,
         isCourier = true,
+        isEmailVerification = false,
+        errorMessage = null;
+
+  const _AccountDestination.emailVerification()
+      : isAdmin = false,
+        isUser = false,
+        isCourier = false,
+        isEmailVerification = true,
         errorMessage = null;
 
   const _AccountDestination.error(String message)
       : isAdmin = false,
         isUser = false,
         isCourier = false,
+        isEmailVerification = false,
         errorMessage = message;
 }
 

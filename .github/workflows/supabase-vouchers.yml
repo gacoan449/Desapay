@@ -1,0 +1,35 @@
+name: Supabase Voucher Edge Function
+
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/vouchers/**"
+      - "supabase/functions/_shared/firestore_rest.ts"
+      - "supabase/functions/_shared/firebase_request_auth.ts"
+      - "supabase/functions/_shared/firebase_jwt.ts"
+      - "supabase/config.toml"
+      - ".github/workflows/supabase-vouchers.yml"
+  push:
+    branches:
+      - main
+      - fix/email-verification-voucher-guard
+    paths:
+      - "supabase/functions/vouchers/**"
+      - "supabase/functions/_shared/firestore_rest.ts"
+      - "supabase/functions/_shared/firebase_request_auth.ts"
+      - "supabase/functions/_shared/firebase_jwt.ts"
+      - "supabase/config.toml"
+      - ".github/workflows/supabase-vouchers.yml"
+
+jobs:
+  check-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check voucher Edge Function
+        run: deno check supabase/functions/vouchers/index.ts
+      - name: Test voucher validation
+        run: deno test supabase/functions/vouchers/voucher_engine_test.ts

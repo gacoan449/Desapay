@@ -1,7 +1,7 @@
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/voucher_device_identity.dart';
+import '../../services/voucher_backend_service.dart';
 
 class VoucherSayaScreen extends StatefulWidget {
   const VoucherSayaScreen({super.key});
@@ -11,7 +11,6 @@ class VoucherSayaScreen extends StatefulWidget {
 }
 
 class _VoucherSayaScreenState extends State<VoucherSayaScreen> {
-  final _functions = FirebaseFunctions.instanceFor(region: 'asia-southeast2');
   final _codeController = TextEditingController();
   bool _loading = true;
   bool _claiming = false;
@@ -33,14 +32,9 @@ class _VoucherSayaScreenState extends State<VoucherSayaScreen> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final response = await _functions.httpsCallable('listMyVouchers').call();
-      final data = Map<String, dynamic>.from(response.data as Map);
-      final raw = data['items'];
-      _items = raw is List
-          ? raw.map((item) => Map<String, dynamic>.from(item as Map)).toList()
-          : <Map<String, dynamic>>[];
-    } on FirebaseFunctionsException catch (e) {
-      _error = e.message ?? 'Voucher Saya belum dapat dimuat.';
+      _items = await VoucherBackendService.listMine();
+    } on VoucherBackendException catch (e) {
+      _error = e.message;
     } catch (_) {
       _error = 'Voucher Saya belum dapat dimuat. Periksa koneksi lalu coba lagi.';
     } finally {
@@ -57,12 +51,12 @@ class _VoucherSayaScreenState extends State<VoucherSayaScreen> {
     setState(() { _claiming = true; });
     try {
       final deviceKey = await VoucherDeviceIdentity.getKey();
-      await _functions.httpsCallable('claimVoucher').call({'code': code, 'deviceKey': deviceKey});
+      await VoucherBackendService.claim(code: code, deviceKey: deviceKey);
       _codeController.clear();
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Voucher berhasil diklaim.')));
-    } on FirebaseFunctionsException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Voucher tidak dapat diklaim.')));
+    } on VoucherBackendException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal mengklaim voucher. Coba lagi.')));
     } finally {

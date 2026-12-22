@@ -319,6 +319,9 @@ class AuthService implements IAuthService {
             FieldValue.serverTimestamp(),
       });
 
+      // Send the verification link after the account and profile are created.
+      await user.sendEmailVerification();
+
       unawaited(HybridBackendService.registerCurrentDevice(force: true));
 
       return null;
@@ -328,6 +331,9 @@ class AuthService implements IAuthService {
       // ==========================================================
 
       if (user != null) {
+        try {
+          await _firestore.collection("users").doc(user.uid).delete();
+        } catch (_) {}
         try {
           await user.delete();
         } catch (_) {}
@@ -359,6 +365,9 @@ class AuthService implements IAuthService {
       // ==========================================================
 
       if (user != null) {
+        try {
+          await _firestore.collection("users").doc(user.uid).delete();
+        } catch (_) {}
         try {
           await user.delete();
         } catch (_) {}
