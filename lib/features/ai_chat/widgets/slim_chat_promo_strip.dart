@@ -82,7 +82,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
         final visible = _visibleItems;
         if (visible.isEmpty) return const SizedBox.shrink();
 
-        final banner = visible[_index.clamp(0, visible.length - 1)];
+        final banner = visible[_index < visible.length ? _index : 0];
         final badge = banner.badge.toLowerCase().contains('iklan')
             ? 'IKLAN'
             : 'PROMO';
