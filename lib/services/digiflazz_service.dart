@@ -101,6 +101,7 @@ class DigiflazzService implements IDigiflazzService {
           'buyer_sku_code': buyerSkuCode,
           'customer_no': customerNo,
           'request_id': requestId,
+        'idempotency_key': requestId,
           'pin_authorization_id': pinAuthorizationId,
         },
       );
