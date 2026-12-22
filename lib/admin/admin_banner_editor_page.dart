@@ -57,6 +57,8 @@ class _AdminBannerEditorPageState extends State<AdminBannerEditorPage> {
     final order = TextEditingController(text: (initial?['order'] ?? 0).toString());
     var imageUrl = (initial?['imageUrl'] ?? '').toString();
     var enabled = initial?['enabled'] is bool ? initial!['enabled'] as bool : true;
+    var placement = (initial?['placement'] ?? 'all').toString().trim().toLowerCase();
+    if (!const {'all', 'home', 'chat_ai'}.contains(placement)) placement = 'all';
     var startAt = (initial?['startAt'] as Timestamp?)?.toDate();
     var endAt = (initial?['endAt'] as Timestamp?)?.toDate();
     final bannerId = id ?? _collection.doc().id;
@@ -71,7 +73,17 @@ class _AdminBannerEditorPageState extends State<AdminBannerEditorPage> {
               TextField(controller: title, maxLength: 80, decoration: const InputDecoration(labelText: 'Judul')),
               TextField(controller: subtitle, maxLength: 160, decoration: const InputDecoration(labelText: 'Deskripsi')),
               TextField(controller: badge, maxLength: 30, decoration: const InputDecoration(labelText: 'Badge')),
-              TextField(controller: target, maxLength: 120, decoration: const InputDecoration(labelText: 'Target (opsional)', hintText: 'screen:belanjaku / ppob:Data')),
+              TextField(controller: target, maxLength: 240, decoration: const InputDecoration(labelText: 'Target / Link (opsional)', hintText: 'screen:belanjaku / screen:pulsa / screen:promo / https://...')),
+              DropdownButtonFormField<String>(
+                value: placement,
+                decoration: const InputDecoration(labelText: 'Penempatan banner'),
+                items: const [
+                  DropdownMenuItem(value: 'all', child: Text('Umum · Beranda & Chat AI')),
+                  DropdownMenuItem(value: 'home', child: Text('Beranda saja')),
+                  DropdownMenuItem(value: 'chat_ai', child: Text('Chat AI · Sahabat DesaPay')),
+                ],
+                onChanged: (value) => setDialog(() => placement = value ?? 'all'),
+              ),
               TextField(controller: order, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Urutan')),
               const SizedBox(height: 8),
               OutlinedButton.icon(
@@ -118,8 +130,11 @@ class _AdminBannerEditorPageState extends State<AdminBannerEditorPage> {
       if (ok != true) return;
       final parsedOrder = int.tryParse(order.text);
       final uri = Uri.tryParse(imageUrl);
-      if (title.text.trim().isEmpty || imageUrl.isEmpty || uri == null ||
-          uri.scheme != 'https' || parsedOrder == null || parsedOrder < 0 ||
+      final imageRequired = placement != 'chat_ai';
+      if (title.text.trim().isEmpty ||
+          (imageRequired && (imageUrl.isEmpty || uri == null || uri.scheme != 'https')) ||
+          (imageUrl.isNotEmpty && (uri == null || uri.scheme != 'https')) ||
+          parsedOrder == null || parsedOrder < 0 ||
           (startAt != null && endAt != null && !endAt!.isAfter(startAt!))) {
         _notice('Judul, gambar, urutan, atau jadwal tidak valid.');
         return;
@@ -129,7 +144,8 @@ class _AdminBannerEditorPageState extends State<AdminBannerEditorPage> {
         'id': bannerId,
         'title': title.text.trim(),
         'subtitle': subtitle.text.trim(),
-        'badge': badge.text.trim(),
+        'badge': badge.text.trim().isEmpty ? 'PROMO' : badge.text.trim(),
+        'placement': placement,
         if (target.text.trim().isNotEmpty) 'target': target.text.trim(),
         'imageUrl': imageUrl,
         'enabled': enabled,
@@ -157,7 +173,7 @@ class _AdminBannerEditorPageState extends State<AdminBannerEditorPage> {
     Padding(
       padding: const EdgeInsets.all(16),
       child: Row(children: [
-        const Expanded(child: Text('Editor Banner Beranda', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
+        const Expanded(child: Text('Editor Banner Beranda & Chat AI', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
         FilledButton.icon(onPressed: _busy ? null : () => _edit(), icon: const Icon(Icons.add), label: const Text('Tambah banner')),
       ]),
     ),
@@ -174,7 +190,7 @@ class _AdminBannerEditorPageState extends State<AdminBannerEditorPage> {
             ListTile(
               leading: const Icon(Icons.image_outlined),
               title: Text((doc.data()['title'] ?? doc.id).toString()),
-              subtitle: Text('Urutan ${doc.data()['order'] ?? 0} • ${doc.data()['enabled'] == true ? 'Aktif' : 'Nonaktif'}'),
+              subtitle: Text('Penempatan: ${doc.data()['placement'] ?? 'Umum'} • Urutan ${doc.data()['order'] ?? 0} • ${doc.data()['enabled'] == true ? 'Aktif' : 'Nonaktif'}'),
               trailing: IconButton(icon: const Icon(Icons.edit_outlined),
                 onPressed: _busy ? null : () => _edit(id: doc.id, initial: doc.data())),
             ),
