@@ -457,6 +457,7 @@ async function previewPricing(data: Json): Promise<Json> {
   const skus=Array.isArray(data.skus)?[...new Set(data.skus.map(v=>cleanText(v,120)).filter(v=>v&&!v.includes("/")))]:[];
   if(scope==="selection"&&(!skus.length||skus.length>150)) throw new Error("invalid_selection_size");
   let docs: Array<{id:string;data:Json}>=[];
+  let statsDocs: Array<{id:string;data:Json}> = [];
   let sampleOnly=false, affectedCount=0;
   if(scope==="selection"||skus.length){
     if(skus.length>150) throw new Error("invalid_preview_sku_count");
@@ -469,7 +470,8 @@ async function previewPricing(data: Json): Promise<Json> {
     const all=await queryDocuments("products",filters,5001);
     if(all.length>5000) throw new Error("pricing_scope_exceeds_safe_limit");
     affectedCount=all.length;sampleOnly=all.length>150;
-    docs=all.slice(0,150).map(doc=>({id:documentId(doc),data:decodeDocument(doc) as Json}));
+    statsDocs=all.map(doc=>({id:documentId(doc),data:decodeDocument(doc) as Json}));
+    docs=statsDocs.slice(0,150);
   }
   const items:Json[]=[];
   const statChanges:number[]=[];
@@ -489,6 +491,15 @@ async function previewPricing(data: Json): Promise<Json> {
       oldPrice:old?.price??null,newPrice,margin,memberPrices:next,warning:warnings.join(" ")});
   }
   const previous=scope==="selection"?null:await readRule(scope,key);
+  if(sampleOnly){
+    statChanges.length=0;
+    for(const doc of statsDocs){
+      const old=trustedPriceResult(doc.data,"Silver",await resolveStoredRule(doc.data,doc.id));
+      const overrideScope=scope as "category"|"brand"|"global";
+      const next=await memberPriceMap(doc.data,doc.id,{scope:overrideScope,key,rule});
+      if(old?.price!==null&&old?.price!==undefined&&old.price>0&&next) statChanges.push(Math.abs((next.Silver-old.price)/old.price)*100);
+    }
+  }
   const averageChangePercent=statChanges.length?statChanges.reduce((a,b)=>a+b,0)/statChanges.length:0;
   return {scope,key,count:items.length,affectedCount,averageChangePercent,largePriceChange:averageChangePercent>30,
     sampleOnly,items,previousRule:previous,hasWarnings:items.some(i=>!!i.warning)||averageChangePercent>30};
