@@ -1,0 +1,33 @@
+name: Supabase Admin Operations
+
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/admin-operations/**"
+      - "supabase/functions/_shared/**"
+      - ".github/workflows/supabase-admin-operations.yml"
+  push:
+    branches:
+      - "migration/admin-cs-supabase"
+    paths:
+      - "supabase/functions/admin-operations/**"
+      - "supabase/functions/_shared/**"
+      - ".github/workflows/supabase-admin-operations.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check admin operations
+        run: deno check supabase/functions/admin-operations/index.ts
+      - name: Type-check shared Firestore helper
+        run: deno check supabase/functions/_shared/firestore_rest.ts
+      - name: Test admin operations core
+        run: deno test supabase/functions/admin-operations/core_test.ts
