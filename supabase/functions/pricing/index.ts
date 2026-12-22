@@ -190,8 +190,11 @@ async function catalogPrices(data: Json): Promise<Json> {
       const candidate = rules[scope];
       if (!candidate) continue;
       const starts = safeInteger(candidate.startsAtMs) ?? 0;
-      if (starts > Date.now()) continue;
-      resolved = { rule: candidate, scope, key: scope === "sku" ? sku : scope === "brand" ? cleanText(p.brand, 100) : scope === "category" ? cleanText(p.category, 80) : "" };
+      const effective = starts > Date.now() ? candidate.fallbackRule : candidate;
+      if (!effective || typeof effective !== "object") continue;
+      try {
+        resolved = { rule: normalizeRule(effective) as PricingRule, scope, key: scope === "sku" ? sku : scope === "brand" ? cleanText(p.brand, 100) : scope === "category" ? cleanText(p.category, 80) : "" };
+      } catch { continue; }
       break;
     }
     const result = trustedPriceResult(p, "Silver", resolved);
