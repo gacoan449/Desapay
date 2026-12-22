@@ -700,11 +700,13 @@ Deno.serve(async (request: Request) => {
   const actorOrResponse = await authenticate(request);
   if (isResponse(actorOrResponse)) return actorOrResponse;
   const session = actorOrResponse;
-  let actor: Actor | null;
-  try {
-    actor = await financeActor(session);
-  } catch {
-    return fail("admin_claim_verification_unavailable", 503);
+  let actor: Actor | null = null;
+  if (action !== "catalog_prices") {
+    try {
+      actor = await financeActor(session);
+    } catch {
+      return fail("admin_claim_verification_unavailable", 503);
+    }
   }
   try {
     if (action === "catalog_prices") return json(await catalogPrices(data));
