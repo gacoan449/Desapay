@@ -35,4 +35,8 @@ class GameBackendService {
 
   static Future<Map<String, dynamic>> checkIn() => action('checkin', const {});
   static Future<Map<String, dynamic>> redeem() => action('redeem', const {});
+
+  static Stream<List<Map<String, dynamic>>> redemptions() => _db.collection('coin_redemptions')
+    .where('uid', isEqualTo: _uid).snapshots()
+    .map((snap) => snap.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList());
 }
