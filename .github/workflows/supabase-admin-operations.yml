@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "supabase/functions/admin-operations/**"
+      - "supabase/functions/admin-cs/**"
       - "supabase/functions/_shared/**"
       - ".github/workflows/supabase-admin-operations.yml"
   push:
@@ -25,9 +26,13 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Type-check admin operations
-        run: deno check supabase/functions/admin-operations/index.ts
+      - name: Type-check admin operations and customer support
+        run: |
+          deno check supabase/functions/admin-operations/index.ts
+          deno check supabase/functions/admin-cs/index.ts
       - name: Type-check shared Firestore helper
         run: deno check supabase/functions/_shared/firestore_rest.ts
-      - name: Test admin operations core
-        run: deno test supabase/functions/admin-operations/core_test.ts
+      - name: Test admin operations and customer support cores
+        run: |
+          deno test supabase/functions/admin-operations/core_test.ts
+          deno test supabase/functions/admin-cs/core_test.ts
