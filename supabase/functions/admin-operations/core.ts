@@ -66,3 +66,20 @@ function stableJsonValue(value: unknown): unknown {
 export function sameClaims(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
   return JSON.stringify(stableJsonValue(left)) === JSON.stringify(stableJsonValue(right));
 }
+
+
+export function mapAdminProduct(id: string, value: unknown): Record<string, unknown> {
+  const product = value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+  const text = (v: unknown) => typeof v === "string" || typeof v === "number"
+    ? String(v) : "";
+  const price = product.price;
+  return {
+    sku: id,
+    name: text(product.product_name || product.productName || product.name),
+    category: text(product.category),
+    brand: text(product.brand),
+    price: typeof price === "number" && Number.isSafeInteger(price) ? price : null,
+    status: text(product.seller_product_status || product.buyer_product_status || product.status),
+  };
+}
