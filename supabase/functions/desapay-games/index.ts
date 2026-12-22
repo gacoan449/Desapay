@@ -186,14 +186,14 @@ Deno.serve(async (request) => {
               totalCoinsAwarded: Number(game.totalCoinsAwarded || 0) + cappedReward,
             }, gameDoc.updateTime)
             : createWrite("desapay_games", gameId, {
-              ...game, totalPlayers: 1, totalCoinsAwarded: reward, createdAt: now, updatedAt: now,
+              ...game, totalPlayers: 1, totalCoinsAwarded: cappedReward, createdAt: now, updatedAt: now,
             }));
         } else {
           writes.push(createWrite("game_players", playerId, { uid, gameId, firstPlayedAt: now, lastPlayedAt: now }));
           writes.push(gameDoc?.updateTime
             ? updateWrite("desapay_games", gameId, {
               totalPlayers: Number(game.totalPlayers || 0) + 1,
-              totalCoinsAwarded: Number(game.totalCoinsAwarded || 0) + reward,
+              totalCoinsAwarded: Number(game.totalCoinsAwarded || 0) + cappedReward,
             }, gameDoc.updateTime)
             : createWrite("desapay_games", gameId, {
               ...game, totalPlayers: 1, totalCoinsAwarded: reward, createdAt: now, updatedAt: now,
