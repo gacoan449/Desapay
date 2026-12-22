@@ -29,7 +29,7 @@ declare v_account public.accounts%rowtype; v_existing public.wallet_admin_audit_
   v_before bigint; v_after bigint; v_ledger_id bigint; v_audit public.wallet_admin_audit_logs%rowtype;
 begin
   if p_actor_uid is null or length(p_actor_uid) not between 1 and 128
-    or p_actor_role not in ('finance','super_admin')
+    or p_actor_role is null or p_actor_role not in ('finance','super_admin')
     or p_user_id is null or length(p_user_id) not between 1 and 128
     or p_amount is null or p_amount=0 or abs(p_amount)>100000000
     or p_reason is null or length(btrim(p_reason)) not between 1 and 500
@@ -77,9 +77,9 @@ as $$
 declare v_request public.withdrawal_requests%rowtype; v_account public.accounts%rowtype;
   v_existing public.wallet_admin_audit_logs%rowtype; v_target text; v_reserved bigint;
 begin
-  if p_action not in ('APPROVE','REJECT')
+  if p_action is null or p_action not in ('APPROVE','REJECT')
     or p_actor_uid is null or length(p_actor_uid) not between 1 and 128
-    or p_actor_role not in ('finance','super_admin')
+    or p_actor_role is null or p_actor_role not in ('finance','super_admin')
     or p_idempotency_key is null or length(p_idempotency_key) not between 16 and 128
     or p_request_hash is null or p_request_hash !~ '^[a-f0-9]{64}$' then
     raise exception 'invalid_withdrawal_review' using errcode='22023';
@@ -124,4 +124,4 @@ $$;
 revoke all on function public.adjust_wallet_balance(text,text,text,bigint,text,text,text) from public,anon,authenticated;
 revoke all on function public.review_wallet_withdrawal(uuid,text,text,text,text,text,text) from public,anon,authenticated;
 grant execute on function public.adjust_wallet_balance(text,text,text,bigint,text,text,text) to service_role;
-grant execute on function public.review_wallet_withdrawal(uuid,text,text,text,text,text,text,text) to service_role;
+grant execute on function public.review_wallet_withdrawal(uuid,text,text,text,text,text,text) to service_role;
