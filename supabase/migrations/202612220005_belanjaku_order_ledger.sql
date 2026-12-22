@@ -311,7 +311,7 @@ $$;
 create or replace function public.belanjaku_set_release(
   p_enabled boolean,p_shipping_fee bigint,p_actor_uid text,p_actor_role text,p_idempotency_key text
 ) returns jsonb language plpgsql security definer set search_path=''
-as $$
+as $release$
 declare v_before public.belanjaku_settings%rowtype; v_hash text; v_existing public.belanjaku_admin_audit%rowtype;
 begin
   if p_actor_uid is null or p_actor_role not in ('ops','super_admin')
@@ -339,7 +339,28 @@ begin
       jsonb_build_object('releaseEnabled',p_enabled,'shippingFee',p_shipping_fee));
   return jsonb_build_object('success',true,'releaseEnabled',p_enabled,'shippingFee',p_shipping_fee,'reused',false);
 end;
-$$;
+$release$;
+
+create or replace function public.belanjaku_set_courier_role(
+  p_user_id text,p_make_courier boolean,p_service_area_ids text[],p_display_name text,
+  p_actor_uid text,p_actor_role text,p_idempotency_key text
+) returns jsonb language plpgsql security definer set search_path=''
+as $courier$
+begin
+  if p_user_id is null or p_user_id=p_actor_uid or p_actor_role not in ('ops','super_admin')
+    or p_idempotency_key is null then raise exception 'invalid_courier_role_change' using errcode='42501'; end if;
+  if p_make_courier then
+    if coalesce(array_length(p_service_area_ids,1),0)=0 then raise exception 'courier_service_area_required' using errcode='22023'; end if;
+    insert into public.belanjaku_couriers(user_id,display_name,service_area_ids,is_active)
+      values(p_user_id,left(coalesce(p_display_name,''),150),p_service_area_ids,true)
+      on conflict(user_id) do update set display_name=excluded.display_name,
+        service_area_ids=excluded.service_area_ids,is_active=true,updated_at=now();
+  else
+    update public.belanjaku_couriers set is_active=false,service_area_ids='{}',updated_at=now() where user_id=p_user_id;
+  end if;
+  return jsonb_build_object('success',true,'uid',p_user_id,'isCourier',p_make_courier);
+end;
+$courier$;
 
 create or replace function public.belanjaku_admin_process_order(
   p_order_id text,p_action text,p_actor_uid text,p_actor_role text,p_idempotency_key text,p_reason text default ''
