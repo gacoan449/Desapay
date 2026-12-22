@@ -80,3 +80,12 @@ Branch kerja: `migration/pricing-catalog-supabase`, bertumpu pada PR #54 untuk h
 - Belum dibuat secret, belum deploy Edge Function, belum ada panggilan provider, belum ada cutover produksi, belum merge.
 
 **Peringatan review sebelum merge:** periksa batas paging katalog (maksimum 5.000 dokumen pada implementasi awal), batas aman refresh scope, perilaku batch multi-commit saat apply massal, serta parity data Firestore Timestamp/history dan scheduled rules. Jika katalog melampaui batas tersebut, action harus gagal jelas, bukan mengembalikan daftar parsial. Sinkronisasi provider tetap belum boleh dijalankan sebelum secret dan staging disiapkan.
+
+## Secret yang diperlukan saat staging (belum dibuat/diatur)
+
+- `FIREBASE_SERVICE_ACCOUNT_JSON` (atau alias kompatibel `FIREBASE_CS_SERVICE_ACCOUNT_JSON`) untuk Firestore REST.
+- `FIREBASE_WEB_API_KEY` untuk `accounts:lookup`, memeriksa custom claim terkini setelah Firebase JWT signature dan TOTP evidence diverifikasi. Tanpa ini, aksi admin fail-closed dengan HTTP 503.
+- `DIGIFLAZZ_USERNAME` dan `DIGIFLAZZ_API_KEY` untuk sinkronisasi daftar harga prepaid.
+- `FIREBASE_PROJECT_ID=desapay-9918f` opsional karena handler memiliki default project ID tersebut.
+
+Semua nilai di atas harus disetel sebagai Supabase Edge Function secrets pada project staging/production yang disetujui, bukan disimpan dalam GitHub repository, APK, Firestore, atau log. Belum ada secret yang disetel oleh PR ini.
