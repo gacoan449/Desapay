@@ -35,6 +35,7 @@ jobs:
           deno-version: v2.x
       - name: Type check
         run: |
+          deno check supabase/functions/admin-wallet-operations/index.ts
           deno check supabase/functions/pin/index.ts
           deno check supabase/functions/request-withdrawal/index.ts
           deno check supabase/functions/_shared/scrypt_test.ts
@@ -43,6 +44,7 @@ jobs:
       - name: PIN scrypt parity and benchmark
         run: |
           deno test supabase/functions/_shared/scrypt_test.ts
+          deno test supabase/functions/admin-wallet-operations/core_test.ts
           deno test supabase/functions/_shared/firebase_request_auth_test.ts
           deno check supabase/functions/publish-notification/index.ts
           deno test supabase/functions/publish-notification/index_test.ts
