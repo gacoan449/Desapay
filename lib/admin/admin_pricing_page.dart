@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:excel/excel.dart' as xls;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../services/pricing_backend_service.dart';
 
 class AdminPricingPage extends StatefulWidget {
   const AdminPricingPage({super.key});
@@ -14,7 +14,6 @@ class AdminPricingPage extends StatefulWidget {
 }
 
 class _AdminPricingPageState extends State<AdminPricingPage> {
-  final _functions = FirebaseFunctions.instanceFor(region: 'asia-southeast2');
   final _skuFilter = TextEditingController();
   final _categoryFilter = TextEditingController();
   final _brandFilter = TextEditingController();
@@ -34,8 +33,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
   }
 
   Future<dynamic> _call(String name, Map<String, dynamic> data) async {
-    final response = await _functions.httpsCallable(name).call(data);
-    return response.data;
+    return PricingBackendService.invokeLegacyName(name, data);
   }
 
   @override
