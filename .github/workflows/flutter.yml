@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           test ! -d functions
-          if grep -RInE 'httpsCallable|cloudfunctions\\.net|transaction_requests|edpoinTransactionRequest|bridgeTransactionNotification|onDocument(Created|Written)|onSchedule|firebase-functions(/v[0-9]+)?' lib .github/workflows firebase.json firestore.rules; then
+          if grep -RInE --exclude=flutter.yml 'httpsCallable|cloudfunctions\.net|transaction_requests|edpoinTransactionRequest|bridgeTransactionNotification|onDocument(Created|Written)|onSchedule|firebase-functions(/v[0-9]+)?' lib .github/workflows firebase.json firestore.rules; then
             echo "Legacy Firebase Cloud Functions reference remains in active code/config/workflow."
             exit 1
           fi
