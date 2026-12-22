@@ -1,3 +1,4 @@
+import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { createHash } from "node:crypto";
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { decodeDocument, getDocument, createWrite, commitWrites } from "../_shared/firestore_rest.ts";
@@ -166,6 +167,8 @@ Deno.serve(async (request) => {
   const action = text(body.action, 40);
   const uid = text(auth.claims.sub, 128);
   try {
+    const adminRole = text(auth.claims.adminRole, 40);
+    if (adminRole) await writeAdminAudit({ actorUid: uid, actorRole: adminRole, action, resourceType: "ppob", metadata: data, request });
     if (action === "purchase") {
       const sku = text(data.buyer_sku_code, 100);
       const customerNo = text(data.customer_no, 100);

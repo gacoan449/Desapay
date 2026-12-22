@@ -1,3 +1,4 @@
+import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { requestDigiflazzReadOnly } from "../ppob/providers/digiflazz_readonly.ts";
 
@@ -51,6 +52,11 @@ Deno.serve(async (request) => {
     let input: Json;
     try { input = await request.json() as Json; } catch { return json({ error: "invalid_json" }, 400); }
     const action = input.action;
+    const authorization = request.headers.get("authorization") || "";
+    const auditToken = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
+    const auditClaims = await verifyFirebaseIdToken(auditToken, { projectId: PROJECT_ID });
+    if (!auditClaims?.sub) throw new Error("admin_audit_actor_unavailable");
+    await writeAdminAudit({ actorUid: String(auditClaims.sub), actorRole: String(auditClaims.adminRole || "finance"), action: String(action || ""), resourceType: "digiflazz_admin", request });
     if (action !== "price_list" && action !== "balance") return json({ error: "invalid_action" }, 400);
     const username = Deno.env.get("DIGIFLAZZ_USERNAME") || "";
     const apiKey = Deno.env.get("DIGIFLAZZ_API_KEY") || "";

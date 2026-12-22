@@ -1,3 +1,4 @@
+import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import {
@@ -738,6 +739,7 @@ Deno.serve(async (request: Request) => {
     }
   }
   try {
+    if (actor) await writeAdminAudit({ actorUid: actor.uid, actorRole: actor.role, action, resourceType: "pricing", metadata: data, request });
     if (action === "catalog_prices") return json(await catalogPrices(data));
     if (action === "admin_list_products") {
       if (!actor) return fail("forbidden", 403);

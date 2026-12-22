@@ -1,3 +1,4 @@
+import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
@@ -18,6 +19,7 @@ Deno.serve(async (request) => {
   const auth = await firebaseAuthGate(request, PROJECT_ID);
   if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
   if (!isAllowedNotificationPublisher(auth.claims)) return json({ error: "forbidden" }, 403);
+  await writeAdminAudit({ actorUid: String(auth.claims.sub), actorRole: String(auth.claims.adminRole || "publisher"), action: "publish_notification", resourceType: "app_notifications", request });
 
   let input: Record<string, unknown>;
   try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
