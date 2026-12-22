@@ -113,7 +113,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
         data: <String, dynamic>{
           'requestId': _requestId,
           'idempotencyKey': 'belanjaku:${_requestId!}',
-          'coinAmount': _postgresCoinCheckoutEnabled ? 0 : 0,
+          if (_postgresCoinCheckoutEnabled) 'coinAmount': 0,
           'paymentMethod': payment,
           'areaId': areaId,
           'address': address,
