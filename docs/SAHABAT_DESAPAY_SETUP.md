@@ -1,6 +1,6 @@
 # Sahabat DesaPay — konfigurasi rilis
 
-1. Jalankan migrasi `202612220007_sahabat_desapay_ai.sql` pada database Supabase.
+1. Jalankan migrasi `202612230003_sahabat_desapay_ai.sql` pada database Supabase.
 2. Tambahkan secret server-side: `supabase secrets set GEMINI_API_KEY=...` (jangan pernah menaruh key di Flutter, GitHub source, atau file .env yang dikomit).
 3. Deploy Edge Function: `supabase functions deploy sahabat-desapay --project-ref sukqrxsolvukqunrurfw`.
 4. Pastikan `SUPABASE_SERVICE_ROLE_KEY` tersedia pada Edge Functions environment (default Supabase secret), dan uji GET/POST menggunakan Firebase ID token yang valid.
