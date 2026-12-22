@@ -61,3 +61,18 @@ Deno.test("signature is deterministic and credentials are not returned", () => {
     throw new Error("signature contract mismatch");
   }
 });
+
+Deno.test("read-only endpoints use the configured fixed-IP proxy base URL", async () => {
+  let requestedUrl = "";
+  await requestDigiflazzReadOnly(
+    "balance",
+    { username: "demo-user", apiKey: "demo-key", baseUrl: "https://proxy.example.test/digiflazz/v1/" },
+    async (input) => {
+      requestedUrl = String(input);
+      return Response.json({ data: { deposit: 123 } });
+    },
+  );
+  if (requestedUrl !== "https://proxy.example.test/digiflazz/v1/cek-saldo") {
+    throw new Error("configured proxy URL was not used");
+  }
+});
