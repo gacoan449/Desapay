@@ -34,4 +34,5 @@ class GameBackendService {
     action('award', {'gameId': gameId, 'baseReward': baseReward, 'reason': reason});
 
   static Future<Map<String, dynamic>> checkIn() => action('checkin', const {});
+  static Future<Map<String, dynamic>> redeem() => action('redeem', const {});
 }
