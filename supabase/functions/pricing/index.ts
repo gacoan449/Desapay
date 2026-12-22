@@ -397,6 +397,13 @@ Deno.serve(async (request: Request) => {
       const force = data.force === true;
       return json(await syncProducts(actor, force));
     }
+    if (action === "set_product_active" || action === "update_product_display" || action === "set_sku_margin" || action === "list_price_history") {
+      if (!actor) return fail("forbidden", 403);
+      if (action === "set_product_active") return json(await setProductActive(actor, data));
+      if (action === "update_product_display") return json(await updateProductDisplay(actor, data));
+      if (action === "set_sku_margin") return json(await setSkuMargin(actor, data));
+      return json(await listPriceHistory(data));
+    }
     return fail("pricing_action_not_implemented", 501);
   } catch (error) {
     const message = error instanceof Error ? error.message : "pricing_request_failed";
