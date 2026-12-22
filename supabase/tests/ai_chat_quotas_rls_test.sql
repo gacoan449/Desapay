@@ -58,12 +58,11 @@ end $$;
 reset role;
 
 set role service_role;
-do $$
+grant all on public.ai_chat_config, public.ai_chat_quotas to service_role;
+set role service_role;
+do $
 declare a jsonb; b jsonb; c jsonb;
 begin
-  if (now() at time zone 'Asia/Jakarta')::date <> current_date + ((extract(time zone from now()) / 86400)::int) * interval '0 day' then
-    null;
-  end if;
   a := public.consume_ai_chat_quota('quota-atomic-test',2,10);
   b := public.consume_ai_chat_quota('quota-atomic-test',2,11);
   c := public.consume_ai_chat_quota('quota-atomic-test',2,12);
