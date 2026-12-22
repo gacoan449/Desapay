@@ -1,0 +1,42 @@
+[
+  {
+    "uid": "synthetic-user-001",
+    "coin_balance": 18,
+    "coin_lots": [
+      {
+        "remaining": 8,
+        "expires_at": "2099-01-01T00:00:00Z"
+      },
+      {
+        "remaining": 10,
+        "expires_at": "2099-02-01T00:00:00Z"
+      }
+    ]
+  },
+  {
+    "uid": "synthetic-user-002",
+    "coin_balance": 0
+  },
+  {
+    "uid": "synthetic-user-001",
+    "coin_balance": 18
+  },
+  {
+    "uid": "synthetic-user-003",
+    "coin_balance": -4
+  },
+  {
+    "uid": "synthetic-user-004",
+    "coin_balance": "bad"
+  },
+  {
+    "uid": "synthetic-user-005",
+    "coin_balance": 12,
+    "coin_lots": [
+      {
+        "remaining": 12,
+        "expires_at": "2000-01-01T00:00:00Z"
+      }
+    ]
+  }
+]

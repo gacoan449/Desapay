@@ -1,0 +1,12 @@
+begin;
+select plan(8);
+select has_table('public','coin_purchase_reservations','purchase reservation table exists');
+select has_table('public','coin_lot_allocations','FEFO allocation map exists');
+select has_table('public','coin_reward_requests','zero reward idempotency table exists');
+select has_table('public','coin_refund_requests','refund idempotency table exists');
+select has_function('public','coin_reserve_purchase',array['text','text','text','bigint','bigint','text'],'atomic purchase reservation RPC exists');
+select has_function('public','coin_settle_purchase',array['uuid','boolean'],'purchase settlement RPC exists');
+select has_function('public','coin_refund_purchase',array['uuid','text'],'idempotent refund RPC exists');
+select has_function('public','coin_reconcile',array['text'],'coin reconciliation RPC exists');
+select * from finish();
+rollback;

@@ -8,6 +8,8 @@ import '../../services/pin_service.dart';
 import '../../services/supabase_business_functions.dart';
 import 'delivery_area_screen.dart';
 
+const bool _postgresCoinCheckoutEnabled = bool.fromEnvironment('POSTGRES_COIN_CHECKOUT_ENABLED', defaultValue: false);
+
 class BelanjakuCheckoutScreen extends StatefulWidget {
   const BelanjakuCheckoutScreen({super.key});
   @override State<BelanjakuCheckoutScreen> createState() => _BelanjakuCheckoutScreenState();
@@ -110,6 +112,8 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
         action: 'create_order',
         data: <String, dynamic>{
           'requestId': _requestId,
+          'idempotencyKey': 'belanjaku:${_requestId!}',
+          if (_postgresCoinCheckoutEnabled) 'coinAmount': 0,
           'paymentMethod': payment,
           'areaId': areaId,
           'address': address,

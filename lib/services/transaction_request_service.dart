@@ -88,6 +88,7 @@ class TransactionRequestService {
         'buyer_sku_code': sku,
         'customer_no': customerNo.trim(),
         'request_id': requestId,
+        'idempotency_key': requestId,
         'pin_authorization_id': authorizationId,
         'source': source,
       },

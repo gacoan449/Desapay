@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+const bool _postgresCoinWalletReadEnabled = bool.fromEnvironment('POSTGRES_COIN_WALLET_READ_ENABLED', defaultValue: false);
+
 class GameBackendService {
   static final _db = FirebaseFirestore.instance;
   static String get _uid => FirebaseAuth.instance.currentUser?.uid ?? '';
@@ -34,7 +36,11 @@ class GameBackendService {
     action('award', {'gameId': gameId, 'baseReward': baseReward, 'reason': reason});
 
   static Future<Map<String, dynamic>> checkIn() => action('checkin', const {});
-  static Future<Map<String, dynamic>> wallet() => action('wallet', const {});
+  static Future<Map<String, dynamic>> wallet() async {
+    if (_postgresCoinWalletReadEnabled) return action('wallet', const {});
+    final snapshot = await _db.collection('users').doc(_uid).get();
+    return {'ok': true, 'coinBalance': snapshot.data()?['coin_balance'] ?? 0};
+  }
   static Future<Map<String, dynamic>> redeem() => action('redeem', const {});
 
   static Stream<List<Map<String, dynamic>>> redemptions() => _db.collection('coin_redemptions')
