@@ -67,10 +67,10 @@ function detectAction(input: string): Json | null {
 }
 function estimateTokens(s: string): number { return Math.max(1, Math.ceil(s.length / 4)); }
 async function gemini(model: string, prompt: string, history: Array<{role:string;parts:Array<{text:string}>}>, tone: string, maxOutputTokens: number, signal?: AbortSignal) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const toneText = tone === "solutif" ? "solutif dan langsung memberi langkah praktis" : tone === "seimbang" ? "ramah, rapi, dan seimbang" : "santai, hangat, akrab, dan sopan";
   const contents = [...history, {role:"user",parts:[{text:prompt}]}];
-  return await fetch(url, { method:"POST", signal, headers:{"content-type":"application/json"}, body:JSON.stringify({
+  return await fetch(url, { method:"POST", signal, headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY}, body:JSON.stringify({
     system_instruction:{parts:[{text:`Kamu Sahabat DesaPay, teman ngobrol, curhat, dan asisten harian pengguna DesaPay. Gunakan bahasa Indonesia ${toneText}. Dengarkan dengan empati, jangan menghakimi. Jawab maksimal 2-3 kalimat ringkas. Bila relevan arahkan dengan ramah ke fitur Top Up, PPOB, Belanjaku, atau Customer Service. Jangan pernah meminta PIN, OTP, password, kode keamanan, atau rahasia akun. Jangan mengaku bisa melihat saldo atau melakukan transaksi. Untuk masalah darurat/berbahaya, sarankan menghubungi bantuan manusia yang tepat.`}]},
     contents, generationConfig:{temperature:0.8,maxOutputTokens}
   })});
