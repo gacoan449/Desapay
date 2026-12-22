@@ -6,11 +6,12 @@ import '../screens/riwayat/riwayat_screen.dart';
 import '../screens/ppob/ppob_generic_screen.dart';
 import '../screens/profil/profil_screen.dart';
 import '../features/ai_chat/sahabat_desapay_page.dart';
+import '../features/wallet/wallet_hub_page.dart';
 
 class BottomNav extends StatefulWidget { const BottomNav({super.key}); @override State<BottomNav> createState()=>_BottomNavState(); }
 class _BottomNavState extends State<BottomNav>{
  int _currentIndex=0;
- static const List<Widget> _pages=[HomeScreen(),RiwayatScreen(),SizedBox.shrink(),PpobGenericScreen(kategori:'E-Money'),ProfilScreen()];
+ static const List<Widget> _pages=[HomeScreen(),RiwayatScreen(),SizedBox.shrink(),WalletHubPage(),ProfilScreen()];
  void _changeTab(int index){HapticFeedback.selectionClick();if(index==2){Navigator.of(context).push<String>(MaterialPageRoute(builder:(_)=>const SahabatDesaPayPage())).then((target){if(!mounted||target==null)return;setState(()=>_currentIndex=switch(target){'wallet'=>3,'ppob'=>0,'belanjaku'=>0,'cs'=>4,_=>0});});return;}setState(()=>_currentIndex=index);}
  @override Widget build(BuildContext context){final t=Theme.of(context).extension<AppTokens>()??AppTokens.light;return Scaffold(backgroundColor:t.background,body:IndexedStack(index:_currentIndex,children:_pages),bottomNavigationBar:Container(decoration:BoxDecoration(color:t.surface,borderRadius:const BorderRadius.vertical(top:Radius.circular(24)),boxShadow:[BoxShadow(color:t.shadow.withOpacity(.08),blurRadius:20,offset:const Offset(0,-6))]),child:SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(6,6,6,7),child:Row(mainAxisAlignment:MainAxisAlignment.spaceAround,children:[
  _item(0,Icons.home_outlined,Icons.home_rounded,'Beranda',t),_item(1,Icons.receipt_long_outlined,Icons.receipt_long_rounded,'Riwayat',t),
