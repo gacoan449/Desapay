@@ -118,7 +118,9 @@ Deno.serve(async (request) => {
       const expiredCoins = expiredLots.reduce((sum, lot) => sum + Number(lot.data.remaining || 0), 0);
       const previousBalance = Math.max(0, Number(user.coin_balance || 0));
       const activeBalance = Math.max(0, previousBalance - expiredCoins);
-      if (action === "redeem" && activeBalance < Math.abs(reward)) throw new Error("insufficient_coins");
+      const activeLotBalance = lots.filter((lot) => Number(lot.data.remaining || 0) > 0 && Date.parse(String(lot.data.expires_at || "")) > nowMs)
+        .reduce((sum, lot) => sum + Number(lot.data.remaining || 0), 0);
+      if (action === "redeem" && (activeBalance < Math.abs(reward) || activeLotBalance < Math.abs(reward))) throw new Error("insufficient_active_coins");
       const cappedReward = action === "redeem" ? reward : Math.max(0, Math.min(reward, dailyCap - todayEarned));
       const balance = activeBalance + cappedReward;
       const writes: Record<string, unknown>[] = [
@@ -181,7 +183,7 @@ Deno.serve(async (request) => {
           writes.push(updateWrite("game_players", playerId, { uid, gameId, lastPlayedAt: now }, playerDoc.updateTime));
           writes.push(gameDoc?.updateTime
             ? updateWrite("desapay_games", gameId, {
-              totalCoinsAwarded: Number(game.totalCoinsAwarded || 0) + reward,
+              totalCoinsAwarded: Number(game.totalCoinsAwarded || 0) + cappedReward,
             }, gameDoc.updateTime)
             : createWrite("desapay_games", gameId, {
               ...game, totalPlayers: 1, totalCoinsAwarded: reward, createdAt: now, updatedAt: now,
