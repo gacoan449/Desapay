@@ -308,21 +308,26 @@ begin
 end;
 $$;
 
-create or replace function public.belanjaku_set_release(p_enabled boolean,p_actor_uid text,p_actor_role text,p_idempotency_key text)
-returns jsonb language plpgsql security definer set search_path=''
-as $$
+create or replace function public.belanjaku_set_release(
+  p_enabled boolean,p_shipping_fee bigint,p_actor_uid text,p_actor_role text,p_idempotency_key text
+) returns jsonb language plpgsql security definer set search_path=''
+as $
 begin
-  if p_actor_uid is null or p_actor_role not in ('ops','super_admin') or p_idempotency_key is null then
-    raise exception 'forbidden' using errcode='42501';
+  if p_actor_uid is null or p_actor_role not in ('ops','super_admin')
+    or p_idempotency_key is null or length(p_idempotency_key) not between 16 and 128
+    or p_shipping_fee is null or p_shipping_fee<0 or p_shipping_fee>9000000000000000 then
+    raise exception 'invalid_belanjaku_release_settings' using errcode='22023';
   end if;
-  update public.belanjaku_settings set release_enabled=p_enabled,updated_at=now() where singleton=true;
+  update public.belanjaku_settings set release_enabled=p_enabled,shipping_fee=p_shipping_fee,updated_at=now()
+    where singleton=true;
   insert into public.belanjaku_order_audit(order_id,action,actor_uid,actor_role,idempotency_key,request_hash,after_state)
     values('settings','SET_RELEASE',p_actor_uid,p_actor_role,p_idempotency_key,
-      encode(digest(p_enabled::text,'sha256'),'hex'),jsonb_build_object('releaseEnabled',p_enabled))
+      encode(public.digest(p_enabled::text||':'||p_shipping_fee::text,'sha256'),'hex'),
+      jsonb_build_object('releaseEnabled',p_enabled,'shippingFee',p_shipping_fee))
     on conflict(action,actor_uid,idempotency_key) do nothing;
-  return jsonb_build_object('success',true,'releaseEnabled',p_enabled);
+  return jsonb_build_object('success',true,'releaseEnabled',p_enabled,'shippingFee',p_shipping_fee);
 end;
-$$;
+$;
 
 create or replace function public.belanjaku_set_courier_role(
   p_user_id text,p_make_courier boolean,p_service_area_ids text[],p_display_name text,
@@ -395,7 +400,7 @@ begin
   end if;
   insert into public.belanjaku_order_audit(order_id,action,actor_uid,actor_role,idempotency_key,request_hash,before_state,after_state)
     values(p_order_id,p_action,p_actor_uid,p_actor_role,p_idempotency_key,
-      encode(digest(p_order_id||':'||p_action||':'||coalesce(p_reason,''),'sha256'),'hex'),
+      encode(public.digest(p_order_id||':'||p_action||':'||coalesce(p_reason,''),'sha256'),'hex'),
       jsonb_build_object('status',v_order.status),coalesce(v_after,'{}'::jsonb))
     on conflict(action,actor_uid,idempotency_key) do nothing;
   if p_action='ASSIGN_AUTO' then
@@ -436,12 +441,12 @@ end;
 $$;
 
 revoke all on function public.belanjaku_create_order(text,text,text,text,text,text,text,text,text,jsonb,text,text) from public,anon,authenticated;
-revoke all on function public.belanjaku_set_release(boolean,text,text,text) from public,anon,authenticated;
+revoke all on function public.belanjaku_set_release(boolean,bigint,text,text,text) from public,anon,authenticated;
 revoke all on function public.belanjaku_set_courier_role(text,boolean,text[],text,text,text,text) from public,anon,authenticated;
 revoke all on function public.belanjaku_admin_process_order(text,text,text,text,text,text) from public,anon,authenticated;
 revoke all on function public.belanjaku_courier_update_order(text,text,text,boolean,text) from public,anon,authenticated;
 grant execute on function public.belanjaku_create_order(text,text,text,text,text,text,text,text,text,jsonb,text,text) to service_role;
-grant execute on function public.belanjaku_set_release(boolean,text,text,text) to service_role;
+grant execute on function public.belanjaku_set_release(boolean,bigint,text,text,text) to service_role;
 grant execute on function public.belanjaku_set_courier_role(text,boolean,text[],text,text,text,text) to service_role;
 grant execute on function public.belanjaku_admin_process_order(text,text,text,text,text,text) to service_role;
 grant execute on function public.belanjaku_courier_update_order(text,text,text,boolean,text) to service_role;
