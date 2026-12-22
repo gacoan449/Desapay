@@ -23,6 +23,8 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Type-check pricing Edge Function
+        run: deno check supabase/functions/pricing/index.ts
       - name: Type-check pricing engine
         run: deno check supabase/functions/pricing/pricing_engine.ts
       - name: Test pricing engine
