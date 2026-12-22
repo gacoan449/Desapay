@@ -124,7 +124,7 @@ Deno.serve(async (request) => {
     if (!quota?.allowed) return response(request,{error:"quota_exhausted",message:"Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!",remaining:0,used:quota?.used_count??limit},429);
     const outputLimit = int(cfg.max_output_tokens,180,32,1024);
     let result = await gemini(PRIMARY_MODEL,prompt,history,text(body.tone,20)||text(cfg.default_tone,20),outputLimit);
-    if ([404,429,500,502,503,504].includes(result.status)) {
+    if (result.status === 404 || result.status === 429 || result.status >= 500) {
       result = await gemini(FALLBACK_MODEL,prompt,history,text(body.tone,20)||text(cfg.default_tone,20),outputLimit);
     }
     if (!result.ok) return response(request,{error:"model_unavailable",message:"Sahabat sedang sulit tersambung. Coba lagi sebentar ya.",remaining:quota.remaining},503);
