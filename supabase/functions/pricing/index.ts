@@ -591,14 +591,15 @@ async function previewProductImport(data:Json):Promise<Json>{
   const items:Json[]=[];
   for(const item of normalized){
     const p=await readProduct(item.sku);if(!p) throw new Error(`product_not_found_${item.sku}`);
-    const old=trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,item.sku));
-    const next=item.margin===null?old:trustedPriceResult(p.data,"Silver",await resolveStoredRule(p.data,item.sku,
-      {scope:"sku",key:item.sku,rule:normalizeRule({mode:"fixed",value:item.margin,rounding:0})}));
-    if(item.promoPrice!==null&&(!next||next.price===null||item.promoPrice<=next.price)) throw new Error(`invalid_promo_price_${item.sku}`);
+    const old=await memberPriceMap(p.data,item.sku);
+    const next=item.margin===null?old:await memberPriceMap(p.data,item.sku,
+      {scope:"sku",key:item.sku,rule:normalizeRule({mode:"fixed",value:item.margin,rounding:0})});
+    const newPrice=next?.Silver??null;
+    if(item.promoPrice!==null&&(newPrice===null||item.promoPrice<=newPrice)) throw new Error(`invalid_promo_price_${item.sku}`);
     const warning:string[]=[];
-    if(next&&next.price!==null&&next.price<=(safeInteger(p.data.cost??p.data.price)??0)) warning.push("Harga jual tidak melebihi modal.");
+    if(newPrice!==null&&newPrice<=(safeInteger(p.data.cost??p.data.price)??0)) warning.push("Harga jual tidak melebihi modal.");
     if(p.data.providerAvailable!==true) warning.push("SKU sedang gangguan dari provider.");
-    items.push({sku:item.sku,margin:item.margin,oldPrice:old?.price??null,newPrice:next?.price??null,warning:warning.join(" ")});
+    items.push({sku:item.sku,margin:item.margin,oldPrice:old?.Silver??null,newPrice,warning:warning.join(" ")});
   }
   return {items,count:items.length,hasWarnings:items.some(i=>!!i.warning)};
 }
