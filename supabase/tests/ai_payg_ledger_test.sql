@@ -97,8 +97,15 @@ begin
   if v->>'ok' <> 'true' then raise exception 'reference id leaked across users: %', v; end if;
 end $$;
 
-do $$
+do $
 begin
+  if not has_table_privilege('service_role', 'public.accounts', 'SELECT')
+     or not has_table_privilege('service_role', 'public.accounts', 'UPDATE')
+     or not has_table_privilege('service_role', 'public.ai_user_preferences', 'INSERT')
+     or not has_table_privilege('service_role', 'public.ai_usage_ledger', 'UPDATE') then
+    raise exception 'service_role is missing required AI billing table privileges';
+  end if;
+
   if has_function_privilege('anon', 'public.hold_ai_usage(text,text,bigint,text,text,boolean,jsonb)', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.hold_ai_usage(text,text,bigint,text,text,boolean,jsonb)', 'EXECUTE')
      or not has_function_privilege('service_role', 'public.hold_ai_usage(text,text,bigint,text,text,boolean,jsonb)', 'EXECUTE')
