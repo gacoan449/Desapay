@@ -204,8 +204,10 @@ begin
   ), 0) into v_spent_today
   from public.ai_usage_ledger
   where user_id = p_user_id
-    and status in ('held','settled')
-    and created_at >= v_today_start;
+    and (
+      status = 'held'
+      or (status = 'settled' and created_at >= v_today_start)
+    );
 
   if v_limit = 0 or (v_spent_today + p_hold_rp) > v_limit then
     return jsonb_build_object(
