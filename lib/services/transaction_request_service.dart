@@ -32,7 +32,12 @@ class TransactionRequestService {
   }
 
   static Future<int?> _askCoinAmount(BuildContext context) async {
-    final wallet = await SupabaseBusinessFunctions.invoke('desapay-games', action: 'wallet');
+    dynamic wallet;
+    try {
+      wallet = await SupabaseBusinessFunctions.invoke('desapay-games', action: 'wallet');
+    } catch (_) {
+      return 0; // Coin lookup is optional; a wallet read outage must not block PPOB.
+    }
     final balance = wallet is Map ? (wallet['coinBalance'] as num?)?.toInt() ?? 0 : 0;
     if (balance <= 0 || !context.mounted) return 0;
     final controller = TextEditingController(text: '0');
