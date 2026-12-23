@@ -1,105 +1,528 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:async';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/hybrid_backend_service.dart';
 import '../home/models/home_banner.dart';
 import '../home/repositories/home_banner_repository.dart';
+import 'widgets/sahabat_markdown_view.dart';
 import 'widgets/slim_chat_promo_strip.dart';
 
 const _blue = Color(0xFF125BC3);
 const _sky = Color(0xFF08A7E8);
-const _ink = Color(0xFF17243A);
-const _muted = Color(0xFF7C899A);
 const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const _supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+
+const _quickReplies = [
+  'Cek transaksi terakhir',
+  'Cara tukar koin',
+  'Kendala saldo/transaksi',
+  'Cara isi saldo DesaPay',
+];
 
 class SahabatDesaPayPage extends StatefulWidget {
   const SahabatDesaPayPage({super.key});
   @override
   State<SahabatDesaPayPage> createState() => _SahabatDesaPayPageState();
 }
+
 class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final HomeBannerRepository _bannerRepository = HomeBannerRepository();
   late final Stream<List<HomeBanner>> _chatBanners;
-  final List<Map<String,dynamic>> _messages=[];
-  List<Map<String,dynamic>> _threads=[];
-  bool _sending=false,_saveHistory=true;
-  bool _enabled=true;
-  int _remaining=20,_dailyLimit=20,_context=6;
-  String _tone='santai',_maintenance='';
+  final List<Map<String, dynamic>> _messages = [];
+  List<Map<String, dynamic>> _threads = [];
+  bool _sending = false;
+  bool _saveHistory = true;
+  bool _enabled = true;
+  int _remaining = 20;
+  int _dailyLimit = 20;
+  int _context = 6;
+  String _tone = 'santai';
+  String _maintenance = '';
+  String _streamStatus = '';
   Completer<void>? _activeAbort;
-  int _requestGeneration=0;
-  @override void initState(){super.initState();_chatBanners=_bannerRepository.watchBanners(includeDefaults:false,placement:'chat_ai');_loadLocal();_refresh();}
-  @override void dispose(){_requestGeneration++;final abort=_activeAbort;if(abort!=null&&!abort.isCompleted)abort.complete();_activeAbort=null;_input.dispose();_scroll.dispose();super.dispose();}
-  String get _uid=>FirebaseAuth.instance.currentUser?.uid??'guest';
-  String get _storageKey=>'sahabat_threads_$_uid';
-  Future<void> _loadLocal() async {final p=await SharedPreferences.getInstance();final raw=p.getString(_storageKey);if(raw!=null){try{_threads=(jsonDecode(raw) as List).whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList();}catch(_){}} if(mounted)setState((){});}
-  Future<void> _persist() async {if(!_saveHistory)return;final p=await SharedPreferences.getInstance();await p.setString(_storageKey,jsonEncode(_threads));}
-  Future<Map<String,dynamic>> _invoke(String method,{Map<String,dynamic>? body,Completer<void>? abort}) async {
-    if(!HybridBackendService.isConfigured) throw StateError('Backend Supabase belum dikonfigurasi pada APK.');
+  int _requestGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _chatBanners = _bannerRepository.watchBanners(
+      includeDefaults: false,
+      placement: 'chat_ai',
+    );
+    _loadLocal();
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    _requestGeneration++;
+    final abort = _activeAbort;
+    if (abort != null && !abort.isCompleted) abort.complete();
+    _activeAbort = null;
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  String get _uid => FirebaseAuth.instance.currentUser?.uid ?? 'guest';
+  String get _storageKey => 'sahabat_threads_$_uid';
+
+  Future<void> _loadLocal() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_storageKey);
+    if (raw != null) {
+      try {
+        _threads = (jsonDecode(raw) as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      } catch (_) {}
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _persist() async {
+    if (!_saveHistory) return;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_storageKey, jsonEncode(_threads));
+  }
+
+  Future<String> _requireAuthToken() async {
+    if (!HybridBackendService.isConfigured) {
+      throw StateError('Backend Supabase belum dikonfigurasi pada APK.');
+    }
     await HybridBackendService.initialize();
-    final user=FirebaseAuth.instance.currentUser;if(user==null)throw StateError('Silakan login kembali.');
-    final token=await user.getIdToken();if(token==null)throw StateError('Sesi login tidak tersedia.');
-    final uri=Uri.parse('$_supabaseUrl/functions/v1/sahabat-desapay');
-    final http.BaseRequest request=abort==null
-      ?http.Request(method,uri)
-      :http.AbortableRequest(method,uri,abortTrigger:abort.future);
-    request.headers.addAll({'apikey':_supabaseKey,'Authorization':'Bearer $token','Content-Type':'application/json'});
-    if(body!=null && request is http.Request)request.body=jsonEncode(body);
-    final client=http.Client();
-    try{
-      final streamed=await client.send(request);
-      final res=await http.Response.fromStream(streamed);
-      final decoded=jsonDecode(res.body);
-      if(decoded is! Map)throw StateError('Respons Sahabat tidak valid.');
-      final data=Map<String,dynamic>.from(decoded);
-      if(res.statusCode<200||res.statusCode>=300){if(res.statusCode==429)data['_status']=429;throw _ChatException(data);}
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('Silakan login kembali.');
+    final token = await user.getIdToken();
+    if (token == null) throw StateError('Sesi login tidak tersedia.');
+    return token;
+  }
+
+  Future<Map<String, dynamic>> _invokeJson(
+    String method, {
+    Map<String, dynamic>? body,
+  }) async {
+    final token = await _requireAuthToken();
+    final uri = Uri.parse('$_supabaseUrl/functions/v1/sahabat-desapay');
+    final request = http.Request(method, uri);
+    request.headers.addAll({
+      'apikey': _supabaseKey,
+      'Authorization': 'Bearer $token',
+      'Content-Type': 'application/json',
+    });
+    if (body != null) request.body = jsonEncode(body);
+    final client = http.Client();
+    try {
+      final streamed = await client.send(request);
+      final res = await http.Response.fromStream(streamed);
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map) throw StateError('Respons Sahabat tidak valid.');
+      final data = Map<String, dynamic>.from(decoded);
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        if (res.statusCode == 429) data['_status'] = 429;
+        throw _ChatException(data);
+      }
       return data;
-    }finally{client.close();}
+    } finally {
+      client.close();
+    }
   }
-  Future<void> _refresh() async {try{final d=await _invoke('GET');if(mounted)setState(()=>_applyStatus(d));}catch(e){if(mounted)setState(()=>_maintenance=e.toString());}}
-  void _applyStatus(Map<String,dynamic> d){_enabled=d['enabled']==true;_dailyLimit=(d['dailyLimit'] as num?)?.toInt()??20;_remaining=(d['remaining'] as num?)?.toInt()??20;_context=(d['maxContextMessages'] as num?)?.toInt()??6;_maintenance=(d['maintenanceMessage']??'').toString();}
+
+  Future<void> _refresh() async {
+    try {
+      final d = await _invokeJson('GET');
+      if (mounted) setState(() => _applyStatus(d));
+    } catch (e) {
+      if (mounted) setState(() => _maintenance = e.toString());
+    }
+  }
+
+  void _applyStatus(Map<String, dynamic> d) {
+    _enabled = d['enabled'] == true;
+    _dailyLimit = (d['dailyLimit'] as num?)?.toInt() ?? 20;
+    _remaining = (d['remaining'] as num?)?.toInt() ?? 20;
+    _context = (d['maxContextMessages'] as num?)?.toInt() ?? 6;
+    _maintenance = (d['maintenanceMessage'] ?? '').toString();
+  }
+
   Future<void> _send([String? starter]) async {
-    final message=(starter??_input.text).trim();if(message.isEmpty||_sending||_remaining<=0||!_enabled)return;
-    if(message.length>600){_snack('Maksimal 600 karakter ya.');return;}
-    final generation=++_requestGeneration;
-    final abort=Completer<void>();_activeAbort=abort;
-    _input.clear();setState(()=>_sending=true);
-    final userMsg={'role':'user','text':message,'time':DateTime.now().toIso8601String()};
-    setState(()=>_messages.add(userMsg));_toBottom();
-    try{
-      final history=_messages.length>1?_messages.sublist(0,_messages.length-1).take(_context).map((m)=>{'role':m['role']=='ai'?'model':'user','text':m['text']}).toList():<Map<String,String>>[];
-      final d=await _invoke('POST',body:{'message':message,'history':history,'contextLimit':_context,'tone':_tone},abort:abort);
-      if(generation!=_requestGeneration)return;
-      setState(()=>_remaining=(d['remaining'] as num?)?.toInt()??(_remaining-1));
-      _messages.add({'role':'ai','text':d['reply']??'Maaf, belum ada jawaban.','action':d['action']});
-      await _saveThread();_toBottom();
-    } on _ChatException catch(e){if(generation!=_requestGeneration)return;if(e.status==429)setState(()=>_remaining=0);_messages.add({'role':'ai','text':e.data['message']??'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!'});await _saveThread();}
-    catch(e){if(generation==_requestGeneration){_messages.add({'role':'ai','text':'Maaf, Sahabat belum bisa tersambung. Periksa koneksi lalu coba lagi ya.'});_snack(e.toString());}}
-    finally{if(generation==_requestGeneration){_activeAbort=null;if(mounted)setState(()=>_sending=false);}}
+    final message = (starter ?? _input.text).trim();
+    if (message.isEmpty || _sending || _remaining <= 0 || !_enabled) return;
+    if (message.length > 600) {
+      _snack('Maksimal 600 karakter ya.');
+      return;
+    }
+
+    final generation = ++_requestGeneration;
+    final abort = Completer<void>();
+    _activeAbort = abort;
+    _input.clear();
+
+    final userMsg = {
+      'role': 'user',
+      'text': message,
+      'time': DateTime.now().toIso8601String(),
+    };
+    final aiIndex = _messages.length + 1;
+    final aiMsg = <String, dynamic>{
+      'role': 'ai',
+      'text': '',
+      'streaming': true,
+      'time': DateTime.now().toIso8601String(),
+    };
+
+    setState(() {
+      _sending = true;
+      _streamStatus = 'Menghubungkan...';
+      _messages.add(userMsg);
+      _messages.add(aiMsg);
+    });
+    _toBottom();
+
+    final client = http.Client();
+    try {
+      final token = await _requireAuthToken();
+      final uri = Uri.parse('$_supabaseUrl/functions/v1/sahabat-desapay');
+      final history = _messages.length > 2
+          ? _messages
+              .sublist(0, _messages.length - 2)
+              .take(_context)
+              .map((m) => {
+                    'role': m['role'] == 'ai' ? 'model' : 'user',
+                    'text': m['text'],
+                  })
+              .toList()
+          : <Map<String, dynamic>>[];
+
+      final request = http.AbortableRequest(
+        'POST',
+        uri,
+        abortTrigger: abort.future,
+      );
+      request.headers.addAll({
+        'apikey': _supabaseKey,
+        'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream',
+      });
+      request.body = jsonEncode({
+        'message': message,
+        'history': history,
+        'contextLimit': _context,
+        'tone': _tone,
+        'stream': true,
+      });
+
+      final streamed = await client.send(request);
+      final contentType = streamed.headers['content-type'] ?? '';
+
+      // Jika backend mengembalikan JSON error / non-stream fallback
+      if (streamed.statusCode < 200 ||
+          streamed.statusCode >= 300 ||
+          !contentType.contains('text/event-stream')) {
+        final rawBody = await streamed.stream.bytesToString();
+        Map<String, dynamic> data = {};
+        try {
+          final decoded = jsonDecode(rawBody);
+          if (decoded is Map) data = Map<String, dynamic>.from(decoded);
+        } catch (_) {}
+        if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+          if (streamed.statusCode == 429) data['_status'] = 429;
+          throw _ChatException(data);
+        }
+        if (generation != _requestGeneration) return;
+        setState(() {
+          _remaining = (data['remaining'] as num?)?.toInt() ?? (_remaining - 1);
+          _messages[aiIndex]['text'] =
+              (data['reply'] ?? 'Maaf, belum ada jawaban.').toString();
+          _messages[aiIndex]['action'] = data['action'];
+          _messages[aiIndex]['streaming'] = false;
+        });
+        await _saveThread();
+        _toBottom();
+        return;
+      }
+
+      // Parser SSE real-time
+      String buffer = '';
+      String currentEvent = 'message';
+      await for (final chunk in streamed.stream.transform(utf8.decoder)) {
+        if (generation != _requestGeneration) break;
+        buffer += chunk;
+        final lines = buffer.split('\n');
+        buffer = lines.removeLast();
+
+        for (final rawLine in lines) {
+          final line = rawLine.trimRight();
+          if (line.isEmpty) {
+            currentEvent = 'message';
+            continue;
+          }
+          if (line.startsWith(':')) continue; // keep-alive comment
+          if (line.startsWith('event:')) {
+            currentEvent = line.substring(6).trim();
+            continue;
+          }
+          if (line.startsWith('data:')) {
+            final dataStr = line.substring(5).trim();
+            if (dataStr.isEmpty) continue;
+            Map<String, dynamic> payload = {};
+            try {
+              final decoded = jsonDecode(dataStr);
+              if (decoded is Map) payload = Map<String, dynamic>.from(decoded);
+            } catch (_) {
+              continue;
+            }
+            if (generation != _requestGeneration) break;
+
+            if (currentEvent == 'status') {
+              setState(() {
+                _streamStatus = (payload['message'] ?? '').toString();
+              });
+            } else if (currentEvent == 'delta') {
+              final piece = (payload['text'] ?? '').toString();
+              if (piece.isNotEmpty) {
+                setState(() {
+                  _streamStatus = '';
+                  _messages[aiIndex]['text'] =
+                      '${_messages[aiIndex]['text'] ?? ''}$piece';
+                });
+                _toBottom();
+              }
+            } else if (currentEvent == 'done') {
+              setState(() {
+                _streamStatus = '';
+                _remaining = (payload['remaining'] as num?)?.toInt() ?? _remaining;
+                final fullReply = (payload['reply'] ?? '').toString();
+                if (fullReply.isNotEmpty) {
+                  _messages[aiIndex]['text'] = fullReply;
+                }
+                _messages[aiIndex]['action'] = payload['action'];
+                _messages[aiIndex]['streaming'] = false;
+              });
+              await _saveThread();
+              _toBottom();
+            } else if (currentEvent == 'error') {
+              throw _ChatException(payload);
+            }
+          }
+        }
+      }
+    } on _ChatException catch (e) {
+      if (generation != _requestGeneration) return;
+      if (e.status == 429) setState(() => _remaining = 0);
+      setState(() {
+        _messages[aiIndex]['text'] = e.data['message'] ??
+            'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!';
+        _messages[aiIndex]['streaming'] = false;
+      });
+      await _saveThread();
+    } catch (e) {
+      if (generation == _requestGeneration) {
+        setState(() {
+          final current = (_messages[aiIndex]['text'] ?? '').toString();
+          _messages[aiIndex]['text'] = current.isNotEmpty
+              ? current
+              : 'Maaf, Sahabat belum bisa tersambung. Periksa koneksi lalu coba lagi ya.';
+          _messages[aiIndex]['streaming'] = false;
+        });
+        if (mounted) _snack(e.toString());
+      }
+    } finally {
+      client.close();
+      if (generation == _requestGeneration) {
+        _activeAbort = null;
+        if (mounted) {
+          setState(() {
+            _sending = false;
+            _streamStatus = '';
+            if (aiIndex < _messages.length) {
+              _messages[aiIndex]['streaming'] = false;
+            }
+          });
+        }
+      }
+    }
   }
-  Future<void> _saveThread() async {if(_messages.isEmpty)return;final id=DateTime.now().millisecondsSinceEpoch.toString();final old=_threads.indexWhere((t)=>t['active']==true);final thread={'id':id,'title':(_messages.first['text']??'Obrolan baru').toString(),'messages':_messages.map((m)=>Map<String,dynamic>.from(m)).toList(),'updated':DateTime.now().toIso8601String(),'pinned':false,'active':true};if(old>=0)_threads.removeAt(old);_threads.insert(0,thread);await _persist();}
-  void _newChat(){for(final thread in _threads){thread['active']=false;}setState(()=>_messages.clear());_persist();}
-  void _stop(){if(!_sending)return;_requestGeneration++;final abort=_activeAbort;_activeAbort=null;if(abort!=null&&!abort.isCompleted)abort.complete();setState(()=>_sending=false);_messages.add({'role':'ai','text':'Balasan dihentikan.'});_saveThread();_toBottom();}
-  void _repeatLast(){final previous=_messages.where((x)=>x['role']=='user').toList();if(previous.isNotEmpty)_send(previous.last['text']?.toString());}
-  void _toBottom(){WidgetsBinding.instance.addPostFrameCallback((_){if(_scroll.hasClients)_scroll.animateTo(_scroll.position.maxScrollExtent,duration:const Duration(milliseconds:250),curve:Curves.easeOut);});}
-  void _snack(String s)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));
-  Future<void> _settings() async {String tone=_tone;int ctx=_context;bool save=_saveHistory;await showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28))),builder:(c)=>SafeArea(top:false,child:StatefulBuilder(builder:(c,set)=>Padding(padding:EdgeInsets.fromLTRB(22,20,22,MediaQuery.viewInsetsOf(c).bottom+20),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Center(child:Text('Pengaturan Ngobrol & Hemat Token',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800,color:_ink))),
-    const SizedBox(height:8),const Text('Atur panjang ingatan dan gaya bahasa agar kuota tetap awet.',style:TextStyle(color:_muted)),
-    const SizedBox(height:22),const Text('Gaya bahasa',style:TextStyle(fontWeight:FontWeight.w700)),
-    const SizedBox(height:8),Wrap(spacing:8,children:[for(final t in ['santai','seimbang','solutif'])ChoiceChip(label:Text(t[0].toUpperCase()+t.substring(1)),selected:tone==t,onSelected:(_)=>set(()=>tone=t))]),
-    const SizedBox(height:18),const Text('Panjang konteks',style:TextStyle(fontWeight:FontWeight.w700)),
-    for(final n in [4,6,10])RadioListTile<int>(contentPadding:EdgeInsets.zero,value:n,groupValue:ctx,title:Text(n==4?'Hemat · 4 pesan':n==6?'Standar · 6 pesan':'Panjang · 10 pesan'),subtitle:n>_context?Text('Dibatasi admin (maks. $_context)',style:const TextStyle(color:_muted)):null,onChanged:n>_context?null:(v)=>set(()=>ctx=v??ctx)),
-    SwitchListTile(contentPadding:EdgeInsets.zero,value:save,title:const Text('Simpan riwayat obrolan'),subtitle:const Text('Riwayat tersimpan lokal pada perangkat ini.'),onChanged:(v)=>set(()=>save=v)),
-    SizedBox(width:double.infinity,child:FilledButton(onPressed:(){setState((){_tone=tone;_context=ctx;_saveHistory=save;});Navigator.pop(c);},child:const Text('Simpan pengaturan'))),
-  ])))));}
+
+  Future<void> _saveThread() async {
+    if (_messages.isEmpty) return;
+    final id = DateTime.now().millisecondsSinceEpoch.toString();
+    final old = _threads.indexWhere((t) => t['active'] == true);
+    final thread = {
+      'id': id,
+      'title': (_messages.first['text'] ?? 'Obrolan baru').toString(),
+      'messages': _messages.map((m) => Map<String, dynamic>.from(m)).toList(),
+      'updated': DateTime.now().toIso8601String(),
+      'pinned': false,
+      'active': true,
+    };
+    if (old >= 0) _threads.removeAt(old);
+    _threads.insert(0, thread);
+    await _persist();
+  }
+
+  void _newChat() {
+    for (final thread in _threads) {
+      thread['active'] = false;
+    }
+    setState(() => _messages.clear());
+    _persist();
+  }
+
+  void _stop() {
+    if (!_sending) return;
+    _requestGeneration++;
+    final abort = _activeAbort;
+    _activeAbort = null;
+    if (abort != null && !abort.isCompleted) abort.complete();
+    setState(() {
+      _sending = false;
+      _streamStatus = '';
+      if (_messages.isNotEmpty && _messages.last['role'] == 'ai') {
+        _messages.last['streaming'] = false;
+        final txt = (_messages.last['text'] ?? '').toString().trim();
+        if (txt.isEmpty) {
+          _messages.last['text'] = 'Balasan dihentikan.';
+        }
+      }
+    });
+    _saveThread();
+    _toBottom();
+  }
+
+  void _repeatLast() {
+    final previous = _messages.where((x) => x['role'] == 'user').toList();
+    if (previous.isNotEmpty) _send(previous.last['text']?.toString());
+  }
+
+  void _toBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  void _snack(String s) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+  }
+
+  Future<void> _settings() async {
+    String tone = _tone;
+    int ctx = _context;
+    bool save = _saveHistory;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (c) => SafeArea(
+        top: false,
+        child: StatefulBuilder(
+          builder: (c, set) => Padding(
+            padding: EdgeInsets.fromLTRB(
+              22,
+              20,
+              22,
+              MediaQuery.viewInsetsOf(c).bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Center(
+                  child: Text(
+                    'Pengaturan Ngobrol & Hemat Token',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Atur panjang ingatan dan gaya bahasa agar kuota tetap awet.',
+                  style: TextStyle(color: Theme.of(c).hintColor),
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  'Gaya bahasa',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final t in ['santai', 'seimbang', 'solutif'])
+                      ChoiceChip(
+                        label: Text(t[0].toUpperCase() + t.substring(1)),
+                        selected: tone == t,
+                        onSelected: (_) => set(() => tone = t),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Panjang konteks',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                for (final n in [4, 6, 10])
+                  RadioListTile<int>(
+                    contentPadding: EdgeInsets.zero,
+                    value: n,
+                    groupValue: ctx,
+                    title: Text(
+                      n == 4
+                          ? 'Hemat · 4 pesan'
+                          : n == 6
+                              ? 'Standar · 6 pesan'
+                              : 'Panjang · 10 pesan',
+                    ),
+                    subtitle: n > _context
+                        ? Text('Dibatasi admin (maks. $_context)')
+                        : null,
+                    onChanged: n > _context ? null : (v) => set(() => ctx = v ?? ctx),
+                  ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: save,
+                  title: const Text('Simpan riwayat obrolan'),
+                  subtitle: const Text('Riwayat tersimpan lokal pada perangkat ini.'),
+                  onChanged: (v) => set(() => save = v),
+                ),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () {
+                      setState(() {
+                        _tone = tone;
+                        _context = ctx;
+                        _saveHistory = save;
+                      });
+                      Navigator.pop(c);
+                    },
+                    child: const Text('Simpan pengaturan'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _history() async {
     final search = TextEditingController();
     await showModalBottomSheet<void>(
@@ -111,14 +534,19 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, refreshSheet) => Padding(
           padding: EdgeInsets.fromLTRB(
-            18, 18, 18, MediaQuery.viewInsetsOf(sheetContext).bottom + 20,
+            18,
+            18,
+            18,
+            MediaQuery.viewInsetsOf(sheetContext).bottom + 20,
           ),
           child: SizedBox(
             height: MediaQuery.sizeOf(sheetContext).height * .65,
             child: Column(
               children: [
-                const Text('Riwayat Obrolan',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                const Text(
+                  'Riwayat Obrolan',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: search,
@@ -134,17 +562,22 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   child: ListView(
                     children: [
                       for (final thread in _threads.where((item) =>
-                        (item['title'] ?? '').toString().toLowerCase()
-                          .contains(search.text.toLowerCase())))
+                          (item['title'] ?? '')
+                              .toString()
+                              .toLowerCase()
+                              .contains(search.text.toLowerCase())))
                         ListTile(
                           leading: Icon(
                             thread['pinned'] == true
-                              ? Icons.push_pin : Icons.chat_bubble_outline,
+                                ? Icons.push_pin
+                                : Icons.chat_bubble_outline,
                             color: _blue,
                           ),
                           title: Text((thread['title'] ?? 'Obrolan').toString()),
-                          subtitle: Text((thread['updated'] ?? '').toString(),
-                            maxLines: 1),
+                          subtitle: Text(
+                            (thread['updated'] ?? '').toString(),
+                            maxLines: 1,
+                          ),
                           onTap: () {
                             setState(() {
                               for (final item in _threads) {
@@ -154,8 +587,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                               _messages
                                 ..clear()
                                 ..addAll((thread['messages'] as List? ?? [])
-                                  .whereType<Map>()
-                                  .map((item) => Map<String, dynamic>.from(item)));
+                                    .whereType<Map>()
+                                    .map((item) =>
+                                        Map<String, dynamic>.from(item)));
                             });
                             _persist();
                             Navigator.pop(sheetContext);
@@ -172,10 +606,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                               refreshSheet(() {});
                             },
                             itemBuilder: (_) => const [
-                              PopupMenuItem(value: 'pin',
-                                child: Text('Pin / Lepas pin')),
-                              PopupMenuItem(value: 'delete',
-                                child: Text('Hapus')),
+                              PopupMenuItem(
+                                value: 'pin',
+                                child: Text('Pin / Lepas pin'),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text('Hapus'),
+                              ),
                             ],
                           ),
                         ),
@@ -190,24 +628,551 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     );
     search.dispose();
   }
-  void _action(String target){Navigator.pop(context,target);}
-  @override Widget build(BuildContext context){return AnnotatedRegion<SystemUiOverlayStyle>(value:SystemUiOverlayStyle.dark.copyWith(statusBarColor:Colors.white,statusBarIconBrightness:Brightness.dark,statusBarBrightness:Brightness.light),child:Scaffold(backgroundColor:Colors.white,body:SafeArea(child:Column(children:[
-    Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(12,8,12,12),child:Row(children:[
-      IconButton(onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.arrow_back,color:_ink)),const CircleAvatar(backgroundColor:_blue,child:Icon(Icons.auto_awesome,color:Colors.white)),const SizedBox(width:10),
-      const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Sahabat DesaPay',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800,color:_ink)),Text('Teman ngobrol & asisten harian',style:TextStyle(fontSize:11,color:_muted))])),
-      IconButton(tooltip:'Riwayat Obrolan',onPressed:_history,icon:const Icon(Icons.history,color:_blue)),IconButton(tooltip:'Pengaturan Hemat Token',onPressed:_settings,icon:const Icon(Icons.tune,color:_blue)),IconButton(tooltip:'Obrolan Baru',onPressed:_newChat,icon:const Icon(Icons.add,color:_blue)),
-    ])),
-    Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(18,0,18,14),child:Row(children:[Expanded(child:Text(' $_remaining/$_dailyLimit chat tersisa · Konteks $_context',style:const TextStyle(color:_muted,fontSize:12))),Text('${_remaining} tersisa',style:const TextStyle(color:_blue,fontWeight:FontWeight.w700,fontSize:12))])),
-    Expanded(child:_messages.isEmpty?_empty():ListView.builder(controller:_scroll,padding:const EdgeInsets.all(16),itemCount:_messages.length+( _sending?1:0),itemBuilder:(c,i){if(i==_messages.length)return const Align(alignment:Alignment.centerLeft,child:Padding(padding:EdgeInsets.all(12),child:Text('Sahabat sedang mengetik…',style:TextStyle(color:_muted,fontStyle:FontStyle.italic))));final m=_messages[i];final ai=m['role']=='ai';final action=m['action'];return Align(alignment:ai?Alignment.centerLeft:Alignment.centerRight,child:Container(margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.all(14),constraints:const BoxConstraints(maxWidth:310),decoration:BoxDecoration(color:ai?Colors.white:_blue,borderRadius:BorderRadius.circular(20),boxShadow:[BoxShadow(color:Colors.black.withOpacity(.04),blurRadius:12)]),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(m['text']??'',style:TextStyle(color:ai?_ink:Colors.white,height:1.4)),if(ai&&action is Map&&action['target']!=null)Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton(onPressed:()=>_action(action['target'].toString()),child:Text(action['label']??'Buka layanan'))),if(ai)Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:()=>Clipboard.setData(ClipboardData(text:m['text']??'')),icon:const Icon(Icons.copy,size:17)),IconButton(onPressed:()=>_snack('Terima kasih atas penilaianmu.'),icon:const Icon(Icons.thumb_up_alt_outlined,size:17)),IconButton(onPressed:()=>_snack('Masukan diterima.'),icon:const Icon(Icons.thumb_down_alt_outlined,size:17)),IconButton(onPressed:()=>_repeatLast(),icon:const Icon(Icons.refresh,size:17))])]))); })),
-    if(!_enabled||_remaining<=0)Container(margin:const EdgeInsets.all(14),padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16)),child:Text(!_enabled?(_maintenance.isEmpty?'Sahabat sedang dalam perawatan.':_maintenance):'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!',style:const TextStyle(color:_muted))),
-    SlimChatPromoStrip(banners:_chatBanners),
-    Container(padding:const EdgeInsets.fromLTRB(14,8,14,14),color:const Color(0xFFF4F7FD),child:Column(children:[Padding(padding:const EdgeInsets.fromLTRB(8,0,8,7),child:Row(children:[Expanded(child:Text('Mode ${_tone[0].toUpperCase()}${_tone.substring(1)} · $_context pesan konteks · ${_input.text.length}/600',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_muted,fontSize:11)))])),Row(children:[Expanded(child:TextField(controller:_input,maxLength:600,minLines:1,maxLines:4,enabled:_enabled&&_remaining>0&&!_sending,onChanged:(_)=>setState((){}),decoration:InputDecoration(counterText:'',hintText:'Tulis cerita atau pertanyaanmu...',filled:true,fillColor:Colors.white,border:OutlineInputBorder(borderRadius:BorderRadius.circular(28),borderSide:BorderSide.none),contentPadding:const EdgeInsets.symmetric(horizontal:18,vertical:14)))),const SizedBox(width:8),CircleAvatar(radius:26,backgroundColor:_sky,child:IconButton(onPressed:_sending?_stop:()=>_send(),icon:Icon(_sending?Icons.stop:Icons.arrow_upward,color:Colors.white)))]) ])),
-  ]))));}
-  Widget _empty()=>SingleChildScrollView(padding:const EdgeInsets.all(18),child:Column(children:[
-    Container(width:double.infinity,padding:const EdgeInsets.all(22),decoration:BoxDecoration(gradient:const LinearGradient(colors:[_blue,_sky]),borderRadius:BorderRadius.circular(26),boxShadow:[BoxShadow(color:_blue.withOpacity(.2),blurRadius:20,offset:const Offset(0,10))]),child:Column(children:[const Icon(Icons.auto_awesome,size:38,color:Colors.white),const SizedBox(height:12),const Text('Halo, Sahabat DesaPay!',style:TextStyle(color:Colors.white,fontSize:21,fontWeight:FontWeight.w800)),const SizedBox(height:6),const Text('Mau cerita, tanya sesuatu, atau butuh ide hari ini?',textAlign:TextAlign.center,style:TextStyle(color:Colors.white)),const SizedBox(height:18),LinearProgressIndicator(value:_dailyLimit==0?0:_remaining/_dailyLimit,minHeight:5,backgroundColor:Colors.white30,color:Colors.white,borderRadius:BorderRadius.circular(8))])),
-    const SizedBox(height:26),const Align(alignment:Alignment.centerLeft,child:Text('Mulai cepat',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16,color:_ink))),const SizedBox(height:12),
-    GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,crossAxisSpacing:10,mainAxisSpacing:10,childAspectRatio:1.42,children:[for(final p in ['Lagi capek kerja nih','Ide masak hemat hari ini','Cara isi saldo DesaPay','Kasih semangat dong'])InkWell(onTap:()=>_send(p),borderRadius:BorderRadius.circular(20),child:Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),border:Border.all(color:const Color(0xFFE7ECF4))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[Text(p,style:const TextStyle(fontWeight:FontWeight.w800,color:_ink)),const SizedBox(height:8),const Text('Mulai ngobrol',style:TextStyle(color:_muted,fontSize:12))])))]),
-    const SizedBox(height:24),const Text('Balasan diproses aman melalui Supabase Edge Function. 6 pesan konteks · 20 chat gratis per hari.',textAlign:TextAlign.center,style:TextStyle(color:_muted,height:1.5,fontSize:12)),
-  ]));
+
+  void _action(String target) {
+    Navigator.pop(context, target);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? const Color(0xFF0B1220) : Colors.white;
+    final surface = isDark ? const Color(0xFF141E30) : const Color(0xFFF4F7FD);
+    final border = isDark ? const Color(0xFF24324B) : const Color(0xFFE7ECF4);
+    final ink = isDark ? const Color(0xFFE6EDF7) : const Color(0xFF17243A);
+    final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF7C899A);
+    final accent = isDark ? _sky : _blue;
+    final codeBg = isDark ? const Color(0xFF111927) : const Color(0xFFF1F5F9);
+
+    final overlay = isDark
+        ? SystemUiOverlayStyle.light.copyWith(
+            statusBarColor: bg,
+            statusBarIconBrightness: Brightness.light,
+            statusBarBrightness: Brightness.dark,
+          )
+        : SystemUiOverlayStyle.dark.copyWith(
+            statusBarColor: bg,
+            statusBarIconBrightness: Brightness.dark,
+            statusBarBrightness: Brightness.light,
+          );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlay,
+      child: Scaffold(
+        backgroundColor: bg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              // Header
+              Container(
+                color: bg,
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(Icons.arrow_back, color: ink),
+                    ),
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [_blue, _sky]),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Sahabat DesaPay',
+                            style: TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                              color: ink,
+                            ),
+                          ),
+                          Text(
+                            '$_remaining/$_dailyLimit chat tersisa · Konteks $_context',
+                            style: TextStyle(fontSize: 11, color: muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Riwayat Obrolan',
+                      onPressed: _history,
+                      icon: Icon(Icons.history, color: accent),
+                    ),
+                    IconButton(
+                      tooltip: 'Pengaturan Hemat Token',
+                      onPressed: _settings,
+                      icon: Icon(Icons.tune, color: accent),
+                    ),
+                    IconButton(
+                      tooltip: 'Obrolan Baru',
+                      onPressed: _newChat,
+                      icon: Icon(Icons.add_comment_outlined, color: accent),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: border),
+
+              // Area Chat (Full-width AI + User Pill)
+              Expanded(
+                child: _messages.isEmpty
+                    ? _empty(
+                        isDark: isDark,
+                        surface: surface,
+                        border: border,
+                        ink: ink,
+                        muted: muted,
+                        accent: accent,
+                      )
+                    : ListView.builder(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                        itemCount: _messages.length,
+                        itemBuilder: (c, i) {
+                          final m = _messages[i];
+                          final isAi = m['role'] == 'ai';
+                          final isStreaming = m['streaming'] == true;
+                          final content = (m['text'] ?? '').toString();
+                          final action = m['action'];
+
+                          if (!isAi) {
+                            // User message pill (compact, right aligned)
+                            return Align(
+                              alignment: Alignment.centerRight,
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 18, left: 48),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _blue,
+                                  borderRadius: const BorderRadius.only(
+                                    topLeft: Radius.circular(20),
+                                    topRight: Radius.circular(20),
+                                    bottomLeft: Radius.circular(20),
+                                    bottomRight: Radius.circular(6),
+                                  ),
+                                ),
+                                child: Text(
+                                  content,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 15,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+
+                          // AI response: FULL-WIDTH, rata kiri, menyatu dengan latar layar
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 22),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 24,
+                                      height: 24,
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [_blue, _sky],
+                                        ),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(
+                                        Icons.auto_awesome,
+                                        color: Colors.white,
+                                        size: 14,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Sahabat DesaPay',
+                                      style: TextStyle(
+                                        color: ink,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    if (isStreaming) ...[
+                                      const SizedBox(width: 8),
+                                      SizedBox(
+                                        width: 12,
+                                        height: 12,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.8,
+                                          color: accent,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                if (content.isEmpty && isStreaming)
+                                  Text(
+                                    _streamStatus.isNotEmpty
+                                        ? _streamStatus
+                                        : 'Sahabat sedang mengetik…',
+                                    style: TextStyle(
+                                      color: muted,
+                                      fontStyle: FontStyle.italic,
+                                      fontSize: 14,
+                                    ),
+                                  )
+                                else
+                                  SahabatMarkdownView(
+                                    text: content,
+                                    textColor: ink,
+                                    mutedColor: muted,
+                                    codeBgColor: codeBg,
+                                    borderColor: border,
+                                    accentColor: accent,
+                                  ),
+                                if (action is Map && action['target'] != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 10),
+                                    child: OutlinedButton.icon(
+                                      onPressed: () =>
+                                          _action(action['target'].toString()),
+                                      icon: const Icon(
+                                        Icons.arrow_forward_rounded,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        action['label']?.toString() ??
+                                            'Buka layanan',
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    if (content.isNotEmpty)
+                                      _actionIcon(
+                                        tooltip: 'Salin teks',
+                                        icon: Icons.copy_rounded,
+                                        color: muted,
+                                        onTap: () {
+                                          Clipboard.setData(
+                                            ClipboardData(text: content),
+                                          );
+                                          _snack('Teks disalin.');
+                                        },
+                                      ),
+                                    if (isStreaming)
+                                      TextButton.icon(
+                                        onPressed: _stop,
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          foregroundColor: Colors.redAccent,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.stop_circle_outlined,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'Stop generating',
+                                          style: TextStyle(fontSize: 12),
+                                        ),
+                                      )
+                                    else ...[
+                                      _actionIcon(
+                                        tooltip: 'Suka',
+                                        icon: Icons.thumb_up_alt_outlined,
+                                        color: muted,
+                                        onTap: () => _snack(
+                                          'Terima kasih atas penilaianmu.',
+                                        ),
+                                      ),
+                                      _actionIcon(
+                                        tooltip: 'Kurang membantu',
+                                        icon: Icons.thumb_down_alt_outlined,
+                                        color: muted,
+                                        onTap: () => _snack('Masukan diterima.'),
+                                      ),
+                                      _actionIcon(
+                                        tooltip: 'Jawab ulang',
+                                        icon: Icons.refresh_rounded,
+                                        color: muted,
+                                        onTap: _repeatLast,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                Divider(height: 16, color: border.withOpacity(0.5)),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+
+              if (!_enabled || _remaining <= 0)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: border),
+                  ),
+                  child: Text(
+                    !_enabled
+                        ? (_maintenance.isEmpty
+                            ? 'Sahabat sedang dalam perawatan.'
+                            : _maintenance)
+                        : 'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!',
+                    style: TextStyle(color: muted, fontSize: 13),
+                  ),
+                ),
+
+              SlimChatPromoStrip(banners: _chatBanners),
+
+              // Composer
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                decoration: BoxDecoration(
+                  color: surface,
+                  border: Border(top: BorderSide(color: border)),
+                ),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Mode ${_tone[0].toUpperCase()}${_tone.substring(1)} · $_context konteks · ${_input.text.length}/600',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: muted, fontSize: 11),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _input,
+                            maxLength: 600,
+                            minLines: 1,
+                            maxLines: 4,
+                            enabled: _enabled && _remaining > 0 && !_sending,
+                            style: TextStyle(color: ink, fontSize: 15),
+                            onChanged: (_) => setState(() {}),
+                            onSubmitted: (_) => _send(),
+                            decoration: InputDecoration(
+                              counterText: '',
+                              hintText: 'Tanya apa saja ke Sahabat DesaPay...',
+                              hintStyle: TextStyle(color: muted),
+                              filled: true,
+                              fillColor: bg,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(26),
+                                borderSide: BorderSide(color: border),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(26),
+                                borderSide: BorderSide(color: border),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(26),
+                                borderSide: BorderSide(color: accent, width: 1.3),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 13,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        CircleAvatar(
+                          radius: 25,
+                          backgroundColor: _sending ? Colors.redAccent : accent,
+                          child: IconButton(
+                            tooltip: _sending ? 'Stop generating' : 'Kirim',
+                            onPressed: _sending ? _stop : () => _send(),
+                            icon: Icon(
+                              _sending ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _actionIcon({
+    required String tooltip,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.all(6),
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      icon: Icon(icon, size: 17, color: color),
+      onPressed: onTap,
+    );
+  }
+
+  Widget _empty({
+    required bool isDark,
+    required Color surface,
+    required Color border,
+    required Color ink,
+    required Color muted,
+    required Color accent,
+  }) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [_blue, _sky]),
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: _blue.withOpacity(isDark ? 0.35 : 0.2),
+                  blurRadius: 20,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                const Icon(Icons.auto_awesome, size: 38, color: Colors.white),
+                const SizedBox(height: 12),
+                const Text(
+                  'Halo, Sahabat DesaPay!',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Asisten AI cepat untuk cek transaksi, koin, PPOB, dan belanja harianmu.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, height: 1.4),
+                ),
+                const SizedBox(height: 16),
+                LinearProgressIndicator(
+                  value: _dailyLimit == 0 ? 0 : _remaining / _dailyLimit,
+                  minHeight: 5,
+                  backgroundColor: Colors.white30,
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Mulai cepat',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 16,
+                color: ink,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          GridView.count(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: 2,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: 1.5,
+            children: [
+              for (final p in _quickReplies)
+                InkWell(
+                  onTap: () => _send(p),
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          p,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                            color: ink,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Tanyakan →',
+                          style: TextStyle(color: accent, fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          Text(
+            'Balasan real-time via Supabase Edge Function SSE. $_context pesan konteks · $_dailyLimit chat gratis/hari.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: muted, height: 1.5, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
 }
-class _ChatException implements Exception{final Map<String,dynamic> data;int get status=>(data['_status'] as int?)??400;_ChatException(this.data);@override String toString()=>data['message']?.toString()??'Chat gagal';}
+
+class _ChatException implements Exception {
+  final Map<String, dynamic> data;
+  int get status => (data['_status'] as int?) ?? 400;
+  _ChatException(this.data);
+  @override
+  String toString() => data['message']?.toString() ?? 'Chat gagal';
+}
