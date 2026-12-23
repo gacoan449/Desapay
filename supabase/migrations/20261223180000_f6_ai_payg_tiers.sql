@@ -165,6 +165,12 @@ begin
   -- Idempotency check
   select * into v_existing from public.ai_usage_ledger where ref_id = p_ref_id and user_id = p_user_id;
   if found then
+    if v_existing.hold_amount_rp <> p_hold_rp
+       or v_existing.tier <> p_tier
+       or v_existing.model <> p_model
+       or v_existing.is_agent_mode <> coalesce(p_is_agent_mode, false) then
+      return jsonb_build_object('ok', false, 'error', 'ai_idempotency_conflict');
+    end if;
     return jsonb_build_object(
       'ok', v_existing.status in ('held','settled'),
       'status', v_existing.status,
