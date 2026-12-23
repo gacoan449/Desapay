@@ -69,15 +69,21 @@ class AppTokens extends ThemeExtension<AppTokens> {
   );
 
   static const dark = AppTokens(
-    primary: WarnaDesaPay.primary, secondary: WarnaDesaPay.secondary,
-    background: WarnaDesaPay.darkBg, surface: WarnaDesaPay.darkCard,
-    field: WarnaDesaPay.darkField, textMain: WarnaDesaPay.textDarkMain,
-    textSub: WarnaDesaPay.textDarkSub, success: WarnaDesaPay.success,
-    danger: WarnaDesaPay.danger, warning: WarnaDesaPay.warning,
-    border: WarnaDesaPay.darkBorder, shadow: WarnaDesaPay.shadow,
+    primary: Color(0xFF3B82F6),
+    secondary: Color(0xFFF5C451),
+    background: Color(0xFF0B1221),
+    surface: Color(0xFF131D31),
+    field: Color(0xFF182338),
+    textMain: Color(0xFFF8FAFC),
+    textSub: Color(0xFF94A3B8),
+    success: Color(0xFF34D399),
+    danger: Color(0xFFF87171),
+    warning: Color(0xFFF5C451),
+    border: Color(0xFF263450),
+    shadow: Color(0x66000000),
     typography: _typography,
-    shadowCard: [BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, 4))],
-    shadowElevated: [BoxShadow(color: Color(0x44000000), blurRadius: 22, offset: Offset(0, 10))],
+    shadowCard: [BoxShadow(color: Color(0x44000000), blurRadius: 14, offset: Offset(0, 6))],
+    shadowElevated: [BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 12))],
   );
 
   @override
