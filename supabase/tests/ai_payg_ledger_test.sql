@@ -112,6 +112,16 @@ begin
     raise exception 'service_role is missing required AI billing table privileges';
   end if;
 
+  if has_table_privilege('anon', 'public.ai_usage_ledger', 'INSERT')
+     or has_table_privilege('anon', 'public.ai_usage_ledger', 'UPDATE')
+     or has_table_privilege('authenticated', 'public.ai_usage_ledger', 'INSERT')
+     or has_table_privilege('authenticated', 'public.ai_usage_ledger', 'UPDATE')
+     or has_table_privilege('anon', 'public.wallet_ledger', 'INSERT')
+     or has_table_privilege('authenticated', 'public.wallet_ledger', 'INSERT')
+     or has_table_privilege('authenticated', 'public.accounts', 'UPDATE') then
+    raise exception 'client roles have unexpected direct wallet or AI ledger write privileges';
+  end if;
+
   if has_function_privilege('anon', 'public.hold_ai_usage(text,text,bigint,text,text,boolean,jsonb)', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.hold_ai_usage(text,text,bigint,text,text,boolean,jsonb)', 'EXECUTE')
      or not has_function_privilege('service_role', 'public.hold_ai_usage(text,text,bigint,text,text,boolean,jsonb)', 'EXECUTE')
