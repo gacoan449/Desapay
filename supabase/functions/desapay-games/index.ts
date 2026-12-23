@@ -64,11 +64,19 @@ Deno.serve(async (request) => {
 
     if (action === "wallet") {
       const snapshot = await coinRpc("coin_wallet_snapshot", { p_user_id: uid });
+      const settingsResponse = await fetch(
+        `${SUPABASE_URL}/rest/v1/coin_economy_settings?singleton=eq.true&select=coin_to_idr_rate,max_coin_usage_percent`,
+        { headers: { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}` } },
+      );
+      const settingsRows = await settingsResponse.json().catch(() => []);
+      const settings = Array.isArray(settingsRows) ? settingsRows[0] || {} : {};
       return json({
         ok: true,
         coinBalance: Number(snapshot.balance || 0),
         activeCoins: Number(snapshot.active_coins || 0),
         nextExpiry: snapshot.next_expiry ?? null,
+        coinToIdrRate: Number(settings.coin_to_idr_rate || 10),
+        maxCoinUsagePercent: Number(settings.max_coin_usage_percent || 20),
       });
     }
 
