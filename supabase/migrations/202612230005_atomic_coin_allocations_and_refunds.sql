@@ -266,7 +266,7 @@ end; $$;
 create or replace function public.coin_refund_purchase(p_reservation_id uuid,p_refund_key text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
-declare r public.coin_purchase_reservations%rowtype; a record; v_ledger bigint; v_restore bigint; v_balance bigint; v_account public.accounts%rowtype; v_existing public.coin_refund_requests%rowtype; v_existing public.coin_refund_requests%rowtype;
+declare r public.coin_purchase_reservations%rowtype; a record; v_ledger bigint; v_restore bigint; v_balance bigint; v_account public.accounts%rowtype; v_existing public.coin_refund_requests%rowtype;
 begin
  if p_refund_key is null or length(p_refund_key) not between 8 and 160 then raise exception 'invalid_refund_key' using errcode='22023'; end if;
  select * into r from public.coin_purchase_reservations where reservation_id=p_reservation_id for update;
