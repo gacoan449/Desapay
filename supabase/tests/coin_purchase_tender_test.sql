@@ -92,7 +92,7 @@ declare
   duplicate_callback jsonb;
   order_result jsonb;
   order_result_after_cancel jsonb;
-  order_id text := repeat('d',64);
+  order_id text := repeat('9',64);
   ppob_balance bigint;
   ppob_reserved bigint;
   ppob_coins bigint;
