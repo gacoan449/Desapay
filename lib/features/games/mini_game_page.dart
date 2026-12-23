@@ -161,23 +161,24 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
           message = 'Terlambat, ikannya kabur. Coba lagi!';
         }
       } else if (_isFishing && _fishing == _FishingState.reeling) {
-        _reelProgress = math.max(0, _reelProgress - dt * .24);
+        _reelProgress = math.max(0, _reelProgress - dt * .24).toDouble();
         if (_reelProgress <= 0) {
           _fishing = _FishingState.idle;
           fishEscaped = true;
           message = 'Senar kendur, ikannya lepas.';
         }
       } else if (_isFarming) {
-        if (_growthTimer > 0) _growthTimer = math.max(0, _growthTimer - dt);
+        if (_growthTimer > 0) _growthTimer = math.max(0, _growthTimer - dt).toDouble();
         if (_energy < 8) {
           _energyRegen += dt;
           if (_energyRegen >= 30) {
             _energyRegen = 0;
             _energy++;
+            _saveProgress();
           }
         }
       } else {
-        _patience = math.max(0, _patience - dt / (14 + _upgrade * 3));
+        _patience = math.max(0, _patience - dt / (14 + _upgrade * 3)).toDouble();
         if (_patience <= 0) {
           _newOrder();
           message = 'Pembeli baru datang. Cepat layani pesanannya!';
@@ -365,10 +366,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
       return;
     }
     if (_isFarming) {
-      _showInfoSheet(
-        const ['Siram sawah', 'Pupuk tanaman', 'Rawat padi'][index],
-        'Tahap saat ini: ${_cropStages[_cropStage]}. Gunakan tombol utama untuk melanjutkan. Energi: $_energy/8.',
-      );
+      _farmAction();
       return;
     }
     if (index == 0) {
@@ -530,7 +528,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
       backgroundColor: const Color(0xFF6D9E83),
       body: Stack(fit: StackFit.expand, children: [
         Positioned.fill(child: MicroScreenShake(active: _shake, child: RepaintBoundary(child: _scene()))),
-        Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _MiniGameAmbientPainter(_ambient.value)))),
+        Positioned.fill(child: IgnorePointer(child: AnimatedBuilder(animation: _ambient, builder: (_, __) => CustomPaint(painter: _MiniGameAmbientPainter(_ambient.value))))),
         if (!_isFishing && !_isFarming) Positioned.fill(child: _marketCharacters()),
         SafeArea(
           child: Padding(
