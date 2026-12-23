@@ -60,6 +60,11 @@ begin
     v_redemption,'REJECT','synthetic-admin','voucher-admin-action-000001',
     null,'synthetic rejection'
   );
+  begin
+    perform public.coin_refund_voucher(v_redemption,'voucher-refund-different-key-0001','retry attack');
+    raise exception 'voucher_refund_with_new_key_was_accepted';
+  exception when sqlstate '55000' then null; end;
+
   select balance into v_balance from public.coin_accounts where user_id='voucher-test-user';
   select coalesce(sum(amount),0) into v_ledger from public.coin_ledger where user_id='voucher-test-user';
   if v_balance<>120 or v_ledger<>120 then
