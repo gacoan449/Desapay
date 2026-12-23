@@ -152,7 +152,7 @@ declare
 begin
   if p_user_id is null or length(p_user_id) < 1 or length(p_user_id) > 128
      or p_ref_id is null or length(p_ref_id) < 4 or length(p_ref_id) > 128
-     or p_hold_rp < 0 then
+     or p_hold_rp is null or p_hold_rp < 0 then
     raise exception 'invalid_ai_hold_arguments';
   end if;
 
