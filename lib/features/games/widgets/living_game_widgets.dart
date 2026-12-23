@@ -125,7 +125,7 @@ class _SunbeamPainter extends CustomPainter {
     final shader = LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Colors.white.withValues(alpha: opacity), Colors.transparent, const Color(0xFFFFD77A).withValues(alpha: opacity * .35)]).createShader(rect);
     canvas.drawRect(rect, Paint()..shader = shader);
     final p = Paint()..color = const Color(0xFFFFF0B7).withValues(alpha: .32);
-    for (var i=0;i<particles;i++) { final x=(i*73.0)%math.max(size.width,1); final y=(i*137.0)%math.max(size.height,1); canvas.drawCircle(Offset(x,y), i%4==0?1.8:1, p); }
+    for (var i=0;i<particles;i++) { final x=(i*73.0)%math.max(size.width,1).toDouble(); final y=(i*137.0)%math.max(size.height,1).toDouble(); canvas.drawCircle(Offset(x,y), i%4==0?1.8:1, p); }
   }
   @override
   bool shouldRepaint(covariant _SunbeamPainter old) => old.opacity != opacity || old.particles != particles;
@@ -177,7 +177,7 @@ class _FlyingCoinOverlayState extends State<FlyingCoinOverlay> with SingleTicker
     final start = Offset(overlay.size.width*.48, overlay.size.height*.58);
     final t = Curves.easeInCubic.transform(_controller.value);
     final control = Offset((start.dx+end.dx)/2-60, math.min(start.dy,end.dy)-150);
-    final point = Offset(math.pow(1-t,2)*start.dx+2*(1-t)*t*control.dx+t*t*end.dx, math.pow(1-t,2)*start.dy+2*(1-t)*t*control.dy+t*t*end.dy);
+    final point = Offset((math.pow(1-t,2)*start.dx+2*(1-t)*t*control.dx+t*t*end.dx).toDouble(), (math.pow(1-t,2)*start.dy+2*(1-t)*t*control.dy+t*t*end.dy).toDouble());
     return Stack(children: [for(var i=0;i<6;i++) Positioned(left:point.dx+math.sin(i*2.1)*14,top:point.dy+math.cos(i*1.7)*12,child:Transform.rotate(angle:t*math.pi*2+i,child:Icon(Icons.monetization_on_rounded,color:_gold.withValues(alpha:1-t),size:18)))]);
   }));
 }
