@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -294,6 +295,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           'tier': _selectedTierId,
           'model': _selectedModelId,
           'agentMode': _isAgentMode,
+          'refId': 'ai_${_uid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random.secure().nextInt(1 << 32)}',
         });
         final paidResponse = await client.send(paidRequest);
         final paidBody = await http.Response.fromStream(paidResponse);
