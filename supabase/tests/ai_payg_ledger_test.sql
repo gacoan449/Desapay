@@ -29,6 +29,11 @@ begin
     raise exception 'duplicate hold was not idempotent: %', v;
   end if;
 
+  v := public.hold_ai_usage('ai-payg-user', 'req-one-0001', 900, 'hemat', 'gemini-3.1-flash-lite', false, '{}'::jsonb);
+  if v->>'ok' <> 'false' or v->>'error' <> 'ai_idempotency_conflict' then
+    raise exception 'changed billing payload was not rejected: %', v;
+  end if;
+
   select ledger_balance, reserved_balance into v_ledger, v_reserved
   from public.accounts where user_id = 'ai-payg-user';
   if v_ledger <> 10000 or v_reserved <> 1000 then
