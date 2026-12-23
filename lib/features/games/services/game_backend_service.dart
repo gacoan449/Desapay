@@ -12,9 +12,59 @@ class GameBackendService {
     return _db.collection('users').doc(_uid).snapshots();
   }
 
-  static Stream<List<Map<String, dynamic>>> games() {
-    return _db.collection('desapay_games').where('enabled', isEqualTo: true)
-      .snapshots().map((snap) => snap.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList());
+  static const List<Map<String, dynamic>> _builtInGames = [
+    {
+      'id': 'mancing',
+      'title': 'Mancing di Kali Desa',
+      'description': 'Lempar kail, tunggu sambaran, dan tarik ikan.',
+      'template': 'mancing',
+      'rewardPerTap': 5,
+      'dailyLimit': 40,
+      'enabled': true,
+    },
+    {
+      'id': 'desamart',
+      'title': 'DesaMart',
+      'description': 'Layani pembeli dan kembangkan lapak sayur.',
+      'template': 'desamart',
+      'rewardPerTap': 5,
+      'dailyLimit': 100,
+      'enabled': true,
+    },
+    {
+      'id': 'lumbung_padi',
+      'title': 'Lumbung Padi Desa',
+      'description': 'Rawat sawah sampai panen gabah menjadi koin.',
+      'template': 'lumbung_padi',
+      'rewardPerTap': 5,
+      'dailyLimit': 60,
+      'enabled': true,
+    },
+  ];
+
+  static Stream<List<Map<String, dynamic>>> games() async* {
+    // Emit the three APK-bundled games immediately. Firestore is only an
+    // optional source of admin overrides and additional game definitions.
+    yield _builtInGames;
+    try {
+      await for (final snapshot in _db.collection('desapay_games').snapshots()) {
+        final remote = {
+          for (final doc in snapshot.docs) doc.id: {'id': doc.id, ...doc.data()},
+        };
+        final merged = <Map<String, dynamic>>[];
+        for (final game in _builtInGames) {
+          final id = game['id'] as String;
+          final override = remote.remove(id);
+          if (override?['enabled'] == false) continue;
+          merged.add({...game, if (override != null) ...override, 'id': id});
+        }
+        merged.addAll(remote.values.where((game) => game['enabled'] == true));
+        yield merged;
+      }
+    } catch (_) {
+      // Permission/network errors must never hide the built-in games.
+      yield _builtInGames;
+    }
   }
 
   static Future<Map<String, dynamic>> action(String action, Map<String, dynamic> payload) async {
