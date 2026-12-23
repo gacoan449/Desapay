@@ -1271,8 +1271,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                       icon: Icon(Icons.history, color: accent),
                     ),
                     IconButton(
-                      tooltip: 'Pengaturan Hemat Token',
-                      onPressed: _settings,
+                      tooltip: 'Pilih Model',
+                      onPressed: _openModelPicker,
                       icon: Icon(Icons.tune, color: accent),
                     ),
                     IconButton(
