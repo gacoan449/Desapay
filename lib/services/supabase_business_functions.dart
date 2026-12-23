@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'hybrid_backend_service.dart';
+import '../core/errors/user_facing_error.dart';
 
 class SupabaseBusinessFunctions {
   SupabaseBusinessFunctions._();
@@ -29,8 +30,7 @@ class SupabaseBusinessFunctions {
       return Map<String, dynamic>.from(response.data as Map);
     } on FunctionException catch (error) {
       final details = error.details;
-      final message = details is Map ? details['error']?.toString() : null;
-      throw StateError(message ?? error.reasonPhrase ?? 'Permintaan backend gagal.');
+      throw StateError(UserFacingError.message(error, fallback: 'Layanan sedang mengalami kendala. Silakan coba lagi.'));
     }
   }
 }
