@@ -441,6 +441,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       setState(() {
         _messages[aiIndex]['text'] = e.data['message'] ??
             'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!';
+        if (e.status == 402) {
+          _messages[aiIndex]['action'] = {'label': 'Top Up Saldo', 'target': 'wallet'};
+          _messages[aiIndex]['offerFreeFallback'] = true;
+        }
         _messages[aiIndex]['streaming'] = false;
       });
       await _saveThread();
@@ -1159,6 +1163,23 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                     borderColor: border,
                                     accentColor: accent,
                                   ),
+                                if (m['billing'] is Map &&
+                                    (m['billing'] as Map)['amountRp'] is num)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: Text(
+                                      'Biaya: Rp${(m['billing'] as Map)['amountRp']} · Saldo tersisa: Rp${(m['billing'] as Map)['balanceAfter'] ?? _walletBalance}',
+                                      style: TextStyle(fontSize: 11, color: muted, fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                if (m['offerFreeFallback'] == true)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: OutlinedButton(
+                                      onPressed: () => _selectTier('gratis'),
+                                      child: const Text('Lanjut pakai Mode Gratis'),
+                                    ),
+                                  ),
                                 if (action is Map && action['target'] != null)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 10),
@@ -1369,10 +1390,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                         Expanded(
                           child: TextField(
                             controller: _input,
-                            maxLength: 600,
+                            maxLength: _isPaidMode ? 4000 : 600,
                             minLines: 1,
                             maxLines: 4,
-                            enabled: _enabled && _remaining > 0 && !_sending,
+                            enabled: _enabled && (_isPaidMode || _remaining > 0) && !_sending,
                             style: TextStyle(color: ink, fontSize: 15),
                             onChanged: (_) => setState(() {}),
                             onSubmitted: (_) => _send(),
