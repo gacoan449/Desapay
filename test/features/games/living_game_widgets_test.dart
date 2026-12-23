@@ -1,3 +1,5 @@
+import 'package:desapay/features/games/services/game_progress_store.dart';
+import 'package:desapay/features/games/widgets/corporate_game_hub_widgets.dart';
 import 'package:desapay/features/games/widgets/desamart_scene_overlay.dart';
 import 'package:desapay/features/games/widgets/farming_scene_overlay.dart';
 import 'package:desapay/features/games/widgets/fishing_scene_overlay.dart';
@@ -81,7 +83,6 @@ void main() {
     expect(find.text('Lapak Lv. 2 • 5 pembeli'), findsOneWidget);
     expect(find.text('Pesanan Pembeli'), findsOneWidget);
 
-    // Tap the carrot crate (index 3, unique in the crate tray).
     await tester.tap(find.text('🥕'));
     await tester.pump();
     expect(picked, 3);
@@ -97,5 +98,87 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('125'), findsOneWidget);
+  });
+
+  testWidgets('DailyStreakStrip renders 7 days and triggers check-in', (tester) async {
+    var clicked = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DailyStreakStrip(
+            streakDay: 3,
+            checkedInToday: false,
+            onCheckIn: () => clicked = true,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Check-in Beruntun 7 Hari'), findsOneWidget);
+    expect(find.text('H1'), findsOneWidget);
+    expect(find.text('H7'), findsOneWidget);
+
+    await tester.tap(find.text('Klaim'));
+    await tester.pump();
+    expect(clicked, isTrue);
+  });
+
+  testWidgets('DailyMissionsCard claims completed mission', (tester) async {
+    GameMission? claimed;
+    const missions = [
+      GameMission(
+        id: 'play',
+        title: 'Mainkan Mini-Game',
+        subtitle: 'Buka & mainkan 1 permainan desa',
+        progress: 1,
+        target: 1,
+        xpReward: 20,
+        claimed: false,
+      ),
+      GameMission(
+        id: 'fish',
+        title: 'Strike di Kali Desa',
+        subtitle: 'Tangkap 2 ikan segar',
+        progress: 1,
+        target: 2,
+        xpReward: 30,
+        claimed: false,
+      ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: DailyMissionsCard(
+              missions: missions,
+              onClaim: (m) => claimed = m,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Misi Harian Arena'), findsOneWidget);
+    expect(find.text('1 siap klaim!'), findsOneWidget);
+
+    await tester.tap(find.text('Klaim!'));
+    await tester.pump();
+    expect(claimed?.id, 'play');
+  });
+
+  testWidgets('VillageLeaderboardCard switches between Mingguan and Harian', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: VillageLeaderboardCard(userXp: 180),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Peringkat Arena Desa'), findsOneWidget);
+    expect(find.text('Kamu (Kamu)'), findsOneWidget);
+
+    await tester.tap(find.text('Hari'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rina Amelia'), findsOneWidget);
   });
 }

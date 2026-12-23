@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../../core/audio/desapay_sound_engine.dart';
 import 'mini_game_page.dart';
 import 'services/game_backend_service.dart';
+import 'services/game_progress_store.dart';
+import 'widgets/corporate_game_hub_widgets.dart';
 import 'widgets/living_game_widgets.dart';
 
 const _navy = Color(0xFF10243D);
@@ -30,15 +32,36 @@ class _GameCenterPageState extends State<GameCenterPage> {
   static String? _localGameAsset(String id) => _nativeGameAssets[id];
 
   final _sound = DesaPaySoundEngine.instance;
+  final _progressStore = GameProgressStore.instance;
   String? _busyGame;
   bool _actionBusy = false;
   DateTime? _nextExpiry;
   int? _activeCoins;
+  GameHubSnapshot? _hub;
 
   @override
   void initState() {
     super.initState();
     _refreshCoinWallet();
+    _loadHub();
+  }
+
+  Future<void> _loadHub() async {
+    try {
+      final snap = await _progressStore.load();
+      if (mounted) setState(() => _hub = snap);
+    } catch (_) {}
+  }
+
+  Future<void> _claimMission(GameMission mission) async {
+    if (!mission.claimable) return;
+    HapticFeedback.mediumImpact();
+    final reward = await _progressStore.claimMission(mission.id, mission.xpReward);
+    if (reward > 0) {
+      await _sound.playMissionClaim();
+      _showToast('Misi selesai! +$reward XP Arena ditambahkan.');
+    }
+    await _loadHub();
   }
 
   Future<void> _refreshCoinWallet() async {
@@ -144,6 +167,18 @@ class _GameCenterPageState extends State<GameCenterPage> {
                     StaggeredEntrance(index: 0, child: _wallet(coins)),
                     const SizedBox(height: 12),
                     StaggeredEntrance(index: 1, child: _quickActions()),
+                    if (_hub != null) ...[
+                      const SizedBox(height: 14),
+                      StaggeredEntrance(
+                        index: 2,
+                        child: DailyStreakStrip(
+                          streakDay: _hub!.streakDay,
+                          checkedInToday: _hub!.checkedInToday,
+                          busy: _actionBusy,
+                          onCheckIn: _claimCheckin,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 22),
                     Row(
                       children: [
@@ -178,10 +213,28 @@ class _GameCenterPageState extends State<GameCenterPage> {
                     const SizedBox(height: 12),
                     for (var i = 0; i < games.length; i++)
                       StaggeredEntrance(
-                        index: i + 2,
+                        index: i + 3,
                         child: _gameCard(games[i]),
                       ),
-                    const SizedBox(height: 10),
+                    if (_hub != null) ...[
+                      const SizedBox(height: 8),
+                      StaggeredEntrance(
+                        index: 4,
+                        child: DailyMissionsCard(
+                          missions: _hub!.missions,
+                          onClaim: _claimMission,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      StaggeredEntrance(
+                        index: 5,
+                        child: VillageLeaderboardCard(
+                          userXp: _hub!.arenaXp,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                    ],
+                    const SizedBox(height: 4),
                     const Row(
                       children: [
                         Icon(Icons.history_rounded, color: _navy, size: 19),
@@ -225,6 +278,8 @@ class _GameCenterPageState extends State<GameCenterPage> {
       final result = await GameBackendService.checkIn();
       final earned = (result['awarded'] as num?)?.toInt() ?? 0;
       if (earned > 0) await _sound.playCoin();
+      await _progressStore.recordCheckIn();
+      await _loadHub();
       _showToast(
         earned == 0
             ? 'Batas koin harianmu (${result['todayEarnedCoins'] ?? 20}/${result['dailyCoinCap'] ?? 20} koin) sudah tercapai! Kembali lagi besok ya.'
@@ -700,6 +755,9 @@ class _GameCenterPageState extends State<GameCenterPage> {
 
   Future<void> _openGame(Map<String, dynamic> game) async {
     HapticFeedback.lightImpact();
+    _sound.playTap();
+    await _progressStore.incrementMission('play');
+    if (!mounted) return;
     setState(() => _busyGame = (game['id'] ?? '').toString());
     try {
       await Navigator.of(context).push(
@@ -716,6 +774,7 @@ class _GameCenterPageState extends State<GameCenterPage> {
       if (mounted) {
         setState(() => _busyGame = null);
         _refreshCoinWallet();
+        _loadHub();
       }
     }
   }

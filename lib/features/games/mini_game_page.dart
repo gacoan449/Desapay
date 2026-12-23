@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/audio/desapay_sound_engine.dart';
 import 'services/game_backend_service.dart';
+import 'services/game_progress_store.dart';
 import 'widgets/desamart_scene_overlay.dart';
 import 'widgets/farming_scene_overlay.dart';
 import 'widgets/fishing_scene_overlay.dart';
@@ -219,7 +220,10 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
         }
       }
     });
-    if (triggerBiteHaptic) HapticFeedback.mediumImpact();
+    if (triggerBiteHaptic) {
+      HapticFeedback.mediumImpact();
+      _sound.playBiteAlert();
+    }
     final statusMessage = message;
     if (statusMessage != null) _setMessage(statusMessage);
     if (fishEscaped) _saveProgress();
@@ -306,6 +310,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
         break;
       case FishingPhase.reeling:
         HapticFeedback.selectionClick();
+        _sound.playReelTick();
         setState(() => _reelProgress = math.min(1, _reelProgress + .19).toDouble());
         if (_reelProgress >= 1) {
           final roll = _random.nextInt(100);
@@ -330,6 +335,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
             burstColor: legendary ? const Color(0xFFFFD36B) : const Color(0xFF4FC3F7),
           );
           _sound.playCatch(rare: legendary);
+          GameProgressStore.instance.incrementMission('fish');
           _saveProgress();
           _awardCoins();
         }
@@ -359,6 +365,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
     if (harvest) {
       _triggerPopup('PANEN!', burstColor: const Color(0xFFFFD36B));
       _sound.playHarvest();
+      GameProgressStore.instance.incrementMission('harvest');
       _awardCoins();
     } else {
       _triggerPopup(
@@ -377,6 +384,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
         return;
       }
       HapticFeedback.selectionClick();
+      _sound.playTap();
       setState(() {
         _order.remove(item);
         _stock--;
@@ -385,6 +393,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
       _saveProgress();
     } else {
       HapticFeedback.heavyImpact();
+      _sound.playError();
       setState(() {
         _patience = math.max(0, _patience - .12).toDouble();
         _combo = 0;
@@ -399,7 +408,6 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
       return;
     }
     HapticFeedback.mediumImpact();
-    _sound.playCashRegister();
     setState(() {
       _served++;
       _combo++;
@@ -409,6 +417,12 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
           : 'Pesanan selesai. Pembeli senang!';
       _newOrder();
     });
+    if (_combo >= 2) {
+      _sound.playCombo(_combo);
+    } else {
+      _sound.playCashRegister();
+    }
+    GameProgressStore.instance.incrementMission('serve');
     _triggerPopup(
       _combo >= 2 ? 'COMBO x$_combo!' : 'TERLAYANI!',
       burstColor: const Color(0xFF2EC4B6),
@@ -467,6 +481,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
       }
       setState(() => _upgrade++);
       _saveProgress();
+      _sound.playLevelUp();
       _triggerPopup('LEVEL UP!', burstColor: const Color(0xFFFFD36B));
       _setMessage('Lapak naik ke level ${_upgrade + 1}. Pembeli lebih sabar!');
     }
