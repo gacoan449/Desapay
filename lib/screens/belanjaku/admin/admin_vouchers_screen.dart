@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../../../core/errors/user_facing_error.dart';
 import '../../../services/app_notification_service.dart';
 
 class BelanjakuAdminVouchersScreen extends StatelessWidget {
@@ -210,7 +211,7 @@ class _VoucherEditorState extends State<_VoucherEditor> {
             routeTarget: 'belanjaku',
           );
         } catch (error) {
-          notificationError = error.toString();
+          notificationError = UserFacingError.message(error, fallback: 'Notifikasi belum dapat dikirim. Voucher tetap tersimpan.');
         }
       }
       if (mounted) {
