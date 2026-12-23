@@ -33,7 +33,7 @@ jobs:
       - name: Type-check shared Firestore helper
         run: deno check supabase/functions/_shared/firestore_rest.ts
       - name: Test Firestore REST resource names
-        run: deno test supabase/functions/_shared/firestore_rest_test.ts
+        run: deno test --allow-env=FIREBASE_PROJECT_ID supabase/functions/_shared/firestore_rest_test.ts
       - name: Test admin operations and customer support cores
         run: |
           deno test supabase/functions/admin-operations/core_test.ts
