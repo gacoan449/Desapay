@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../core/errors/user_facing_error.dart';
 
 const _blue = Color(0xFF1769D2);
 
@@ -204,7 +205,7 @@ class _AdminGamesPageState extends State<AdminGamesPage> {
       }
       await ref.set({...values, 'updatedAt': FieldValue.serverTimestamp(), 'updatedBy': FirebaseAuth.instance.currentUser?.uid ?? ''}, SetOptions(merge: true));
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(UserFacingError.message(error))));
     } finally {
       for (final controller in controllers.values) { controller.dispose(); }
     }
