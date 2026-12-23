@@ -117,8 +117,22 @@ async function request(path: string, init: RequestInit = {}): Promise<any> {
     },
   });
   if (response.status === 404) return null;
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(`firestore_http_${response.status}`);
+  const responseText = await response.text();
+  let payload: any = {};
+  try {
+    payload = responseText ? JSON.parse(responseText) : {};
+  } catch {
+    payload = { raw: responseText };
+  }
+  if (!response.ok) {
+    // Keep Google's original error details in private Edge Function logs;
+    // never include them in the client-facing error response.
+    console.error("[firestore_rest] Google Firestore API error", {
+      status: response.status,
+      body: responseText.slice(0, 4000),
+    });
+    throw new Error(`firestore_http_${response.status}`);
+  }
   return payload;
 }
 
