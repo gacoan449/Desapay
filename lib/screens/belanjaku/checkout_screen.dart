@@ -44,7 +44,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
     }
   }
 
-  int get _requestedCoins => _useCoins ? (int.tryParse(coinAmountController.text.trim()) ?? 0).clamp(0, _coinBalance) : 0;
+  int get _requestedCoins => _useCoins ? (int.tryParse(coinAmountController.text.trim()) ?? 0).clamp(0, _coinBalance).toInt() : 0;
 
   String _newRequestId() {
     final random = Random.secure();
