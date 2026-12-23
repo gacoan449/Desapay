@@ -58,6 +58,7 @@ grant select, insert, update on public.coin_voucher_catalog,
   public.coin_voucher_redemptions, public.coin_voucher_allocations,
   public.coin_voucher_action_requests to service_role;
 grant usage, select on sequence public.coin_voucher_allocations_id_seq to service_role;
+grant select on public.coin_economy_settings to service_role;
 
 create or replace function public.coin_upsert_voucher_catalog(
   p_voucher_id text, p_title text, p_description text, p_coin_cost bigint, p_is_active boolean
