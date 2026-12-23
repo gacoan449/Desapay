@@ -126,6 +126,7 @@ create unique index if not exists uq_ai_usage_ledger_user_ref
 -- Explicit server-only privileges used by the Firebase-authenticated Edge Functions.
 grant usage on schema public to service_role;
 grant select, update on public.accounts to service_role;
+grant insert on public.wallet_ledger to service_role;
 grant select, update on public.ai_chat_config to service_role;
 grant select, insert, update on public.ai_user_preferences, public.ai_usage_ledger to service_role;
 
@@ -252,6 +253,7 @@ begin
 
   update public.accounts
     set reserved_balance = reserved_balance + p_hold_rp,
+        version = version + 1,
         updated_at = now()
   where user_id = p_user_id;
 
@@ -339,9 +341,31 @@ begin
   update public.accounts
     set ledger_balance = ledger_balance - v_charge,
         reserved_balance = greatest(0, reserved_balance - v_row.hold_amount_rp),
+        version = version + 1,
         updated_at = now()
   where user_id = p_user_id
   returning (ledger_balance - reserved_balance) into v_new_balance;
+
+  if v_charge > 0 then
+    insert into public.wallet_ledger (
+      user_id, amount, entry_type, reference_type, reference_id,
+      idempotency_key, metadata
+    ) values (
+      p_user_id,
+      -v_charge,
+      'ai_chat_charge',
+      'ai_usage',
+      p_ref_id,
+      'ai_usage:' || p_user_id || ':' || p_ref_id,
+      jsonb_build_object(
+        'tier', v_row.tier,
+        'model', v_row.model,
+        'input_tokens', greatest(0, coalesce(p_input_tokens, 0)),
+        'output_tokens', greatest(0, coalesce(p_output_tokens, 0)),
+        'pricing_mode', case when p_pricing_mode in ('flat','metered','free') then p_pricing_mode else 'metered' end
+      )
+    );
+  end if;
 
   update public.ai_usage_ledger
     set status = 'settled',
@@ -396,6 +420,7 @@ begin
 
   update public.accounts
     set reserved_balance = greatest(0, reserved_balance - v_row.hold_amount_rp),
+        version = version + 1,
         updated_at = now()
   where user_id = p_user_id;
 
