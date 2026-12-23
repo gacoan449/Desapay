@@ -245,9 +245,13 @@ async function gemini(
   const contents = [...history, { role: "user", parts: [{ text: prompt }] }];
   const systemText = buildSystemPrompt(tone, tier, agentMode);
   const baseConfig = { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort("model_timeout"), 25000);
+  const onAbort = () => controller.abort("client_aborted");
+  signal?.addEventListener("abort", onAbort, { once: true });
   const send = (thinking: boolean) => fetch(url, {
     method: "POST",
-    signal,
+    signal: controller.signal,
     headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemText }] },
@@ -255,8 +259,13 @@ async function gemini(
       generationConfig: thinking ? { ...baseConfig, thinkingConfig: { thinkingBudget: 0 } } : baseConfig,
     }),
   });
-  const first = await send(true);
-  return first.status === 400 ? await send(false) : first;
+  try {
+    const first = await send(true);
+    return first.status === 400 ? await send(false) : first;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }
 
 function visibleAnswer(payload: Json): string {
