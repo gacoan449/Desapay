@@ -87,9 +87,9 @@ drop policy if exists "Firebase users can read own AI preferences" on public.ai_
 create policy "Firebase users can read own AI preferences"
 on public.ai_user_preferences for select to anon, authenticated
 using (
-  auth.jwt() ->> 'iss' = 'https://securetoken.google.com/desapay-9918f'
-  and auth.jwt() ->> 'aud' = 'desapay-9918f'
-  and user_id = auth.jwt() ->> 'sub'
+  (select auth.jwt()) ->> 'iss' = 'https://securetoken.google.com/desapay-9918f'
+  and (select auth.jwt()) ->> 'aud' = 'desapay-9918f'
+  and user_id = (select auth.jwt()) ->> 'sub'
 );
 
 create table if not exists public.ai_usage_ledger (
@@ -113,6 +113,9 @@ create table if not exists public.ai_usage_ledger (
 
 create index if not exists idx_ai_usage_ledger_user_created
   on public.ai_usage_ledger (user_id, created_at desc);
+
+create index if not exists idx_ai_usage_ledger_user_status_created
+  on public.ai_usage_ledger (user_id, status, created_at desc);
 
 create unique index if not exists uq_ai_usage_ledger_user_ref
   on public.ai_usage_ledger (user_id, ref_id);
