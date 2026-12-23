@@ -37,6 +37,8 @@ if [[ "$status_a" -eq "$status_b" ]]; then
   echo "Expected exactly one concurrent voucher debit to succeed." >&2
   exit 1
 fi
+if [[ "$status_a" -ne 0 ]]; then grep -q "insufficient_coins" /tmp/coin-race-a.log; fi
+if [[ "$status_b" -ne 0 ]]; then grep -q "insufficient_coins" /tmp/coin-race-b.log; fi
 
 psql -v ON_ERROR_STOP=1 <<'SQL'
 do $
