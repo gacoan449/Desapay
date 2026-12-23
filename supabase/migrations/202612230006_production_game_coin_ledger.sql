@@ -58,7 +58,7 @@ declare
 begin
   if p_user_id is null or length(p_user_id) not between 1 and 128
     or p_game_id is null or length(p_game_id) not between 2 and 80
-    or p_source not in ('GAME','CHECKIN')
+    or p_source is null or p_source not in ('GAME','CHECKIN')
     or p_request_id is null or length(p_request_id) not between 16 and 100
     or p_daily_limit is null or p_daily_limit not between 1 and 500
     or p_multiplier is null or p_multiplier < 1 or p_multiplier > 10 then
