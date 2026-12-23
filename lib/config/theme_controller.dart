@@ -14,13 +14,17 @@ import 'theme_palette.dart';
 /// Memuat tema global dari app_config/theme, dengan cache lokal dan fallback aman.
 /// Dokumen hanya dibaca; perubahan konfigurasi tetap dilakukan melalui jalur admin.
 class ThemeController extends ChangeNotifier {
+  static ThemeController? instance;
+
   ThemeController({
     FirebaseFirestore? firestore,
     FirebaseAuth? auth,
     SharedPreferences? preferences,
   })  : _firestore = firestore,
         _auth = auth,
-        _preferences = preferences;
+        _preferences = preferences {
+    instance = this;
+  }
 
   @visibleForTesting
   ThemeController.withConfiguredTokensForTest(Map<String, dynamic> tokens)
