@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../services/hybrid_backend_service.dart';
 import '../home/models/home_banner.dart';
 import '../home/repositories/home_banner_repository.dart';
@@ -45,6 +48,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   String _tone = 'santai';
   String _maintenance = '';
   String _streamStatus = '';
+  final ImagePicker _picker = ImagePicker();
+  final List<Map<String, dynamic>> _pendingAttachments = [];
   Completer<void>? _activeAbort;
   int _requestGeneration = 0;
 
@@ -153,21 +158,35 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   }
 
   Future<void> _send([String? starter]) async {
-    final message = (starter ?? _input.text).trim();
+    final rawMessage = (starter ?? _input.text).trim();
+    final hasAttachments = starter == null && _pendingAttachments.isNotEmpty;
+    final message = rawMessage.isNotEmpty
+        ? rawMessage
+        : (hasAttachments
+            ? 'Tolong baca dan jelaskan isi lampiran ini.'
+            : '');
     if (message.isEmpty || _sending || _remaining <= 0 || !_enabled) return;
     if (message.length > 600) {
       _snack('Maksimal 600 karakter ya.');
       return;
     }
 
+    final attachmentsToSend = hasAttachments
+        ? List<Map<String, dynamic>>.from(_pendingAttachments)
+        : <Map<String, dynamic>>[];
+
     final generation = ++_requestGeneration;
     final abort = Completer<void>();
     _activeAbort = abort;
     _input.clear();
 
-    final userMsg = {
+    final userMsg = <String, dynamic>{
       'role': 'user',
       'text': message,
+      if (attachmentsToSend.isNotEmpty)
+        'attachments': attachmentsToSend
+            .map((a) => {'name': a['name'], 'mimeType': a['mimeType']})
+            .toList(),
       'time': DateTime.now().toIso8601String(),
     };
     final aiIndex = _messages.length + 1;
@@ -180,7 +199,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
     setState(() {
       _sending = true;
-      _streamStatus = 'Menghubungkan...';
+      _streamStatus = attachmentsToSend.isNotEmpty
+          ? 'Mengunggah & menganalisis lampiran...'
+          : 'Menghubungkan...';
+      _pendingAttachments.clear();
       _messages.add(userMsg);
       _messages.add(aiMsg);
     });
@@ -218,6 +240,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
         'contextLimit': _context,
         'tone': _tone,
         'stream': true,
+        if (attachmentsToSend.isNotEmpty) 'attachments': attachmentsToSend,
       });
 
       final streamed = await client.send(request);
@@ -243,6 +266,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           _messages[aiIndex]['text'] =
               (data['reply'] ?? 'Maaf, belum ada jawaban.').toString();
           _messages[aiIndex]['action'] = data['action'];
+          _messages[aiIndex]['sources'] = data['sources'];
           _messages[aiIndex]['streaming'] = false;
         });
         await _saveThread();
@@ -305,6 +329,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   _messages[aiIndex]['text'] = fullReply;
                 }
                 _messages[aiIndex]['action'] = payload['action'];
+                _messages[aiIndex]['sources'] = payload['sources'];
                 _messages[aiIndex]['streaming'] = false;
               });
               await _saveThread();
@@ -629,6 +654,146 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     search.dispose();
   }
 
+  Future<void> _pickImage(ImageSource source) async {
+    if (_pendingAttachments.length >= 3) {
+      _snack('Maksimal 3 lampiran per pesan.');
+      return;
+    }
+    try {
+      // Kompresi otomatis sisi klien (max 1280px, JPEG quality 72%)
+      final file = await _picker.pickImage(
+        source: source,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 72,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (bytes.length > 3 * 1024 * 1024) {
+        _snack('Ukuran gambar melebihi 3 MB setelah kompresi.');
+        return;
+      }
+      final name = file.name.isNotEmpty ? file.name : 'foto.jpg';
+      final lower = name.toLowerCase();
+      final mime = lower.endsWith('.png')
+          ? 'image/png'
+          : (lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+      setState(() {
+        _pendingAttachments.add({
+          'name': name,
+          'mimeType': mime,
+          'sizeBytes': bytes.length,
+          'dataBase64': base64Encode(bytes),
+        });
+      });
+    } catch (e) {
+      _snack('Gagal mengambil gambar: $e');
+    }
+  }
+
+  Future<void> _pickDocument() async {
+    if (_pendingAttachments.length >= 3) {
+      _snack('Maksimal 3 lampiran per pesan.');
+      return;
+    }
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'txt', 'md', 'csv'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final f = result.files.first;
+      final bytes = f.bytes;
+      if (bytes == null) {
+        _snack('File tidak dapat dibaca.');
+        return;
+      }
+      if (bytes.length > 3 * 1024 * 1024) {
+        _snack('Ukuran dokumen maksimal 3 MB.');
+        return;
+      }
+      final ext = (f.extension ?? '').toLowerCase();
+      final mime = ext == 'pdf'
+          ? 'application/pdf'
+          : (ext == 'csv'
+              ? 'text/csv'
+              : (ext == 'md' ? 'text/markdown' : 'text/plain'));
+      setState(() {
+        _pendingAttachments.add({
+          'name': f.name,
+          'mimeType': mime,
+          'sizeBytes': bytes.length,
+          'dataBase64': base64Encode(bytes),
+        });
+      });
+    } catch (e) {
+      _snack('Gagal memilih dokumen: $e');
+    }
+  }
+
+  Future<void> _pickAttachment() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(left: 8, bottom: 8),
+                child: Text(
+                  'Tambah Lampiran',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_rounded, color: _blue),
+                title: const Text('Kamera'),
+                subtitle: const Text('Foto struk PPOB atau bukti transfer (kompresi otomatis)'),
+                onTap: () {
+                  Navigator.pop(c);
+                  _pickImage(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_rounded, color: _sky),
+                title: const Text('Galeri'),
+                subtitle: const Text('Pilih gambar dari perangkat (maks. 3 MB)'),
+                onTap: () {
+                  Navigator.pop(c);
+                  _pickImage(ImageSource.gallery);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.description_rounded, color: Colors.deepOrange),
+                title: const Text('Dokumen / PDF'),
+                subtitle: const Text('Format PDF, TXT, MD, CSV (maks. 3 MB)'),
+                onTap: () {
+                  Navigator.pop(c);
+                  _pickDocument();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSourceUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null) return;
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
   void _action(String target) {
     Navigator.pop(context, target);
   }
@@ -859,6 +1024,42 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                         action['label']?.toString() ??
                                             'Buka layanan',
                                       ),
+                                    ),
+                                  ),
+                                if (m['sources'] is List &&
+                                    (m['sources'] as List).isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 10),
+                                    child: Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        for (final src
+                                            in (m['sources'] as List)
+                                                .whereType<Map>())
+                                          ActionChip(
+                                            avatar: Icon(
+                                              Icons.public_rounded,
+                                              size: 14,
+                                              color: accent,
+                                            ),
+                                            label: Text(
+                                              (src['title'] ?? 'Sumber')
+                                                  .toString(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: ink,
+                                              ),
+                                            ),
+                                            backgroundColor: surface,
+                                            side: BorderSide(color: border),
+                                            onPressed: () => _openSourceUrl(
+                                              (src['url'] ?? '').toString(),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 const SizedBox(height: 6),

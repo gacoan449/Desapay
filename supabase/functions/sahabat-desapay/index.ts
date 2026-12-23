@@ -5,19 +5,39 @@ const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
+const TAVILY_API_KEY = Deno.env.get("TAVILY_API_KEY") || "";
+const JINA_API_KEY = Deno.env.get("JINA_API_KEY") || "";
 const MODEL_CHAIN = [
   "gemma-4-26b-a4b-it",
   "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
 ] as const;
 const MAX_CONTEXT_MESSAGES = 4;
-const MAX_OUTPUT_TOKENS = 512;
+const MAX_OUTPUT_TOKENS = 640;
 const DAILY_LIMIT_DEFAULT = 20;
 const MODEL_TIMEOUT_MS = 25000;
+const WEB_SEARCH_TIMEOUT_MS = 8000;
 const KEEPALIVE_INTERVAL_MS = 8000;
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_BASE64_LEN = 4_200_000; // ~3 MB binary
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "text/plain",
+  "text/csv",
+  "text/markdown",
+]);
 
 type Json = Record<string, unknown>;
-type HistoryItem = { role: string; parts: Array<{ text: string }> };
+type GeminiPart =
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string } };
+type HistoryItem = { role: string; parts: GeminiPart[] };
+type AttachmentItem = { name: string; mimeType: string; dataBase64: string };
+type WebSource = { title: string; url: string; snippet: string };
 
 const db = SUPABASE_URL && SERVICE_KEY
   ? createClient(SUPABASE_URL, SERVICE_KEY, {
@@ -178,6 +198,144 @@ function fastGreetingReply(input: string): string | null {
   return null;
 }
 
+/**
+ * Validasi & normalisasi lampiran multimodal (gambar / PDF / dokumen teks).
+ */
+function parseAttachments(raw: unknown): AttachmentItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: AttachmentItem[] = [];
+  for (const entry of raw.slice(0, MAX_ATTACHMENTS)) {
+    if (!entry || typeof entry !== "object") continue;
+    const obj = entry as Json;
+    const rawMime = text(obj.mimeType, 80).toLowerCase();
+    const mimeType = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+    if (!ALLOWED_MIME_TYPES.has(mimeType)) continue;
+    const dataBase64 = typeof obj.dataBase64 === "string"
+      ? obj.dataBase64.replace(/^data:[^;]+;base64,/, "").trim()
+      : "";
+    if (!dataBase64 || dataBase64.length > MAX_ATTACHMENT_BASE64_LEN) continue;
+    const name = text(obj.name, 120) || "lampiran";
+    items.push({ name, mimeType, dataBase64 });
+  }
+  return items;
+}
+
+function buildUserParts(
+  prompt: string,
+  attachments: AttachmentItem[],
+  webContext: string,
+): GeminiPart[] {
+  const parts: GeminiPart[] = [];
+  const promptBlocks = [prompt];
+  if (webContext) {
+    promptBlocks.push(
+      `\n\n[Hasil pencarian internet terkini — gunakan bila relevan dan sebutkan sumber secara ringkas]:\n${webContext}`,
+    );
+  }
+  for (const att of attachments) {
+    if (
+      att.mimeType.startsWith("text/")
+    ) {
+      try {
+        const binary = atob(att.dataBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const decodedText = new TextDecoder().decode(bytes).slice(0, 6000);
+        promptBlocks.push(
+          `\n\n[Isi dokumen "${att.name}"]:\n${decodedText}`,
+        );
+      } catch {
+        // Lewati jika gagal decode teks
+      }
+    } else {
+      parts.push({
+        inlineData: {
+          mimeType: att.mimeType,
+          data: att.dataBase64,
+        },
+      });
+    }
+  }
+  parts.unshift({ text: promptBlocks.join("") });
+  return parts;
+}
+
+/**
+ * Deteksi apakah pertanyaan butuh pencarian internet terkini (Fase 4).
+ */
+function shouldSearchWeb(input: string): boolean {
+  const s = input.toLowerCase();
+  if (
+    /\b(saldo|dompet|koin|voucher|desapay|belanjaku|ppob|transaksi terakhir|status transaksi)\b/
+      .test(s) &&
+    !/\b(berita|terbaru|hari ini|cari di internet|google|browsing|info terkini)\b/
+      .test(s)
+  ) {
+    return false;
+  }
+  return /\b(berita|terbaru|hari ini|sekarang|terkini|update|cuaca|kurs|harga emas|harga dolar|harga bbm|jadwal|siapa|kapan|cari di internet|browsing|google|info terkini|2025|2026)\b/
+    .test(s);
+}
+
+/**
+ * Pencarian internet gratis menggunakan Tavily AI (jika TAVILY_API_KEY ada)
+ * atau fallback ke Jina AI Search (s.jina.ai).
+ */
+async function webSearch(query: string): Promise<WebSource[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort("search_timeout"), WEB_SEARCH_TIMEOUT_MS);
+  try {
+    if (TAVILY_API_KEY) {
+      const res = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          api_key: TAVILY_API_KEY,
+          query: query.slice(0, 200),
+          search_depth: "basic",
+          max_results: 4,
+          include_answer: true,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json() as Json;
+        const results = Array.isArray(data.results) ? data.results as Json[] : [];
+        return results
+          .map((r) => ({
+            title: text(r.title, 120),
+            url: text(r.url, 300),
+            snippet: text(r.content, 280),
+          }))
+          .filter((r) => r.title && r.url);
+      }
+    }
+
+    // Fallback gratis via Jina AI Search
+    const jinaUrl = `https://s.jina.ai/${encodeURIComponent(query.slice(0, 180))}`;
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      "x-return-format": "markdown",
+    };
+    if (JINA_API_KEY) headers.authorization = `Bearer ${JINA_API_KEY}`;
+    const res = await fetch(jinaUrl, { signal: controller.signal, headers });
+    if (!res.ok) return [];
+    const data = await res.json() as Json;
+    const list = Array.isArray(data.data) ? data.data as Json[] : [];
+    return list.slice(0, 4).map((r) => ({
+      title: text(r.title, 120),
+      url: text(r.url, 300),
+      snippet: text(r.description || r.content, 280),
+    })).filter((r) => r.title && r.url);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function estimateTokens(s: string): number {
   return Math.max(1, Math.ceil(s.length / 4));
 }
@@ -188,7 +346,7 @@ function buildSystemInstruction(tone: string): string {
     : tone === "seimbang"
     ? "ramah, rapi, dan seimbang"
     : "santai, hangat, akrab, dan sopan";
-  return `Kamu Sahabat DesaPay, asisten AI resmi dan teman harian pengguna aplikasi PPOB & belanja DesaPay. Gunakan bahasa Indonesia ${toneText}. Format jawaban dengan Markdown rapi (gunakan bold untuk poin penting, list jika ada langkah-langkah, atau tabel singkat bila membandingkan). Bila relevan arahkan dengan ramah ke fitur Top Up, PPOB, Belanjaku, atau Customer Service. Jangan pernah meminta PIN, OTP, password, kode keamanan, atau rahasia akun. Jangan mengaku bisa melihat saldo atau melakukan transaksi jika data belum diberikan. Langsung berikan jawaban akhir tanpa menampilkan proses berpikir internal.`;
+  return `Kamu Sahabat DesaPay, asisten AI resmi dan teman harian pengguna aplikasi PPOB & belanja DesaPay. Gunakan bahasa Indonesia ${toneText}. Format jawaban dengan Markdown rapi (gunakan bold untuk poin penting, list jika ada langkah-langkah, atau tabel singkat bila membandingkan). Jika pengguna mengunggah foto/struk/bukti transfer atau dokumen PDF, baca dan rangkum informasi pentingnya dengan teliti (nominal, tanggal, status, nomor referensi, atau isi utama dokumen). Bila ada hasil pencarian internet terkini, rangkum dengan akurat dan sertakan sumbernya. Bila relevan arahkan dengan ramah ke fitur Top Up, PPOB, Belanjaku, atau Customer Service. Jangan pernah meminta PIN, OTP, password, kode keamanan, atau rahasia akun. Jangan mengaku bisa melihat saldo atau melakukan transaksi jika data belum diberikan. Langsung berikan jawaban akhir tanpa menampilkan proses berpikir internal.`;
 }
 
 function linkAbortSignals(
@@ -213,7 +371,7 @@ function linkAbortSignals(
 
 async function geminiRequest(
   model: string,
-  prompt: string,
+  userParts: GeminiPart[],
   history: HistoryItem[],
   tone: string,
   maxOutputTokens: number,
@@ -223,7 +381,7 @@ async function geminiRequest(
   const action = streaming ? "streamGenerateContent?alt=sse" : "generateContent";
   const url =
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:${action}`;
-  const contents = [...history, { role: "user", parts: [{ text: prompt }] }];
+  const contents = [...history, { role: "user", parts: userParts }];
   const systemText = buildSystemInstruction(tone);
   const baseConfig = { temperature: 0.7, maxOutputTokens };
   const send = (thinking: boolean) =>
@@ -331,7 +489,12 @@ Deno.serve(async (request) => {
       }, 503);
     }
 
-    const prompt = text(body.message, 600);
+    const attachments = parseAttachments(body.attachments);
+    const rawPrompt = text(body.message, 600);
+    const prompt = rawPrompt ||
+      (attachments.length > 0
+        ? "Tolong baca dan jelaskan isi lampiran ini dengan ringkas dan jelas."
+        : "");
     if (!prompt) return response(request, { error: "message_required" }, 400);
     if (typeof body.message === "string" && body.message.length > 600) {
       return response(request, { error: "message_too_long" }, 413);
@@ -340,8 +503,10 @@ Deno.serve(async (request) => {
     const wantsStream = body.stream === true ||
       (request.headers.get("accept") || "").includes("text/event-stream");
 
-    // 1. Fast Greeting Router — balas instan tanpa memanggil LLM & tanpa potong kuota berat
-    const instantReply = fastGreetingReply(prompt);
+    // 1. Fast Greeting Router — lewati jika ada lampiran file/foto
+    const instantReply = attachments.length === 0
+      ? fastGreetingReply(prompt)
+      : null;
     if (instantReply) {
       const date = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString()
         .slice(0, 10);
@@ -368,6 +533,7 @@ Deno.serve(async (request) => {
                   used,
                   action,
                   fast: true,
+                  sources: [],
                   usage: { inputTokens: 0, outputTokens: 0 },
                 }),
               ),
@@ -384,6 +550,7 @@ Deno.serve(async (request) => {
         used,
         action,
         fast: true,
+        sources: [],
         usage: { inputTokens: 0, outputTokens: 0 },
       });
     }
@@ -407,8 +574,14 @@ Deno.serve(async (request) => {
     });
 
     const inputEstimate = estimateTokens(
-      [...history.map((x) => x.parts[0].text), prompt].join("\n"),
-    );
+      [
+        ...history.map((x) =>
+          "text" in x.parts[0] ? x.parts[0].text : ""
+        ),
+        prompt,
+      ].join("\n"),
+    ) + attachments.length * 120;
+
     const limit = int(cfg.daily_limit, 20, 0, 500);
     const { data: quota, error: quotaError } = await db!.rpc(
       "consume_ai_chat_quota",
@@ -432,8 +605,9 @@ Deno.serve(async (request) => {
     const outputLimit = MAX_OUTPUT_TOKENS;
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
     const action = detectAction(prompt);
+    const needWeb = attachments.length === 0 && shouldSearchWeb(prompt);
 
-    // 2. Mode Streaming SSE (Real-time kata per kata + keep-alive + timeout)
+    // 2. Mode Streaming SSE (Real-time kata per kata + keep-alive + timeout + web search)
     if (wantsStream) {
       const encoder = new TextEncoder();
       const decoder = new TextDecoder();
@@ -455,12 +629,33 @@ Deno.serve(async (request) => {
           }, KEEPALIVE_INTERVAL_MS);
 
           try {
+            let sources: WebSource[] = [];
+            let webContext = "";
+            if (needWeb) {
+              enqueue(
+                formatSseEvent("status", {
+                  message: "Mencari informasi terkini di internet...",
+                }),
+              );
+              sources = await webSearch(prompt);
+              if (sources.length > 0) {
+                webContext = sources
+                  .map((s, idx) =>
+                    `${idx + 1}. ${s.title} (${s.url}): ${s.snippet}`
+                  )
+                  .join("\n");
+              }
+            }
+
             enqueue(
               formatSseEvent("status", {
-                message: "Menghubungkan ke Sahabat DesaPay...",
+                message: attachments.length > 0
+                  ? "Menganalisis lampiran..."
+                  : "Menghubungkan ke Sahabat DesaPay...",
               }),
             );
 
+            const userParts = buildUserParts(prompt, attachments, webContext);
             let fullAnswer = "";
             let promptTokens = inputEstimate;
             let outputTokens = 0;
@@ -476,7 +671,7 @@ Deno.serve(async (request) => {
               try {
                 const upstream = await geminiRequest(
                   model,
-                  prompt,
+                  userParts,
                   history,
                   tone,
                   outputLimit,
@@ -540,7 +735,6 @@ Deno.serve(async (request) => {
               } catch {
                 cleanup();
                 if (request.signal.aborted) break;
-                // Gagal di model ini, lanjut fallback ke model berikutnya
               }
             }
 
@@ -578,6 +772,7 @@ Deno.serve(async (request) => {
                 used: quota.used_count,
                 action,
                 fast: false,
+                sources,
                 usage: {
                   inputTokens: promptTokens,
                   outputTokens: finalOutputTokens,
@@ -612,6 +807,12 @@ Deno.serve(async (request) => {
     }
 
     // 3. Mode Non-Streaming JSON (fallback kompatibilitas)
+    const sources = needWeb ? await webSearch(prompt) : [];
+    const webContext = sources
+      .map((s, idx) => `${idx + 1}. ${s.title} (${s.url}): ${s.snippet}`)
+      .join("\n");
+    const userParts = buildUserParts(prompt, attachments, webContext);
+
     let payload: Json | null = null;
     let lastModelStatus = 0;
     for (const model of MODEL_CHAIN) {
@@ -622,7 +823,7 @@ Deno.serve(async (request) => {
       try {
         const result = await geminiRequest(
           model,
-          prompt,
+          userParts,
           history,
           tone,
           outputLimit,
@@ -678,6 +879,7 @@ Deno.serve(async (request) => {
       used: quota.used_count,
       action,
       fast: false,
+      sources,
       usage: {
         inputTokens: int(usage.promptTokenCount, inputEstimate, 0, 1000000),
         outputTokens,
