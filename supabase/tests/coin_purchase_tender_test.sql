@@ -6,7 +6,7 @@ declare
   retry jsonb;
   failed jsonb;
   reservation uuid;
-  balance bigint;
+  v_coin_balance bigint;
   rupiah_reserved bigint;
   lot_early bigint;
   lot_late bigint;
@@ -58,12 +58,12 @@ begin
   if (failed->>'reused')::boolean is not true then
     raise exception 'coin_tender_failure_refund_not_idempotent: %',failed;
   end if;
-  select balance into balance from public.coin_accounts where user_id='coin-tender-user';
+  select ca.balance into v_coin_balance from public.coin_accounts ca where ca.user_id='coin-tender-user';
   select reserved_balance into rupiah_reserved from public.accounts where user_id='coin-tender-user';
   select coalesce(sum(amount),0) into ledger_net from public.coin_ledger where user_id='coin-tender-user';
-  if balance<>100 or rupiah_reserved<>0 or ledger_net<>100 then
+  if v_coin_balance<>100 or rupiah_reserved<>0 or ledger_net<>100 then
     raise exception 'coin_tender_refund_reconciliation_failed: balance %, reserved %, ledger %',
-      balance,rupiah_reserved,ledger_net;
+      v_coin_balance,rupiah_reserved,ledger_net;
   end if;
 
   begin
