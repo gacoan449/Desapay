@@ -45,6 +45,12 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   int _remaining = 20;
   int _dailyLimit = 20;
   int _context = 6;
+  int _walletBalance = 0;
+  int _dailySpendLimitRp = 5000;
+  int _dailySpentRp = 0;
+  List<Map<String, dynamic>> _tiers = [];
+  String _selectedTierId = 'gratis';
+  String _selectedModelId = 'gemma-4-26b-a4b-it';
   String _tone = 'santai';
   String _maintenance = '';
   String _streamStatus = '';
@@ -52,6 +58,27 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   final List<Map<String, dynamic>> _pendingAttachments = [];
   Completer<void>? _activeAbort;
   int _requestGeneration = 0;
+
+  Map<String, dynamic> get _activeTier => _tiers.firstWhere(
+        (tier) => tier['id'] == _selectedTierId,
+        orElse: () => _tiers.isNotEmpty ? _tiers.first : <String, dynamic>{'id': 'gratis', 'paid': false, 'models': []},
+      );
+  bool get _isPaidMode => _activeTier['paid'] == true;
+  bool get _isAgentMode => _activeTier['agent_mode'] == true;
+  List<Map<String, dynamic>> get _activeModels {
+    final raw = _activeTier['models'];
+    return raw is List
+        ? raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  void _selectTier(String id) {
+    setState(() {
+      _selectedTierId = id;
+      final models = _activeModels;
+      if (models.isNotEmpty) _selectedModelId = models.first['id'].toString();
+    });
+  }
 
   @override
   void initState() {
@@ -113,9 +140,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   Future<Map<String, dynamic>> _invokeJson(
     String method, {
     Map<String, dynamic>? body,
+    String functionName = 'sahabat-desapay',
   }) async {
     final token = await _requireAuthToken();
-    final uri = Uri.parse('$_supabaseUrl/functions/v1/sahabat-desapay');
+    final uri = Uri.parse('$_supabaseUrl/functions/v1/$functionName');
     final request = http.Request(method, uri);
     request.headers.addAll({
       'apikey': _supabaseKey,
@@ -144,6 +172,25 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     try {
       final d = await _invokeJson('GET');
       if (mounted) setState(() => _applyStatus(d));
+      try {
+        final payg = await _invokeJson('GET', functionName: 'sahabat-desapay-payg');
+        if (mounted) setState(() {
+          _walletBalance = (payg['walletBalance'] as num?)?.toInt() ?? _walletBalance;
+          _dailySpendLimitRp = (payg['dailySpendLimitRp'] as num?)?.toInt() ?? _dailySpendLimitRp;
+          _dailySpentRp = (payg['dailySpentRp'] as num?)?.toInt() ?? _dailySpentRp;
+          final rawTiers = payg['tiers'];
+          if (rawTiers is List && rawTiers.isNotEmpty) {
+            _tiers = rawTiers.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+            if (!_tiers.any((tier) => tier['id'] == _selectedTierId)) _selectedTierId = _tiers.first['id'].toString();
+            final models = _activeModels;
+            if (models.isNotEmpty && !models.any((model) => model['id'] == _selectedModelId)) {
+              _selectedModelId = models.first['id'].toString();
+            }
+          }
+        });
+      } catch (_) {
+        // PAYG endpoint can be deployed independently; free streaming remains available.
+      }
     } catch (e) {
       if (mounted) setState(() => _maintenance = e.toString());
     }
@@ -165,9 +212,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
         : (hasAttachments
             ? 'Tolong baca dan jelaskan isi lampiran ini.'
             : '');
-    if (message.isEmpty || _sending || _remaining <= 0 || !_enabled) return;
-    if (message.length > 600) {
-      _snack('Maksimal 600 karakter ya.');
+    if (message.isEmpty || _sending || (!_isPaidMode && _remaining <= 0) || !_enabled) return;
+    if (message.length > (_isPaidMode ? 4000 : 600)) {
+      _snack(_isPaidMode ? 'Maksimal 4.000 karakter ya.' : 'Maksimal 600 karakter ya.');
       return;
     }
 
@@ -222,6 +269,54 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   })
               .toList()
           : <Map<String, dynamic>>[];
+
+      if (_isPaidMode) {
+        if (attachmentsToSend.isNotEmpty) {
+          throw _ChatException({
+            'message': 'Lampiran saat ini tersedia pada Mode Gratis. Untuk memakai mode berbayar, kirim pertanyaan tanpa lampiran.',
+            '_status': 400,
+          });
+        }
+        final paidRequest = http.AbortableRequest(
+          'POST',
+          Uri.parse('$_supabaseUrl/functions/v1/sahabat-desapay-payg'),
+          abortTrigger: abort.future,
+        );
+        paidRequest.headers.addAll({
+          'apikey': _supabaseKey,
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        });
+        paidRequest.body = jsonEncode({
+          'message': message,
+          'history': history,
+          'tone': _tone,
+          'tier': _selectedTierId,
+          'model': _selectedModelId,
+          'agentMode': _isAgentMode,
+        });
+        final paidResponse = await client.send(paidRequest);
+        final paidBody = await http.Response.fromStream(paidResponse);
+        final decoded = jsonDecode(paidBody.body);
+        final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+        if (paidResponse.statusCode < 200 || paidResponse.statusCode >= 300) {
+          data['_status'] = paidResponse.statusCode;
+          throw _ChatException(data);
+        }
+        if (generation != _requestGeneration) return;
+        final billing = data['billing'] is Map ? Map<String, dynamic>.from(data['billing'] as Map) : null;
+        setState(() {
+          _messages[aiIndex]['text'] = (data['reply'] ?? 'Maaf, belum ada jawaban.').toString();
+          _messages[aiIndex]['action'] = data['action'];
+          _messages[aiIndex]['billing'] = billing;
+          _messages[aiIndex]['streaming'] = false;
+          if (billing?['balanceAfter'] is num) _walletBalance = (billing!['balanceAfter'] as num).toInt();
+          if (billing?['amountRp'] is num) _dailySpentRp += (billing!['amountRp'] as num).toInt();
+        });
+        await _saveThread();
+        _toBottom();
+        return;
+      }
 
       final request = http.AbortableRequest(
         'POST',
@@ -890,6 +985,60 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                 ),
               ),
               Divider(height: 1, color: border),
+              if (_tiers.isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  color: bg,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final tier in _tiers)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ChoiceChip(
+                                  label: Text(tier['paid'] == true
+                                      ? '${tier['label']} · Saldo'
+                                      : '${tier['label']} · Gratis'),
+                                  selected: _selectedTierId == tier['id'],
+                                  onSelected: (_) => _selectTier(tier['id'].toString()),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (_isPaidMode)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Saldo tersedia Rp$_walletBalance · Pemakaian AI hari ini Rp$_dailySpentRp / batas Rp$_dailySpendLimitRp',
+                            style: TextStyle(fontSize: 11, color: muted),
+                          ),
+                        ),
+                      if (_isPaidMode && _activeModels.length > 1)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final model in _activeModels)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6, top: 4),
+                                  child: FilterChip(
+                                    label: Text(model['label'].toString()),
+                                    selected: _selectedModelId == model['id'],
+                                    onSelected: (_) => setState(() => _selectedModelId = model['id'].toString()),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
 
               // Area Chat (Full-width AI + User Pill)
               Expanded(
