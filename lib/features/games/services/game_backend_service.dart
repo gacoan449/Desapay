@@ -1,12 +1,16 @@
+import 'dart:math';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-const bool _postgresCoinWalletReadEnabled = bool.fromEnvironment('POSTGRES_COIN_WALLET_READ_ENABLED', defaultValue: false);
-
 class GameBackendService {
   static final _db = FirebaseFirestore.instance;
+  static final _random = Random.secure();
   static String get _uid => FirebaseAuth.instance.currentUser?.uid ?? '';
+
+  static String _newRequestId() =>
+      List.generate(32, (_) => _random.nextInt(16).toRadixString(16)).join();
 
   static Stream<DocumentSnapshot<Map<String, dynamic>>> profile() {
     return _db.collection('users').doc(_uid).snapshots();
@@ -43,8 +47,6 @@ class GameBackendService {
   ];
 
   static Stream<List<Map<String, dynamic>>> games() async* {
-    // Emit the three APK-bundled games immediately. Firestore is only an
-    // optional source of admin overrides and additional game definitions.
     yield _builtInGames;
     try {
       await for (final snapshot in _db.collection('desapay_games').snapshots()) {
@@ -62,7 +64,6 @@ class GameBackendService {
         yield merged;
       }
     } catch (_) {
-      // Permission/network errors must never hide the built-in games.
       yield _builtInGames;
     }
   }
@@ -70,10 +71,14 @@ class GameBackendService {
   static Future<Map<String, dynamic>> action(String action, Map<String, dynamic> payload) async {
     if (_uid.isEmpty) throw StateError('Silakan login untuk bermain.');
     final token = await FirebaseAuth.instance.currentUser!.getIdToken(true);
+    final requestPayload = <String, dynamic>{...payload};
+    if (action == 'award' || action == 'checkin') {
+      requestPayload.putIfAbsent('requestId', _newRequestId);
+    }
     final response = await Supabase.instance.client.functions.invoke(
       'desapay-games',
       headers: {'Authorization': 'Bearer $token'},
-      body: {'action': action, ...payload},
+      body: {'action': action, ...requestPayload},
     );
     final data = response.data;
     if (response.status < 200 || response.status >= 300 || data is! Map || data['ok'] != true) {
@@ -83,14 +88,10 @@ class GameBackendService {
   }
 
   static Future<Map<String, dynamic>> award(String gameId, int baseReward, {String reason = 'play'}) =>
-    action('award', {'gameId': gameId, 'baseReward': baseReward, 'reason': reason});
+      action('award', {'gameId': gameId, 'baseReward': baseReward, 'reason': reason});
 
   static Future<Map<String, dynamic>> checkIn() => action('checkin', const {});
-  static Future<Map<String, dynamic>> wallet() async {
-    if (_postgresCoinWalletReadEnabled) return action('wallet', const {});
-    final snapshot = await _db.collection('users').doc(_uid).get();
-    return {'ok': true, 'coinBalance': snapshot.data()?['coin_balance'] ?? 0};
-  }
+  static Future<Map<String, dynamic>> wallet() => action('wallet', const {});
   static Future<Map<String, dynamic>> redeem() => action('redeem', const {});
 
   static Stream<List<Map<String, dynamic>>> redemptions() => _db.collection('coin_redemptions')

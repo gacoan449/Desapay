@@ -165,3 +165,43 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d desapay_wallet_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-pin-withdrawal.sql
+
+  postgres-game-coin-ledger:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: desapay_game_coin_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d desapay_game_coin_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Supabase roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_game_coin_test -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create schema auth;
+          create or replace function auth.jwt() returns jsonb
+          language sql stable
+          as $fn$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $fn$;
+          grant usage on schema auth to authenticated, anon;
+          grant execute on function auth.jwt() to authenticated, anon;
+          SQL
+      - name: Test atomic game coin ledger, caps, idempotency and reconciliation
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_game_coin_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612230004_atomic_coin_wallet.sql
+          psql -h localhost -U postgres -d desapay_game_coin_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612230006_production_game_coin_ledger.sql
+          psql -h localhost -U postgres -d desapay_game_coin_test -v ON_ERROR_STOP=1 -f supabase/tests/coin_game_ledger_test.sql
