@@ -336,17 +336,91 @@ async function webSearch(query: string): Promise<WebSource[]> {
   }
 }
 
+/**
+ * Aturan & konteks read-only DesaPay (strictly scoped by authenticated uid).
+ * Aman jika sebagian tabel/kolom belum dimigrasi di environment tertentu.
+ */
+async function buildDesapayContext(uid: string, prompt: string): Promise<string> {
+  if (!db) return "";
+  const s = prompt.toLowerCase();
+  const wantsData = /\b(saldo|dompet|koin|coin|transaksi|riwayat|terakhir|pending|unknown|refund|voucher|redeem|antrean|fifo|pesanan|belanjaku|ppob)\b/.test(s);
+  if (!wantsData) return "";
+
+  const lines: string[] = [
+    "Aturan resmi DesaPay:",
+    "- Antrean Redeem Voucher FIFO: penukaran voucher koin diproses berurutan berdasarkan waktu pengajuan paling awal (First-In, First-Out).",
+    "- Aturan Auto-Refund PENDING/UNKNOWN: transaksi PPOB berstatus PENDING atau UNKNOWN akan direkonsiliasi otomatis oleh sistem. Jika hasil akhir gagal, saldo/koin akan dikembalikan (auto-refund) ke akun pengguna.",
+  ];
+
+  try {
+    if (/\b(saldo|dompet|koin|coin)\b/.test(s)) {
+      const { data: wallet } = await db
+        .from("coin_wallets")
+        .select("balance, updated_at")
+        .eq("user_id", uid)
+        .maybeSingle();
+      if (wallet) {
+        lines.push(`Data read-only Koin user: saldo = ${wallet.balance ?? 0} koin (diperbarui: ${wallet.updated_at ?? "-"}).`);
+      }
+    }
+    if (/\b(transaksi|riwayat|terakhir|pending|unknown|refund|ppob)\b/.test(s)) {
+      const { data: txs } = await db
+        .from("ppob_transactions")
+        .select("ref_id, product_name, status, amount, created_at")
+        .eq("user_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(3);
+      if (Array.isArray(txs) && txs.length > 0) {
+        lines.push("3 transaksi PPOB terakhir user (read-only):");
+        for (const tx of txs) {
+          lines.push(`- ${tx.product_name ?? "Produk"} | ref=${tx.ref_id ?? "-"} | status=${tx.status ?? "-"} | nominal=Rp${tx.amount ?? 0}`);
+        }
+      }
+    }
+    if (/\b(voucher|redeem|antrean|fifo)\b/.test(s)) {
+      const { data: queue } = await db
+        .from("coin_voucher_redemptions")
+        .select("id, voucher_code, status, created_at")
+        .eq("user_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(3);
+      if (Array.isArray(queue) && queue.length > 0) {
+        lines.push("Antrean redeem voucher FIFO terakhir user (read-only):");
+        for (const q of queue) {
+          lines.push(`- status=${q.status ?? "-"} | waktu=${q.created_at ?? "-"}`);
+        }
+      }
+    }
+  } catch {
+    // Jika tabel belum tersedia di staging/env tertentu, tetap lanjutkan dengan aturan resmi
+  }
+
+  return lines.join("\n");
+}
+
+function detectEscalation(prompt: string): Json | null {
+  const s = prompt.toLowerCase();
+  const urgent = /\b(gagal|nyangkut|pending|unknown|refund|saldo terpotong|tidak masuk|belum masuk|komplain|keluhan|cs|customer service|admin|mendesak|darurat|penipuan|lapor)\b/.test(s);
+  if (!urgent) return null;
+  const summary = `Halo CS DesaPay, saya butuh bantuan terkait kendala: "${prompt.slice(0, 180)}"`;
+  return {
+    label: "Eskalasi ke WhatsApp CS",
+    summary,
+  };
+}
+
 function estimateTokens(s: string): number {
   return Math.max(1, Math.ceil(s.length / 4));
 }
 
-function buildSystemInstruction(tone: string): string {
+function buildSystemInstruction(tone: string, desapayContext = ""): string {
   const toneText = tone === "solutif"
     ? "solutif dan langsung memberi langkah praktis"
     : tone === "seimbang"
     ? "ramah, rapi, dan seimbang"
     : "santai, hangat, akrab, dan sopan";
-  return `Kamu Sahabat DesaPay, asisten AI resmi dan teman harian pengguna aplikasi PPOB & belanja DesaPay. Gunakan bahasa Indonesia ${toneText}. Format jawaban dengan Markdown rapi (gunakan bold untuk poin penting, list jika ada langkah-langkah, atau tabel singkat bila membandingkan). Jika pengguna mengunggah foto/struk/bukti transfer atau dokumen PDF, baca dan rangkum informasi pentingnya dengan teliti (nominal, tanggal, status, nomor referensi, atau isi utama dokumen). Bila ada hasil pencarian internet terkini, rangkum dengan akurat dan sertakan sumbernya. Bila relevan arahkan dengan ramah ke fitur Top Up, PPOB, Belanjaku, atau Customer Service. Jangan pernah meminta PIN, OTP, password, kode keamanan, atau rahasia akun. Jangan mengaku bisa melihat saldo atau melakukan transaksi jika data belum diberikan. Langsung berikan jawaban akhir tanpa menampilkan proses berpikir internal.`;
+  const base = `Kamu Sahabat DesaPay, asisten AI resmi dan teman harian pengguna aplikasi PPOB & belanja DesaPay. Gunakan bahasa Indonesia ${toneText}. Format jawaban dengan Markdown rapi (gunakan bold untuk poin penting, list jika ada langkah-langkah, atau tabel singkat bila membandingkan). Jika pengguna mengunggah foto/struk/bukti transfer atau dokumen PDF, baca dan rangkum informasi pentingnya dengan teliti (nominal, tanggal, status, nomor referensi, atau isi utama dokumen). Bila ada hasil pencarian internet terkini, rangkum dengan akurat dan sertakan sumbernya. Bila relevan arahkan dengan ramah ke fitur Top Up, PPOB, Belanjaku, atau Customer Service. Jika masalah mendesak atau belum selesai, sarankan user menekan tombol Eskalasi ke WhatsApp CS. Jangan pernah meminta PIN, OTP, password, kode keamanan, atau rahasia akun. Langsung berikan jawaban akhir tanpa menampilkan proses berpikir internal.`;
+  return desapayContext ? `${base}\n\n${desapayContext}` : base;
 }
 
 function linkAbortSignals(
@@ -377,12 +451,13 @@ async function geminiRequest(
   maxOutputTokens: number,
   streaming: boolean,
   signal?: AbortSignal,
+  desapayContext = "",
 ): Promise<Response> {
   const action = streaming ? "streamGenerateContent?alt=sse" : "generateContent";
   const url =
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:${action}`;
   const contents = [...history, { role: "user", parts: userParts }];
-  const systemText = buildSystemInstruction(tone);
+  const systemText = buildSystemInstruction(tone, desapayContext);
   const baseConfig = { temperature: 0.7, maxOutputTokens };
   const send = (thinking: boolean) =>
     fetch(url, {

@@ -1170,8 +1170,53 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                         ],
                       ),
                     ),
+                    if (_pendingAttachments.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (int idx = 0; idx < _pendingAttachments.length; idx++)
+                                Chip(
+                                  avatar: Icon(
+                                    (_pendingAttachments[idx]['mimeType'] ?? '')
+                                            .toString()
+                                            .startsWith('image/')
+                                        ? Icons.image_outlined
+                                        : Icons.description_outlined,
+                                    size: 16,
+                                    color: accent,
+                                  ),
+                                  label: Text(
+                                    (_pendingAttachments[idx]['name'] ?? 'file')
+                                        .toString(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 12, color: ink),
+                                  ),
+                                  backgroundColor: bg,
+                                  side: BorderSide(color: border),
+                                  deleteIconColor: muted,
+                                  onDeleted: () => setState(
+                                    () => _pendingAttachments.removeAt(idx),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                     Row(
                       children: [
+                        IconButton(
+                          tooltip: 'Tambah lampiran (kamera, galeri, PDF)',
+                          onPressed: _enabled && _remaining > 0 && !_sending
+                              ? _pickAttachment
+                              : null,
+                          icon: Icon(Icons.attach_file_rounded, color: accent),
+                        ),
                         Expanded(
                           child: TextField(
                             controller: _input,
