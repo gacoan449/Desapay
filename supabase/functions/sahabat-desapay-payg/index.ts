@@ -190,7 +190,7 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
     enabled: value.enabled === true,
     daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
     max_context_messages: int(value.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
-    max_output_tokens: int(value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 4096),
+    max_output_tokens: int(value.max_output_tokens, 640, 32, 1024),
     free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 4096),
     paid_max_output_tokens: int(value.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 8192),
     default_daily_spend_limit_rp: int(value.default_daily_spend_limit_rp, DAILY_SPEND_LIMIT_DEFAULT, 0, 1000000),
