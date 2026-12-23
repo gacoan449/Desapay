@@ -180,7 +180,7 @@ Deno.serve(async (request) => {
       const { price, product } = await trustedProduct(sku);
       const refId = `dp-${uid.slice(0, 8)}-${requestId}`;
       if (refId.length > 180) return json({ error: "invalid_reference" }, 400);
-      const requestHash = await sha256(JSON.stringify({ uid, requestId, sku, customerNo, price }));
+      const requestHash = await sha256(JSON.stringify({ uid, requestId, sku, customerNo, price, coinAmount }));
       const reserved = await rpc("reserve_ppob_purchase", {
         p_user_id: uid, p_idempotency_key: requestId, p_request_hash: requestHash,
         p_ref_id: refId, p_sku: sku, p_customer_no: customerNo,

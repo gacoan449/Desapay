@@ -201,15 +201,18 @@ drop function if exists public.belanjaku_create_order(text,text,text,text,text,t
 create or replace function public.coin_refund_purchase(p_reservation_id uuid,p_refund_key text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
-declare r public.coin_purchase_reservations%rowtype; a record; v_ledger bigint; v_restore bigint; v_balance bigint; v_account public.accounts%rowtype;
+declare r public.coin_purchase_reservations%rowtype; a record; v_ledger bigint; v_restore bigint; v_balance bigint; v_account public.accounts%rowtype; v_existing public.coin_refund_requests%rowtype;
 begin
  if p_refund_key is null or length(p_refund_key) not between 8 and 160 then raise exception 'invalid_refund_key' using errcode='22023'; end if;
  select * into r from public.coin_purchase_reservations where reservation_id=p_reservation_id for update;
  if not found then raise exception 'coin_reservation_not_found' using errcode='P0002'; end if;
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('refund:'||p_refund_key,0));
- if exists(select 1 from public.coin_refund_requests where idempotency_key=p_refund_key) then
-  select restored_coins into v_restore from public.coin_refund_requests where idempotency_key=p_refund_key;
-  return jsonb_build_object('success',true,'reused',true,'status','REFUNDED','restored_coins',v_restore);
+ select * into v_existing from public.coin_refund_requests where idempotency_key=p_refund_key;
+ if found then
+  if v_existing.reservation_id<>p_reservation_id then
+    raise exception 'coin_refund_idempotency_conflict' using errcode='23505';
+  end if;
+  return jsonb_build_object('success',true,'reused',true,'status','REFUNDED','restored_coins',v_existing.restored_coins);
  end if;
  select * into v_account from public.accounts where user_id=r.user_id for update;
  if not found then raise exception 'wallet_account_not_found' using errcode='P0002'; end if;
@@ -228,7 +231,8 @@ begin
  end if;
  v_restore:=0;
  for a in select x.*,l.expires_at from public.coin_lot_allocations x join public.coin_lots l on l.lot_id=x.lot_id
-   where x.tx_ref=r.tx_ref and x.refunded_amount<x.amount order by l.expires_at,x.lot_id for update of l,x
+   where x.user_id=r.user_id and x.purchase_type=r.purchase_type and x.tx_ref=r.tx_ref
+   and x.refunded_amount<x.amount order by l.expires_at,x.lot_id for update of l,x
  loop
   if a.expires_at>now() then
    update public.coin_lots set remaining_amount=remaining_amount+(a.amount-a.refunded_amount) where lot_id=a.lot_id;
@@ -352,6 +356,9 @@ begin
     v_coin_key:=coalesce(nullif(p_idempotency_key,''),'belanjaku:'||p_order_id);
     v_coin:=public.coin_reserve_purchase(p_user_id,p_order_id,'BELANJAKU',v_total,coalesce(p_coin_amount,0),v_coin_key);
     v_coin_reservation:=(v_coin->>'reservation_id')::uuid;
+    -- Persist the actual Rupiah amount charged and include the coin discount in the order summary.
+    v_total:=(v_coin->>'rupiah_amount')::bigint;
+    v_discount:=v_discount+(v_coin->>'discount_idr')::bigint;
     perform public.coin_settle_purchase(v_coin_reservation,true);
     select ledger_balance into v_balance_after from public.accounts where user_id=p_user_id;
     update public.purchase_pin_authorizations set consumed_at=now()

@@ -9,6 +9,7 @@ on:
       - "supabase/functions/_shared/notification_publish_auth.ts"
       - "supabase/tests/app_notifications_rls_test.sql"
       - "supabase/tests/ai_chat_quotas_rls_test.sql"
+      - "supabase/tests/coin_voucher_redemption_test.sql"
       - "supabase/functions/_shared/scrypt_test.ts"
       - "supabase/functions/_shared/firebase_request_auth.ts"
       - "supabase/functions/_shared/firebase_request_auth_test.ts"
@@ -37,6 +38,8 @@ jobs:
       - name: Type check
         run: |
           deno check supabase/functions/belanjaku/index.ts
+          deno check supabase/functions/desapay-games/index.ts
+          deno check supabase/functions/coin-voucher-admin/index.ts
           deno check supabase/functions/admin-wallet-operations/index.ts
           deno check supabase/functions/pin/index.ts
           deno check supabase/functions/request-withdrawal/index.ts
@@ -205,3 +208,55 @@ jobs:
           psql -h localhost -U postgres -d desapay_game_coin_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612230004_atomic_coin_wallet.sql
           psql -h localhost -U postgres -d desapay_game_coin_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612230006_production_game_coin_ledger.sql
           psql -h localhost -U postgres -d desapay_game_coin_test -v ON_ERROR_STOP=1 -f supabase/tests/coin_game_ledger_test.sql
+
+  postgres-coin-redemption-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: desapay_coin_redemption_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d desapay_coin_redemption_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare PostgreSQL roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create schema auth;
+          create or replace function auth.jwt() returns jsonb
+          language sql stable
+          as $fn$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $fn$;
+          grant usage on schema auth to authenticated, anon;
+          grant execute on function auth.jwt() to authenticated, anon;
+          SQL
+      - name: Apply wallet and coin migrations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-pin-withdrawal.sql
+          psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612230004_atomic_coin_wallet.sql
+          psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612230005_atomic_coin_allocations_and_refunds.sql
+          psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612230006_integrate_coin_into_ppob_and_belanjaku.sql
+          psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223150000_coin_voucher_redemption_queue.sql
+          psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/tests/coin_voucher_redemption_test.sql
+          psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/tests/coin_purchase_tender_test.sql
+      - name: Verify concurrent voucher debit serialization
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: desapay_coin_redemption_test
+        run: bash tests/postgres/test-coin-voucher-concurrency.sh

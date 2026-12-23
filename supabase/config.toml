@@ -79,3 +79,7 @@ verify_jwt = true
 # Firebase RS256 ID tokens are verified in the game coin ledger handler.
 [functions.desapay-games]
 verify_jwt = false
+
+# Firebase RS256 tokens and admin TOTP claims are verified in the voucher admin handler.
+[functions.coin-voucher-admin]
+verify_jwt = false

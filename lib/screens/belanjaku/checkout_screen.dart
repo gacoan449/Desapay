@@ -6,9 +6,8 @@ import 'package:flutter/material.dart';
 import '../../services/belanjaku/cart_service.dart';
 import '../../services/pin_service.dart';
 import '../../services/supabase_business_functions.dart';
+import '../../features/games/services/game_backend_service.dart';
 import 'delivery_area_screen.dart';
-
-const bool _postgresCoinCheckoutEnabled = bool.fromEnvironment('POSTGRES_COIN_CHECKOUT_ENABLED', defaultValue: false);
 
 class BelanjakuCheckoutScreen extends StatefulWidget {
   const BelanjakuCheckoutScreen({super.key});
@@ -19,19 +18,40 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
   final addressController = TextEditingController();
   final phoneController = TextEditingController();
   final voucherController = TextEditingController();
+  final coinAmountController = TextEditingController(text: '0');
   Map<String, String>? area;
   String? appliedVoucherCode;
   int voucherDiscount = 0;
   String payment = 'COD';
   bool submitting = false;
+  bool _useCoins = false;
+  int _coinBalance = 0;
   String? _requestId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCoinWallet();
+  }
+
+  Future<void> _loadCoinWallet() async {
+    try {
+      final wallet = await GameBackendService.wallet();
+      if (!mounted) return;
+      setState(() => _coinBalance = (wallet['coinBalance'] as num?)?.toInt() ?? 0);
+    } catch (_) {
+      if (mounted) setState(() => _coinBalance = 0);
+    }
+  }
+
+  int get _requestedCoins => _useCoins ? (int.tryParse(coinAmountController.text.trim()) ?? 0).clamp(0, _coinBalance).toInt() : 0;
 
   String _newRequestId() {
     final random = Random.secure();
     return List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join();
   }
   String rp(int n) => 'Rp ' + n.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => m[1]! + '.');
-  @override void dispose() { addressController.dispose(); phoneController.dispose(); voucherController.dispose(); super.dispose(); }
+  @override void dispose() { addressController.dispose(); phoneController.dispose(); voucherController.dispose(); coinAmountController.dispose(); super.dispose(); }
 
   Future<void> applyVoucher() async {
     final code = voucherController.text.trim().toUpperCase();
@@ -102,6 +122,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
         final fingerprint = sha256.convert(utf8.encode(jsonEncode(<String, dynamic>{
           'paymentMethod': payment, 'areaId': areaId, 'address': address, 'phone': phone, 'items': items,
           if (voucherCode.isNotEmpty) 'voucherCode': voucherCode,
+          if (_useCoins) 'coinAmount': _requestedCoins,
         }))).toString();
         pinAuthorizationId = await PinService().authorizeBelanjaku(
           pin: pin, requestId: _requestId!, fingerprint: fingerprint,
@@ -113,7 +134,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
         data: <String, dynamic>{
           'requestId': _requestId,
           'idempotencyKey': 'belanjaku:${_requestId!}',
-          if (_postgresCoinCheckoutEnabled) 'coinAmount': 0,
+          'coinAmount': _requestedCoins,
           'paymentMethod': payment,
           'areaId': areaId,
           'address': address,
@@ -176,7 +197,27 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       const Text('Metode Pembayaran', style: TextStyle(fontWeight: FontWeight.w800)),
       RadioListTile<String>(value: 'COD', groupValue: payment, onChanged: (v) => setState(() => payment = v!), title: const Text('Bayar saat barang diterima (COD)'), contentPadding: EdgeInsets.zero),
       // Keep legacy Firestore balance debit unavailable until Supabase migration is complete.
-      RadioListTile<String>(value: 'BALANCE', groupValue: payment, onChanged: null, title: const Text('Saldo DesaPay'), subtitle: const Text('Sementara belum tersedia. Pembayaran saldo Belanjaku menunggu integrasi aman dengan backend PIN dan ledger Supabase.'), contentPadding: EdgeInsets.zero),
+      RadioListTile<String>(value: 'BALANCE', groupValue: payment, onChanged: (v) => setState(() => payment = v!), title: const Text('Saldo DesaPay'), subtitle: const Text('Pembayaran aman dengan PIN dan ledger Supabase.'), contentPadding: EdgeInsets.zero),
+      if (payment == 'BALANCE' && _coinBalance > 0) ...[
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _useCoins,
+          onChanged: (value) => setState(() => _useCoins = value),
+          title: const Text('Pakai Koin DesaPay', style: TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text('Saldo koin: $_coinBalance • diskon maksimum mengikuti batas server.'),
+        ),
+        if (_useCoins)
+          TextField(
+            controller: coinAmountController,
+            keyboardType: TextInputType.number,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              labelText: 'Jumlah koin yang digunakan',
+              helperText: 'Server menghitung batas diskon dan memotong koin secara atomik.',
+            ),
+          ),
+      ],
       const SizedBox(height: 16),
       const Text('Ringkasan Belanja', style: TextStyle(fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),

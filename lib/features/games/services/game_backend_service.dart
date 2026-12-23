@@ -72,7 +72,7 @@ class GameBackendService {
     if (_uid.isEmpty) throw StateError('Silakan login untuk bermain.');
     final token = await FirebaseAuth.instance.currentUser!.getIdToken(true);
     final requestPayload = <String, dynamic>{...payload};
-    if (action == 'award' || action == 'checkin') {
+    if (action == 'award' || action == 'checkin' || action == 'redeem' || action == 'cancel_redeem') {
       requestPayload.putIfAbsent('requestId', _newRequestId);
     }
     final response = await Supabase.instance.client.functions.invoke(
@@ -92,9 +92,27 @@ class GameBackendService {
 
   static Future<Map<String, dynamic>> checkIn() => action('checkin', const {});
   static Future<Map<String, dynamic>> wallet() => action('wallet', const {});
-  static Future<Map<String, dynamic>> redeem() => action('redeem', const {});
+  static Future<List<Map<String, dynamic>>> voucherCatalog() async {
+    final result = await action('catalog', const {});
+    final rows = result['vouchers'];
+    if (rows is! List) return const [];
+    return rows.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
+  }
 
-  static Stream<List<Map<String, dynamic>>> redemptions() => _db.collection('coin_redemptions')
-    .where('uid', isEqualTo: _uid).snapshots()
-    .map((snap) => snap.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList());
+  static Future<Map<String, dynamic>> redeem(String voucherId) =>
+      action('redeem', {'voucherId': voucherId});
+
+  static Stream<List<Map<String, dynamic>>> redemptions() async* {
+    try {
+      final result = await action('history', const {});
+      final rows = result['redemptions'];
+      if (rows is! List) {
+        yield const [];
+        return;
+      }
+      yield rows.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
+    } catch (_) {
+      yield const [];
+    }
+  }
 }
