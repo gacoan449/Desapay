@@ -501,6 +501,12 @@ Deno.serve(async (request) => {
     const inputTokens = int(usage.promptTokenCount, inputEstimate, 0, 1000000);
     const outputTokens = int(usage.candidatesTokenCount, estimateTokens(answer), 0, 1000000);
 
+    if (isPaid && request.signal.aborted && refId) {
+      await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted_before_settlement" });
+      activePaidRef = "";
+      return response(request, { error: "client_aborted" }, 499);
+    }
+
     let billing: Json | null = null;
     if (isPaid && refId) {
       const amountRp = computeChargeRp(tier, inputTokens, outputTokens);
