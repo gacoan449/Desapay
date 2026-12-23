@@ -280,7 +280,7 @@ class _MiniGamePageState extends State<_MiniGamePage> with TickerProviderStateMi
     return Scaffold(
       backgroundColor: const Color(0xFF6D9E83),
       body: Stack(fit: StackFit.expand, children: [
-        Positioned.fill(child: RepaintBoundary(child: _scene())),
+        Positioned.fill(child: MicroScreenShake(active: _shake, child: RepaintBoundary(child: _scene()))),
         const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55203C4E), Colors.transparent, Color(0xAA102B32)], stops: [0, .38, 1])))),
         const Positioned.fill(child: AmbientSunbeamOverlay()),
         SafeArea(child: Padding(
@@ -321,9 +321,10 @@ class _MiniGamePageState extends State<_MiniGamePage> with TickerProviderStateMi
 
   Widget _scene() {
     final asset = _localGameAsset(_id);
+    final cleanAsset = switch (_id) { 'desamart' => 'assets/games/desamart_bg_clean.png', 'mancing' => 'assets/games/mancing_di_kali_desa_bg_clean.png', 'lumbung_padi' => 'assets/games/lumbung_padi_desa_bg_clean.png', _ => null };
     final imageUrl = (widget.game['imageUrl'] ?? '').toString();
     if (asset != null) return Stack(fit: StackFit.expand, children: [
-      Image.asset(asset, fit: BoxFit.cover, errorBuilder: (_, __, ___) => imageUrl.startsWith('https://') ? CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallbackScene()) : _fallbackScene()),
+      if (cleanAsset != null) Image.asset(cleanAsset, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Image.asset(asset, fit: BoxFit.cover, errorBuilder: (_, __, ___) => imageUrl.startsWith('https://') ? CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallbackScene()) : _fallbackScene())),
       Container(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black.withValues(alpha: .08), Colors.transparent, Colors.black.withValues(alpha: .18)]))),
       Positioned(left: 0, right: 0, bottom: 0, child: LivingFloat(phase: .7, amplitude: 5, child: Icon(_template == 'mancing' ? Icons.waves_rounded : _template == 'lumbung_padi' ? Icons.grass_rounded : Icons.storefront_rounded, color: Colors.white.withValues(alpha: .12), size: 120))),
     ]);
