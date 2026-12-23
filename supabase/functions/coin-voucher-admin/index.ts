@@ -87,6 +87,7 @@ Deno.serve(async (request) => {
       return reply({ success: true, rows });
     }
     if (action === "upsert_voucher") {
+      if (!["ops", "super_admin"].includes(actor.role)) return reply({ error: "forbidden" }, 403);
       const voucherId = text(data.voucherId, 80);
       const title = text(data.title, 160);
       const description = text(data.description, 500);
