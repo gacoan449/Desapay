@@ -54,7 +54,7 @@ begin
   end if;
 
   perform public.coin_settle_purchase(reservation,false);
-  failed:=public.coin_refund_purchase(reservation,'coin-tender-refund-000001');
+  failed:=public.coin_refund_purchase(reservation,'provider-failure:'||reservation::text);
   if (failed->>'reused')::boolean is not true then
     raise exception 'coin_tender_failure_refund_not_idempotent: %',failed;
   end if;
