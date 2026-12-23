@@ -73,8 +73,12 @@ verify_jwt = false
 [functions.belanjaku]
 verify_jwt = false
 
+# Firebase RS256 ID tokens are validated inside each Sahabat handler.
 [functions.sahabat-desapay]
-verify_jwt = true
+verify_jwt = false
+
+[functions.sahabat-desapay-payg]
+verify_jwt = false
 
 # Firebase RS256 ID tokens are verified in the game coin ledger handler.
 [functions.desapay-games]
