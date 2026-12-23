@@ -118,11 +118,14 @@ function adminAllowed(claims: Json): boolean {
 
 async function adminConfigUpdate(value: Json): Promise<Json> {
   if (!db) throw new Error("backend_not_configured");
-  const update = {
+  const update: Json = {
     enabled: value.enabled === true,
     daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
-    max_context_messages: MAX_CONTEXT_MESSAGES,
-    max_output_tokens: MAX_OUTPUT_TOKENS,
+    max_context_messages: int(value.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
+    max_output_tokens: int(value.max_output_tokens, MAX_OUTPUT_TOKENS, 32, 1024),
+    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, 640, 64, 4096),
+    paid_max_output_tokens: int(value.paid_max_output_tokens, 4096, 256, 8192),
+    default_daily_spend_limit_rp: int(value.default_daily_spend_limit_rp, 5000, 0, 1000000),
     default_tone:
       ["santai", "seimbang", "solutif"].includes(text(value.default_tone, 20))
         ? text(value.default_tone, 20)
@@ -131,6 +134,7 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
       "Sahabat DesaPay sedang istirahat sebentar. Coba lagi nanti ya.",
     updated_at: new Date().toISOString(),
   };
+  if (Array.isArray(value.tiers)) update.tiers = value.tiers;
   const { data, error } = await db.from("ai_chat_config").update(update).eq(
     "id",
     true,
