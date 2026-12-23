@@ -266,15 +266,18 @@ end; $$;
 create or replace function public.coin_refund_purchase(p_reservation_id uuid,p_refund_key text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
-declare r public.coin_purchase_reservations%rowtype; a record; v_ledger bigint; v_restore bigint; v_balance bigint; v_account public.accounts%rowtype;
+declare r public.coin_purchase_reservations%rowtype; a record; v_ledger bigint; v_restore bigint; v_balance bigint; v_account public.accounts%rowtype; v_existing public.coin_refund_requests%rowtype; v_existing public.coin_refund_requests%rowtype;
 begin
  if p_refund_key is null or length(p_refund_key) not between 8 and 160 then raise exception 'invalid_refund_key' using errcode='22023'; end if;
  select * into r from public.coin_purchase_reservations where reservation_id=p_reservation_id for update;
  if not found then raise exception 'coin_reservation_not_found' using errcode='P0002'; end if;
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('refund:'||p_refund_key,0));
- if exists(select 1 from public.coin_refund_requests where idempotency_key=p_refund_key) then
-  select restored_coins into v_restore from public.coin_refund_requests where idempotency_key=p_refund_key;
-  return jsonb_build_object('success',true,'reused',true,'status','REFUNDED','restored_coins',v_restore);
+ select * into v_existing from public.coin_refund_requests where idempotency_key=p_refund_key;
+ if found then
+  if v_existing.reservation_id<>p_reservation_id then
+    raise exception 'coin_refund_idempotency_conflict' using errcode='23505';
+  end if;
+  return jsonb_build_object('success',true,'reused',true,'status','REFUNDED','restored_coins',v_existing.restored_coins);
  end if;
  select * into v_account from public.accounts where user_id=r.user_id for update;
  if not found then raise exception 'wallet_account_not_found' using errcode='P0002'; end if;
