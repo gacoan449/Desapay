@@ -546,6 +546,259 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
   }
 
+  ({IconData icon, Color accent, String badge, String description}) _tierMeta(
+      Map<String, dynamic> tier) {
+    final id = (tier['id'] ?? '').toString().toLowerCase();
+    final isPaid = tier['paid'] == true;
+    final isAgent = tier['agent_mode'] == true;
+    if (!isPaid || id == 'gratis') {
+      return (
+        icon: Icons.bolt_rounded,
+        accent: const Color(0xFF3B82F6),
+        badge: '$_dailyLimit/hari',
+        description: 'Cepat untuk obrolan, curhat & tanya harian',
+      );
+    }
+    if (id == 'hemat') {
+      return (
+        icon: Icons.savings_rounded,
+        accent: const Color(0xFF2DD4BF),
+        badge: 'Irit Saldo',
+        description: 'Lebih cepat & hemat untuk tugas ringan & ringkasan',
+      );
+    }
+    if (id == 'sedang' || id == 'plus') {
+      return (
+        icon: Icons.auto_awesome_rounded,
+        accent: const Color(0xFFA855F7),
+        badge: 'Seimbang',
+        description: 'Pas untuk riset, penulisan & bantu tugas harian',
+      );
+    }
+    return (
+      icon: isAgent ? Icons.code_rounded : Icons.workspace_premium_rounded,
+      accent: const Color(0xFFF59E0B),
+      badge: isAgent ? 'Agen Coding' : 'Paling Pintar',
+      description: 'Agen coding, debugging & penalaran tingkat tinggi',
+    );
+  }
+
+  Future<void> _openModelPicker() async {
+    if (_tiers.isEmpty) return;
+    String tempTierId = _selectedTierId;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refreshSheet) {
+          return Container(
+            decoration: const BoxDecoration(
+              color: Color(0xFF0E1628),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+              border: Border(
+                top: BorderSide(color: Color(0xFF1F2B44), width: 1),
+              ),
+            ),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              12,
+              20,
+              MediaQuery.viewPaddingOf(sheetContext).bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF334155),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Pilih Model Sahabat DesaPay',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Pindah kapan saja. Model berbayar memotong saldo hanya saat dipakai.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.4,
+                    color: Color(0xFF94A3B8),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                for (final tier in _tiers) ...[
+                  Builder(
+                    builder: (_) {
+                      final tierId = tier['id'].toString();
+                      final isSelected = tempTierId == tierId;
+                      final isPaid = tier['paid'] == true;
+                      final meta = _tierMeta(tier);
+                      final displayLabel = tierId == 'sedang'
+                          ? 'Plus'
+                          : (tier['label'] ?? tierId).toString();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => refreshSheet(() => tempTierId = tierId),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? const Color(0xFF152544)
+                                  : const Color(0xFF141E33),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: isSelected
+                                    ? const Color(0xFF3B82F6)
+                                    : const Color(0xFF23304A),
+                                width: isSelected ? 1.5 : 1,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: meta.accent.withOpacity(0.16),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: meta.accent.withOpacity(0.35),
+                                    ),
+                                  ),
+                                  child: Icon(meta.icon, color: meta.accent, size: 25),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            displayLabel,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 16.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 9,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: meta.accent.withOpacity(0.18),
+                                              borderRadius: BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              meta.badge,
+                                              style: TextStyle(
+                                                color: meta.accent,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        meta.description,
+                                        style: const TextStyle(
+                                          color: Color(0xFF94A3B8),
+                                          fontSize: 12.5,
+                                          height: 1.3,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                if (isSelected)
+                                  const Icon(
+                                    Icons.check_circle_rounded,
+                                    color: Color(0xFF3B82F6),
+                                    size: 26,
+                                  )
+                                else if (isPaid)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF1F2B44),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: const Text(
+                                      'Pakai Saldo',
+                                      style: TextStyle(
+                                        color: Color(0xFFCBD5E1),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF2563EB),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    onPressed: () {
+                      _selectTier(tempTierId);
+                      Navigator.pop(sheetContext);
+                    },
+                    child: const Text(
+                      'Gunakan Model Ini',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _settings() async {
     String tone = _tone;
     int ctx = _context;
@@ -1038,35 +1291,66 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final tier in _tiers)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ChoiceChip(
-                                  label: Text(tier['paid'] == true
-                                      ? '${tier['label']} · Saldo'
-                                      : '${tier['label']} · Gratis'),
-                                  selected: _selectedTierId == tier['id'],
-                                  onSelected: (_) => _selectTier(tier['id'].toString()),
-                                ),
+                      Builder(
+                        builder: (_) {
+                          final meta = _tierMeta(_activeTier);
+                          final displayLabel = _activeTier['id'] == 'sedang'
+                              ? 'Plus'
+                              : (_activeTier['label'] ?? _selectedTierId).toString();
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: _openModelPicker,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: meta.accent.withOpacity(0.10),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: meta.accent.withOpacity(0.35)),
                               ),
-                          ],
-                        ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(meta.icon, size: 16, color: meta.accent),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Model: $displayLabel',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: ink,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: meta.accent.withOpacity(0.16),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      meta.badge,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: meta.accent,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: muted),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                       if (_isPaidMode) ...[
                         Padding(
-                          padding: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.only(top: 6),
                           child: Text(
                             'Saldo tersedia Rp$_walletBalance · Pemakaian AI hari ini Rp$_dailySpentRp / batas Rp$_dailySpendLimitRp',
                             style: TextStyle(fontSize: 11, color: muted),
                           ),
-                        ),
-                        Text(
-                          'Tarif: minimum Rp${_activeTier['min_charge_rp'] ?? 0} + Rp${_activeTier['rate_per_1k_tokens_rp'] ?? 0}/1.000 token · reservasi awal Rp${_activeTier['hold_rp'] ?? 0} (sisa dilepas)',
-                          style: TextStyle(fontSize: 10.5, color: muted),
                         ),
                       ],
                       if (_isPaidMode && _activeModels.length > 1)
