@@ -191,6 +191,9 @@ begin
   if v_redemption.status not in ('REJECTED','CANCELLED') then
     raise exception 'voucher_not_refundable' using errcode='55000';
   end if;
+  if v_redemption.refund_key is not null then
+    raise exception 'voucher_already_refunded' using errcode='55000';
+  end if;
   insert into public.coin_accounts(user_id) values(v_redemption.user_id) on conflict do nothing;
   perform 1 from public.coin_accounts where user_id=v_redemption.user_id for update;
   select coin_expiry_days into v_expiry_days from public.coin_economy_settings where singleton=true;
@@ -209,7 +212,7 @@ begin
     where redemption_id=p_redemption_id;
   insert into public.coin_voucher_action_requests(idempotency_key,redemption_id,action,result)
     values(p_refund_key,p_redemption_id,
-      case when v_redemption.status='PENDING' then 'CANCEL' else 'REJECT' end,
+      case when v_redemption.status='CANCELLED' then 'CANCEL' else 'REJECT' end,
       jsonb_build_object('success',true,'refunded_coins',v_redemption.coin_cost));
   return jsonb_build_object('success',true,'reused',false,'refunded_coins',
     v_redemption.coin_cost,'balance',v_balance);
@@ -268,6 +271,11 @@ create or replace function public.coin_cancel_voucher_redemption(
 as $$
 declare v_redemption public.coin_voucher_redemptions%rowtype;
 begin
+  if p_user_id is null or length(p_user_id) not between 1 and 128
+    or p_redemption_id is null or p_idempotency_key is null
+    or length(p_idempotency_key) not between 16 and 160 then
+    raise exception 'invalid_voucher_cancel' using errcode='22023';
+  end if;
   select * into v_redemption from public.coin_voucher_redemptions
     where redemption_id=p_redemption_id and user_id=p_user_id for update;
   if not found then raise exception 'voucher_redemption_not_found' using errcode='P0002'; end if;
