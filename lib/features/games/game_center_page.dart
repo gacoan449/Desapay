@@ -255,9 +255,55 @@ class _GameCenterPageState extends State<GameCenterPage> {
     HapticFeedback.lightImpact();
     setState(() => _actionBusy = true);
     try {
-      final result = await GameBackendService.redeem();
-      _showToast('Permintaan penukaran ${result['rewardTitle']} berhasil dikirim. Menunggu pemrosesan admin.');
+      final vouchers = await GameBackendService.voucherCatalog();
+      if (!mounted) return;
+      if (vouchers.isEmpty) {
+        _showToast('Belum ada voucher yang tersedia untuk ditukar.', isError: true);
+        return;
+      }
+      final selected = await showModalBottomSheet<Map<String, dynamic>>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (sheetContext) => SafeArea(
+          child: Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Tukar Koin ke Voucher', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _navy)),
+                const SizedBox(height: 6),
+                const Text('Koin dipotong langsung dan permintaan masuk ke antrean admin.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                const SizedBox(height: 12),
+                for (final voucher in vouchers)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(backgroundColor: Color(0xFFE8F2FF), child: Icon(Icons.redeem_rounded, color: _blue)),
+                    title: Text((voucher['title'] ?? 'Voucher DesaPay').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: Text((voucher['description'] ?? '').toString()),
+                    trailing: Text('${voucher['coin_cost']} koin', style: const TextStyle(fontWeight: FontWeight.w900, color: _blue)),
+                    onTap: () => Navigator.pop(sheetContext, voucher),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (selected == null || !mounted) return;
+      final cost = (selected['coin_cost'] as num?)?.toInt() ?? 0;
+      if (_coinBalance < cost) {
+        _showToast('Koin belum cukup untuk voucher ini.', isError: true);
+        return;
+      }
+      final result = await GameBackendService.redeem((selected['voucher_id'] ?? '').toString());
+      _showToast('Permintaan ${selected['title']} masuk antrean admin. Sisa koin: ${result['balance'] ?? _coinBalance}.');
       await _refreshCoinWallet();
+      if (mounted) setState(() {});
     } catch (error) {
       _showToast(error.toString().replaceFirst('Bad state: ', ''), isError: true);
     } finally {
@@ -674,7 +720,7 @@ class _GameCenterPageState extends State<GameCenterPage> {
           child: const Icon(Icons.redeem_rounded, color: _blue, size: 20),
         ),
         title: Text(
-          (row['rewardTitle'] ?? 'Voucher DesaPay').toString(),
+          (row['voucher_title'] ?? row['rewardTitle'] ?? 'Voucher DesaPay').toString(),
           style: const TextStyle(fontWeight: FontWeight.w800, color: _navy, fontSize: 13.5),
         ),
         subtitle: Wrap(
@@ -689,15 +735,15 @@ class _GameCenterPageState extends State<GameCenterPage> {
                 style: TextStyle(color: badgeFg, fontSize: 10, fontWeight: FontWeight.w800),
               ),
             ),
-            if (row['voucherCode'] != null)
+            if ((row['voucher_code'] ?? row['voucherCode']) != null)
               Text(
-                'Kode: ${row['voucherCode']}',
+                'Kode: ${row['voucher_code'] ?? row['voucherCode']}',
                 style: const TextStyle(fontSize: 11, color: Colors.black54, fontWeight: FontWeight.w600),
               ),
           ],
         ),
         trailing: Text(
-          '-${row['coinCost'] ?? 0} koin',
+          '-${row['coin_cost'] ?? row['coinCost'] ?? 0} koin',
           style: const TextStyle(fontWeight: FontWeight.w900, color: _navy, fontSize: 12.5),
         ),
       ),
