@@ -365,7 +365,7 @@ Deno.serve(async (request) => {
 
     const requestedTierId = text(body.tier, 32).toLowerCase() || (body.agentMode === true ? "pro" : "gratis");
     const tier = tiers.find((t) => t.id === requestedTierId) || tiers[0];
-    const agentMode = tier.agent_mode === true;
+    const agentMode = isPaid && tier.agent_mode === true;
     const isPaid = tier.paid === true;
 
     const maxPromptLen = isPaid ? 4000 : 1200;
