@@ -290,6 +290,9 @@ async function getUserWalletAndSpend(uid: string, defaultSpendLimit: number) {
     db!.from("ai_user_preferences").select("daily_spend_limit_rp").eq("user_id", uid).maybeSingle(),
     db!.from("ai_usage_ledger").select("amount_rp, hold_amount_rp, status").eq("user_id", uid).or(`status.eq.held,and(status.eq.settled,settled_at.gte.${todayStart})`),
   ]);
+  if (accountRes.error || prefRes.error || spendRes.error) {
+    throw new Error("wallet_summary_unavailable");
+  }
   const ledger = int(accountRes.data?.ledger_balance, 0, 0, 1000000000);
   const reserved = int(accountRes.data?.reserved_balance, 0, 0, 1000000000);
   const available = Math.max(0, ledger - reserved);
