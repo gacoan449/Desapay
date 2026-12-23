@@ -7,6 +7,7 @@ create table if not exists public.coin_purchase_reservations (
   purchase_type text not null check (purchase_type in ('PPOB','BELANJAKU')),
   gross_idr bigint not null check (gross_idr >= 0),
   coin_amount bigint not null default 0 check (coin_amount >= 0),
+  requested_coin_amount bigint not null default 0 check (requested_coin_amount >= 0),
   discount_idr bigint not null default 0 check (discount_idr >= 0),
   rupiah_amount bigint not null check (rupiah_amount >= 0),
   status text not null check (status in ('RESERVED','SETTLED','REFUNDED','RELEASED')),
@@ -17,6 +18,8 @@ create table if not exists public.coin_purchase_reservations (
 );
 create table if not exists public.coin_lot_allocations (
   id bigint generated always as identity primary key,
+  user_id text not null,
+  purchase_type text not null check (purchase_type in ('PPOB','BELANJAKU')),
   tx_ref text not null,
   ledger_id bigint not null references public.coin_ledger(entry_id),
   lot_id bigint not null references public.coin_lots(lot_id),
@@ -179,7 +182,8 @@ begin
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('coin-purchase:'||p_purchase_type||':'||p_tx_ref,0));
  select * into r from public.coin_purchase_reservations where idempotency_key=p_idempotency_key;
  if found then
-   if r.user_id<>p_user_id or r.tx_ref<>p_tx_ref or r.gross_idr<>p_gross_idr then raise exception 'coin_idempotency_conflict' using errcode='23505'; end if;
+   if r.user_id<>p_user_id or r.tx_ref<>p_tx_ref or r.purchase_type<>p_purchase_type
+     or r.gross_idr<>p_gross_idr or r.requested_coin_amount<>p_use_coins then raise exception 'coin_idempotency_conflict' using errcode='23505'; end if;
    return jsonb_build_object('success',true,'reused',true,'reservation_id',r.reservation_id,'coins',r.coin_amount,'discount_idr',r.discount_idr,'rupiah_amount',r.rupiah_amount,'status',r.status);
  end if;
  -- Mandatory lock order: Rupiah account, coin account, then FEFO lots.
@@ -221,15 +225,15 @@ begin
       jsonb_build_object('discount_idr',v_discount)) returning entry_id into v_ledger;
    for x in select value from jsonb_array_elements(v_alloc)
    loop
-     insert into public.coin_lot_allocations(tx_ref,ledger_id,lot_id,amount)
-     values(p_tx_ref,v_ledger,(x->>'lot_id')::bigint,(x->>'amount')::bigint);
+     insert into public.coin_lot_allocations(user_id,purchase_type,tx_ref,ledger_id,lot_id,amount)
+     values(p_user_id,p_purchase_type,p_tx_ref,v_ledger,(x->>'lot_id')::bigint,(x->>'amount')::bigint);
    end loop;
    v_left:=v_coins-(select coalesce(sum((value->>'amount')::bigint),0) from jsonb_array_elements(v_alloc));
    if v_left<>0 then raise exception 'coin_allocation_failed' using errcode='23514'; end if;
  end if;
  update public.accounts set reserved_balance=reserved_balance+v_rupiah,version=version+1,updated_at=now() where user_id=p_user_id;
- insert into public.coin_purchase_reservations(user_id,tx_ref,purchase_type,gross_idr,coin_amount,discount_idr,rupiah_amount,status,idempotency_key)
- values(p_user_id,p_tx_ref,p_purchase_type,p_gross_idr,v_coins,v_discount,v_rupiah,'RESERVED',p_idempotency_key)
+ insert into public.coin_purchase_reservations(user_id,tx_ref,purchase_type,gross_idr,coin_amount,requested_coin_amount,discount_idr,rupiah_amount,status,idempotency_key)
+ values(p_user_id,p_tx_ref,p_purchase_type,p_gross_idr,v_coins,p_use_coins,v_discount,v_rupiah,'RESERVED',p_idempotency_key)
  returning * into r;
  return jsonb_build_object('success',true,'reused',false,'reservation_id',r.reservation_id,'coins',v_coins,'discount_idr',v_discount,'rupiah_amount',v_rupiah,'status',r.status);
 end; $$;
@@ -289,7 +293,8 @@ begin
  end if;
  v_restore:=0;
  for a in select x.*,l.expires_at from public.coin_lot_allocations x join public.coin_lots l on l.lot_id=x.lot_id
-   where x.tx_ref=r.tx_ref and x.refunded_amount<x.amount order by l.expires_at,x.lot_id for update of l,x
+   where x.user_id=r.user_id and x.purchase_type=r.purchase_type and x.tx_ref=r.tx_ref
+     and x.refunded_amount<x.amount order by l.expires_at,x.lot_id for update of l,x
  loop
   if a.expires_at>now() then
    update public.coin_lots set remaining_amount=remaining_amount+(a.amount-a.refunded_amount) where lot_id=a.lot_id;
