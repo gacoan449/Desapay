@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../core/errors/user_facing_error.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
 
 import '../services/hybrid_backend_service.dart';
@@ -93,7 +94,7 @@ class _AdminBannerEditorPageState extends State<AdminBannerEditorPage> {
                     if (uploaded != null) setDialog(() => imageUrl = uploaded);
                   } catch (error) {
                     if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext)
-                      .showSnackBar(SnackBar(content: Text('Upload gagal: $error')));
+                      .showSnackBar(SnackBar(content: Text('Upload belum berhasil: ${UserFacingError.message(error, fallback: 'Silakan periksa koneksi lalu coba lagi.')}')));
                   }
                 },
                 icon: const Icon(Icons.upload),
