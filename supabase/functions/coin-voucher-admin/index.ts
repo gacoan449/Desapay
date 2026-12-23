@@ -70,7 +70,7 @@ Deno.serve(async (request) => {
   try { actor = await adminActor(request); } catch { return reply({ error: "admin_verification_unavailable" }, 503); }
   if (!actor) return reply({ error: "forbidden" }, 403);
   let body: Json;
-  try { body = await request.reply() as Json; } catch { return reply({ error: "invalid_json" }, 400); }
+  try { body = await request.json() as Json; } catch { return reply({ error: "invalid_json" }, 400); }
   const data = body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data as Json : body;
   const action = text(body.action, 50);
   try {
@@ -82,7 +82,7 @@ Deno.serve(async (request) => {
       url.searchParams.set("order", "created_at.asc");
       url.searchParams.set("limit", "100");
       const response = await fetch(url, { headers: headers() });
-      const rows = await response.reply().catch(() => null);
+      const rows = await response.json().catch(() => null);
       if (!response.ok || !Array.isArray(rows)) throw new Error("voucher_queue_unavailable");
       return reply({ success: true, rows });
     }
