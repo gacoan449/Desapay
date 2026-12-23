@@ -41,7 +41,7 @@ if [[ "$status_a" -ne 0 ]]; then grep -q "insufficient_coins" /tmp/coin-race-a.l
 if [[ "$status_b" -ne 0 ]]; then grep -q "insufficient_coins" /tmp/coin-race-b.log; fi
 
 psql -v ON_ERROR_STOP=1 <<'SQL'
-do $
+do $$
 declare b bigint; n integer; spent bigint;
 begin
   select balance into b from public.coin_accounts where user_id='coin-race-user';
@@ -54,7 +54,7 @@ begin
     raise exception 'concurrent voucher overspend detected: balance %, requests %, spend %',b,n,spent;
   end if;
 end;
-$;
+$$;
 SQL
 
 set +e
@@ -75,7 +75,7 @@ if [[ "$status_a" -ne 0 ]]; then grep -q "insufficient_available_balance" /tmp/m
 if [[ "$status_b" -ne 0 ]]; then grep -q "insufficient_available_balance" /tmp/main-race-b.log; fi
 
 psql -v ON_ERROR_STOP=1 <<'SQL'
-do $
+do $$
 declare reserved bigint; n integer;
 begin
   select reserved_balance into reserved from public.accounts where user_id='main-race-user';
@@ -85,5 +85,5 @@ begin
     raise exception 'concurrent Rupiah overspend detected: reserved %, reservations %',reserved,n;
   end if;
 end;
-$;
+$$;
 SQL
