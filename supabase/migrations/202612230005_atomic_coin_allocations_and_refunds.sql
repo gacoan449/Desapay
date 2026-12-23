@@ -175,7 +175,8 @@ begin
  or p_gross_idr is null or p_gross_idr<0 or p_use_coins is null or p_use_coins<0
  or p_idempotency_key is null or length(p_idempotency_key) not between 16 and 160 then
  raise exception 'invalid_coin_purchase' using errcode='22023'; end if;
- perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_purchase_type||':'||p_tx_ref,0));
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('coin-idem:'||p_idempotency_key,0));
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('coin-purchase:'||p_purchase_type||':'||p_tx_ref,0));
  select * into r from public.coin_purchase_reservations where idempotency_key=p_idempotency_key;
  if found then
    if r.user_id<>p_user_id or r.tx_ref<>p_tx_ref or r.gross_idr<>p_gross_idr then raise exception 'coin_idempotency_conflict' using errcode='23505'; end if;
@@ -186,6 +187,8 @@ begin
  if not found then raise exception 'wallet_account_not_found' using errcode='P0002'; end if;
  if acc.account_status<>'active' then raise exception 'wallet_account_not_active' using errcode='42501'; end if;
  insert into public.coin_accounts(user_id) values(p_user_id) on conflict do nothing;
+ -- Expire stale lots while holding the Rupiah-account lock first, then coin-account lock.
+ perform public.coin_wallet_snapshot(p_user_id);
  select * into ca from public.coin_accounts where user_id=p_user_id for update;
  select * into s from public.coin_economy_settings where singleton=true;
  v_discount:=least((p_gross_idr*s.max_coin_usage_percent)/100,p_use_coins*s.coin_to_idr_rate);
@@ -303,11 +306,6 @@ begin
  insert into public.coin_refund_requests(idempotency_key,reservation_id,restored_coins)
  values(p_refund_key,p_reservation_id,v_restore);
  update public.coin_purchase_reservations set status='REFUNDED',updated_at=now() where reservation_id=p_reservation_id;
- if v_restore>0 then
-   insert into public.coin_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
-    values(r.user_id,v_restore,'REFUND',lower(r.purchase_type),r.tx_ref,'coin-refund:'||p_refund_key,
-     jsonb_build_object('reservation_id',p_reservation_id,'expired_lot_coins_not_restored',r.coin_amount-v_restore));
- end if;
  return jsonb_build_object('success',true,'reused',false,'restored_coins',v_restore,'balance',coalesce(v_balance,0));
 end; $$;
 
