@@ -6,8 +6,23 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 type Json = Record<string, unknown>;
 
-function json(value: unknown, status = 200): Response {
-  return Response.json(value, { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+const ALLOWED_ORIGINS = new Set(
+  (Deno.env.get("ADMIN_ALLOWED_ORIGINS") || "https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com")
+    .split(",").map((origin) => origin.trim()).filter(Boolean),
+);
+function corsHeaders(origin?: string | null): Headers {
+  const headers = new Headers({
+    "content-type": "application/json",
+    "cache-control": "no-store",
+    "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
+    "access-control-allow-methods": "POST, OPTIONS",
+    "vary": "Origin",
+  });
+  if (origin && ALLOWED_ORIGINS.has(origin)) headers.set("access-control-allow-origin", origin);
+  return headers;
+}
+function json(value: unknown, status = 200, origin?: string | null): Response {
+  return Response.json(value, { status, headers: corsHeaders(origin) });
 }
 function text(value: unknown, max = 500): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -48,13 +63,14 @@ async function adminActor(request: Request): Promise<{ uid: string; role: string
 }
 
 Deno.serve(async (request) => {
-  if (request.method === "OPTIONS") return new Response("ok");
-  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(request.headers.get("origin")) });
+  const reply = (value: unknown, status = 200) => json(value, status, request.headers.get("origin"));
+  if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
   let actor: { uid: string; role: string } | null;
-  try { actor = await adminActor(request); } catch { return json({ error: "admin_verification_unavailable" }, 503); }
-  if (!actor) return json({ error: "forbidden" }, 403);
+  try { actor = await adminActor(request); } catch { return reply({ error: "admin_verification_unavailable" }, 503); }
+  if (!actor) return reply({ error: "forbidden" }, 403);
   let body: Json;
-  try { body = await request.json() as Json; } catch { return json({ error: "invalid_json" }, 400); }
+  try { body = await request.reply() as Json; } catch { return reply({ error: "invalid_json" }, 400); }
   const data = body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data as Json : body;
   const action = text(body.action, 50);
   try {
@@ -66,21 +82,21 @@ Deno.serve(async (request) => {
       url.searchParams.set("order", "created_at.asc");
       url.searchParams.set("limit", "100");
       const response = await fetch(url, { headers: headers() });
-      const rows = await response.json().catch(() => null);
+      const rows = await response.reply().catch(() => null);
       if (!response.ok || !Array.isArray(rows)) throw new Error("voucher_queue_unavailable");
-      return json({ success: true, rows });
+      return reply({ success: true, rows });
     }
     if (action === "upsert_voucher") {
       const voucherId = text(data.voucherId, 80);
       const title = text(data.title, 160);
       const description = text(data.description, 500);
       const coinCost = Number(data.coinCost);
-      if (!voucherId || !title || !Number.isSafeInteger(coinCost) || coinCost <= 0) return json({ error: "invalid_voucher_catalog_item" }, 400);
+      if (!voucherId || !title || !Number.isSafeInteger(coinCost) || coinCost <= 0) return reply({ error: "invalid_voucher_catalog_item" }, 400);
       const result = await rpc("coin_upsert_voucher_catalog", {
         p_voucher_id: voucherId, p_title: title, p_description: description,
         p_coin_cost: coinCost, p_is_active: data.isActive !== false,
       });
-      return json(result);
+      return reply(result);
     }
     if (action === "process_redemption") {
       const redemptionId = text(data.redemptionId, 36);
@@ -89,19 +105,19 @@ Deno.serve(async (request) => {
       const voucherCode = text(data.voucherCode, 160);
       const reason = text(data.reason, 500);
       if (!/^[0-9a-f-]{36}$/i.test(redemptionId) || !["FULFILL", "REJECT"].includes(decision)
-        || !/^[A-Za-z0-9_-]{16,160}$/.test(key)) return json({ error: "invalid_voucher_admin_action" }, 400);
+        || !/^[A-Za-z0-9_-]{16,160}$/.test(key)) return reply({ error: "invalid_voucher_admin_action" }, 400);
       const result = await rpc("coin_process_voucher_redemption", {
         p_redemption_id: redemptionId, p_action: decision, p_actor_uid: actor.uid,
         p_idempotency_key: key, p_voucher_code: voucherCode || null, p_reason: reason,
       });
-      return json(result);
+      return reply(result);
     }
-    return json({ error: "invalid_action" }, 400);
+    return reply({ error: "invalid_action" }, 400);
   } catch (error) {
     const message = error instanceof Error ? error.message : "coin_voucher_admin_failed";
     const status = message.includes("not_found") ? 404
       : message.includes("not_pending") || message.includes("not_refundable") || message.includes("idempotency_conflict") ? 409
       : message.includes("backend_not_configured") ? 503 : 400;
-    return json({ error: message }, status);
+    return reply({ error: message }, status);
   }
 });
