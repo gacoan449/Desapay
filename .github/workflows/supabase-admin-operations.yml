@@ -6,6 +6,7 @@ on:
       - "supabase/functions/admin-operations/**"
       - "supabase/functions/admin-cs/**"
       - "supabase/functions/desapay-games/**"
+      - "supabase/functions/sahabat-desapay/**"
       - "supabase/functions/sahabat-desapay-payg/**"
       - "supabase/migrations/*coin*.sql"
       - "supabase/migrations/*ai*.sql"
@@ -36,6 +37,7 @@ jobs:
           deno check supabase/functions/admin-operations/index.ts
           deno check supabase/functions/admin-cs/index.ts
           deno check supabase/functions/desapay-games/index.ts
+          deno check supabase/functions/sahabat-desapay/index.ts
           deno check supabase/functions/sahabat-desapay-payg/index.ts
       - name: Type-check shared Firestore helper
         run: deno check supabase/functions/_shared/firestore_rest.ts
