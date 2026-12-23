@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/audio/desapay_sound_engine.dart';
 import 'services/game_backend_service.dart';
+import 'widgets/living_game_widgets.dart';
 
 const _navy = Color(0xFF10243D);
 const _blue = Color(0xFF1769D2);
@@ -224,100 +225,181 @@ class _MiniGamePageState extends State<_MiniGamePage> with TickerProviderStateMi
     'lumbung_padi': 'assets/games/lumbung_padi_desa.png',
   };
   static String? _localGameAsset(String id) => _nativeGameAssets[id];
-  late final AnimationController _bounce = AnimationController(vsync: this, duration: const Duration(milliseconds: 180), lowerBound: .92, upperBound: 1)..value = 1;
-  Timer? _biteTimer;
-  bool _ready = false;
-  bool _busy = false;
-  int _progress = 0;
-  int _localLevel = 1;
-  String _floating = '';
+  final GlobalKey _coinTarget = GlobalKey();
   final _random = math.Random();
   final _sound = DesaPaySoundEngine.instance;
+  Timer? _biteTimer;
+  bool _ready = false, _busy = false, _shake = false;
+  int _progress = 0, _localLevel = 1, _coins = 0, _coinFlight = 0;
+  String? _rewardTitle;
+  String _floating = '';
 
   String get _template => (widget.game['template'] ?? 'desamart').toString();
   String get _id => (widget.game['id'] ?? '').toString();
   int get _reward => ((widget.game['rewardPerTap'] as num?)?.toInt() ?? 5).clamp(1, 1000);
+  String get _instruction => _template == 'mancing'
+      ? (_ready ? 'Ada ikan menyambar! Tarik sekarang!' : 'Lempar kail dan tunggu sambaran ikan.')
+      : _template == 'lumbung_padi'
+          ? const ['Bibit mulai tumbuh', 'Padi menghijau', 'Bulir mulai menguning', 'Panen raya siap!'][_progress % 4]
+          : 'Pembeli datang — layani pesanan di lapakmu.';
+  String get _buttonLabel => _template == 'mancing'
+      ? (_ready ? 'TARIK!' : 'LEMPAR')
+      : _template == 'lumbung_padi'
+          ? const ['SIRAM', 'PUPUK', 'RAWAT', 'PANEN!'][_progress % 4]
+          : 'LAYANI';
 
   @override
-  void dispose() { _biteTimer?.cancel(); _bounce.dispose(); super.dispose(); }
+  void initState() {
+    super.initState();
+    _loadWallet();
+  }
+
+  Future<void> _loadWallet() async {
+    try {
+      final wallet = await GameBackendService.wallet();
+      if (mounted) setState(() => _coins = ((wallet['coinBalance'] ?? wallet['activeCoins'] ?? 0) as num).toInt());
+    } catch (error) {
+      debugPrint('DesaPay game wallet read failed: $error');
+    }
+  }
+
+  @override
+  void dispose() {
+    _biteTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final title = (widget.game['title'] ?? 'Mini Game').toString();
+    final title = (widget.game['title'] ?? 'Game DesaPay').toString();
+    final sideItems = _template == 'mancing'
+        ? const [(Icons.catching_pokemon_rounded, 'Umpan'), (Icons.photo_album_rounded, 'Album')]
+        : _template == 'lumbung_padi'
+            ? const [(Icons.grass_rounded, 'Pupuk'), (Icons.warehouse_rounded, 'Lumbung')]
+            : const [(Icons.inventory_2_rounded, 'Stok'), (Icons.flag_rounded, 'Misi')];
     return Scaffold(
-      appBar: AppBar(title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis), actions: [IconButton(onPressed: () => setState(() => _sound.setMuted(!_sound.muted)), icon: Icon(_sound.muted ? Icons.volume_off : Icons.volume_up))]),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        AspectRatio(aspectRatio: 4 / 3, child: GestureDetector(
-          onTap: _tap,
-          child: AnimatedBuilder(animation: _bounce, builder: (_, child) => Transform.scale(scale: _bounce.value, child: child),
-            child: Stack(fit: StackFit.expand, children: [
-              _scene(),
-              if (_floating.isNotEmpty) Align(alignment: Alignment.center, child: Text(_floating, style: const TextStyle(color: Color(0xFFFFE36D), fontSize: 28, fontWeight: FontWeight.w900, shadows: [Shadow(color: Colors.black54, blurRadius: 6)]))),
-              Positioned(left: 12, bottom: 12, child: _pill('LEVEL $_localLevel')),
-            ]),
-          ),
+      backgroundColor: const Color(0xFF6D9E83),
+      body: Stack(fit: StackFit.expand, children: [
+        Positioned.fill(child: RepaintBoundary(child: _scene())),
+        const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55203C4E), Colors.transparent, Color(0xAA102B32)], stops: [0, .38, 1])))),
+        const Positioned.fill(child: AmbientSunbeamOverlay()),
+        SafeArea(child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+          child: Column(children: [
+            GameTopHud(name: 'DesaPay', level: _localLevel, xp: _progress % 10, xpMax: 10, coins: _coins, coinKey: _coinTarget, muted: _sound.muted, onSound: () => setState(() => _sound.setMuted(!_sound.muted)), onBack: () => Navigator.of(context).pop()),
+            const Spacer(),
+            Align(alignment: Alignment.centerLeft, child: GameSideActionRail(items: sideItems)),
+            const Spacer(),
+            if (_floating.isNotEmpty) Align(alignment: Alignment.center, child: FloatingSpeechBubble(text: _floating)),
+            const SizedBox(height: 10),
+            Align(alignment: Alignment.center, child: Text(title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900, shadows: [Shadow(color: Colors.black54, blurRadius: 10)]))),
+            const SizedBox(height: 4),
+            Text(_instruction, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black54, blurRadius: 8)])),
+            const SizedBox(height: 12),
+            GameBottomDock(
+              actions: _template == 'mancing'
+                  ? const [(Icons.catching_pokemon_rounded, 'Umpan'), (Icons.water_rounded, 'Lempar'), (Icons.menu_book_rounded, 'Album')]
+                  : _template == 'lumbung_padi'
+                      ? const [(Icons.water_drop_rounded, 'Siram'), (Icons.grass_rounded, 'Pupuk'), (Icons.agriculture_rounded, 'Rawat')]
+                      : const [(Icons.shopping_basket_rounded, 'Pesanan'), (Icons.inventory_2_rounded, 'Stok'), (Icons.trending_up_rounded, 'Upgrade')],
+              label: _busy ? '...' : _buttonLabel,
+              stock: _template == 'mancing' ? 'Umpan x9' : _template == 'lumbung_padi' ? 'Energi 0/3' : 'Stok x9',
+              enabled: !_busy,
+              onAction: _tap,
+            ),
+            const SizedBox(height: 8),
+          ]),
         )),
-        const SizedBox(height: 14),
-        LinearProgressIndicator(value: (_progress % 10) / 10, minHeight: 9, borderRadius: BorderRadius.circular(20)),
-        const SizedBox(height: 10),
-        Text(_instruction, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, color: _navy)),
-        const SizedBox(height: 14),
-        FilledButton.icon(onPressed: _busy ? null : _tap, icon: const Icon(Icons.touch_app_rounded), label: Text(_buttonLabel), style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: _blue)),
+        if (_rewardTitle != null) Positioned.fill(child: GestureDetector(
+          onTap: () => setState(() => _rewardTitle = null),
+          child: Container(color: Colors.black45, alignment: Alignment.center, child: FoilRewardCard(title: _rewardTitle!, subtitle: 'Reward berhasil didapat', legendary: _rewardTitle!.contains('Legendaris'))),
+        )),
+        Positioned.fill(child: FlyingCoinOverlay(trigger: _coinFlight, target: _coinTarget)),
       ]),
     );
   }
 
-  String get _instruction => _template == 'mancing' ? (_ready ? 'Ada ikan! Tarik kail sekarang!' : 'Lempar kail, tunggu sampai ikan menyambar.') : _template == 'lumbung_padi' ? const ['Siram bibit sawah','Beri nutrisi agar padi tumbuh','Tunggu padi menguning','Panen gabah dan dapatkan koin'][_progress % 4] : 'Tap untuk melayani pembeli dan mengembangkan lapak.';
-  String get _buttonLabel => _template == 'mancing' ? (_ready ? 'TARIK KAIL!' : 'LEMPAR KAIL') : _template == 'lumbung_padi' ? (['SIRAM','PUPUK','RAWAT','PANEN'][_progress % 4]) : 'LAYANI PEMBELI';
-
   Widget _scene() {
     final asset = _localGameAsset(_id);
     final imageUrl = (widget.game['imageUrl'] ?? '').toString();
-    if (asset != null) return Image.asset(asset, fit: BoxFit.cover, errorBuilder: (_, __, ___) => imageUrl.startsWith('https://') ? CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallbackScene()) : _fallbackScene());
+    if (asset != null) return Stack(fit: StackFit.expand, children: [
+      Image.asset(asset, fit: BoxFit.cover, errorBuilder: (_, __, ___) => imageUrl.startsWith('https://') ? CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallbackScene()) : _fallbackScene()),
+      Container(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black.withValues(alpha: .08), Colors.transparent, Colors.black.withValues(alpha: .18)]))),
+      Positioned(left: 0, right: 0, bottom: 0, child: LivingFloat(phase: .7, amplitude: 5, child: Icon(_template == 'mancing' ? Icons.waves_rounded : _template == 'lumbung_padi' ? Icons.grass_rounded : Icons.storefront_rounded, color: Colors.white.withValues(alpha: .12), size: 120))),
+    ]);
     if (imageUrl.startsWith('https://')) return CachedNetworkImage(imageUrl: imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => _fallbackScene());
     return _fallbackScene();
   }
+
   Widget _fallbackScene() => Container(
-    decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF8CD5E9), Color(0xFF80BD70), Color(0xFFB88A52)])),
-    child: Center(child: Icon(switch (_template) {'mancing' => Icons.phishing_rounded, 'lumbung_padi' => Icons.agriculture_rounded, _ => Icons.storefront_rounded}, size: 130, color: Colors.white)),
+    decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF9BDDEB), Color(0xFF84BD77), Color(0xFFE4C27A)])),
+    child: Center(child: LivingFloat(child: Icon(switch (_template) {'mancing' => Icons.phishing_rounded, 'lumbung_padi' => Icons.agriculture_rounded, _ => Icons.storefront_rounded}, size: 150, color: Colors.white.withValues(alpha: .7)))),
   );
-  Widget _pill(String value) => Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: _navy.withValues(alpha: .75), borderRadius: BorderRadius.circular(12)), child: Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)));
 
   Future<void> _tap() async {
     if (_busy) return;
-    _bounce.forward(from: .92);
     if (_template == 'mancing' && !_ready) {
       await _sound.playSplash();
-      setState(() { _ready = false; _floating = '🎣'; });
+      setState(() => _floating = '🎣 Pelampung mulai bergerak...');
       _biteTimer?.cancel();
       _biteTimer = Timer(Duration(seconds: 2 + _random.nextInt(4)), () {
-        if (mounted) setState(() { _ready = true; _floating = '🐟!'; });
+        if (mounted) setState(() { _ready = true; _floating = '❗ IKAN MENYAMBAR — TARIK!'; });
       });
       return;
     }
-    if (_template == 'mancing' && !_ready) return;
     if (_template == 'mancing') _biteTimer?.cancel();
-    setState(() { _busy = true; _floating = '+Koin'; });
+    setState(() { _busy = true; _floating = ''; _rewardTitle = null; });
     try {
       final response = await GameBackendService.award(_id, _reward);
       final earned = (response['awarded'] as num?)?.toInt() ?? 0;
-      if (earned == 0) {
-        if (mounted) setState(() => _floating = 'Batas koin harianmu (${response['todayEarnedCoins'] ?? 20}/${response['dailyCoinCap'] ?? 20} koin) sudah tercapai! Kembali lagi besok ya.');
+      if (earned <= 0) {
+        if (mounted) _showFriendlyError('Batas koin hari ini sudah tercapai. Coba lagi besok ya.');
         return;
       }
       if (_template == 'mancing') {
-        final fish = (response['fish'] ?? 'Lele').toString();
+        final fish = (response['fish'] ?? 'Ikan Desa').toString();
         await _sound.playCatch(rare: fish == 'Ikan Mas Legendaris');
-        if (mounted) setState(() => _floating = '$fish +$earned');
+        if (mounted) setState(() => _rewardTitle = fish);
       } else if (_template == 'lumbung_padi') {
-        if (_progress % 4 == 3) await _sound.playHarvest(); else await _sound.playWaterDrop();
-      } else { await _sound.playCashRegister(); }
+        if (_progress % 4 == 3) {
+          await _sound.playHarvest();
+          if (mounted) setState(() => _rewardTitle = 'Panen Emas');
+        } else {
+          await _sound.playWaterDrop();
+        }
+      } else {
+        await _sound.playCashRegister();
+        if (mounted) setState(() => _rewardTitle = 'Bonus DesaMart');
+      }
       await _sound.playCoin();
-      if (mounted) setState(() { _progress++; _localLevel = 1 + _progress ~/ 10; _ready = false; _floating = '+$earned Koin'; });
+      if (mounted) setState(() {
+        _progress++;
+        _localLevel = 1 + _progress ~/ 10;
+        _coins += earned;
+        _coinFlight++;
+        _ready = false;
+        _floating = '+$earned Koin';
+        _shake = true;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 190));
+      if (mounted) setState(() => _shake = false);
     } catch (error) {
-      if (mounted) setState(() => _floating = error.toString().replaceFirst('Bad state: ', ''));
+      debugPrint('DesaPay game action failed ($_id): $error');
+      if (mounted) _showFriendlyError('Aksi belum berhasil. Periksa koneksi lalu coba lagi.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _showFriendlyError(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFF263B4D),
+        duration: const Duration(seconds: 3),
+        content: Text(message, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        action: SnackBarAction(label: 'Coba Lagi', textColor: const Color(0xFFFFD36B), onPressed: _tap),
+      ));
   }
 }
