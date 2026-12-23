@@ -264,7 +264,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
         });
         break;
       case _FishingState.reeling:
-        setState(() => _reelProgress = math.min(1, _reelProgress + .18));
+        setState(() => _reelProgress = math.min(1, _reelProgress + .18).toDouble());
         if (_reelProgress >= 1) {
           final roll = _random.nextInt(100);
           final fish = roll < 5 ? 'Ikan Mas Legendaris' : roll < 20 ? 'Gurame' : roll < 55 ? 'Nila' : 'Lele';
@@ -322,7 +322,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
       });
       _saveProgress();
     } else {
-      setState(() => _patience = math.max(0, _patience - .12));
+      setState(() => _patience = math.max(0, _patience - .12).toDouble());
       _setMessage('Sayur itu tidak dipesan.');
     }
   }
