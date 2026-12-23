@@ -142,7 +142,7 @@ class SahabatMarkdownView extends StatelessWidget {
     return cleaned.split('|').map((c) => c.trim()).toList();
   }
 
-  InlineSpan _buildInline(String input, TextStyle baseStyle) {
+  TextSpan _buildInline(String input, TextStyle baseStyle) {
     final spans = <InlineSpan>[];
     final pattern = RegExp(
       r'(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)',
