@@ -698,8 +698,8 @@ class _GameCenterPageState extends State<GameCenterPage> {
   Widget _redemptionTile(Map<String, dynamic> row) {
     final status = (row['status'] ?? 'PENDING').toString().toUpperCase();
     final (badgeBg, badgeFg) = switch (status) {
-      'APPROVED' || 'SELESAI' || 'SUCCESS' => (const Color(0xFFE6F6EC), const Color(0xFF1A7F37)),
-      'REJECTED' || 'DITOLAK' || 'FAILED' => (const Color(0xFFFDECEC), const Color(0xFFB3261E)),
+      'APPROVED' || 'FULFILLED' || 'SELESAI' || 'SUCCESS' => (const Color(0xFFE6F6EC), const Color(0xFF1A7F37)),
+      'REJECTED' || 'CANCELLED' || 'DITOLAK' || 'FAILED' => (const Color(0xFFFDECEC), const Color(0xFFB3261E)),
       _ => (const Color(0xFFFFF4DC), const Color(0xFF9A6700)),
     };
     return Container(
