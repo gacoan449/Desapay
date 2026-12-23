@@ -83,7 +83,119 @@ end;
 $$;
 
 
-do $
+
+do $$
+declare
+  ppob_result jsonb;
+  ppob_tx uuid;
+  callback_result jsonb;
+  duplicate_callback jsonb;
+  order_result jsonb;
+  order_result_after_cancel jsonb;
+  order_id text := repeat('d',64);
+  ppob_balance bigint;
+  ppob_reserved bigint;
+  ppob_coins bigint;
+  belanjaku_balance bigint;
+  belanjaku_coins bigint;
+begin
+  -- PPOB: coin debit + Rupiah reserve are atomic; FAILED provider result refunds both.
+  insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+    values('coin-ppob-user',10000,0,'active');
+  insert into public.coin_accounts(user_id,balance) values('coin-ppob-user',100);
+  insert into public.coin_lots(user_id,source,source_ref,original_amount,remaining_amount,expires_at)
+    values('coin-ppob-user','GAME','coin-ppob-lot',100,100,now()+interval '10 days');
+  insert into public.coin_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
+    values('coin-ppob-user',100,'ADJUSTMENT','test','coin-ppob-seed','coin-ppob-seed-000001','{}'::jsonb);
+  insert into public.purchase_pin_authorizations(token_hash,user_id,purpose,request_id,sku,customer_no,expires_at)
+    values(repeat('c',64),'coin-ppob-user','ppob','ppob-coin-request-000001',
+      'SKU-COIN','081234567890',now()+interval '2 minutes');
+
+  ppob_result:=public.reserve_ppob_purchase(
+    'coin-ppob-user','ppob-coin-request-000001',repeat('a',64),
+    'dp-coin-user-ppob-000001','SKU-COIN','081234567890','PPOB Coin Test',
+    10000,repeat('c',64),50
+  );
+  ppob_tx:=(ppob_result->>'id')::uuid;
+  if (ppob_result->>'coinAmount')::bigint<>50
+    or (ppob_result->>'coinDiscountIdr')::bigint<>500 then
+    raise exception 'PPOB coin reservation result incorrect: %',ppob_result;
+  end if;
+
+  callback_result:=public.record_ppob_provider_result(
+    ppob_tx,'coin-ppob-failed-event-0001',repeat('e',64),'FAILED',
+    'FAILED',null,'synthetic provider failure','{}'::jsonb
+  );
+  duplicate_callback:=public.record_ppob_provider_result(
+    ppob_tx,'coin-ppob-failed-event-0001',repeat('e',64),'FAILED',
+    'FAILED',null,'synthetic provider failure','{}'::jsonb
+  );
+  select ledger_balance,reserved_balance into ppob_balance,ppob_reserved
+    from public.accounts where user_id='coin-ppob-user';
+  select balance into ppob_coins from public.coin_accounts where user_id='coin-ppob-user';
+  if callback_result->>'status'<>'FAILED'
+    or (duplicate_callback->>'duplicate')::boolean is not true
+    or ppob_balance<>10000 or ppob_reserved<>0 or ppob_coins<>100 then
+    raise exception 'PPOB failure auto-refund/idempotency failed: %, %, wallet %, reserved %, coins %',
+      callback_result,duplicate_callback,ppob_balance,ppob_reserved,ppob_coins;
+  end if;
+
+  -- Belanjaku: server-side coin discount is reflected in total and cancelled orders refund both ledgers.
+  insert into public.belanjaku_settings(singleton,release_enabled,shipping_fee)
+    values(true,true,0)
+    on conflict(singleton) do update set release_enabled=true,shipping_fee=0;
+  insert into public.belanjaku_delivery_areas(id,name,subdistrict,is_active)
+    values('coin-test-area','Area Test','Desa Test',true);
+  insert into public.belanjaku_products(id,name,unit,price,stock,is_active,status)
+    values('coin-test-product','Produk Test','pcs',10000,5,true,'available');
+  insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+    values('coin-belanjaku-user',15000,0,'active');
+  insert into public.coin_accounts(user_id,balance) values('coin-belanjaku-user',100);
+  insert into public.coin_lots(user_id,source,source_ref,original_amount,remaining_amount,expires_at)
+    values('coin-belanjaku-user','GAME','coin-belanjaku-lot',100,100,now()+interval '10 days');
+  insert into public.coin_ledger(user_id,amount,entry_type,reference_type,reference_id,idempotency_key,metadata)
+    values('coin-belanjaku-user',100,'ADJUSTMENT','test','coin-belanjaku-seed','coin-belanjaku-seed-000001','{}'::jsonb);
+  insert into public.purchase_pin_authorizations(token_hash,user_id,purpose,request_id,sku,customer_no,expires_at)
+    values(repeat('f',64),'coin-belanjaku-user','belanjaku',
+      'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','BELANJAKU_BALANCE',repeat('b',64),now()+interval '2 minutes');
+
+  order_result:=public.belanjaku_create_order(
+    'coin-belanjaku-user','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',repeat('b',64),order_id,
+    'BALANCE','coin-test-area','Jalan Uji Nomor 1','081234567890',null,
+    '[{"productId":"coin-test-product","quantity":1}]'::jsonb,
+    repeat('f',64),'Synthetic User',50,'belanjaku-coin-request-000001'
+  );
+  select ledger_balance into belanjaku_balance from public.accounts where user_id='coin-belanjaku-user';
+  select balance into belanjaku_coins from public.coin_accounts where user_id='coin-belanjaku-user';
+  if (order_result->>'total')::bigint<>9500
+    or (order_result->>'discount')::bigint<>500
+    or belanjaku_balance<>5500 or belanjaku_coins<>50 then
+    raise exception 'Belanjaku coin tender amount/discount incorrect: %, wallet %, coins %',
+      order_result,belanjaku_balance,belanjaku_coins;
+  end if;
+
+  perform public.belanjaku_admin_process_order(
+    order_id,'CANCEL','synthetic-admin','super_admin',
+    'belanjaku-cancel-key-000001','synthetic cancellation'
+  );
+  order_result_after_cancel:=public.belanjaku_admin_process_order(
+    order_id,'CANCEL','synthetic-admin','super_admin',
+    'belanjaku-cancel-key-000001','synthetic cancellation'
+  );
+  select ledger_balance into belanjaku_balance from public.accounts where user_id='coin-belanjaku-user';
+  select balance into belanjaku_coins from public.coin_accounts where user_id='coin-belanjaku-user';
+  if belanjaku_balance<>15000 or belanjaku_coins<>100
+    or (select payment_status from public.belanjaku_orders where id=order_id)<>'REFUNDED'
+    or (select status from public.coin_purchase_reservations
+        where purchase_type='BELANJAKU' and tx_ref=order_id)<>'REFUNDED' then
+    raise exception 'Belanjaku cancellation auto-refund failed: %, wallet %, coins %',
+      order_result_after_cancel,belanjaku_balance,belanjaku_coins;
+  end if;
+end;
+$$;
+
+
+do $$
 begin
   if has_function_privilege('anon','public.coin_reserve_purchase(text,text,text,bigint,bigint,text)','EXECUTE')
     or has_function_privilege('authenticated','public.coin_reserve_purchase(text,text,text,bigint,bigint,text)','EXECUTE')
@@ -97,7 +209,7 @@ begin
     raise exception 'coin_purchase_rpc_execute_privileges_invalid';
   end if;
 end;
-$;
+$$;
 
 
 rollback;
