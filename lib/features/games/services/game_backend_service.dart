@@ -77,7 +77,7 @@ class GameBackendService {
     if (action == 'award' || action == 'checkin' || action == 'redeem' || action == 'cancel_redeem') {
       requestPayload.putIfAbsent('requestId', _newRequestId);
     }
-    late final FunctionResponse response;
+    late final dynamic response;
     try {
       response = await Supabase.instance.client.functions.invoke(
         'desapay-games',
