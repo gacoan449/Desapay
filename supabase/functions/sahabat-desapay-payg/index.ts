@@ -523,8 +523,8 @@ Deno.serve(async (request) => {
     }
 
     const usage = payload.usageMetadata && typeof payload.usageMetadata === "object" ? payload.usageMetadata as Json : {};
-    const inputTokens = int(usage.promptTokenCount, inputEstimate, 0, 1000000);
-    const outputTokens = int(usage.candidatesTokenCount, estimateTokens(answer), 0, 1000000);
+    const inputTokens = Math.max(inputEstimate, int(usage.promptTokenCount, inputEstimate, 1, 1000000));
+    const outputTokens = Math.max(estimateTokens(answer), int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000));
 
     if (isPaid && request.signal.aborted && refId) {
       await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted_before_settlement" });
