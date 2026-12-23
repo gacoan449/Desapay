@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../core/errors/user_facing_error.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../features/home/models/home_block.dart';
@@ -48,7 +49,7 @@ class _AdminHomeLayoutPageState extends State<AdminHomeLayoutPage> {
         if (parsed.blocks.isNotEmpty) _layout = parsed;
       }
     } catch (error) {
-      _loadError = 'Draft belum dapat dimuat dari Supabase: ' + error.toString();
+      _loadError = 'Draft belum dapat dimuat. ' + UserFacingError.message(error, fallback: 'Silakan coba lagi beberapa saat.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
