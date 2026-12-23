@@ -40,7 +40,7 @@ async function rpc(name: string, args: Json): Promise<any> {
   return result;
 }
 async function adminActor(request: Request): Promise<{ uid: string; role: string } | null> {
-  const token = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") || "";
+  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   if (!token) return null;
   const claims = await verifyFirebaseIdToken(token, { projectId: PROJECT_ID });
   if (!claims) return null;
