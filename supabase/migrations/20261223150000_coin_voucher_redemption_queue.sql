@@ -87,12 +87,12 @@ as $$
 declare
   v_old public.coin_voucher_redemptions%rowtype;
   v_voucher public.coin_voucher_catalog%rowtype;
+  v_redemption public.coin_voucher_redemptions%rowtype;
   v_lot record;
   v_left bigint;
   v_take bigint;
   v_balance bigint;
   v_ledger_id bigint;
-  v_redemption public.coin_voucher_redemptions%rowtype;
 begin
   if p_user_id is null or length(p_user_id) not between 1 and 128
     or p_voucher_id is null or length(p_voucher_id) not between 2 and 80
@@ -124,6 +124,12 @@ begin
     raise exception 'insufficient_coins' using errcode='22003';
   end if;
 
+  insert into public.coin_voucher_redemptions(
+    user_id,voucher_id,voucher_title,coin_cost,status,request_id
+  ) values (
+    p_user_id,p_voucher_id,v_voucher.title,v_voucher.coin_cost,'PENDING',p_request_id
+  ) returning * into v_redemption;
+
   v_left:=v_voucher.coin_cost;
   for v_lot in
     select lot_id,remaining_amount from public.coin_lots
@@ -135,7 +141,7 @@ begin
     update public.coin_lots set remaining_amount=remaining_amount-v_take
       where lot_id=v_lot.lot_id;
     insert into public.coin_voucher_allocations(redemption_id,lot_id,amount)
-      values(gen_random_uuid(),v_lot.lot_id,v_take);
+      values(v_redemption.redemption_id,v_lot.lot_id,v_take);
     v_left:=v_left-v_take;
   end loop;
   if v_left<>0 then raise exception 'coin_lot_balance_inconsistent' using errcode='23514'; end if;
@@ -149,21 +155,6 @@ begin
       'voucher-spend:'||p_user_id||':'||p_request_id,
       jsonb_build_object('voucher_id',p_voucher_id,'request_id',p_request_id))
     returning entry_id into v_ledger_id;
-
-  insert into public.coin_voucher_redemptions(
-    user_id,voucher_id,voucher_title,coin_cost,status,request_id
-  ) values (
-    p_user_id,p_voucher_id,v_voucher.title,v_voucher.coin_cost,'PENDING',p_request_id
-  ) returning * into v_redemption;
-
-  -- Rebind allocations created during the FEFO pass to the committed redemption.
-  update public.coin_voucher_allocations set redemption_id=v_redemption.redemption_id
-    where redemption_id in (
-      select redemption_id from public.coin_voucher_allocations
-      where redemption_id<>v_redemption.redemption_id and lot_id in (
-        select lot_id from public.coin_lots where user_id=p_user_id
-      )
-    ) and false;
 
   return jsonb_build_object('success',true,'reused',false,
     'redemption_id',v_redemption.redemption_id,'status',v_redemption.status,
@@ -197,7 +188,7 @@ begin
     return jsonb_build_object('success',true,'reused',true,'status',v_redemption.status,
       'refunded_coins',v_redemption.coin_cost,'balance',coalesce(v_balance,0));
   end if;
-  if v_redemption.status not in ('PENDING','REJECTED','CANCELLED') then
+  if v_redemption.status not in ('REJECTED','CANCELLED') then
     raise exception 'voucher_not_refundable' using errcode='55000';
   end if;
   insert into public.coin_accounts(user_id) values(v_redemption.user_id) on conflict do nothing;
