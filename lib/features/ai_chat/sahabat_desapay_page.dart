@@ -271,6 +271,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
               .toList()
           : <Map<String, dynamic>>[];
 
+      // Paid tiers use the isolated billing endpoint; the free path below keeps SSE streaming.
       if (_isPaidMode) {
         if (attachmentsToSend.isNotEmpty) {
           throw _ChatException({
