@@ -114,8 +114,11 @@ create table if not exists public.ai_usage_ledger (
 create index if not exists idx_ai_usage_ledger_user_created
   on public.ai_usage_ledger (user_id, created_at desc);
 
-create index if not exists idx_ai_usage_ledger_user_status_created
-  on public.ai_usage_ledger (user_id, status, created_at desc);
+create index if not exists idx_ai_usage_ledger_user_held
+  on public.ai_usage_ledger (user_id) where status = 'held';
+
+create index if not exists idx_ai_usage_ledger_user_settled
+  on public.ai_usage_ledger (user_id, settled_at desc) where status = 'settled';
 
 create unique index if not exists uq_ai_usage_ledger_user_ref
   on public.ai_usage_ledger (user_id, ref_id);
@@ -209,7 +212,7 @@ begin
   where user_id = p_user_id
     and (
       status = 'held'
-      or (status = 'settled' and created_at >= v_today_start)
+      or (status = 'settled' and settled_at >= v_today_start)
     );
 
   if v_limit = 0 or (v_spent_today + p_hold_rp) > v_limit then
