@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../core/errors/user_facing_error.dart';
 import 'package:intl/intl.dart';
 
 import '../screens/admin/admin_main_dashboard_screen.dart';
@@ -485,7 +486,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
       try {
         await _resolveTotpMfa(error.resolver);
       } catch (mfaError) {
-        setState(() => _error = mfaError.toString());
+        setState(() => _error = UserFacingError.message(mfaError, fallback: 'Verifikasi keamanan belum berhasil. Silakan coba lagi.'));
       }
     } on FirebaseAuthException {
       setState(() => _error = 'Login gagal. Periksa email, kata sandi, dan status akun.');
