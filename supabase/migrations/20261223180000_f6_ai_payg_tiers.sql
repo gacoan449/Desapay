@@ -123,6 +123,12 @@ create index if not exists idx_ai_usage_ledger_user_settled
 create unique index if not exists uq_ai_usage_ledger_user_ref
   on public.ai_usage_ledger (user_id, ref_id);
 
+-- Explicit server-only privileges used by the Firebase-authenticated Edge Functions.
+grant usage on schema public to service_role;
+grant select, update on public.accounts to service_role;
+grant select, update on public.ai_chat_config to service_role;
+grant select, insert, update on public.ai_user_preferences, public.ai_usage_ledger to service_role;
+
 alter table public.ai_usage_ledger enable row level security;
 revoke all on public.ai_usage_ledger from anon, authenticated;
 grant select on public.ai_usage_ledger to anon, authenticated;
@@ -130,9 +136,9 @@ drop policy if exists "Firebase users can read own AI usage ledger" on public.ai
 create policy "Firebase users can read own AI usage ledger"
 on public.ai_usage_ledger for select to anon, authenticated
 using (
-  auth.jwt() ->> 'iss' = 'https://securetoken.google.com/desapay-9918f'
-  and auth.jwt() ->> 'aud' = 'desapay-9918f'
-  and user_id = auth.jwt() ->> 'sub'
+  (select auth.jwt()) ->> 'iss' = 'https://securetoken.google.com/desapay-9918f'
+  and (select auth.jwt()) ->> 'aud' = 'desapay-9918f'
+  and user_id = (select auth.jwt()) ->> 'sub'
 );
 
 -- Atomic HOLD before calling paid LLM.
