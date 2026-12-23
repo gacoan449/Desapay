@@ -58,6 +58,7 @@ jobs:
             send-announcement
             send-complaint-push
             sahabat-desapay
+            sahabat-desapay-payg
             unregister-device
             vouchers
           )
