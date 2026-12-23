@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/audio/desapay_sound_engine.dart';
+import '../../core/errors/user_facing_error.dart';
 import 'mini_game_page.dart';
 import 'services/game_backend_service.dart';
 import 'services/game_progress_store.dart';
@@ -305,7 +306,7 @@ class _GameCenterPageState extends State<GameCenterPage> {
       await _refreshCoinWallet();
       if (mounted) setState(() {});
     } catch (error) {
-      _showToast(error.toString().replaceFirst('Bad state: ', ''), isError: true);
+      _showToast(UserFacingError.message(error, fallback: 'Permintaan belum dapat diproses. Silakan coba lagi.'), isError: true);
     } finally {
       if (mounted) setState(() => _actionBusy = false);
     }

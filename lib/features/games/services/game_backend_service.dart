@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/errors/user_facing_error.dart';
+
 class GameBackendService {
   static final _db = FirebaseFirestore.instance;
   static final _random = Random.secure();
@@ -75,14 +77,20 @@ class GameBackendService {
     if (action == 'award' || action == 'checkin' || action == 'redeem' || action == 'cancel_redeem') {
       requestPayload.putIfAbsent('requestId', _newRequestId);
     }
-    final response = await Supabase.instance.client.functions.invoke(
-      'desapay-games',
-      headers: {'Authorization': 'Bearer $token'},
-      body: {'action': action, ...requestPayload},
-    );
+    late final dynamic response;
+    try {
+      response = await Supabase.instance.client.functions.invoke(
+        'desapay-games',
+        headers: {'Authorization': 'Bearer $token'},
+        body: {'action': action, ...requestPayload},
+      );
+    } catch (error) {
+      throw StateError(UserFacingError.message(error, fallback: 'Layanan game sedang mengalami kendala. Silakan coba lagi.'));
+    }
     final data = response.data;
     if (response.status < 200 || response.status >= 300 || data is! Map || data['ok'] != true) {
-      throw StateError(data is Map ? (data['error'] ?? 'Operasi game gagal').toString() : 'Operasi game gagal.');
+      final detail = data is Map ? (data['error'] ?? 'game_operation_failed') : 'game_operation_failed';
+      throw StateError(UserFacingError.message(StateError(detail.toString()), fallback: 'Layanan game sedang mengalami kendala. Silakan coba lagi.'));
     }
     return Map<String, dynamic>.from(data);
   }

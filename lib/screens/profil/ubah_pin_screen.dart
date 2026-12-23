@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../config/app_tokens.dart';
+import '../../core/errors/user_facing_error.dart';
 import '../../services/pin_service.dart';
 
 class UbahPinScreen extends StatefulWidget {
@@ -32,7 +33,7 @@ class _UbahPinScreenState extends State<UbahPinScreen> {
       setState(() { _hasPin = status.hasPin; _lockedUntil = status.lockedUntil; _loading = false; });
     } catch (error) {
       if (!mounted) return;
-      setState(() { _loading = false; _loadError = error.toString().replaceFirst('Bad state: ', ''); });
+      setState(() { _loading = false; _loadError = UserFacingError.message(error, fallback: 'Status PIN belum dapat dimuat. Silakan coba lagi.'); });
     }
   }
 

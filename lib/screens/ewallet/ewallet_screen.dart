@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/errors/user_facing_error.dart';
 
 import '../../config/app_tokens.dart';
 import '../../services/firestore_service.dart';
@@ -587,7 +588,7 @@ class _EwalletScreenState extends State<EwalletScreen> {
         isGagal: true,
         produkName: (produk['name'] ?? '-').toString(),
         statusTransaksi: 'Gagal',
-        pesanServer: error.toString(),
+        pesanServer: UserFacingError.message(error, fallback: 'Transaksi belum dapat diproses. Periksa status transaksi sebelum mencoba kembali.'),
       );
     }
   }

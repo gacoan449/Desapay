@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../services/withdrawal_service.dart';
+import '../../core/errors/user_facing_error.dart';
 
 class PenarikanSaldoScreen extends StatefulWidget {
   const PenarikanSaldoScreen({super.key});
@@ -92,7 +93,7 @@ class _PenarikanSaldoScreenState extends State<PenarikanSaldoScreen> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(error.toString().replaceFirst('Bad state: ', '')),
+        content: Text(UserFacingError.message(error, fallback: 'Permintaan penarikan belum dapat diproses. Silakan coba lagi.')),
       ));
       // Retain the key for safe retry of an identical request after a timeout.
     } finally {
