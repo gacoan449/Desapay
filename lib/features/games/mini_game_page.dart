@@ -185,7 +185,8 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
         }
       }
     });
-    if (message != null) _setMessage(message);
+    final statusMessage = message;
+    if (statusMessage != null) _setMessage(statusMessage);
     if (fishEscaped) _saveProgress();
   }
 
