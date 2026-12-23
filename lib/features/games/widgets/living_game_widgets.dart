@@ -48,16 +48,17 @@ class GameSideActionRail extends StatelessWidget {
 }
 
 class GameBottomDock extends StatelessWidget {
-  const GameBottomDock({super.key, required this.actions, required this.label, required this.stock, required this.enabled, required this.onAction, this.cooldown});
+  const GameBottomDock({super.key, required this.actions, required this.label, required this.stock, required this.enabled, required this.onAction, this.cooldown, this.onSelect});
   final List<(IconData, String)> actions;
   final String label;
   final String stock;
   final bool enabled;
   final VoidCallback onAction;
   final String? cooldown;
+  final ValueChanged<int>? onSelect;
   @override
   Widget build(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-    Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(25), child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16), child: Container(padding: const EdgeInsets.fromLTRB(9, 12, 9, 12), decoration: BoxDecoration(color: const Color(0xCC18334B), borderRadius: BorderRadius.circular(25), border: Border.all(color: Colors.white.withValues(alpha: .28))), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [for (final item in actions) Column(mainAxisSize: MainAxisSize.min, children: [Container(width: 38, height: 38, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(13)), child: Icon(item.$1, color: Colors.white, size: 21)), const SizedBox(height: 4), Text(item.$2, style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700))])]))))),
+    Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(25), child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16), child: Container(padding: const EdgeInsets.fromLTRB(9, 12, 9, 12), decoration: BoxDecoration(color: const Color(0xCC18334B), borderRadius: BorderRadius.circular(25), border: Border.all(color: Colors.white.withValues(alpha: .28))), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [for (final (index, item) in actions.indexed) InkWell(onTap: onSelect == null ? null : () => onSelect!(index), borderRadius: BorderRadius.circular(14), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: Column(mainAxisSize: MainAxisSize.min, children: [Container(width: 38, height: 38, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(13)), child: Icon(item.$1, color: Colors.white, size: 21)), const SizedBox(height: 4), Text(item.$2, style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700))])))]))))),
     const SizedBox(width: 10),
     Column(mainAxisSize: MainAxisSize.min, children: [
       BouncyGameButton(onTap: enabled ? onAction : null, child: Container(width: 76, height: 76, decoration: BoxDecoration(shape: BoxShape.circle, gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFE79B), Color(0xFFFFA52D)]), border: Border.all(color: Colors.white, width: 3), boxShadow: const [BoxShadow(color: Color(0xAA9A4B12), blurRadius: 18, offset: Offset(0, 8))]), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.touch_app_rounded, color: Color(0xFF713C12), size: 28), Text(label, style: const TextStyle(color: Color(0xFF713C12), fontSize: 10, fontWeight: FontWeight.w900))]))),
