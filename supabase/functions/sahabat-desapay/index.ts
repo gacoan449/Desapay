@@ -5,43 +5,109 @@ const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
+const TAVILY_API_KEY = Deno.env.get("TAVILY_API_KEY") || "";
+const JINA_API_KEY = Deno.env.get("JINA_API_KEY") || "";
 const MODEL_CHAIN = [
   "gemma-4-26b-a4b-it",
   "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
 ] as const;
 const MAX_CONTEXT_MESSAGES = 4;
-const MAX_OUTPUT_TOKENS = 160;
+const MAX_OUTPUT_TOKENS = 640;
 const DAILY_LIMIT_DEFAULT = 20;
+const MODEL_TIMEOUT_MS = 25000;
+const WEB_SEARCH_TIMEOUT_MS = 8000;
+const KEEPALIVE_INTERVAL_MS = 8000;
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_BASE64_LEN = 4_200_000; // ~3 MB binary
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "text/plain",
+  "text/csv",
+  "text/markdown",
+]);
+
 type Json = Record<string, unknown>;
+type GeminiPart =
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string } };
+type HistoryItem = { role: string; parts: GeminiPart[] };
+type AttachmentItem = { name: string; mimeType: string; dataBase64: string };
+type WebSource = { title: string; url: string; snippet: string };
+
 const db = SUPABASE_URL && SERVICE_KEY
-  ? createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+  ? createClient(SUPABASE_URL, SERVICE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
   : null;
 
-function response(request: Request, data: unknown, status = 200): Response {
+function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("origin");
-  const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com,https://gacoan449.github.io")
+  const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") ||
+    "https://desapay.web.app,https://desapay.firebaseapp.com,https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com,https://gacoan449.github.io")
     .split(",").map((v) => v.trim()).filter(Boolean);
-  const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
-  return Response.json(data, { status, headers: {
-    "content-type": "application/json", "cache-control": "no-store",
+  const corsOrigin = origin
+    ? (allowed.includes(origin) ? origin : "null")
+    : "*";
+  return {
     "access-control-allow-origin": corsOrigin,
-    "access-control-allow-headers": "authorization, apikey, x-client-info, content-type",
+    "access-control-allow-headers":
+      "authorization, apikey, x-client-info, content-type, accept",
     "access-control-allow-methods": "GET, POST, OPTIONS",
     "vary": "Origin",
-  }});
+  };
 }
-function text(v: unknown, max: number): string { return typeof v === "string" ? v.trim().slice(0,max) : ""; }
+
+function response(request: Request, data: unknown, status = 200): Response {
+  return Response.json(data, {
+    status,
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      ...corsHeaders(request),
+    },
+  });
+}
+
+function sseResponse(
+  request: Request,
+  stream: ReadableStream<Uint8Array>,
+): Response {
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      "connection": "keep-alive",
+      "x-accel-buffering": "no",
+      ...corsHeaders(request),
+    },
+  });
+}
+
+function text(v: unknown, max: number): string {
+  return typeof v === "string" ? v.trim().slice(0, max) : "";
+}
+
 function int(v: unknown, fallback: number, min: number, max: number): number {
   const n = typeof v === "number" ? Math.floor(v) : Number(v);
-  return Number.isFinite(n) ? Math.max(min, Math.min(max,n)) : fallback;
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 }
+
 async function config(): Promise<Json> {
   if (!db) throw new Error("backend_not_configured");
-  const { data, error } = await db.from("ai_chat_config").select("*").eq("id", true).single();
+  const { data, error } = await db.from("ai_chat_config").select("*").eq(
+    "id",
+    true,
+  ).single();
   if (error || !data) throw new Error("ai_chat_config_unavailable");
   return data as Json;
 }
+
 function adminAllowed(claims: Json): boolean {
   if (claims.adminRole !== "super_admin") return false;
   const firebase = claims.firebase && typeof claims.firebase === "object"
@@ -49,6 +115,7 @@ function adminAllowed(claims: Json): boolean {
     : {};
   return firebase.sign_in_second_factor === "totp";
 }
+
 async function adminConfigUpdate(value: Json): Promise<Json> {
   if (!db) throw new Error("backend_not_configured");
   const update = {
@@ -56,106 +123,788 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
     daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
     max_context_messages: MAX_CONTEXT_MESSAGES,
     max_output_tokens: MAX_OUTPUT_TOKENS,
-    default_tone: ["santai","seimbang","solutif"].includes(text(value.default_tone,20)) ? text(value.default_tone,20) : "santai",
-    maintenance_message: text(value.maintenance_message, 240) || "Sahabat DesaPay sedang istirahat sebentar. Coba lagi nanti ya.",
+    default_tone:
+      ["santai", "seimbang", "solutif"].includes(text(value.default_tone, 20))
+        ? text(value.default_tone, 20)
+        : "santai",
+    maintenance_message: text(value.maintenance_message, 240) ||
+      "Sahabat DesaPay sedang istirahat sebentar. Coba lagi nanti ya.",
     updated_at: new Date().toISOString(),
   };
-  const { data, error } = await db.from("ai_chat_config").update(update).eq("id", true).select("*").single();
+  const { data, error } = await db.from("ai_chat_config").update(update).eq(
+    "id",
+    true,
+  ).select("*").single();
   if (error || !data) throw new Error("ai_chat_config_update_failed");
   return data as Json;
 }
+
 function detectAction(input: string): Json | null {
   const s = input.toLowerCase();
-  if (/\b(saldo|dompet|top\s?up|isi saldo|transfer|tarik saldo)\b/.test(s)) return {label:"Buka Dompet",target:"wallet"};
-  if (/\b(pulsa|paket data|pln|token listrik|ewallet|e-wallet|ppob|tagihan)\b/.test(s)) return {label:"Buka PPOB",target:"ppob"};
-  if (/\b(belanja|belanjaku|kurir|pesanan|sembako)\b/.test(s)) return {label:"Buka Belanjaku",target:"belanjaku"};
-  if (/\b(cs|customer service|keluhan|komplain|bantuan admin)\b/.test(s)) return {label:"Hubungi CS",target:"cs"};
+  if (/\b(saldo|dompet|top\s?up|isi saldo|transfer|tarik saldo)\b/.test(s)) {
+    return { label: "Buka Dompet", target: "wallet" };
+  }
+  if (
+    /\b(pulsa|paket data|pln|token listrik|ewallet|e-wallet|ppob|tagihan)\b/
+      .test(s)
+  ) return { label: "Buka PPOB", target: "ppob" };
+  if (/\b(belanja|belanjaku|kurir|pesanan|sembako)\b/.test(s)) {
+    return { label: "Buka Belanjaku", target: "belanjaku" };
+  }
+  if (/\b(cs|customer service|keluhan|komplain|bantuan admin)\b/.test(s)) {
+    return { label: "Hubungi CS", target: "cs" };
+  }
   return null;
 }
-function estimateTokens(s: string): number { return Math.max(1, Math.ceil(s.length / 4)); }
-async function gemini(model: string, prompt: string, history: Array<{role:string;parts:Array<{text:string}>}>, tone: string, maxOutputTokens: number, signal?: AbortSignal) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  const toneText = tone === "solutif" ? "solutif dan langsung memberi langkah praktis" : tone === "seimbang" ? "ramah, rapi, dan seimbang" : "santai, hangat, akrab, dan sopan";
-  const contents = [...history, {role:"user",parts:[{text:prompt}]}];
-  const systemText = `Kamu Sahabat DesaPay, teman ngobrol, curhat, dan asisten harian pengguna DesaPay. Gunakan bahasa Indonesia ${toneText}. Dengarkan dengan empati, jangan menghakimi. Jawab maksimal 2-3 kalimat ringkas. Bila relevan arahkan dengan ramah ke fitur Top Up, PPOB, Belanjaku, atau Customer Service. Jangan pernah meminta PIN, OTP, password, kode keamanan, atau rahasia akun. Jangan mengaku bisa melihat saldo atau melakukan transaksi. Untuk masalah darurat/berbahaya, sarankan menghubungi bantuan manusia yang tepat. Langsung berikan jawaban akhir dalam bahasa Indonesia yang ramah dan singkat. Jangan pernah menampilkan proses berpikir, analisis, poin constraint, peran, atau draf jawaban.`;
-  const baseConfig = {temperature:0.8,maxOutputTokens};
-  const send = (thinking: boolean) => fetch(url, {
-    method:"POST", signal,
-    headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
-    body:JSON.stringify({
-      systemInstruction:{parts:[{text:systemText}]},
-      contents,
-      generationConfig: thinking ? {...baseConfig,thinkingConfig:{thinkingBudget:0}} : baseConfig
-    })
-  });
+
+/**
+ * Router ringan untuk sapaan dasar agar langsung dibalas instan (<100ms)
+ * tanpa memanggil API LLM yang berat.
+ */
+function fastGreetingReply(input: string): string | null {
+  const normalized = input.toLowerCase().replace(/[!.,?~]+/g, "").replace(
+    /\s+/g,
+    " ",
+  ).trim();
+  if (!normalized || normalized.length > 36) return null;
+
+  if (/^(assalamu'?alaikum|asalamualaikum|salam)$/.test(normalized)) {
+    return "Wa'alaikumussalam! Ada yang bisa **Sahabat DesaPay** bantu hari ini? Bisa tanya soal transaksi, koin, PPOB, atau Belanjaku ya.";
+  }
+  if (/^(pagi|selamat pagi)$/.test(normalized)) {
+    return "Selamat pagi! Semoga harimu lancar. Mau cek transaksi, tukar koin, atau butuh bantuan di DesaPay?";
+  }
+  if (/^(siang|selamat siang)$/.test(normalized)) {
+    return "Selamat siang! Ada yang bisa **Sahabat DesaPay** bantu siang ini?";
+  }
+  if (/^(sore|selamat sore)$/.test(normalized)) {
+    return "Selamat sore! Gimana aktivitas hari ini? Kalau butuh bantuan seputar DesaPay, langsung tulis aja ya.";
+  }
+  if (/^(malam|selamat malam)$/.test(normalized)) {
+    return "Selamat malam! Ada kendala transaksi atau pertanyaan sebelum istirahat?";
+  }
+  if (
+    /^(halo|hallo|hai|hi|hello|hey|hei|ping|p|tes|test|cek|yo|oy|permisi)$/
+      .test(normalized)
+  ) {
+    return "Halo! **Sahabat DesaPay** siap membantu. Mau tanya soal transaksi, cara tukar koin, isi saldo, atau ngobrol santai?";
+  }
+  if (
+    /^(makasih|terima kasih|thanks|thank you|thx|tq|oke makasih|siap makasih)$/
+      .test(normalized)
+  ) {
+    return "Sama-sama! Senang bisa membantu. Kalau ada yang mau ditanyakan lagi, tinggal chat ya.";
+  }
+  return null;
+}
+
+/**
+ * Validasi & normalisasi lampiran multimodal (gambar / PDF / dokumen teks).
+ */
+function parseAttachments(raw: unknown): AttachmentItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: AttachmentItem[] = [];
+  for (const entry of raw.slice(0, MAX_ATTACHMENTS)) {
+    if (!entry || typeof entry !== "object") continue;
+    const obj = entry as Json;
+    const rawMime = text(obj.mimeType, 80).toLowerCase();
+    const mimeType = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+    if (!ALLOWED_MIME_TYPES.has(mimeType)) continue;
+    const dataBase64 = typeof obj.dataBase64 === "string"
+      ? obj.dataBase64.replace(/^data:[^;]+;base64,/, "").trim()
+      : "";
+    if (!dataBase64 || dataBase64.length > MAX_ATTACHMENT_BASE64_LEN) continue;
+    const name = text(obj.name, 120) || "lampiran";
+    items.push({ name, mimeType, dataBase64 });
+  }
+  return items;
+}
+
+function buildUserParts(
+  prompt: string,
+  attachments: AttachmentItem[],
+  webContext: string,
+): GeminiPart[] {
+  const parts: GeminiPart[] = [];
+  const promptBlocks = [prompt];
+  if (webContext) {
+    promptBlocks.push(
+      `\n\n[Hasil pencarian internet terkini — gunakan bila relevan dan sebutkan sumber secara ringkas]:\n${webContext}`,
+    );
+  }
+  for (const att of attachments) {
+    if (
+      att.mimeType.startsWith("text/")
+    ) {
+      try {
+        const binary = atob(att.dataBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const decodedText = new TextDecoder().decode(bytes).slice(0, 6000);
+        promptBlocks.push(
+          `\n\n[Isi dokumen "${att.name}"]:\n${decodedText}`,
+        );
+      } catch {
+        // Lewati jika gagal decode teks
+      }
+    } else {
+      parts.push({
+        inlineData: {
+          mimeType: att.mimeType,
+          data: att.dataBase64,
+        },
+      });
+    }
+  }
+  parts.unshift({ text: promptBlocks.join("") });
+  return parts;
+}
+
+/**
+ * Deteksi apakah pertanyaan butuh pencarian internet terkini (Fase 4).
+ */
+function shouldSearchWeb(input: string): boolean {
+  const s = input.toLowerCase();
+  if (
+    /\b(saldo|dompet|koin|voucher|desapay|belanjaku|ppob|transaksi terakhir|status transaksi)\b/
+      .test(s) &&
+    !/\b(berita|terbaru|hari ini|cari di internet|google|browsing|info terkini)\b/
+      .test(s)
+  ) {
+    return false;
+  }
+  return /\b(berita|terbaru|hari ini|sekarang|terkini|update|cuaca|kurs|harga emas|harga dolar|harga bbm|jadwal|siapa|kapan|cari di internet|browsing|google|info terkini|2025|2026)\b/
+    .test(s);
+}
+
+/**
+ * Pencarian internet gratis menggunakan Tavily AI (jika TAVILY_API_KEY ada)
+ * atau fallback ke Jina AI Search (s.jina.ai).
+ */
+async function webSearch(query: string): Promise<WebSource[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort("search_timeout"), WEB_SEARCH_TIMEOUT_MS);
+  try {
+    if (TAVILY_API_KEY) {
+      const res = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          api_key: TAVILY_API_KEY,
+          query: query.slice(0, 200),
+          search_depth: "basic",
+          max_results: 4,
+          include_answer: true,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json() as Json;
+        const results = Array.isArray(data.results) ? data.results as Json[] : [];
+        return results
+          .map((r) => ({
+            title: text(r.title, 120),
+            url: text(r.url, 300),
+            snippet: text(r.content, 280),
+          }))
+          .filter((r) => r.title && r.url);
+      }
+    }
+
+    // Fallback gratis via Jina AI Search
+    const jinaUrl = `https://s.jina.ai/${encodeURIComponent(query.slice(0, 180))}`;
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      "x-return-format": "markdown",
+    };
+    if (JINA_API_KEY) headers.authorization = `Bearer ${JINA_API_KEY}`;
+    const res = await fetch(jinaUrl, { signal: controller.signal, headers });
+    if (!res.ok) return [];
+    const data = await res.json() as Json;
+    const list = Array.isArray(data.data) ? data.data as Json[] : [];
+    return list.slice(0, 4).map((r) => ({
+      title: text(r.title, 120),
+      url: text(r.url, 300),
+      snippet: text(r.description || r.content, 280),
+    })).filter((r) => r.title && r.url);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Aturan & konteks read-only DesaPay (strictly scoped by authenticated uid).
+ * Aman jika sebagian tabel/kolom belum dimigrasi di environment tertentu.
+ */
+async function buildDesapayContext(uid: string, prompt: string): Promise<string> {
+  if (!db) return "";
+  const s = prompt.toLowerCase();
+  const wantsData = /\b(saldo|dompet|koin|coin|transaksi|riwayat|terakhir|pending|unknown|refund|voucher|redeem|antrean|fifo|pesanan|belanjaku|ppob)\b/.test(s);
+  if (!wantsData) return "";
+
+  const lines: string[] = [
+    "Aturan resmi DesaPay:",
+    "- Antrean Redeem Voucher FIFO: penukaran voucher koin diproses berurutan berdasarkan waktu pengajuan paling awal (First-In, First-Out).",
+    "- Aturan Auto-Refund PENDING/UNKNOWN: transaksi PPOB berstatus PENDING atau UNKNOWN akan direkonsiliasi otomatis oleh sistem. Jika hasil akhir gagal, saldo/koin akan dikembalikan (auto-refund) ke akun pengguna.",
+  ];
+
+  try {
+    if (/\b(saldo|dompet|koin|coin)\b/.test(s)) {
+      const { data: wallet } = await db
+        .from("coin_wallets")
+        .select("balance, updated_at")
+        .eq("user_id", uid)
+        .maybeSingle();
+      if (wallet) {
+        lines.push(`Data read-only Koin user: saldo = ${wallet.balance ?? 0} koin (diperbarui: ${wallet.updated_at ?? "-"}).`);
+      }
+    }
+    if (/\b(transaksi|riwayat|terakhir|pending|unknown|refund|ppob)\b/.test(s)) {
+      const { data: txs } = await db
+        .from("ppob_transactions")
+        .select("ref_id, product_name, status, amount, created_at")
+        .eq("user_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(3);
+      if (Array.isArray(txs) && txs.length > 0) {
+        lines.push("3 transaksi PPOB terakhir user (read-only):");
+        for (const tx of txs) {
+          lines.push(`- ${tx.product_name ?? "Produk"} | ref=${tx.ref_id ?? "-"} | status=${tx.status ?? "-"} | nominal=Rp${tx.amount ?? 0}`);
+        }
+      }
+    }
+    if (/\b(voucher|redeem|antrean|fifo)\b/.test(s)) {
+      const { data: queue } = await db
+        .from("coin_voucher_redemptions")
+        .select("id, voucher_code, status, created_at")
+        .eq("user_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(3);
+      if (Array.isArray(queue) && queue.length > 0) {
+        lines.push("Antrean redeem voucher FIFO terakhir user (read-only):");
+        for (const q of queue) {
+          lines.push(`- status=${q.status ?? "-"} | waktu=${q.created_at ?? "-"}`);
+        }
+      }
+    }
+  } catch {
+    // Jika tabel belum tersedia di staging/env tertentu, tetap lanjutkan dengan aturan resmi
+  }
+
+  return lines.join("\n");
+}
+
+function detectEscalation(prompt: string): Json | null {
+  const s = prompt.toLowerCase();
+  const urgent = /\b(gagal|nyangkut|pending|unknown|refund|saldo terpotong|tidak masuk|belum masuk|komplain|keluhan|cs|customer service|admin|mendesak|darurat|penipuan|lapor)\b/.test(s);
+  if (!urgent) return null;
+  const summary = `Halo CS DesaPay, saya butuh bantuan terkait kendala: "${prompt.slice(0, 180)}"`;
+  return {
+    label: "Eskalasi ke WhatsApp CS",
+    summary,
+  };
+}
+
+function estimateTokens(s: string): number {
+  return Math.max(1, Math.ceil(s.length / 4));
+}
+
+function buildSystemInstruction(tone: string, desapayContext = ""): string {
+  const toneText = tone === "solutif"
+    ? "solutif dan langsung memberi langkah praktis"
+    : tone === "seimbang"
+    ? "ramah, rapi, dan seimbang"
+    : "santai, hangat, akrab, dan sopan";
+  const base = `Kamu Sahabat DesaPay, asisten AI resmi dan teman harian pengguna aplikasi PPOB & belanja DesaPay. Gunakan bahasa Indonesia ${toneText}. Format jawaban dengan Markdown rapi (gunakan bold untuk poin penting, list jika ada langkah-langkah, atau tabel singkat bila membandingkan). Jika pengguna mengunggah foto/struk/bukti transfer atau dokumen PDF, baca dan rangkum informasi pentingnya dengan teliti (nominal, tanggal, status, nomor referensi, atau isi utama dokumen). Bila ada hasil pencarian internet terkini, rangkum dengan akurat dan sertakan sumbernya. Bila relevan arahkan dengan ramah ke fitur Top Up, PPOB, Belanjaku, atau Customer Service. Jika masalah mendesak atau belum selesai, sarankan user menekan tombol Eskalasi ke WhatsApp CS. Jangan pernah meminta PIN, OTP, password, kode keamanan, atau rahasia akun. Langsung berikan jawaban akhir tanpa menampilkan proses berpikir internal.`;
+  return desapayContext ? `${base}\n\n${desapayContext}` : base;
+}
+
+function linkAbortSignals(
+  parent: AbortSignal | undefined,
+  timeoutMs: number,
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort("timeout"), timeoutMs);
+  const onParentAbort = () => controller.abort("client_abort");
+  if (parent) {
+    if (parent.aborted) controller.abort("client_abort");
+    else parent.addEventListener("abort", onParentAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (parent) parent.removeEventListener("abort", onParentAbort);
+    },
+  };
+}
+
+async function geminiRequest(
+  model: string,
+  userParts: GeminiPart[],
+  history: HistoryItem[],
+  tone: string,
+  maxOutputTokens: number,
+  streaming: boolean,
+  signal?: AbortSignal,
+  desapayContext = "",
+): Promise<Response> {
+  const action = streaming ? "streamGenerateContent?alt=sse" : "generateContent";
+  const url =
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:${action}`;
+  const contents = [...history, { role: "user", parts: userParts }];
+  const systemText = buildSystemInstruction(tone, desapayContext);
+  const baseConfig = { temperature: 0.7, maxOutputTokens };
+  const send = (thinking: boolean) =>
+    fetch(url, {
+      method: "POST",
+      signal,
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": GEMINI_API_KEY,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents,
+        generationConfig: thinking
+          ? { ...baseConfig, thinkingConfig: { thinkingBudget: 0 } }
+          : baseConfig,
+      }),
+    });
   const first = await send(true);
-  // Some models (notably Gemma variants) may reject thinkingConfig.
-  // Retry that same model once without the optional field before using the next model.
+  // Sebagian model (mis. varian Gemma) menolak thinkingConfig.
   return first.status === 400 ? await send(false) : first;
 }
+
 function visibleAnswer(payload: Json): string {
-  const candidates = Array.isArray(payload.candidates) ? payload.candidates as Json[] : [];
-  const content = candidates[0]?.content && typeof candidates[0].content === "object"
-    ? candidates[0].content as Json : {};
+  const candidates = Array.isArray(payload.candidates)
+    ? payload.candidates as Json[]
+    : [];
+  const content = candidates[0]?.content &&
+      typeof candidates[0].content === "object"
+    ? candidates[0].content as Json
+    : {};
   const parts = Array.isArray(content.parts) ? content.parts as Json[] : [];
   return parts
-    .filter((part) => part && typeof part === "object" &&
-      !(part as Json).thought && typeof (part as Json).text === "string")
-    .map((part) => text((part as Json).text,2000))
-    .join("").trim();
+    .filter((part) =>
+      part && typeof part === "object" &&
+      !(part as Json).thought && typeof (part as Json).text === "string"
+    )
+    .map((part) => text((part as Json).text, 4000))
+    .join("");
 }
+
+function formatSseEvent(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
 Deno.serve(async (request) => {
-  if (request.method === "OPTIONS") return response(request,{ok:true});
-  if (!["GET","POST"].includes(request.method)) return response(request,{error:"method_not_allowed"},405);
-  const bearer = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1] || "";
-  const claims = await verifyFirebaseIdToken(bearer,{projectId:PROJECT_ID});
-  if (!claims) return response(request,{error:"unauthorized"},401);
-  const uid = text(claims.sub,128);
-  if (!uid) return response(request,{error:"unauthorized"},401);
+  if (request.method === "OPTIONS") return response(request, { ok: true });
+  if (!["GET", "POST"].includes(request.method)) {
+    return response(request, { error: "method_not_allowed" }, 405);
+  }
+  const bearer =
+    request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1] || "";
+  const claims = await verifyFirebaseIdToken(bearer, { projectId: PROJECT_ID });
+  if (!claims) return response(request, { error: "unauthorized" }, 401);
+  const uid = text(claims.sub, 128);
+  if (!uid) return response(request, { error: "unauthorized" }, 401);
+
   try {
     const cfg = await config();
     if (request.method === "GET") {
-      if (await adminAllowed(claims as Json)) return response(request,{config:cfg});
-      const date = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0,10);
-      const { data } = await db!.from("ai_chat_quotas").select("used_count").eq("user_id",uid).eq("quota_date",date).maybeSingle();
-      const limit = int(cfg.daily_limit,20,0,500), used = int(data?.used_count,0,0,100000);
-      return response(request,{enabled:cfg.enabled===true,dailyLimit:limit,used,remaining:Math.max(0,limit-used),
-        maxContextMessages:MAX_CONTEXT_MESSAGES,defaultTone:text(cfg.default_tone,20),
-        maintenanceMessage:text(cfg.maintenance_message,240)});
+      if (await adminAllowed(claims as Json)) {
+        return response(request, { config: cfg });
+      }
+      const date = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString()
+        .slice(0, 10);
+      const { data } = await db!.from("ai_chat_quotas").select("used_count")
+        .eq("user_id", uid).eq("quota_date", date).maybeSingle();
+      const limit = int(cfg.daily_limit, 20, 0, 500);
+      const used = int(data?.used_count, 0, 0, 100000);
+      return response(request, {
+        enabled: cfg.enabled === true,
+        dailyLimit: limit,
+        used,
+        remaining: Math.max(0, limit - used),
+        maxContextMessages: MAX_CONTEXT_MESSAGES,
+        defaultTone: text(cfg.default_tone, 20),
+        maintenanceMessage: text(cfg.maintenance_message, 240),
+      });
     }
+
     let body: Json;
-    try { body = await request.json() as Json; } catch { return response(request,{error:"invalid_json"},400); }
-    if (body.action === "admin_config") {
-      if (!await adminAllowed(claims as Json)) return response(request,{error:"forbidden"},403);
-      return response(request,{config:await adminConfigUpdate(body.config && typeof body.config==="object" ? body.config as Json : {})});
+    try {
+      body = await request.json() as Json;
+    } catch {
+      return response(request, { error: "invalid_json" }, 400);
     }
-    if (cfg.enabled !== true) return response(request,{error:"maintenance",message:text(cfg.maintenance_message,240)},503);
-    if (!GEMINI_API_KEY) return response(request,{error:"ai_not_configured",message:"Layanan AI belum dikonfigurasi oleh admin."},503);
-    const prompt = text(body.message,600);
-    if (!prompt) return response(request,{error:"message_required"},400);
-    if (typeof body.message === "string" && body.message.length > 600) return response(request,{error:"message_too_long"},413);
+
+    if (body.action === "admin_config") {
+      if (!await adminAllowed(claims as Json)) {
+        return response(request, { error: "forbidden" }, 403);
+      }
+      return response(request, {
+        config: await adminConfigUpdate(
+          body.config && typeof body.config === "object"
+            ? body.config as Json
+            : {},
+        ),
+      });
+    }
+
+    if (cfg.enabled !== true) {
+      return response(request, {
+        error: "maintenance",
+        message: text(cfg.maintenance_message, 240),
+      }, 503);
+    }
+
+    const attachments = parseAttachments(body.attachments);
+    const rawPrompt = text(body.message, 600);
+    const prompt = rawPrompt ||
+      (attachments.length > 0
+        ? "Tolong baca dan jelaskan isi lampiran ini dengan ringkas dan jelas."
+        : "");
+    if (!prompt) return response(request, { error: "message_required" }, 400);
+    if (typeof body.message === "string" && body.message.length > 600) {
+      return response(request, { error: "message_too_long" }, 413);
+    }
+
+    const wantsStream = body.stream === true ||
+      (request.headers.get("accept") || "").includes("text/event-stream");
+
+    // 1. Fast Greeting Router — lewati jika ada lampiran file/foto
+    const instantReply = attachments.length === 0
+      ? fastGreetingReply(prompt)
+      : null;
+    if (instantReply) {
+      const date = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString()
+        .slice(0, 10);
+      const { data: qData } = await db!.from("ai_chat_quotas").select(
+        "used_count",
+      ).eq("user_id", uid).eq("quota_date", date).maybeSingle();
+      const limit = int(cfg.daily_limit, 20, 0, 500);
+      const used = int(qData?.used_count, 0, 0, 100000);
+      const remaining = Math.max(0, limit - used);
+      const action = detectAction(prompt);
+
+      if (wantsStream) {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(formatSseEvent("delta", { text: instantReply })),
+            );
+            controller.enqueue(
+              encoder.encode(
+                formatSseEvent("done", {
+                  reply: instantReply,
+                  remaining,
+                  used,
+                  action,
+                  fast: true,
+                  sources: [],
+                  usage: { inputTokens: 0, outputTokens: 0 },
+                }),
+              ),
+            );
+            controller.close();
+          },
+        });
+        return sseResponse(request, stream);
+      }
+
+      return response(request, {
+        reply: instantReply,
+        remaining,
+        used,
+        action,
+        fast: true,
+        sources: [],
+        usage: { inputTokens: 0, outputTokens: 0 },
+      });
+    }
+
+    if (!GEMINI_API_KEY) {
+      return response(request, {
+        error: "ai_not_configured",
+        message: "Layanan AI belum dikonfigurasi oleh admin.",
+      }, 503);
+    }
+
     const maxContext = MAX_CONTEXT_MESSAGES;
-    const historyRaw = Array.isArray(body.history) ? body.history.slice(-maxContext) : [];
-    const history = historyRaw.flatMap((item) => {
+    const historyRaw = Array.isArray(body.history)
+      ? body.history.slice(-maxContext)
+      : [];
+    const history: HistoryItem[] = historyRaw.flatMap((item) => {
       if (!item || typeof item !== "object") return [];
       const role = (item as Json).role === "model" ? "model" : "user";
-      const content = text((item as Json).text,600);
-      return content ? [{role,parts:[{text:content}]}] : [];
+      const content = text((item as Json).text, 600);
+      return content ? [{ role, parts: [{ text: content }] }] : [];
     });
-    const inputEstimate = estimateTokens([...history.map(x=>x.parts[0].text),prompt].join("\n"));
-    const limit = int(cfg.daily_limit,20,0,500);
-    const {data:quota,error:quotaError} = await db!.rpc("consume_ai_chat_quota",{
-      p_user_id:uid,p_daily_limit:limit,p_input_tokens_est:inputEstimate,
-    });
+
+    const inputEstimate = estimateTokens(
+      [
+        ...history.map((x) =>
+          "text" in x.parts[0] ? x.parts[0].text : ""
+        ),
+        prompt,
+      ].join("\n"),
+    ) + attachments.length * 120;
+
+    const limit = int(cfg.daily_limit, 20, 0, 500);
+    const { data: quota, error: quotaError } = await db!.rpc(
+      "consume_ai_chat_quota",
+      {
+        p_user_id: uid,
+        p_daily_limit: limit,
+        p_input_tokens_est: inputEstimate,
+      },
+    );
     if (quotaError) throw new Error("quota_service_unavailable");
-    if (!quota?.allowed) return response(request,{error:"quota_exhausted",message:"Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!",remaining:0,used:quota?.used_count??limit},429);
+    if (!quota?.allowed) {
+      return response(request, {
+        error: "quota_exhausted",
+        message:
+          "Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!",
+        remaining: 0,
+        used: quota?.used_count ?? limit,
+      }, 429);
+    }
+
     const outputLimit = MAX_OUTPUT_TOKENS;
-    const tone = text(body.tone,20)||text(cfg.default_tone,20);
+    const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
+    const action = detectAction(prompt);
+    const needWeb = attachments.length === 0 && shouldSearchWeb(prompt);
+
+    // 2. Mode Streaming SSE (Real-time kata per kata + keep-alive + timeout + web search)
+    if (wantsStream) {
+      const encoder = new TextEncoder();
+      const decoder = new TextDecoder();
+
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          let closed = false;
+          const enqueue = (chunk: string) => {
+            if (closed) return;
+            try {
+              controller.enqueue(encoder.encode(chunk));
+            } catch {
+              closed = true;
+            }
+          };
+
+          const keepAlive = setInterval(() => {
+            enqueue(": keepalive\n\n");
+          }, KEEPALIVE_INTERVAL_MS);
+
+          try {
+            let sources: WebSource[] = [];
+            let webContext = "";
+            if (needWeb) {
+              enqueue(
+                formatSseEvent("status", {
+                  message: "Mencari informasi terkini di internet...",
+                }),
+              );
+              sources = await webSearch(prompt);
+              if (sources.length > 0) {
+                webContext = sources
+                  .map((s, idx) =>
+                    `${idx + 1}. ${s.title} (${s.url}): ${s.snippet}`
+                  )
+                  .join("\n");
+              }
+            }
+
+            enqueue(
+              formatSseEvent("status", {
+                message: attachments.length > 0
+                  ? "Menganalisis lampiran..."
+                  : "Menghubungkan ke Sahabat DesaPay...",
+              }),
+            );
+
+            const userParts = buildUserParts(prompt, attachments, webContext);
+            let fullAnswer = "";
+            let promptTokens = inputEstimate;
+            let outputTokens = 0;
+            let lastModelStatus = 0;
+            let succeeded = false;
+
+            for (const model of MODEL_CHAIN) {
+              if (request.signal.aborted) break;
+              const { signal, cleanup } = linkAbortSignals(
+                request.signal,
+                MODEL_TIMEOUT_MS,
+              );
+              try {
+                const upstream = await geminiRequest(
+                  model,
+                  userParts,
+                  history,
+                  tone,
+                  outputLimit,
+                  true,
+                  signal,
+                );
+                lastModelStatus = upstream.status;
+                if (!upstream.ok || !upstream.body) {
+                  cleanup();
+                  continue;
+                }
+
+                const reader = upstream.body.getReader();
+                let buffer = "";
+                while (true) {
+                  const { value, done } = await reader.read();
+                  if (done) break;
+                  buffer += decoder.decode(value, { stream: true });
+                  const lines = buffer.split("\n");
+                  buffer = lines.pop() ?? "";
+                  for (const rawLine of lines) {
+                    const line = rawLine.trim();
+                    if (!line.startsWith("data:")) continue;
+                    const jsonStr = line.slice(5).trim();
+                    if (!jsonStr || jsonStr === "[DONE]") continue;
+                    try {
+                      const chunkPayload = JSON.parse(jsonStr) as Json;
+                      const piece = visibleAnswer(chunkPayload);
+                      if (piece) {
+                        fullAnswer += piece;
+                        enqueue(formatSseEvent("delta", { text: piece }));
+                      }
+                      const usage = chunkPayload.usageMetadata &&
+                          typeof chunkPayload.usageMetadata === "object"
+                        ? chunkPayload.usageMetadata as Json
+                        : null;
+                      if (usage) {
+                        promptTokens = int(
+                          usage.promptTokenCount,
+                          promptTokens,
+                          0,
+                          1000000,
+                        );
+                        outputTokens = int(
+                          usage.candidatesTokenCount,
+                          outputTokens,
+                          0,
+                          1000000,
+                        );
+                      }
+                    } catch {
+                      // Abaikan potongan JSON yang belum lengkap
+                    }
+                  }
+                }
+                cleanup();
+                if (fullAnswer.trim().length > 0) {
+                  succeeded = true;
+                  break;
+                }
+              } catch {
+                cleanup();
+                if (request.signal.aborted) break;
+              }
+            }
+
+            if (request.signal.aborted) {
+              closed = true;
+              return;
+            }
+
+            if (!succeeded) {
+              enqueue(
+                formatSseEvent("error", {
+                  error: "model_unavailable",
+                  message:
+                    "Sahabat sedang sulit tersambung. Coba lagi sebentar ya.",
+                  remaining: quota.remaining,
+                  modelStatus: lastModelStatus || undefined,
+                }),
+              );
+              return;
+            }
+
+            const finalAnswer = fullAnswer.trim();
+            const finalOutputTokens = outputTokens > 0
+              ? outputTokens
+              : estimateTokens(finalAnswer);
+            await db!.rpc("record_ai_chat_output_usage", {
+              p_user_id: uid,
+              p_output_tokens_est: finalOutputTokens,
+            });
+
+            enqueue(
+              formatSseEvent("done", {
+                reply: finalAnswer,
+                remaining: quota.remaining,
+                used: quota.used_count,
+                action,
+                fast: false,
+                sources,
+                usage: {
+                  inputTokens: promptTokens,
+                  outputTokens: finalOutputTokens,
+                },
+              }),
+            );
+          } catch (error) {
+            const msg = error instanceof Error
+              ? error.message
+              : "request_failed";
+            enqueue(
+              formatSseEvent("error", {
+                error: msg,
+                message: "Terjadi kendala saat memproses balasan.",
+              }),
+            );
+          } finally {
+            clearInterval(keepAlive);
+            if (!closed) {
+              closed = true;
+              try {
+                controller.close();
+              } catch {
+                // Stream sudah ditutup
+              }
+            }
+          }
+        },
+      });
+
+      return sseResponse(request, stream);
+    }
+
+    // 3. Mode Non-Streaming JSON (fallback kompatibilitas)
+    const sources = needWeb ? await webSearch(prompt) : [];
+    const webContext = sources
+      .map((s, idx) => `${idx + 1}. ${s.title} (${s.url}): ${s.snippet}`)
+      .join("\n");
+    const userParts = buildUserParts(prompt, attachments, webContext);
+
     let payload: Json | null = null;
     let lastModelStatus = 0;
     for (const model of MODEL_CHAIN) {
+      const { signal, cleanup } = linkAbortSignals(
+        request.signal,
+        MODEL_TIMEOUT_MS,
+      );
       try {
-        const result = await gemini(model,prompt,history,tone,outputLimit,request.signal);
+        const result = await geminiRequest(
+          model,
+          userParts,
+          history,
+          tone,
+          outputLimit,
+          false,
+          signal,
+        );
         lastModelStatus = result.status;
         if (!result.ok) continue;
         const candidatePayload = await result.json() as Json;
@@ -165,20 +914,59 @@ Deno.serve(async (request) => {
         break;
       } catch (error) {
         if (request.signal.aborted) throw error;
-        // Network/transport or response parsing failure: try the next model.
+      } finally {
+        cleanup();
       }
     }
-    if (!payload) return response(request,{error:"model_unavailable",message:"Sahabat sedang sulit tersambung. Coba lagi sebentar ya.",remaining:quota.remaining,modelStatus:lastModelStatus||undefined},503);
-    const answer = visibleAnswer(payload);
-    if (!answer) return response(request,{error:"empty_model_response",message:"Jawaban belum tersedia. Coba tanyakan lagi ya."},503);
-    const usage = payload.usageMetadata && typeof payload.usageMetadata==="object" ? payload.usageMetadata as Json : {};
-    const outputTokens = int(usage.candidatesTokenCount,estimateTokens(answer),0,1000000);
-    await db!.rpc("record_ai_chat_output_usage",{p_user_id:uid,p_output_tokens_est:outputTokens});
-    return response(request,{reply:answer,remaining:quota.remaining,used:quota.used_count,
-      action:detectAction(prompt),usage:{inputTokens:int(usage.promptTokenCount,inputEstimate,0,1000000),outputTokens}});
+
+    if (!payload) {
+      return response(request, {
+        error: "model_unavailable",
+        message: "Sahabat sedang sulit tersambung. Coba lagi sebentar ya.",
+        remaining: quota.remaining,
+        modelStatus: lastModelStatus || undefined,
+      }, 503);
+    }
+    const answer = visibleAnswer(payload).trim();
+    if (!answer) {
+      return response(request, {
+        error: "empty_model_response",
+        message: "Jawaban belum tersedia. Coba tanyakan lagi ya.",
+      }, 503);
+    }
+    const usage = payload.usageMetadata &&
+        typeof payload.usageMetadata === "object"
+      ? payload.usageMetadata as Json
+      : {};
+    const outputTokens = int(
+      usage.candidatesTokenCount,
+      estimateTokens(answer),
+      0,
+      1000000,
+    );
+    await db!.rpc("record_ai_chat_output_usage", {
+      p_user_id: uid,
+      p_output_tokens_est: outputTokens,
+    });
+    return response(request, {
+      reply: answer,
+      remaining: quota.remaining,
+      used: quota.used_count,
+      action,
+      fast: false,
+      sources,
+      usage: {
+        inputTokens: int(usage.promptTokenCount, inputEstimate, 0, 1000000),
+        outputTokens,
+      },
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "request_failed";
-    const status = message.includes("not_configured") ? 503 : message.includes("unavailable") ? 503 : 400;
-    return response(request,{error:message},status);
+    const status = message.includes("not_configured")
+      ? 503
+      : message.includes("unavailable")
+      ? 503
+      : 400;
+    return response(request, { error: message }, status);
   }
 });
