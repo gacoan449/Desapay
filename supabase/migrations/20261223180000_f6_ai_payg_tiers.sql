@@ -36,7 +36,7 @@ alter table public.ai_chat_config
       "flat_price_rp": 50,
       "min_charge_rp": 25,
       "rate_per_1k_tokens_rp": 40,
-      "hold_rp": 300,
+      "hold_rp": 500,
       "models": [
         {"id": "gemini-3.1-flash-lite", "label": "Nusa Lite"},
         {"id": "gemini-3.5-flash-lite", "label": "Nusa Swift"}
@@ -52,7 +52,7 @@ alter table public.ai_chat_config
       "flat_price_rp": 150,
       "min_charge_rp": 75,
       "rate_per_1k_tokens_rp": 120,
-      "hold_rp": 1000,
+      "hold_rp": 1500,
       "models": [
         {"id": "gemini-2.5-flash", "label": "Nusa Cerdas"}
       ]
