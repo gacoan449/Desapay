@@ -145,7 +145,9 @@ function parseTiers(raw: unknown): TierConfig[] {
       description: text(t.description, 200),
       paid: t.paid === true,
       agent_mode: t.agent_mode === true,
-      pricing_mode: pm === "flat" || pm === "metered" || pm === "free" ? pm : (t.paid === true ? "metered" : "free"),
+      pricing_mode: t.paid === true
+        ? (pm === "flat" ? "flat" : "metered")
+        : "free",
       flat_price_rp: int(t.flat_price_rp, 0, 0, 1000000),
       min_charge_rp: int(t.min_charge_rp, 0, 0, 1000000),
       rate_per_1k_tokens_rp: int(t.rate_per_1k_tokens_rp, 0, 0, 1000000),
@@ -363,7 +365,7 @@ Deno.serve(async (request) => {
 
     const requestedTierId = text(body.tier, 32).toLowerCase() || (body.agentMode === true ? "pro" : "gratis");
     const tier = tiers.find((t) => t.id === requestedTierId) || tiers[0];
-    const agentMode = body.agentMode === true || tier.agent_mode === true;
+    const agentMode = tier.agent_mode === true;
     const isPaid = tier.paid === true;
 
     const maxPromptLen = isPaid ? 4000 : 1200;
@@ -386,7 +388,7 @@ Deno.serve(async (request) => {
     const requestedModel = text(body.model, 80);
     const selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || DEFAULT_FREE_MODELS[0];
     const modelChain = isPaid
-      ? Array.from(new Set([selectedModel, ...tier.models.map((m) => m.id), "gemini-2.5-flash", "gemini-3.1-flash-lite"]))
+      ? Array.from(new Set([selectedModel, ...tier.models.map((m) => m.id)]))
       : Array.from(new Set([selectedModel, ...DEFAULT_FREE_MODELS]));
 
     let refId = "";
