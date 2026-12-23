@@ -29,7 +29,6 @@ class SupabaseBusinessFunctions {
       }
       return Map<String, dynamic>.from(response.data as Map);
     } on FunctionException catch (error) {
-      final details = error.details;
       throw StateError(UserFacingError.message(error, fallback: 'Layanan sedang mengalami kendala. Silakan coba lagi.'));
     }
   }
