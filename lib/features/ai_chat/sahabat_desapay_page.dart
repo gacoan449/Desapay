@@ -697,14 +697,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       return;
     }
     try {
-      final result = await FilePicker.platform.pickFiles(
+      // file_picker v12 memakai API statis dan mengembalikan List<PlatformFile>.
+      final files = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf', 'txt', 'md', 'csv'],
-        withData: true,
       );
-      if (result == null || result.files.isEmpty) return;
-      final f = result.files.first;
-      final bytes = f.bytes;
+      if (files.isEmpty) return;
+      final f = files.first;
+      final bytes = await f.readAsBytes();
       if (bytes == null) {
         _snack('File tidak dapat dibaca.');
         return;
