@@ -277,13 +277,17 @@ async function getUserWalletAndSpend(uid: string, defaultSpendLimit: number) {
   const [accountRes, prefRes, spendRes] = await Promise.all([
     db!.from("accounts").select("ledger_balance, reserved_balance").eq("user_id", uid).maybeSingle(),
     db!.from("ai_user_preferences").select("daily_spend_limit_rp").eq("user_id", uid).maybeSingle(),
-    db!.from("ai_usage_ledger").select("amount_rp").eq("user_id", uid).in("status", ["held", "settled"]).gte("created_at", todayStart),
+    db!.from("ai_usage_ledger").select("amount_rp, hold_amount_rp, status").eq("user_id", uid).in("status", ["held", "settled"]).gte("created_at", todayStart),
   ]);
   const ledger = int(accountRes.data?.ledger_balance, 0, 0, 1000000000);
   const reserved = int(accountRes.data?.reserved_balance, 0, 0, 1000000000);
   const available = Math.max(0, ledger - reserved);
   const limit = int(prefRes.data?.daily_spend_limit_rp, defaultSpendLimit, 0, 1000000);
-  const spent = (spendRes.data || []).reduce((acc, row) => acc + int((row as Json).amount_rp, 0, 0, 1000000000), 0);
+  const spent = (spendRes.data || []).reduce((acc, row) => {
+    const entry = row as Json;
+    const committed = entry.status === "held" ? entry.hold_amount_rp : entry.amount_rp;
+    return acc + int(committed, 0, 0, 1000000000);
+  }, 0);
   return { available, dailySpendLimitRp: limit, dailySpentRp: spent };
 }
 
@@ -295,6 +299,7 @@ Deno.serve(async (request) => {
   if (!claims) return response(request, { error: "unauthorized" }, 401);
   const uid = text(claims.sub, 128);
   if (!uid) return response(request, { error: "unauthorized" }, 401);
+  let activePaidRef = "";
 
   try {
     const cfg = await config();
@@ -410,6 +415,7 @@ Deno.serve(async (request) => {
         }
         return response(request, { error: holdData?.error || "hold_failed", message: "Tidak bisa memproses saldo saat ini." }, 400);
       }
+      activePaidRef = refId;
     } else {
       const limit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500);
       const { data: quota, error: quotaError } = await db!.rpc("consume_ai_chat_quota", {
@@ -526,6 +532,9 @@ Deno.serve(async (request) => {
       usage: { inputTokens, outputTokens },
     });
   } catch (error) {
+    if (activePaidRef) {
+      await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: activePaidRef, p_reason: "unexpected_processing_error" });
+    }
     const message = error instanceof Error ? error.message : "request_failed";
     const status = message.includes("not_configured") ? 503 : message.includes("unavailable") ? 503 : 400;
     return response(request, { error: message }, status);
