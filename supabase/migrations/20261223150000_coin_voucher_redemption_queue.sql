@@ -304,21 +304,6 @@ grant execute on function public.coin_upsert_voucher_catalog(text,text,text,bigi
   public.coin_cancel_voucher_redemption(text,uuid,text)
   to service_role;
 
-    or p_title is null or length(p_title) not between 2 and 160
-    or length(coalesce(p_description,'')) > 500
-    or p_coin_cost is null or p_coin_cost not between 1 and 1000000000
-    or p_is_active is null then
-    raise exception 'invalid_voucher_catalog_item' using errcode='22023';
-  end if;
-  insert into public.coin_voucher_catalog(voucher_id,title,description,coin_cost,is_active)
-  values(p_voucher_id,btrim(p_title),coalesce(p_description,''),p_coin_cost,p_is_active)
-  on conflict(voucher_id) do update set title=excluded.title,
-    description=excluded.description,coin_cost=excluded.coin_cost,
-    is_active=excluded.is_active,updated_at=now();
-  return jsonb_build_object('success',true,'voucher_id',p_voucher_id);
-end;
-$$;
-
 create or replace function public.coin_request_voucher(
   p_user_id text, p_voucher_id text, p_request_id text
 ) returns jsonb language plpgsql security definer set search_path=''
