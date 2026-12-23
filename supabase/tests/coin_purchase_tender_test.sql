@@ -82,4 +82,22 @@ begin
 end;
 $$;
 
+
+do $
+begin
+  if has_function_privilege('anon','public.coin_reserve_purchase(text,text,text,bigint,bigint,text)','EXECUTE')
+    or has_function_privilege('authenticated','public.coin_reserve_purchase(text,text,text,bigint,bigint,text)','EXECUTE')
+    or not has_function_privilege('service_role','public.coin_reserve_purchase(text,text,text,bigint,bigint,text)','EXECUTE')
+    or has_function_privilege('anon','public.coin_settle_purchase(uuid,boolean)','EXECUTE')
+    or has_function_privilege('authenticated','public.coin_settle_purchase(uuid,boolean)','EXECUTE')
+    or not has_function_privilege('service_role','public.coin_settle_purchase(uuid,boolean)','EXECUTE')
+    or has_function_privilege('anon','public.coin_refund_purchase(uuid,text)','EXECUTE')
+    or has_function_privilege('authenticated','public.coin_refund_purchase(uuid,text)','EXECUTE')
+    or not has_function_privilege('service_role','public.coin_refund_purchase(uuid,text)','EXECUTE') then
+    raise exception 'coin_purchase_rpc_execute_privileges_invalid';
+  end if;
+end;
+$;
+
+
 rollback;
