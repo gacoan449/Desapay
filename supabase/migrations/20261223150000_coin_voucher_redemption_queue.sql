@@ -67,6 +67,7 @@ as $$
 begin
   if p_voucher_id is null or p_voucher_id !~ '^[A-Za-z0-9_-]{2,80}$'
     or p_title is null or length(p_title) not between 2 and 160
+    or length(coalesce(p_description,'')) > 500
     or p_coin_cost is null or p_coin_cost not between 1 and 1000000000
     or p_is_active is null then
     raise exception 'invalid_voucher_catalog_item' using errcode='22023';
