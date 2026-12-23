@@ -67,7 +67,7 @@ alter table public.ai_chat_config
       "flat_price_rp": 500,
       "min_charge_rp": 250,
       "rate_per_1k_tokens_rp": 450,
-      "hold_rp": 1000,
+      "hold_rp": 5000,
       "models": [
         {"id": "gemini-carbon", "label": "Nusa Apex"},
         {"id": "gpt-astra", "label": "Nusa Nova"},
