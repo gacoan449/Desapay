@@ -143,7 +143,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
 
   void _tick(double dt) {
     if (!mounted || _busy) return;
-    var message;
+    String? message;
     var fishEscaped = false;
     setState(() {
       if (_isFishing && _fishing == _FishingState.waiting) {
@@ -547,7 +547,7 @@ class _MiniGamePageState extends State<MiniGamePage> with TickerProviderStateMix
               Text(title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900, shadows: [Shadow(color: Colors.black54, blurRadius: 10)])),
               if (progress != null) Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: ClipRRect(borderRadius: BorderRadius.circular(20), child: LinearProgressIndicator(value: progress.clamp(0.0, 1.0), minHeight: 7, backgroundColor: Colors.white30, valueColor: const AlwaysStoppedAnimation(Color(0xFFFFD36B)))),
+                child: ClipRRect(borderRadius: BorderRadius.circular(20), child: LinearProgressIndicator(value: progress.clamp(0.0, 1.0).toDouble(), minHeight: 7, backgroundColor: Colors.white30, valueColor: const AlwaysStoppedAnimation(Color(0xFFFFD36B)))),
               ),
               const Spacer(),
               GameBottomDock(
