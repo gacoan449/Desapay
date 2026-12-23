@@ -637,7 +637,7 @@ Deno.serve(async (request) => {
       }, 503);
     }
 
-    const maxContext = MAX_CONTEXT_MESSAGES;
+    const maxContext = int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12);
     const historyRaw = Array.isArray(body.history)
       ? body.history.slice(-maxContext)
       : [];
@@ -677,7 +677,7 @@ Deno.serve(async (request) => {
       }, 429);
     }
 
-    const outputLimit = MAX_OUTPUT_TOKENS;
+    const outputLimit = int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, MAX_OUTPUT_TOKENS, 64, 4096);
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
     const action = detectAction(prompt);
     const needWeb = attachments.length === 0 && shouldSearchWeb(prompt);
