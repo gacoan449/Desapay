@@ -549,6 +549,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     String tone = _tone;
     int ctx = _context;
     bool save = _saveHistory;
+    int spendLimit = _dailySpendLimitRp.clamp(0, 100000);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -620,6 +621,27 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                         : null,
                     onChanged: n > _context ? null : (v) => set(() => ctx = v ?? ctx),
                   ),
+                if (_tiers.any((tier) => tier['paid'] == true)) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Batas pengeluaran AI per hari',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    spendLimit == 0
+                        ? 'Rp0 · Mode berbayar dinonaktifkan'
+                        : 'Maksimal Rp${spendLimit.toString()} per hari',
+                    style: TextStyle(color: Theme.of(c).hintColor),
+                  ),
+                  Slider(
+                    value: spendLimit.toDouble(),
+                    min: 0,
+                    max: 100000,
+                    divisions: 200,
+                    label: 'Rp${spendLimit.toString()}',
+                    onChanged: (value) => set(() => spendLimit = value.round()),
+                  ),
+                ],
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   value: save,
@@ -630,13 +652,29 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: () {
-                      setState(() {
-                        _tone = tone;
-                        _context = ctx;
-                        _saveHistory = save;
-                      });
-                      Navigator.pop(c);
+                    onPressed: () async {
+                      try {
+                        if (_tiers.any((tier) => tier['paid'] == true)) {
+                          await _invokeJson(
+                            'POST',
+                            functionName: 'sahabat-desapay-payg',
+                            body: {
+                              'action': 'set_spend_limit',
+                              'dailySpendLimitRp': spendLimit,
+                            },
+                          );
+                        }
+                        if (!mounted) return;
+                        setState(() {
+                          _tone = tone;
+                          _context = ctx;
+                          _saveHistory = save;
+                          _dailySpendLimitRp = spendLimit;
+                        });
+                        Navigator.pop(c);
+                      } catch (error) {
+                        _snack('Batas pengeluaran belum berhasil disimpan. Coba lagi ya.');
+                      }
                     },
                     child: const Text('Simpan pengaturan'),
                   ),
@@ -1017,7 +1055,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                           ],
                         ),
                       ),
-                      if (_isPaidMode)
+                      if (_isPaidMode) ...[
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
                           child: Text(
@@ -1025,6 +1063,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                             style: TextStyle(fontSize: 11, color: muted),
                           ),
                         ),
+                        Text(
+                          'Tarif: minimum Rp${_activeTier['min_charge_rp'] ?? 0} + Rp${_activeTier['rate_per_1k_tokens_rp'] ?? 0}/1.000 token · reservasi awal Rp${_activeTier['hold_rp'] ?? 0} (sisa dilepas)',
+                          style: TextStyle(fontSize: 10.5, color: muted),
+                        ),
+                      ],
                       if (_isPaidMode && _activeModels.length > 1)
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
