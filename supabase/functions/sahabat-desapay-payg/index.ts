@@ -399,6 +399,16 @@ Deno.serve(async (request) => {
       ? int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 8192)
       : int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 4096);
 
+    const minimumChargeRp = tier.pricing_mode === "flat"
+      ? int(tier.flat_price_rp, 0, 0, 1000000)
+      : int(tier.min_charge_rp, 0, 0, 1000000);
+    if (isPaid && minimumChargeRp > holdRp) {
+      return response(request, {
+        error: "tier_configuration_invalid",
+        message: "Pengaturan reservasi mode ini belum valid. Hubungi admin DesaPay.",
+      }, 503);
+    }
+
     if (isPaid && tier.pricing_mode === "metered") {
       const rate = int(tier.rate_per_1k_tokens_rp, 0, 0, 1000000);
       if (rate > 0) {
@@ -412,11 +422,6 @@ Deno.serve(async (request) => {
         }
         outputLimit = Math.min(outputLimit, safeOutputLimit);
       }
-    } else if (isPaid && tier.pricing_mode === "flat" && (tier.flat_price_rp ?? 0) > holdRp) {
-      return response(request, {
-        error: "tier_configuration_invalid",
-        message: "Pengaturan tarif mode ini belum valid. Hubungi admin DesaPay.",
-      }, 503);
     }
 
     if (isPaid) {
