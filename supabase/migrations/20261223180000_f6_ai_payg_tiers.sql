@@ -207,7 +207,7 @@ begin
     and status in ('held','settled')
     and created_at >= v_today_start;
 
-  if v_limit > 0 and (v_spent_today + p_hold_rp) > v_limit then
+  if v_limit = 0 or (v_spent_today + p_hold_rp) > v_limit then
     return jsonb_build_object(
       'ok', false,
       'error', 'daily_spend_limit_exceeded',
