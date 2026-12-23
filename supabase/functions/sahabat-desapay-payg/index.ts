@@ -277,7 +277,7 @@ async function getUserWalletAndSpend(uid: string, defaultSpendLimit: number) {
   const [accountRes, prefRes, spendRes] = await Promise.all([
     db!.from("accounts").select("ledger_balance, reserved_balance").eq("user_id", uid).maybeSingle(),
     db!.from("ai_user_preferences").select("daily_spend_limit_rp").eq("user_id", uid).maybeSingle(),
-    db!.from("ai_usage_ledger").select("amount_rp, hold_amount_rp, status").eq("user_id", uid).in("status", ["held", "settled"]).gte("created_at", todayStart),
+    db!.from("ai_usage_ledger").select("amount_rp, hold_amount_rp, status").eq("user_id", uid).or(`status.eq.held,and(status.eq.settled,created_at.gte.${todayStart})`),
   ]);
   const ledger = int(accountRes.data?.ledger_balance, 0, 0, 1000000000);
   const reserved = int(accountRes.data?.reserved_balance, 0, 0, 1000000000);
