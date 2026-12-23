@@ -183,6 +183,21 @@ begin
     return jsonb_build_object('ok', false, 'error', 'account_not_found', 'available_balance', 0);
   end if;
 
+  -- Recheck after acquiring the account lock to make duplicate concurrent requests idempotent.
+  select * into v_existing
+  from public.ai_usage_ledger
+  where ref_id = p_ref_id and user_id = p_user_id;
+  if found then
+    return jsonb_build_object(
+      'ok', v_existing.status in ('held','settled'),
+      'status', v_existing.status,
+      'ref_id', v_existing.ref_id,
+      'hold_amount_rp', v_existing.hold_amount_rp,
+      'amount_rp', v_existing.amount_rp,
+      'balance_after', v_existing.balance_after
+    );
+  end if;
+
   -- Held reservations count against the daily limit immediately.
   select coalesce(sum(
     case when status = 'held' then hold_amount_rp
