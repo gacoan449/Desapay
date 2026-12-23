@@ -61,7 +61,7 @@ const DEFAULT_TIERS: TierConfig[] = [
     flat_price_rp: 50,
     min_charge_rp: 25,
     rate_per_1k_tokens_rp: 40,
-    hold_rp: 300,
+    hold_rp: 500,
     models: [
       { id: "gemini-3.1-flash-lite", label: "Nusa Lite" },
       { id: "gemini-3.5-flash-lite", label: "Nusa Swift" },
@@ -77,7 +77,7 @@ const DEFAULT_TIERS: TierConfig[] = [
     flat_price_rp: 150,
     min_charge_rp: 75,
     rate_per_1k_tokens_rp: 120,
-    hold_rp: 1000,
+    hold_rp: 1500,
     models: [{ id: "gemini-2.5-flash", label: "Nusa Cerdas" }],
   },
   {
@@ -394,10 +394,33 @@ Deno.serve(async (request) => {
     let refId = "";
     let quotaRemaining: number | null = null;
     let quotaUsed: number | null = null;
+    const holdRp = isPaid ? Math.max(0, int(tier.hold_rp, tier.flat_price_rp ?? 100, 0, 100000)) : 0;
+    let outputLimit = isPaid
+      ? int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 8192)
+      : int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 4096);
+
+    if (isPaid && tier.pricing_mode === "metered") {
+      const rate = int(tier.rate_per_1k_tokens_rp, 0, 0, 1000000);
+      if (rate > 0) {
+        const tokenBudget = Math.floor((holdRp / rate) * 1000);
+        const safeOutputLimit = tokenBudget - inputEstimate - 200;
+        if (safeOutputLimit < 64) {
+          return response(request, {
+            error: "prompt_too_long_for_tier",
+            message: "Percakapan terlalu panjang untuk batas reservasi mode ini. Kurangi konteks atau pilih mode dengan reservasi lebih besar.",
+          }, 413);
+        }
+        outputLimit = Math.min(outputLimit, safeOutputLimit);
+      }
+    } else if (isPaid && tier.pricing_mode === "flat" && (tier.flat_price_rp ?? 0) > holdRp) {
+      return response(request, {
+        error: "tier_configuration_invalid",
+        message: "Pengaturan tarif mode ini belum valid. Hubungi admin DesaPay.",
+      }, 503);
+    }
 
     if (isPaid) {
       refId = text(body.refId, 128) || `ai_${uid.slice(0, 12)}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
-      const holdRp = Math.max(0, int(tier.hold_rp, tier.flat_price_rp ?? 100, 0, 100000));
       const { data: holdData, error: holdErr } = await db!.rpc("hold_ai_usage", {
         p_user_id: uid,
         p_ref_id: refId,
@@ -447,9 +470,6 @@ Deno.serve(async (request) => {
       quotaUsed = quota.used_count;
     }
 
-    const outputLimit = isPaid
-      ? int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 8192)
-      : int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 4096);
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
 
     let payload: Json | null = null;
