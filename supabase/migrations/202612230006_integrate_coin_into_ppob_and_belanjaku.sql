@@ -228,7 +228,8 @@ begin
  end if;
  v_restore:=0;
  for a in select x.*,l.expires_at from public.coin_lot_allocations x join public.coin_lots l on l.lot_id=x.lot_id
-   where x.tx_ref=r.tx_ref and x.refunded_amount<x.amount order by l.expires_at,x.lot_id for update of l,x
+   where x.user_id=r.user_id and x.purchase_type=r.purchase_type and x.tx_ref=r.tx_ref
+   and x.refunded_amount<x.amount order by l.expires_at,x.lot_id for update of l,x
  loop
   if a.expires_at>now() then
    update public.coin_lots set remaining_amount=remaining_amount+(a.amount-a.refunded_amount) where lot_id=a.lot_id;
