@@ -1,5 +1,6 @@
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
-const ROOT = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+const RESOURCE_ROOT = `projects/${PROJECT_ID}/databases/(default)/documents`;
+const ROOT = `https://firestore.googleapis.com/v1/${RESOURCE_ROOT}`;
 
 type Json = Record<string, any>;
 type FirestoreDocument = {
@@ -178,7 +179,7 @@ export async function queryDocuments(
   };
   if (where) structuredQuery.where = where;
   if (orderBy) structuredQuery.orderBy = [{ field: { fieldPath: orderBy.field }, direction: orderBy.direction || "ASCENDING" }];
-  const documentCursor = (id: string, before: boolean) => ({ values: [{ referenceValue: `${ROOT}/${collection}/${encodeURIComponent(id)}` }], before });
+  const documentCursor = (id: string, before: boolean) => ({ values: [{ referenceValue: `${RESOURCE_ROOT}/${collection}/${id}` }], before });
   if (cursor?.startAt) structuredQuery.startAt = documentCursor(cursor.startAt, true);
   if (cursor?.startAfter) structuredQuery.startAt = documentCursor(cursor.startAfter, false);
   if (cursor?.endAt) structuredQuery.endAt = documentCursor(cursor.endAt, false);
@@ -203,7 +204,7 @@ export function updateWrite(
 ): Json {
   const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, toFirestore(value)]));
   return {
-    update: { name: `${ROOT}/${collection}/${id}`, fields },
+    update: { name: `${RESOURCE_ROOT}/${collection}/${id}`, fields },
     updateMask: { fieldPaths: [...new Set([...Object.keys(data), ...deleteFields])] },
     currentDocument: { updateTime },
   };
@@ -212,7 +213,7 @@ export function updateWrite(
 export function createWrite(collection: string, id: string, data: Json): Json {
   const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, toFirestore(value)]));
   return {
-    update: { name: `${ROOT}/${collection}/${id}`, fields },
+    update: { name: `${RESOURCE_ROOT}/${collection}/${id}`, fields },
     currentDocument: { exists: false },
   };
 }
@@ -229,7 +230,7 @@ export async function getDocuments(paths: string[]): Promise<FirestoreDocument[]
   if (paths.length > 1000 || paths.some((path) => !path || path.startsWith("/") || path.split("/").some((part) => part === ".."))) {
     throw new Error("firestore_batch_get_invalid_paths");
   }
-  const documents = paths.map((path) => `${ROOT}/${path}`);
+  const documents = paths.map((path) => `${RESOURCE_ROOT}/${path}`);
   const rows = await request(":batchGet", {
     method: "POST",
     body: JSON.stringify({ documents }),
@@ -252,7 +253,7 @@ export async function commitWrites(writes: Json[]): Promise<void> {
 
 export function deleteWrite(collection: string, id: string, updateTime: string): Json {
   return {
-    delete: `${ROOT}/${collection}/${id}`,
+    delete: `${RESOURCE_ROOT}/${collection}/${id}`,
     currentDocument: { updateTime },
   };
 }
@@ -299,7 +300,7 @@ export function updateWriteWithDelete(
 ): Json {
   const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, toFirestore(value)]));
   return {
-    update: { name: `${ROOT}/${collection}/${id}`, fields },
+    update: { name: `${RESOURCE_ROOT}/${collection}/${id}`, fields },
     updateMask: { fieldPaths: [...new Set([...Object.keys(data), ...deleteFields])] },
     currentDocument: { updateTime },
   };
