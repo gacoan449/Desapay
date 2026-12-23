@@ -31,6 +31,50 @@ class TransactionRequestService {
     return data['authorizationId'] as String;
   }
 
+  static Future<int?> _askCoinAmount(BuildContext context) async {
+    final wallet = await SupabaseBusinessFunctions.invoke('desapay-games', action: 'wallet');
+    final balance = wallet is Map ? (wallet['coinBalance'] as num?)?.toInt() ?? 0 : 0;
+    if (balance <= 0 || !context.mounted) return 0;
+    final controller = TextEditingController(text: '0');
+    try {
+      return await showDialog<int>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Gunakan Koin DesaPay?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Saldo tersedia: $balance koin. Batas diskon akan dihitung ulang oleh server.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Jumlah koin yang ingin dipakai', border: OutlineInputBorder()),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, 0), child: const Text('Tanpa koin')),
+            FilledButton(
+              onPressed: () {
+                final amount = int.tryParse(controller.text.trim());
+                if (amount != null && amount >= 0 && amount <= balance) {
+                  Navigator.pop(dialogContext, amount);
+                }
+              },
+              child: const Text('Lanjutkan'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+  }
+
   static Future<String?> submit({
     required BuildContext context,
     required Map<String, dynamic> product,
@@ -46,6 +90,9 @@ class TransactionRequestService {
       throw ArgumentError('SKU, nomor tujuan, atau harga transaksi tidak valid.');
     }
     if (!context.mounted) return null;
+
+    final coinAmount = await _askCoinAmount(context);
+    if (coinAmount == null || !context.mounted) return null;
 
     final requestId = _requestId();
     final pinController = TextEditingController();
@@ -90,6 +137,7 @@ class TransactionRequestService {
         'request_id': requestId,
         'idempotency_key': requestId,
         'pin_authorization_id': authorizationId,
+        'coin_amount': coinAmount,
         'source': source,
       },
     );
