@@ -69,46 +69,47 @@ class _BottomNavState extends State<BottomNav> {
         fit: StackFit.expand,
         children: [
           IndexedStack(index: _currentIndex, children: _pages),
-          Positioned(
-            right: 16,
-            bottom: 18,
-            child: SafeArea(
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const GameCenterPage()),
-                  ),
-                  customBorder: const CircleBorder(),
-                  child: Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFFFFD76A), Color(0xFFFF9F1C)],
-                      ),
-                      border: Border.all(color: Colors.white, width: 3),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFFF9F1C).withOpacity(.32),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
+          if (_currentIndex == 0)
+            Positioned(
+              right: 14,
+              bottom: 14,
+              child: SafeArea(
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const GameCenterPage()),
                     ),
-                    child: const Icon(
-                      Icons.sports_esports_rounded,
-                      color: Color(0xFF51320A),
-                      size: 29,
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFFFFD76A), Color(0xFFFF9F1C)],
+                        ),
+                        border: Border.all(color: Colors.white, width: 2.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFFF9F1C).withOpacity(.30),
+                            blurRadius: 13,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.sports_esports_rounded,
+                        color: Color(0xFF51320A),
+                        size: 24,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
       bottomNavigationBar: Container(
