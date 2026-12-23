@@ -549,7 +549,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     String tone = _tone;
     int ctx = _context;
     bool save = _saveHistory;
-    int spendLimit = _dailySpendLimitRp.clamp(0, 100000);
+    int spendLimit = _dailySpendLimitRp.clamp(0, 100000).toInt();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
