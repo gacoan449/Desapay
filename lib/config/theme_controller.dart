@@ -14,13 +14,17 @@ import 'theme_palette.dart';
 /// Memuat tema global dari app_config/theme, dengan cache lokal dan fallback aman.
 /// Dokumen hanya dibaca; perubahan konfigurasi tetap dilakukan melalui jalur admin.
 class ThemeController extends ChangeNotifier {
+  static ThemeController? instance;
+
   ThemeController({
     FirebaseFirestore? firestore,
     FirebaseAuth? auth,
     SharedPreferences? preferences,
   })  : _firestore = firestore,
         _auth = auth,
-        _preferences = preferences;
+        _preferences = preferences {
+    instance = this;
+  }
 
   @visibleForTesting
   ThemeController.withConfiguredTokensForTest(Map<String, dynamic> tokens)
@@ -30,9 +34,29 @@ class ThemeController extends ChangeNotifier {
   }
 
   static const _cacheKey = 'desapay.theme.v1';
+  static const _modeKey = 'desapay.theme.mode.v1';
   final FirebaseFirestore? _firestore;
   final FirebaseAuth? _auth;
   SharedPreferences? _preferences;
+
+  ThemeMode _themeMode = ThemeMode.light;
+  ThemeMode get themeMode => _themeMode;
+  bool get isDarkMode => _themeMode == ThemeMode.dark;
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    _notify();
+    try {
+      _preferences ??= await SharedPreferences.getInstance();
+      await _preferences!.setString(_modeKey, mode == ThemeMode.dark ? 'dark' : 'light');
+    } catch (error) {
+      debugPrint('Gagal menyimpan mode tema: $error');
+    }
+  }
+
+  Future<void> toggleThemeMode() =>
+      setThemeMode(_themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark);
 
   Color _primary = AppTokens.light.primary;
   Color _secondary = AppTokens.light.secondary;
@@ -83,6 +107,13 @@ class ThemeController extends ChangeNotifier {
     _started = true;
     try {
       _preferences ??= await SharedPreferences.getInstance();
+      final savedMode = _preferences!.getString(_modeKey);
+      if (savedMode == 'dark') {
+        _themeMode = ThemeMode.dark;
+        _notify();
+      } else if (savedMode == 'light') {
+        _themeMode = ThemeMode.light;
+      }
       final cached = _preferences!.getString(_cacheKey);
       if (cached != null) _applyJson(cached, notify: true);
     } catch (error) {

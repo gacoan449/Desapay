@@ -138,7 +138,7 @@ class _DesaPayAppState extends State<DesaPayApp> with WidgetsBindingObserver {
       debugShowCheckedModeBanner: false,
       theme: _themeController.lightTheme,
       darkTheme: _themeController.darkTheme,
-      themeMode: ThemeMode.light,
+      themeMode: _themeController.themeMode,
       routes: kDebugMode
           ? {'/debug/design-system': (_) => const DpComponentCatalogScreen()}
           : const {},
