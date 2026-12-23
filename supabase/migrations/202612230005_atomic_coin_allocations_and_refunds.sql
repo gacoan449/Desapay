@@ -67,7 +67,7 @@ grant select,insert on public.coin_migration_requests to service_role;
 create or replace function public.coin_import_legacy_balance(
  p_user_id text,p_amount bigint,p_idempotency_key text
 ) returns jsonb language plpgsql security definer set search_path=''
-as $
+as $$
 declare old public.coin_migration_requests%rowtype; b bigint; outcome text; lid bigint;
 begin
  if p_user_id is null or length(p_user_id) not between 1 and 128 or p_amount is null or p_amount<0
@@ -95,7 +95,7 @@ begin
  insert into public.coin_migration_requests(idempotency_key,user_id,source_balance,imported_amount,outcome)
  values(p_idempotency_key,p_user_id,p_amount,case when outcome='IMPORTED' then p_amount else 0 end,outcome);
  return jsonb_build_object('success',true,'reused',false,'outcome',outcome,'imported',case when outcome='IMPORTED' then p_amount else 0 end,'balance',b);
-end; $;
+end; $$;
 
 -- Replace snapshot with one expiry ledger entry per lot. The account row serializes expiry.
 create or replace function public.coin_wallet_snapshot(p_user_id text)
