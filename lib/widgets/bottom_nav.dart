@@ -9,6 +9,7 @@ import '../features/wallet/wallet_hub_page.dart';
 import '../screens/belanjaku/belanjaku_home_screen.dart';
 import '../screens/profil/bantuan_cs_screen.dart';
 import '../screens/ppob/semua_layanan_screen.dart';
+import '../features/games/game_center_page.dart';
 
 class BottomNav extends StatefulWidget {
   const BottomNav({super.key});
@@ -64,7 +65,52 @@ class _BottomNavState extends State<BottomNav> {
     final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     return Scaffold(
       backgroundColor: tokens.background,
-      body: IndexedStack(index: _currentIndex, children: _pages),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          IndexedStack(index: _currentIndex, children: _pages),
+          Positioned(
+            right: 16,
+            bottom: 18,
+            child: SafeArea(
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const GameCenterPage()),
+                  ),
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    width: 60,
+                    height: 60,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFFFFD76A), Color(0xFFFF9F1C)],
+                      ),
+                      border: Border.all(color: Colors.white, width: 3),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFFF9F1C).withOpacity(.32),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.sports_esports_rounded,
+                      color: Color(0xFF51320A),
+                      size: 29,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: tokens.surface,
