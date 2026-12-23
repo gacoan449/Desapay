@@ -71,6 +71,36 @@ begin
     raise exception 'voucher_refund_double_spend_or_ledger_mismatch: balance %, ledger %',v_balance,v_ledger;
   end if;
 
+  perform public.coin_upsert_voucher_catalog(
+    'test-voucher-30','Voucher Test 30','Synthetic cancellation test',30,true
+  );
+  r:=public.coin_request_voucher('voucher-test-user','test-voucher-30','voucher-request-000003');
+  v_redemption:=(r->>'redemption_id')::uuid;
+  perform public.coin_cancel_voucher_redemption(
+    'voucher-test-user',v_redemption,'voucher-cancel-action-000001'
+  );
+  perform public.coin_cancel_voucher_redemption(
+    'voucher-test-user',v_redemption,'voucher-cancel-action-000001'
+  );
+  select balance into v_balance from public.coin_accounts where user_id='voucher-test-user';
+  if v_balance<>120 then raise exception 'user_cancel_refund_failed_or_doubled: %',v_balance; end if;
+
+  perform public.coin_upsert_voucher_catalog(
+    'test-voucher-20','Voucher Test 20','Synthetic fulfilment test',20,true
+  );
+  r:=public.coin_request_voucher('voucher-test-user','test-voucher-20','voucher-request-000004');
+  v_redemption:=(r->>'redemption_id')::uuid;
+  perform public.coin_process_voucher_redemption(
+    v_redemption,'FULFILL','synthetic-admin','voucher-admin-action-000002',
+    'TEST-VOUCHER-CODE',''
+  );
+  if (select status from public.coin_voucher_redemptions where redemption_id=v_redemption)<>'FULFILLED'
+    or (select voucher_code from public.coin_voucher_redemptions where redemption_id=v_redemption)<>'TEST-VOUCHER-CODE' then
+    raise exception 'voucher_fulfilment_failed';
+  end if;
+  select balance into v_balance from public.coin_accounts where user_id='voucher-test-user';
+  if v_balance<>100 then raise exception 'fulfilled_voucher_coin_debit_missing: %',v_balance; end if;
+
   begin
     perform public.coin_request_voucher('voucher-empty-user','test-voucher-60','voucher-request-000002');
     raise exception 'expected_insufficient_coins';
