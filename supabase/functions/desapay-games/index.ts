@@ -58,7 +58,7 @@ Deno.serve(async (request) => {
   try {
     const body = await request.json();
     const action = String(body.action || "");
-    if (!["award", "checkin", "redeem", "wallet"].includes(action)) {
+    if (!["award", "checkin", "redeem", "cancel_redeem", "catalog", "history", "wallet"].includes(action)) {
       return json({ ok: false, error: "unsupported_action" }, 400);
     }
 
@@ -72,10 +72,45 @@ Deno.serve(async (request) => {
       });
     }
 
-    // Voucher fulfilment remains deliberately closed until the admin redemption
-    // queue and voucher issuance are migrated to the same authoritative ledger.
+    if (action === "catalog") {
+      const response = await fetch(
+        `${SUPABASE_URL}/rest/v1/coin_voucher_catalog?is_active=eq.true&select=voucher_id,title,description,coin_cost&order=coin_cost.asc`,
+        { headers: { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}` } },
+      );
+      const rows = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(rows)) throw new Error("voucher_catalog_unavailable");
+      return json({ ok: true, vouchers: rows });
+    }
+
+    if (action === "history") {
+      const url = new URL(`${SUPABASE_URL}/rest/v1/coin_voucher_redemptions`);
+      url.searchParams.set("user_id", `eq.${uid}`);
+      url.searchParams.set("select", "redemption_id,voucher_title,coin_cost,status,voucher_code,created_at,admin_reason");
+      url.searchParams.set("order", "created_at.desc");
+      url.searchParams.set("limit", "20");
+      const response = await fetch(url, { headers: { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}` } });
+      const rows = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(rows)) throw new Error("voucher_history_unavailable");
+      return json({ ok: true, redemptions: rows });
+    }
+
     if (action === "redeem") {
-      return json({ ok: false, error: "coin_redemption_temporarily_unavailable" }, 409);
+      const voucherId = safeId(body.voucherId);
+      const requestId = safeRequestId(body.requestId);
+      const result = await coinRpc("coin_request_voucher", {
+        p_user_id: uid, p_voucher_id: voucherId, p_request_id: requestId,
+      });
+      return json({ ok: true, ...result });
+    }
+
+    if (action === "cancel_redeem") {
+      const redemptionId = String(body.redemptionId || "");
+      if (!/^[0-9a-f-]{36}$/i.test(redemptionId)) throw new Error("invalid_redemption_id");
+      const requestId = safeRequestId(body.requestId);
+      const result = await coinRpc("coin_cancel_voucher_redemption", {
+        p_user_id: uid, p_redemption_id: redemptionId, p_idempotency_key: requestId,
+      });
+      return json({ ok: true, ...result });
     }
 
     const isCheckin = action === "checkin";
