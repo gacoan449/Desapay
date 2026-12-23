@@ -356,6 +356,9 @@ begin
     v_coin_key:=coalesce(nullif(p_idempotency_key,''),'belanjaku:'||p_order_id);
     v_coin:=public.coin_reserve_purchase(p_user_id,p_order_id,'BELANJAKU',v_total,coalesce(p_coin_amount,0),v_coin_key);
     v_coin_reservation:=(v_coin->>'reservation_id')::uuid;
+    -- Persist the actual Rupiah amount charged and include the coin discount in the order summary.
+    v_total:=(v_coin->>'rupiah_amount')::bigint;
+    v_discount:=v_discount+(v_coin->>'discount_idr')::bigint;
     perform public.coin_settle_purchase(v_coin_reservation,true);
     select ledger_balance into v_balance_after from public.accounts where user_id=p_user_id;
     update public.purchase_pin_authorizations set consumed_at=now()
