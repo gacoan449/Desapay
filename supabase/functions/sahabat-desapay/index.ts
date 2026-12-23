@@ -63,8 +63,8 @@ const DEFAULT_TIERS: TierConfig[] = [
     rate_per_1k_tokens_rp: 40,
     hold_rp: 100,
     models: [
-      { id: "gemini-3.1-flash-lite", label: "Gemini Flash-Lite" },
-      { id: "gemini-3.5-flash-lite", label: "Gemini Flash-Lite 3.5" },
+      { id: "gemini-3.1-flash-lite", label: "Nusa Lite" },
+      { id: "gemini-3.5-flash-lite", label: "Nusa Swift" },
     ],
   },
   {
@@ -78,12 +78,12 @@ const DEFAULT_TIERS: TierConfig[] = [
     min_charge_rp: 75,
     rate_per_1k_tokens_rp: 120,
     hold_rp: 250,
-    models: [{ id: "gemini-2.5-flash", label: "Gemini Flash" }],
+    models: [{ id: "gemini-2.5-flash", label: "Nusa Cerdas" }],
   },
   {
     id: "pro",
     label: "Pro Agent",
-    description: "Mode Agent & Coding dengan model besar (GPT Astra/Sol, Claude Opus, Gemini Carbon)",
+    description: "Mode Agent & Coding dengan mesin penalaran tingkat tinggi",
     paid: true,
     agent_mode: true,
     pricing_mode: "metered",
@@ -92,9 +92,9 @@ const DEFAULT_TIERS: TierConfig[] = [
     rate_per_1k_tokens_rp: 450,
     hold_rp: 1000,
     models: [
-      { id: "gemini-carbon", label: "Gemini Carbon" },
-      { id: "gpt-astra", label: "GPT Astra / Sol" },
-      { id: "claude-opus", label: "Claude Opus" },
+      { id: "gemini-carbon", label: "Nusa Apex" },
+      { id: "gpt-astra", label: "Nusa Nova" },
+      { id: "claude-opus", label: "Nusa Titan" },
     ],
   },
 ];

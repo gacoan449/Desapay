@@ -40,8 +40,8 @@ const List<Map<String, dynamic>> _defaultTiers = [
     'pricing_mode': 'metered',
     'flat_price_rp': 50,
     'models': [
-      {'id': 'gemini-3.1-flash-lite', 'label': 'Gemini Flash-Lite'},
-      {'id': 'gemini-3.5-flash-lite', 'label': 'Gemini Flash-Lite 3.5'},
+      {'id': 'gemini-3.1-flash-lite', 'label': 'Nusa Lite'},
+      {'id': 'gemini-3.5-flash-lite', 'label': 'Nusa Swift'},
     ],
   },
   {
@@ -53,21 +53,21 @@ const List<Map<String, dynamic>> _defaultTiers = [
     'pricing_mode': 'metered',
     'flat_price_rp': 150,
     'models': [
-      {'id': 'gemini-2.5-flash', 'label': 'Gemini Flash'},
+      {'id': 'gemini-2.5-flash', 'label': 'Nusa Cerdas'},
     ],
   },
   {
     'id': 'pro',
     'label': 'Pro Agent',
-    'description': 'Mode Agent & Coding dengan model besar',
+    'description': 'Mode Agent & Coding tingkat tinggi',
     'paid': true,
     'agent_mode': true,
     'pricing_mode': 'metered',
     'flat_price_rp': 500,
     'models': [
-      {'id': 'gemini-carbon', 'label': 'Gemini Carbon'},
-      {'id': 'gpt-astra', 'label': 'GPT Astra / Sol'},
-      {'id': 'claude-opus', 'label': 'Claude Opus'},
+      {'id': 'gemini-carbon', 'label': 'Nusa Apex'},
+      {'id': 'gpt-astra', 'label': 'Nusa Nova'},
+      {'id': 'claude-opus', 'label': 'Nusa Titan'},
     ],
   },
 ];
