@@ -13,6 +13,7 @@ import '../../services/hybrid_backend_service.dart';
 import '../home/models/home_banner.dart';
 import '../home/repositories/home_banner_repository.dart';
 import 'widgets/sahabat_markdown_view.dart';
+import 'widgets/sahabat_featured_bar.dart';
 import 'widgets/slim_chat_promo_strip.dart';
 
 const _blue = Color(0xFF125BC3);
@@ -1284,83 +1285,45 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
               ),
               Divider(height: 1, color: border),
               if (_tiers.isNotEmpty)
-                Container(
-                  width: double.infinity,
-                  color: bg,
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Builder(
-                        builder: (_) {
-                          final meta = _tierMeta(_activeTier);
-                          final displayLabel = _activeTier['id'] == 'sedang'
-                              ? 'Plus'
-                              : (_activeTier['label'] ?? _selectedTierId).toString();
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(999),
-                            onTap: _openModelPicker,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: meta.accent.withOpacity(0.10),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: meta.accent.withOpacity(0.35)),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(meta.icon, size: 16, color: meta.accent),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'Model: $displayLabel',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: ink,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: meta.accent.withOpacity(0.16),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      meta.badge,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
-                                        color: meta.accent,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: muted),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      if (_isPaidMode) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Saldo tersedia Rp$_walletBalance · Pemakaian AI hari ini Rp$_dailySpentRp / batas Rp$_dailySpendLimitRp',
-                            style: TextStyle(fontSize: 11, color: muted),
-                          ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Builder(
+                      builder: (_) {
+                        final meta = _tierMeta(_activeTier);
+                        final displayLabel = _activeTier['id'] == 'sedang'
+                            ? 'Plus'
+                            : (_activeTier['label'] ?? _selectedTierId).toString();
+                        return SahabatFeaturedBar(
+                          activeTierLabel: displayLabel,
+                          activeTierIcon: meta.icon,
+                          activeTierColor: meta.accent,
+                          isPaidMode: _isPaidMode,
+                          onOpenModelPicker: _openModelPicker,
+                          onQuickPrompt: (prompt) => _send(prompt),
+                          onOpenAttachment: _showAttachmentSheet,
+                          dark: dark,
+                        );
+                      },
+                    ),
+                    if (_isPaidMode)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                        child: Text(
+                          'Saldo tersedia Rp$_walletBalance · Pemakaian AI hari ini Rp$_dailySpentRp / batas Rp$_dailySpendLimitRp',
+                          style: TextStyle(fontSize: 11, color: muted),
                         ),
-                      ],
-                      if (_isPaidMode && _activeModels.length > 1)
-                        SingleChildScrollView(
+                      ),
+                    if (_isPaidMode && _activeModels.length > 1)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                        child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: [
                               for (final model in _activeModels)
                                 Padding(
-                                  padding: const EdgeInsets.only(right: 6, top: 4),
+                                  padding: const EdgeInsets.only(right: 6),
                                   child: FilterChip(
                                     label: Text(model['label'].toString()),
                                     selected: _selectedModelId == model['id'],
@@ -1370,8 +1333,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                             ],
                           ),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
 
               // Area Chat (Full-width AI + User Pill)
