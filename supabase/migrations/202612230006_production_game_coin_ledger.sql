@@ -76,9 +76,13 @@ begin
     if v_old.game_id<>p_game_id or v_old.source<>p_source then
       raise exception 'game_request_id_conflict' using errcode='23505';
     end if;
+    v_snapshot := public.coin_wallet_snapshot(p_user_id);
+    select balance into v_balance from public.coin_accounts where user_id=p_user_id;
+    select coalesce(earned_amount,0) into v_today_earned from public.coin_daily_earned
+      where user_id=p_user_id and earned_on=v_today;
     return jsonb_build_object(
-      'ok',true,'reused',true,'awarded',v_old.awarded,'balance',v_old.balance_after,
-      'today_earned',v_old.today_earned,'daily_cap',v_old.daily_cap,
+      'ok',true,'reused',true,'awarded',v_old.awarded,'balance',coalesce(v_balance,0),
+      'today_earned',coalesce(v_today_earned,0),'daily_cap',v_old.daily_cap,
       'daily_used',v_old.daily_used,'daily_limit',v_old.daily_limit,'fish',v_old.fish
     );
   end if;
