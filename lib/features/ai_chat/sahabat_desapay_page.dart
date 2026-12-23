@@ -2095,45 +2095,167 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
         children: [
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(22),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [_blue, _sky]),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF1E3A8A), _blue, _sky],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
               borderRadius: BorderRadius.circular(24),
               boxShadow: [
                 BoxShadow(
-                  color: _blue.withOpacity(isDark ? 0.35 : 0.2),
-                  blurRadius: 20,
+                  color: _blue.withOpacity(isDark ? 0.42 : 0.28),
+                  blurRadius: 22,
                   offset: const Offset(0, 10),
                 ),
               ],
             ),
-            child: Column(
-              children: [
-                const Icon(Icons.auto_awesome, size: 38, color: Colors.white),
-                const SizedBox(height: 12),
-                const Text(
-                  'Halo, Sahabat DesaPay!',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: Stack(
+                children: [
+                  // Glossy top sheen highlight
+                  Positioned(
+                    top: -42,
+                    left: -24,
+                    right: -24,
+                    height: 110,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.white.withOpacity(0.24),
+                            Colors.white.withOpacity(0.02),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                        borderRadius: BorderRadius.circular(120),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Asisten AI cepat untuk cek transaksi, koin, PPOB, dan belanja harianmu.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white, height: 1.4),
-                ),
-                const SizedBox(height: 16),
-                LinearProgressIndicator(
-                  value: _dailyLimit == 0 ? 0 : _remaining / _dailyLimit,
-                  minHeight: 5,
-                  backgroundColor: Colors.white30,
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ],
+                  // Ambient decorative glow circle
+                  Positioned(
+                    right: -30,
+                    bottom: -36,
+                    child: Container(
+                      width: 120,
+                      height: 120,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withOpacity(0.10),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.18),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.32),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.circle,
+                                size: 7,
+                                color: Color(0xFF4ADE80),
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                'Smart AI v4.0 · Corporate Ready',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.20),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.38),
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.auto_awesome,
+                            size: 32,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Halo, Sahabat DesaPay!',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Asisten AI cepat untuk cek transaksi, koin, PPOB, dan belanja harianmu.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.92),
+                            height: 1.4,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Kuota chat gratis hari ini',
+                              style: TextStyle(
+                                color: Colors.white.withOpacity(0.85),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              '$_remaining / $_dailyLimit',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(
+                          value: _dailyLimit == 0 ? 0 : _remaining / _dailyLimit,
+                          minHeight: 6,
+                          backgroundColor: Colors.white24,
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 24),
@@ -2155,39 +2277,98 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
             crossAxisCount: 2,
             crossAxisSpacing: 10,
             mainAxisSpacing: 10,
-            childAspectRatio: 1.5,
+            childAspectRatio: 1.32,
             children: [
-              for (final p in _quickReplies)
-                InkWell(
-                  onTap: () => _send(p),
-                  borderRadius: BorderRadius.circular(18),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: surface,
+              for (int idx = 0; idx < _quickReplies.length; idx++)
+                Builder(
+                  builder: (_) {
+                    final p = _quickReplies[idx];
+                    final lower = p.toLowerCase();
+                    final IconData qIcon;
+                    final Color qColor;
+                    if (lower.contains('koin')) {
+                      qIcon = Icons.monetization_on_rounded;
+                      qColor = const Color(0xFFD97706);
+                    } else if (lower.contains('saldo') && lower.contains('isi')) {
+                      qIcon = Icons.account_balance_wallet_rounded;
+                      qColor = const Color(0xFF059669);
+                    } else if (lower.contains('kendala') || lower.contains('cs')) {
+                      qIcon = Icons.support_agent_rounded;
+                      qColor = const Color(0xFFDC2626);
+                    } else {
+                      qIcon = Icons.receipt_long_rounded;
+                      qColor = const Color(0xFF2563EB);
+                    }
+                    return InkWell(
+                      onTap: () => _send(p),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          p,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13.5,
-                            color: ink,
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isDark ? surface : Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: isDark
+                                ? border
+                                : const Color(0xFFE2E8F0),
                           ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(
+                                isDark ? 0.18 : 0.04,
+                              ),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Tanyakan →',
-                          style: TextStyle(color: accent, fontSize: 11.5),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: qColor.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(qIcon, size: 19, color: qColor),
+                            ),
+                            Text(
+                              p,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                                height: 1.2,
+                                color: ink,
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                Text(
+                                  'Tanyakan',
+                                  style: TextStyle(
+                                    color: accent,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 13,
+                                  color: accent,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 ),
             ],
           ),
