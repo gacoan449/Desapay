@@ -97,7 +97,7 @@ begin
   if v->>'ok' <> 'true' then raise exception 'reference id leaked across users: %', v; end if;
 end $$;
 
-do $
+do $$
 begin
   if not has_table_privilege('service_role', 'public.accounts', 'SELECT')
      or not has_table_privilege('service_role', 'public.accounts', 'UPDATE')
