@@ -66,6 +66,11 @@ begin
   if v_ledger <> 9400 or v_reserved <> 0 then
     raise exception 'valid settlement balances incorrect: ledger %, reserved %', v_ledger, v_reserved;
   end if;
+  if (select count(*) from public.wallet_ledger
+      where idempotency_key = 'ai_usage:ai-payg-user:req-one-0001'
+        and amount = -600 and entry_type = 'ai_chat_charge') <> 1 then
+    raise exception 'AI charge was not recorded exactly once in the Rupiah wallet ledger';
+  end if;
 
   v := public.hold_ai_usage('ai-payg-user', 'req-two-0002', 4500, 'pro', 'gemini-2.5-flash', true, '{}'::jsonb);
   if v->>'ok' <> 'false' or v->>'error' <> 'daily_spend_limit_exceeded' then
@@ -102,7 +107,8 @@ begin
   if not has_table_privilege('service_role', 'public.accounts', 'SELECT')
      or not has_table_privilege('service_role', 'public.accounts', 'UPDATE')
      or not has_table_privilege('service_role', 'public.ai_user_preferences', 'INSERT')
-     or not has_table_privilege('service_role', 'public.ai_usage_ledger', 'UPDATE') then
+     or not has_table_privilege('service_role', 'public.ai_usage_ledger', 'UPDATE')
+     or not has_table_privilege('service_role', 'public.wallet_ledger', 'INSERT') then
     raise exception 'service_role is missing required AI billing table privileges';
   end if;
 
