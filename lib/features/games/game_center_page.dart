@@ -1,5 +1,4 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -37,6 +36,7 @@ class _GameCenterPageState extends State<GameCenterPage> {
   bool _actionBusy = false;
   DateTime? _nextExpiry;
   int? _activeCoins;
+  int _coinBalance = 0;
   GameHubSnapshot? _hub;
 
   @override
@@ -69,7 +69,8 @@ class _GameCenterPageState extends State<GameCenterPage> {
       final result = await GameBackendService.wallet();
       if (!mounted) return;
       setState(() {
-        _activeCoins = (result['activeCoins'] as num?)?.toInt() ?? 0;
+        _coinBalance = (result['coinBalance'] as num?)?.toInt() ?? 0;
+        _activeCoins = (result['activeCoins'] as num?)?.toInt() ?? _coinBalance;
         final raw = result['nextExpiry'];
         _nextExpiry = raw is num
             ? DateTime.fromMillisecondsSinceEpoch(raw.toInt())
@@ -153,18 +154,14 @@ class _GameCenterPageState extends State<GameCenterPage> {
             const SizedBox(width: 6),
           ],
         ),
-        body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: GameBackendService.profile(),
-          builder: (context, profile) {
-            final coins = (profile.data?.data()?['coin_balance'] as num?)?.toInt() ?? 0;
-            return StreamBuilder<List<Map<String, dynamic>>>(
-              stream: GameBackendService.games(),
-              builder: (context, snapshot) {
-                final games = _composeGames(snapshot.data ?? const []);
+        body: StreamBuilder<List<Map<String, dynamic>>>(
+          stream: GameBackendService.games(),
+          builder: (context, snapshot) {
+            final games = _composeGames(snapshot.data ?? const []);
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                   children: [
-                    StaggeredEntrance(index: 0, child: _wallet(coins)),
+                    StaggeredEntrance(index: 0, child: _wallet(_coinBalance)),
                     const SizedBox(height: 12),
                     StaggeredEntrance(index: 1, child: _quickActions()),
                     if (_hub != null) ...[
@@ -249,8 +246,6 @@ class _GameCenterPageState extends State<GameCenterPage> {
                     _redemptionHistory(),
                   ],
                 );
-              },
-            );
           },
         ),
       );
