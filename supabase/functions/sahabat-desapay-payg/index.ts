@@ -492,6 +492,14 @@ Deno.serve(async (request) => {
       }
     }
 
+    if (!payload && isImageGenerationRequest(prompt)) {
+      // Fallback: teruskan deskripsi asli ke Pollinations saat semua model gagal
+      // membuat prompt terstruktur; permintaan gambar tidak perlu berhenti di sini.
+      imageUrl = pollinationsImageUrl(prompt.slice(0, 900));
+      usedModel = modelChain[0] || selectedModel;
+      payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: {} };
+    }
+
     if (!payload) {
       if (isPaid && refId) {
         await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "model_unavailable" });
