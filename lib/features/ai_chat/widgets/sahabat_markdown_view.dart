@@ -144,7 +144,7 @@ class SahabatMarkdownView extends StatelessWidget {
         paraLines.add(lines[i]);
         i++;
       }
-      blocks.add(_ParagraphBlock(text: paraLines.join('\n')));
+      blocks.add(_ParagraphBlock(text: paraLines.join(' ')));
     }
 
     return blocks;
@@ -230,7 +230,7 @@ class _ParagraphBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final style = TextStyle(color: v.textColor, fontSize: 15, height: 1.5);
+    final style = TextStyle(color: v.textColor, fontSize: 16, height: 1.62);
     return SelectableText.rich(v._buildInline(text, style));
   }
 }
@@ -283,7 +283,7 @@ class _TipBlock extends _MdBlock {
           Expanded(
             child: SelectableText.rich(
               TextSpan(
-                style: TextStyle(color: v.textColor, fontSize: 13, height: 1.4),
+                style: TextStyle(color: v.textColor, fontSize: 14.5, height: 1.5),
                 children: [
                   TextSpan(
                     text: '$label: ',
@@ -310,7 +310,7 @@ class _ListBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final style = TextStyle(color: v.textColor, fontSize: 13.5, height: 1.4);
+    final style = TextStyle(color: v.textColor, fontSize: 15, height: 1.55);
     if (ordered) {
       final isDark = v.textColor.computeLuminance() > 0.5;
       return Column(
