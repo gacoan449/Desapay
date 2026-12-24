@@ -20,7 +20,9 @@ class _DigiflazzTestPageState extends State<DigiflazzTestPage> {
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) throw StateError('Sesi admin berakhir. Login kembali.');
-      await user.getIdToken(true);
+      // Do not force-refresh the Firebase ID token here. AdminAuthGate listens
+      // to idTokenChanges(); a forced refresh rebuilds AdminShell and resets
+      // the selected admin page back to Ringkasan while this test is running.
       final response = await Supabase.instance.client.functions.invoke(
         'digiflazz-test',
         body: const {'action': 'test'},
