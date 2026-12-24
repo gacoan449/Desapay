@@ -88,6 +88,18 @@ class SahabatMarkdownView extends StatelessWidget {
         continue;
       }
 
+      // Tip / Callout block (Tips Cepat:, Tips:, Catatan:, or markdown >)
+      final tipMatch = RegExp(r'^(?:>\s*|💡\s*)?(?:Tips\s*Cepat|Tips|Catatan)\s*:\s*(.*)$', caseSensitive: false).firstMatch(trimmed);
+      if (tipMatch != null || trimmed.startsWith('> ')) {
+        final content = tipMatch != null
+            ? (tipMatch.group(1) ?? '').trim()
+            : trimmed.substring(2).trim();
+        final label = tipMatch != null ? 'Tips Cepat' : 'Catatan';
+        blocks.add(_TipBlock(label: label, text: content));
+        i++;
+        continue;
+      }
+
       // Bullet list
       final bulletMatch = RegExp(r'^[-*•]\s+(.*)$').firstMatch(trimmed);
       if (bulletMatch != null) {
@@ -102,7 +114,7 @@ class SahabatMarkdownView extends StatelessWidget {
         continue;
       }
 
-      // Ordered list
+      // Ordered list -> Step-by-Step Cards
       final orderedMatch = RegExp(r'^\d+[.)]\s+(.*)$').firstMatch(trimmed);
       if (orderedMatch != null) {
         final items = <String>[];
@@ -123,6 +135,7 @@ class SahabatMarkdownView extends StatelessWidget {
         final next = lines[i].trim();
         if (next.isEmpty ||
             next.startsWith('```') ||
+            next.startsWith('> ') ||
             RegExp(r'^#{1,3}\s+').hasMatch(next) ||
             RegExp(r'^[-*•]\s+').hasMatch(next) ||
             RegExp(r'^\d+[.)]\s+').hasMatch(next)) {
@@ -240,6 +253,56 @@ class _HeadingBlock extends _MdBlock {
   }
 }
 
+class _TipBlock extends _MdBlock {
+  _TipBlock({required this.label, required this.text});
+  final String label;
+  final String text;
+
+  @override
+  Widget build(SahabatMarkdownView v) {
+    final isDark = v.textColor.computeLuminance() > 0.5;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF172554).withOpacity(0.55) : const Color(0xFFEFF6FF),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark ? const Color(0xFF1D4ED8).withOpacity(0.5) : const Color(0xFFBFDBFE),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.lightbulb_rounded,
+            size: 18,
+            color: isDark ? const Color(0xFFFBBF24) : const Color(0xFFF59E0B),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: SelectableText.rich(
+              TextSpan(
+                style: TextStyle(color: v.textColor, fontSize: 13, height: 1.4),
+                children: [
+                  TextSpan(
+                    text: '$label: ',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  v._buildInline(
+                    text,
+                    TextStyle(color: v.textColor, fontSize: 13, height: 1.4),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ListBlock extends _MdBlock {
   _ListBlock({required this.items, required this.ordered});
   final List<String> items;
@@ -247,7 +310,87 @@ class _ListBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final style = TextStyle(color: v.textColor, fontSize: 15, height: 1.48);
+    final style = TextStyle(color: v.textColor, fontSize: 13.5, height: 1.4);
+    if (ordered) {
+      final isDark = v.textColor.computeLuminance() > 0.5;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              'Step-by-Step Cards',
+              style: TextStyle(
+                color: v.mutedColor,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ),
+          for (int i = 0; i < items.length; i++)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: v.borderColor),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: v.accentColor.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '[${i + 1}]',
+                      style: TextStyle(
+                        color: v.accentColor,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: SelectableText.rich(v._buildInline(items[i], style)),
+                  ),
+                  const SizedBox(width: 6),
+                  if (i == 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF1E3A8A).withOpacity(0.45)
+                            : const Color(0xFFE0ECFF),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'Aplikasi Aktif',
+                        style: TextStyle(
+                          color: v.accentColor,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    )
+                  else
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: v.mutedColor,
+                    ),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -258,9 +401,9 @@ class _ListBlock extends _MdBlock {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(
-                  width: ordered ? 22 : 16,
+                  width: 16,
                   child: Text(
-                    ordered ? '${i + 1}.' : '•',
+                    '•',
                     style: style.copyWith(
                       color: v.accentColor,
                       fontWeight: FontWeight.w700,

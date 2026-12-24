@@ -83,9 +83,22 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
         if (visible.isEmpty) return const SizedBox.shrink();
 
         final banner = visible[_index < visible.length ? _index : 0];
-        final badge = banner.badge.toLowerCase().contains('iklan')
+        final isIklan = banner.badge.toLowerCase().contains('iklan');
+        final badge = isIklan
             ? 'IKLAN'
-            : 'PROMO';
+            : (banner.badge.toLowerCase().contains('voucher')
+                ? 'VOUCHER'
+                : 'PROMO');
+
+        final gradColors = isIklan
+            ? const [Color(0xFF1D4ED8), Color(0xFF2563EB), Color(0xFF0EA5E9)]
+            : const [Color(0xFFEE4D2D), Color(0xFFFF6B35), Color(0xFFFF8C42)];
+        final badgeTextColor = isIklan
+            ? const Color(0xFF1D4ED8)
+            : const Color(0xFFEE4D2D);
+        final shadowColor = isIklan
+            ? const Color(0xFF2563EB)
+            : const Color(0xFFEE4D2D);
 
         return Padding(
           padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
@@ -96,84 +109,235 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
               onTap: banner.target == null || banner.target!.trim().isEmpty
                   ? null
                   : () => _open(banner),
-              child: Ink(
-                height: 52,
+              child: Container(
+                height: 58,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(14),
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFEAF4FF), Color(0xFFF4F8FF), Color(0xFFE8F7F7)],
+                  gradient: LinearGradient(
+                    colors: gradColors,
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  border: Border.all(color: const Color(0xFFDCEBFA)),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF3978B8).withOpacity(.07),
+                      color: shadowColor.withOpacity(0.28),
                       blurRadius: 12,
-                      offset: const Offset(0, 3),
+                      offset: const Offset(0, 4),
                     ),
                   ],
                 ),
-                child: Row(
-                  children: [
-                    const SizedBox(width: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(.82),
-                        borderRadius: BorderRadius.circular(7),
-                      ),
-                      child: Text(
-                        badge,
-                        style: const TextStyle(
-                          color: Color(0xFF2468A8),
-                          fontSize: 8,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: .45,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Stack(
+                    children: [
+                      // Glossy top sheen highlight
+                      Positioned(
+                        top: -18,
+                        left: -10,
+                        right: -10,
+                        height: 44,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                Colors.white.withOpacity(0.32),
+                                Colors.white.withOpacity(0.05),
+                              ],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            ),
+                            borderRadius: BorderRadius.circular(40),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        banner.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: _promoInk,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                      // Decorative soft circle glow on right
+                      Positioned(
+                        right: -12,
+                        bottom: -16,
+                        child: Container(
+                          width: 68,
+                          height: 68,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withOpacity(0.14),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 5),
-                    const Text(
-                      'Lihat',
-                      style: TextStyle(
-                        color: Color(0xFF1767B7),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
+                      // Left ticket notch cutout
+                      Positioned(
+                        left: -6,
+                        top: 22,
+                        child: Container(
+                          width: 12,
+                          height: 12,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 2),
-                    const Icon(Icons.arrow_forward_rounded,
-                        size: 14, color: Color(0xFF1767B7)),
-                    IconButton(
-                      tooltip: 'Tutup promo sementara',
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 7),
-                      constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
-                      onPressed: () {
-                        setState(() {
-                          _dismissed.add(banner.id);
-                          _index = 0;
-                        });
-                      },
-                      icon: const Icon(Icons.close_rounded,
-                          size: 16, color: Color(0xFF73869B)),
-                    ),
-                    const SizedBox(width: 3),
-                  ],
+                      // Right ticket notch cutout
+                      Positioned(
+                        right: -6,
+                        top: 22,
+                        child: Container(
+                          width: 12,
+                          height: 12,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                      // Foreground content
+                      Center(
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 14),
+                            // Voucher icon circle
+                            Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.22),
+                                borderRadius: BorderRadius.circular(9),
+                                border: Border.all(
+                                  color: Colors.white.withOpacity(0.45),
+                                ),
+                              ),
+                              child: Icon(
+                                isIklan
+                                    ? Icons.campaign_rounded
+                                    : Icons.confirmation_number_rounded,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          badge,
+                                          style: TextStyle(
+                                            color: badgeTextColor,
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 0.5,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        isIklan
+                                            ? 'Info Resmi DesaPay'
+                                            : 'Voucher Spesial',
+                                        style: TextStyle(
+                                          color: Colors.white.withOpacity(0.9),
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    banner.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      shadows: [
+                                        Shadow(
+                                          color: Colors.black26,
+                                          blurRadius: 2,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            // Glossy white CTA pill
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(999),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withOpacity(0.12),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    isIklan ? 'Lihat' : 'Klaim',
+                                    style: TextStyle(
+                                      color: badgeTextColor,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.arrow_forward_rounded,
+                                    size: 12,
+                                    color: badgeTextColor,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Tutup promo sementara',
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              constraints: const BoxConstraints(
+                                minWidth: 28,
+                                minHeight: 34,
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  _dismissed.add(banner.id);
+                                  _index = 0;
+                                });
+                              },
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 15,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
