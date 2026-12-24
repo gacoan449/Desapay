@@ -48,6 +48,7 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d desapay_wallet_bootstrap_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612200003_wallet_foundation_staging.sql
+          psql -h localhost -U postgres -d desapay_wallet_bootstrap_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612200004_wallet_pin_withdrawal.sql
           psql -h localhost -U postgres -d desapay_wallet_bootstrap_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612240001_import_legacy_wallet_accounts.sql
           psql -h localhost -U postgres -d desapay_wallet_bootstrap_test -v ON_ERROR_STOP=1 -f supabase/tests/legacy_wallet_bootstrap_test.sql
       - uses: denoland/setup-deno@v2
