@@ -106,28 +106,28 @@ Deno.test("configured proxy base URL is used for provider submission", async () 
 
 
 Deno.test("development test submissions explicitly include testing true", async () => {
-  let requestBody: Record<string, unknown> | null = null;
+  const captured: { body: Record<string, unknown> | null } = { body: null };
   const result = await submitDigiflazzTransaction(
     credentials,
     { ...input, refId: "dp-test-unique-0001" },
     async (_url, init) => {
-      requestBody = JSON.parse(String(init?.body));
+      captured.body = JSON.parse(String(init?.body));
       return Response.json({ data: { status: "SUKSES", ref_id: "dp-test-unique-0001" } });
     },
     true,
   );
-  if (requestBody?.testing !== true || result.outcome !== "SUCCESS") {
+  if (captured.body?.testing !== true || result.outcome !== "SUCCESS") {
     throw new Error("development test flag was not sent");
   }
 });
 
 Deno.test("normal customer submissions never include testing flag", async () => {
-  let requestBody: Record<string, unknown> | null = null;
+  const captured: { body: Record<string, unknown> | null } = { body: null };
   await submitDigiflazzTransaction(credentials, input, async (_url, init) => {
-    requestBody = JSON.parse(String(init?.body));
+    captured.body = JSON.parse(String(init?.body));
     return Response.json({ data: { status: "Pending" } });
   });
-  if (requestBody && Object.hasOwn(requestBody, "testing")) {
+  if (captured.body && Object.hasOwn(captured.body, "testing")) {
     throw new Error("production purchase unexpectedly included testing flag");
   }
 });
