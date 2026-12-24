@@ -10,7 +10,6 @@ export type DigiflazzTransactionInput = {
   buyerSkuCode: string;
   customerNo: string;
   refId: string;
-  testing?: boolean;
 };
 
 export type DigiflazzSubmissionResult = {
@@ -32,6 +31,7 @@ export async function submitDigiflazzTransaction(
   credentials: DigiflazzTransactionCredentials,
   input: DigiflazzTransactionInput,
   fetcher: typeof fetch = fetch,
+  testing = false,
 ): Promise<DigiflazzSubmissionResult> {
   const username = credentials.username.trim();
   const apiKey = credentials.apiKey;
@@ -61,7 +61,7 @@ export async function submitDigiflazzTransaction(
         customer_no: customerNo,
         ref_id: refId,
         sign,
-        ...(input.testing === true ? { testing: true } : {}),
+        ...(testing ? { testing: true } : {}),
       }),
     });
   } catch {
