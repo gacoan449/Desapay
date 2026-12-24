@@ -204,6 +204,46 @@ async function gemini(
   }
 }
 
+
+function isImageGenerationRequest(input: string): boolean {
+  const s = input.toLowerCase();
+  return /\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang|gambarkan|render)\b.{0,90}\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b/.test(s)
+    || /\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b.{0,70}\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang)\b/.test(s);
+}
+async function geminiImagePrompt(model: string, userPrompt: string, history: Array<{ role: string; parts: Array<{ text: string }> }>, signal?: AbortSignal): Promise<{ prompt: string; usage: Json }> {
+  const url = \`https://generativelanguage.googleapis.com/v1beta/models/\${model}:generateContent\`;
+  const tools = [{ functionDeclarations: [{
+    name: "generate_image",
+    description: "Translate and expand the user's explicit image-generation request into a detailed English visual prompt. Call this function only when the user asks to create an image. Do not return prose or a URL.",
+    parameters: { type: "OBJECT", properties: { prompt: { type: "STRING", description: "Detailed English image prompt, maximum 900 characters." } }, required: ["prompt"] },
+  }] }];
+  const contents = [...history.slice(-4), { role: "user", parts: [{ text: userPrompt }] }];
+  const res = await fetch(url, {
+    method: "POST", signal,
+    headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: "Translate the user's request into a vivid, detailed English image prompt. Preserve any requested visible wording as closely as possible. Call generate_image and do not answer with prose." }] },
+      contents, tools,
+      toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["generate_image"] } },
+      generationConfig: { temperature: 0.4, maxOutputTokens: 512 },
+    }),
+  });
+  if (!res.ok) throw new Error(\`image_prompt_model_http_\${res.status}\`);
+  const data = await res.json() as Json;
+  const candidates = Array.isArray(data.candidates) ? data.candidates as Json[] : [];
+  const content = candidates[0]?.content && typeof candidates[0].content === "object" ? candidates[0].content as Json : {};
+  const parts = Array.isArray(content.parts) ? content.parts as Json[] : [];
+  const part = parts.find((x) => x && typeof x === "object" && (x as Json).functionCall) as Json | undefined;
+  const call = part?.functionCall && typeof part.functionCall === "object" ? part.functionCall as Json : {};
+  const args = call.args && typeof call.args === "object" ? call.args as Json : {};
+  const prompt = text(args.prompt, 900);
+  if (call.name !== "generate_image" || prompt.length < 8) throw new Error("image_prompt_tool_call_missing");
+  return { prompt, usage: data.usageMetadata && typeof data.usageMetadata === "object" ? data.usageMetadata as Json : {} };
+}
+function pollinationsImageUrl(prompt: string): string {
+  return \`https://image.pollinations.ai/prompt/\${encodeURIComponent(prompt)}?width=768&height=768&nologo=true&safe=true\`;
+}
+
 function visibleAnswer(payload: Json): string {
   const candidates = Array.isArray(payload.candidates) ? payload.candidates as Json[] : [];
   const content = candidates[0]?.content && typeof candidates[0].content === "object"
@@ -418,23 +458,36 @@ Deno.serve(async (request) => {
     let usedModel = selectedModel;
     let lastModelStatus = 0;
 
-    for (const model of modelChain) {
-      try {
-        const result = await gemini(model, prompt, history, tone, outputLimit, tier, agentMode, request.signal);
-        lastModelStatus = result.status;
-        if (!result.ok) continue;
-        const candidatePayload = await result.json() as Json;
-        const candidateAnswer = visibleAnswer(candidatePayload);
-        if (!candidateAnswer) continue;
-        payload = candidatePayload;
-        usedModel = model;
-        break;
-      } catch (error) {
-        if (request.signal.aborted) {
-          if (isPaid && refId) {
-            await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted" });
+    let imageUrl: string | null = null;
+    if (isImageGenerationRequest(prompt)) {
+      for (const model of modelChain) {
+        try {
+          const generated = await geminiImagePrompt(model, prompt, history, request.signal);
+          imageUrl = pollinationsImageUrl(generated.prompt);
+          usedModel = model;
+          payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: generated.usage };
+          break;
+        } catch (error) {
+          if (request.signal.aborted) {
+            if (isPaid && refId) await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted" });
+            throw error;
           }
-          throw error;
+        }
+      }
+    } else {
+      for (const model of modelChain) {
+        try {
+          const result = await gemini(model, prompt, history, tone, outputLimit, tier, agentMode, request.signal);
+          lastModelStatus = result.status;
+          if (!result.ok) continue;
+          const candidatePayload = await result.json() as Json;
+          if (!visibleAnswer(candidatePayload)) continue;
+          payload = candidatePayload; usedModel = model; break;
+        } catch (error) {
+          if (request.signal.aborted) {
+            if (isPaid && refId) await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted" });
+            throw error;
+          }
         }
       }
     }
@@ -508,6 +561,7 @@ Deno.serve(async (request) => {
       used: quotaUsed,
       action: detectAction(prompt),
       billing,
+      ...(imageUrl ? { imageUrl, imageProvider: "Pollinations" } : {}),
       usage: { inputTokens, outputTokens },
     });
   } catch (error) {
