@@ -45,6 +45,7 @@ jobs:
             belanjaku
             admin-operations
             digiflazz-admin
+            digiflazz-test
             digiflazz-webhook
             health
             payment-webhook
