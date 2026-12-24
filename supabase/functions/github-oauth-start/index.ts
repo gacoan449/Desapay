@@ -23,9 +23,9 @@ Deno.serve(async (req) => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!clientId || !supabaseUrl || !serviceKey) return json({error: "server_not_configured"}, 503);
 
+    const admin = createClient(supabaseUrl, serviceKey, {auth: {persistSession: false}});
     await admin.rpc("cleanup_github_oauth_states");
     const state = hex(crypto.getRandomValues(new Uint8Array(32)));
-    const admin = createClient(supabaseUrl, serviceKey, {auth: {persistSession: false}});
     const {error} = await admin.from("github_oauth_states").insert({
       state_hash: await sha256(state),
       user_id: claims.sub,
