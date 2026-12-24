@@ -173,7 +173,7 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
 
 function asksForGithubAction(input: string): boolean {
   const s = input.toLowerCase();
-  return /\\b(github|git hub|repository|repositories|repo|branch|pull request|\\bpr\\b|commit|workflow|github actions|push ke github|deploy ke github|baca file di repo|ubah file di repo|buat file di repo|perbaiki repo|cek repo)\\b/.test(s);
+  return /\b(github|git hub|repository|repositories|repo|branch|pull request|\bpr\b|commit|workflow|github actions|push ke github|deploy ke github|baca file di repo|ubah file di repo|buat file di repo|perbaiki repo|cek repo)\b/.test(s);
 }
 
 function detectAction(input: string): Json | null {
