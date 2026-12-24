@@ -1126,6 +1126,451 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   }
 
   Future<void> _pickAttachment() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sheetBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF4F7FB);
+    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final ink = isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A);
+    final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (c) => SafeArea(
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+          decoration: BoxDecoration(
+            color: sheetBg,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: border),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(isDark ? 0.45 : 0.14),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header row: Sparkle + Title + PRO & MEDIA pill + Close button
+              Row(
+                children: [
+                  ShaderMask(
+                    shaderCallback: (bounds) => const LinearGradient(
+                      colors: [
+                        Color(0xFF2563EB),
+                        Color(0xFF8B5CF6),
+                        Color(0xFFF59E0B),
+                      ],
+                    ).createShader(bounds),
+                    child: const Icon(
+                      Icons.auto_awesome,
+                      size: 26,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Alat & Plugin AI',
+                    style: TextStyle(
+                      fontSize: 17.5,
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFF3B82F6),
+                          Color(0xFF8B5CF6),
+                          Color(0xFFF59E0B),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF6366F1).withOpacity(0.28),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.bolt_rounded,
+                          size: 13,
+                          color: Colors.white,
+                        ),
+                        SizedBox(width: 2),
+                        Text(
+                          'PRO & MEDIA',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  InkWell(
+                    onTap: () => Navigator.pop(c),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 17,
+                        color: muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              // 2x3 Grid of glossy corporate tool cards
+              GridView.count(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: 2,
+                crossAxisSpacing: 11,
+                mainAxisSpacing: 11,
+                childAspectRatio: 1.08,
+                children: [
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.camera_alt_rounded,
+                    gradColors: const [Color(0xFF475569), Color(0xFF6366F1)],
+                    title: 'Kamera',
+                    subtitle: 'Ambil & Scan Foto',
+                    badge: 'HD',
+                    badgeGradient: null,
+                    onTap: () {
+                      Navigator.pop(c);
+                      _pickImage(ImageSource.camera);
+                    },
+                  ),
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.photo_library_rounded,
+                    gradColors: const [Color(0xFF38BDF8), Color(0xFFA855F7)],
+                    title: 'Galeri',
+                    subtitle: 'Pilih Foto & Media',
+                    badge: null,
+                    badgeGradient: null,
+                    onTap: () {
+                      Navigator.pop(c);
+                      _pickImage(ImageSource.gallery);
+                    },
+                  ),
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.picture_as_pdf_rounded,
+                    gradColors: const [Color(0xFFEF4444), Color(0xFFF97316)],
+                    title: 'Baca PDF',
+                    subtitle: 'Analisis Dokumen',
+                    badge: 'AI SCAN',
+                    badgeGradient: const [
+                      Color(0xFF3B82F6),
+                      Color(0xFFA855F7),
+                    ],
+                    onTap: () {
+                      Navigator.pop(c);
+                      _pickDocument();
+                    },
+                  ),
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.qr_code_scanner_rounded,
+                    gradColors: const [Color(0xFF10B981), Color(0xFF0EA5E9)],
+                    title: 'Scan Struk',
+                    subtitle: 'Cek Nota & PPOB',
+                    badge: 'PPOB',
+                    badgeGradient: null,
+                    onTap: () {
+                      Navigator.pop(c);
+                      _pickImage(ImageSource.camera);
+                    },
+                  ),
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.mic_rounded,
+                    gradColors: const [Color(0xFF6366F1), Color(0xFFEC4899)],
+                    title: 'Rekam Suara',
+                    subtitle: 'Kirim Voice Note',
+                    badge: null,
+                    badgeGradient: null,
+                    onTap: () {
+                      Navigator.pop(c);
+                      _snack('Fitur Rekam Suara / Voice Note segera hadir.');
+                    },
+                  ),
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.extension_rounded,
+                    gradColors: const [Color(0xFF22C55E), Color(0xFF8B5CF6)],
+                    title: 'Plugin Hub',
+                    subtitle: 'Tambah Fitur AI',
+                    badge: null,
+                    badgeGradient: null,
+                    onTap: () {
+                      Navigator.pop(c);
+                      _openPluginHub();
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pluginGridCard({
+    required Color cardBg,
+    required Color border,
+    required Color ink,
+    required Color muted,
+    required bool isDark,
+    required IconData icon,
+    required List<Color> gradColors,
+    required String title,
+    required String subtitle,
+    required String? badge,
+    required List<Color>? badgeGradient,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 11),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: border),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(isDark ? 0.22 : 0.05),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Center(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: gradColors,
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: gradColors.first.withOpacity(0.35),
+                            blurRadius: 12,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              top: -12,
+                              left: -8,
+                              right: -8,
+                              height: 30,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Colors.white.withOpacity(0.38),
+                                      Colors.white.withOpacity(0.04),
+                                    ],
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Center(
+                              child: Icon(icon, size: 30, color: Colors.white),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: -5,
+                      top: -5,
+                      child: Icon(
+                        Icons.auto_awesome,
+                        size: 16,
+                        color: gradColors.last.withOpacity(0.9),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                    ),
+                  ),
+                ),
+                if (badge != null) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeGradient == null
+                          ? (isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFF1F5F9))
+                          : null,
+                      gradient: badgeGradient != null
+                          ? LinearGradient(colors: badgeGradient)
+                          : null,
+                      borderRadius: BorderRadius.circular(999),
+                      border: badgeGradient == null
+                          ? Border.all(color: border)
+                          : null,
+                    ),
+                    child: Text(
+                      badge,
+                      style: TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w800,
+                        color: badgeGradient != null ? Colors.white : muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                color: muted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPluginHub() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final plugins = [
+      (
+        'Cek Transaksi PPOB',
+        'Otomatis analisis status transaksi, token, dan tagihan',
+        Icons.receipt_long_rounded,
+        const Color(0xFF2563EB),
+        true,
+      ),
+      (
+        'Scan Struk & Nota',
+        'Ekstrak nominal, kode bayar, dan nomor pelanggan dari foto',
+        Icons.qr_code_scanner_rounded,
+        const Color(0xFF0D9488),
+        true,
+      ),
+      (
+        'Asisten Komisi & Koin',
+        'Hitung potensi komisi, cashback, dan tukar koin DesaPay',
+        Icons.monetization_on_rounded,
+        const Color(0xFFD97706),
+        true,
+      ),
+      (
+        'Eskalasi CS WhatsApp',
+        'Terhubung langsung ke tim support resmi DesaPay',
+        Icons.support_agent_rounded,
+        const Color(0xFF16A34A),
+        true,
+      ),
+    ];
+
     await showModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -1133,45 +1578,91 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       ),
       builder: (c) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
-                padding: EdgeInsets.only(left: 8, bottom: 8),
-                child: Text(
-                  'Tambah Lampiran',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              const Row(
+                children: [
+                  Icon(Icons.extension_rounded, color: _blue),
+                  SizedBox(width: 8),
+                  Text(
+                    'Plugin Hub DesaPay AI',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              for (final p in plugins)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: p.$4.withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(p.$3, color: p.$4, size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p.$1,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            Text(
+                              p.$2,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark
+                                    ? const Color(0xFF94A3B8)
+                                    : const Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'Aktif',
+                          style: TextStyle(
+                            color: Color(0xFF059669),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.camera_alt_rounded, color: _blue),
-                title: const Text('Kamera'),
-                subtitle: const Text('Foto struk PPOB atau bukti transfer (kompresi otomatis)'),
-                onTap: () {
-                  Navigator.pop(c);
-                  _pickImage(ImageSource.camera);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library_rounded, color: _sky),
-                title: const Text('Galeri'),
-                subtitle: const Text('Pilih gambar dari perangkat (maks. 3 MB)'),
-                onTap: () {
-                  Navigator.pop(c);
-                  _pickImage(ImageSource.gallery);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.description_rounded, color: Colors.deepOrange),
-                title: const Text('Dokumen / PDF'),
-                subtitle: const Text('Format PDF, TXT, MD, CSV (maks. 3 MB)'),
-                onTap: () {
-                  Navigator.pop(c);
-                  _pickDocument();
-                },
-              ),
             ],
           ),
         ),
