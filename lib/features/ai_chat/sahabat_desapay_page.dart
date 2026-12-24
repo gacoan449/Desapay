@@ -311,6 +311,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
         final billing = data['billing'] is Map ? Map<String, dynamic>.from(data['billing'] as Map) : null;
         setState(() {
           _messages[aiIndex]['text'] = (data['reply'] ?? 'Maaf, belum ada jawaban.').toString();
+          if (data['imageUrl'] is String) _messages[aiIndex]['imageUrl'] = data['imageUrl'];
           _messages[aiIndex]['action'] = data['action'];
           _messages[aiIndex]['billing'] = billing;
           _messages[aiIndex]['streaming'] = false;
@@ -364,6 +365,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           _remaining = (data['remaining'] as num?)?.toInt() ?? (_remaining - 1);
           _messages[aiIndex]['text'] =
               (data['reply'] ?? 'Maaf, belum ada jawaban.').toString();
+          if (data['imageUrl'] is String) _messages[aiIndex]['imageUrl'] = data['imageUrl'];
           _messages[aiIndex]['action'] = data['action'];
           _messages[aiIndex]['sources'] = data['sources'];
           _messages[aiIndex]['streaming'] = false;
@@ -427,6 +429,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                 if (fullReply.isNotEmpty) {
                   _messages[aiIndex]['text'] = fullReply;
                 }
+                if (payload['imageUrl'] is String) _messages[aiIndex]['imageUrl'] = payload['imageUrl'];
                 _messages[aiIndex]['action'] = payload['action'];
                 _messages[aiIndex]['sources'] = payload['sources'];
                 _messages[aiIndex]['streaming'] = false;
@@ -2023,7 +2026,35 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                       fontSize: 14,
                                     ),
                                   )
-                                else
+                                else ...[
+                                  if (m['imageUrl'] is String)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 10),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(14),
+                                        child: Image.network(
+                                          m['imageUrl'].toString(),
+                                          width: double.infinity,
+                                          height: 280,
+                                          fit: BoxFit.contain,
+                                          loadingBuilder: (context, child, progress) {
+                                            if (progress == null) return child;
+                                            return Container(
+                                              height: 220,
+                                              alignment: Alignment.center,
+                                              color: isDark ? const Color(0xFF0D1728) : const Color(0xFFF1F5F9),
+                                              child: const CircularProgressIndicator(),
+                                            );
+                                          },
+                                          errorBuilder: (context, error, stack) => Container(
+                                            height: 120,
+                                            alignment: Alignment.center,
+                                            color: isDark ? const Color(0xFF0D1728) : const Color(0xFFF1F5F9),
+                                            child: Text('Gambar gagal dimuat. Coba buka lagi nanti.', style: TextStyle(color: muted)),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   SahabatMarkdownView(
                                     text: content,
                                     textColor: ink,
@@ -2032,6 +2063,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                     borderColor: border,
                                     accentColor: accent,
                                   ),
+                                ],
                                 if (m['billing'] is Map &&
                                     (m['billing'] as Map)['amountRp'] is num)
                                   Padding(
