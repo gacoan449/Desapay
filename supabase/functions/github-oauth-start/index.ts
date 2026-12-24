@@ -18,13 +18,24 @@ Deno.serve(async (req) => {
     const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
     const claims = await verifyFirebaseIdToken(token);
     if (!claims?.sub) return json({error: "unauthorized"}, 401);
-    const clientId = Deno.env.get("GITHUB_CLIENT_ID");
-    const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!clientId || !supabaseUrl || !serviceKey) return json({error: "server_not_configured"}, 503);
 
+    const required = ["GITHUB_CLIENT_ID", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
+    const missing = required.filter((name) => !Deno.env.get(name)?.trim());
+    if (missing.length) {
+      console.error("github-oauth-start_missing_config", missing.join(","));
+      return json({
+        error: "server_not_configured",
+        message: "Konfigurasi OAuth GitHub di Supabase belum lengkap.",
+        missing,
+      }, 503);
+    }
+
+    const clientId = Deno.env.get("GITHUB_CLIENT_ID")!;
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const admin = createClient(supabaseUrl, serviceKey, {auth: {persistSession: false}});
-    await admin.rpc("cleanup_github_oauth_states");
+    const {error: cleanupError} = await admin.rpc("cleanup_github_oauth_states");
+    if (cleanupError) throw new Error("github_oauth_state_cleanup_failed");
     const state = hex(crypto.getRandomValues(new Uint8Array(32)));
     const {error} = await admin.from("github_oauth_states").insert({
       state_hash: await sha256(state),

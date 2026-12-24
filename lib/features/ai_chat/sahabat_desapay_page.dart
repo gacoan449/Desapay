@@ -52,7 +52,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   int _dailySpentRp = 0;
   List<Map<String, dynamic>> _tiers = [];
   String _selectedTierId = 'gratis';
-  String _selectedModelId = 'gemma-4-26b-a4b-it';
+  String _selectedModelId = '';
   String _tone = 'santai';
   String _maintenance = '';
   String _streamStatus = '';
@@ -78,7 +78,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     setState(() {
       _selectedTierId = id;
       final models = _activeModels;
-      if (models.isNotEmpty) _selectedModelId = models.first['id'].toString();
+      _selectedModelId = models.isNotEmpty ? models.first['id'].toString() : '';
     });
   }
 

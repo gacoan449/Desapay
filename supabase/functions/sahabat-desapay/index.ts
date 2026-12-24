@@ -7,11 +7,6 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
 const TAVILY_API_KEY = Deno.env.get("TAVILY_API_KEY") || "";
 const JINA_API_KEY = Deno.env.get("JINA_API_KEY") || "";
-const MODEL_CHAIN = [
-  "gemma-4-26b-a4b-it",
-  "gemini-3.1-flash-lite",
-  "gemini-3.5-flash-lite",
-] as const;
 const MAX_CONTEXT_MESSAGES = 4;
 const MAX_OUTPUT_TOKENS = 640;
 const DAILY_LIMIT_DEFAULT = 20;
@@ -98,6 +93,21 @@ function int(v: unknown, fallback: number, min: number, max: number): number {
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 }
 
+function configuredModelChain(cfg: Json): string[] {
+  const tiers = Array.isArray(cfg.tiers) ? (cfg.tiers as Json[]).filter((tier) => tier && typeof tier === "object" && (tier as Json).paid !== true) : [];
+  const models: string[] = [];
+  for (const tier of tiers) {
+    if (!tier || typeof tier !== "object") continue;
+    const list = Array.isArray(tier.models) ? tier.models as Json[] : [];
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const id = text((item as Json).id, 160);
+      if (id && !models.includes(id)) models.push(id);
+    }
+  }
+  return models;
+}
+
 async function config(): Promise<Json> {
   if (!db) throw new Error("backend_not_configured");
   const { data, error } = await db.from("ai_chat_config").select("*").eq(
@@ -134,7 +144,25 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
       "Sahabat DesaPay sedang istirahat sebentar. Coba lagi nanti ya.",
     updated_at: new Date().toISOString(),
   };
-  if (Array.isArray(value.tiers)) update.tiers = value.tiers;
+  if (Array.isArray(value.tiers)) {
+    const tiers: Json[] = value.tiers.slice(0, 20).map((raw): Json => {
+      if (!raw || typeof raw !== "object") return {};
+      const tier = raw as Json;
+      const models = Array.isArray(tier.models) ? tier.models.slice(0, 12)
+        .map((entry) => {
+          if (!entry || typeof entry !== "object") return null;
+          const model = entry as Json;
+          const id = text(model.id, 160);
+          if (!/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(id)) return null;
+          return { id, label: text(model.label, 100) || id };
+        }).filter((entry) => entry !== null) : [];
+      return { ...tier, models };
+    });
+    if (!tiers.some((tier) => Array.isArray(tier.models) && tier.models.length > 0)) {
+      throw new Error("at_least_one_model_required");
+    }
+    update.tiers = tiers;
+  }
   const { data, error } = await db.from("ai_chat_config").update(update).eq(
     "id",
     true,
@@ -669,6 +697,11 @@ Deno.serve(async (request) => {
       });
     }
 
+    const modelChain = configuredModelChain(cfg);
+    if (!modelChain.length) {
+      return response(request, { error: "ai_model_not_configured", message: "Belum ada ID model. Atur daftar model di Admin Dashboard." }, 503);
+    }
+
     if (!GEMINI_API_KEY) {
       return response(request, {
         error: "ai_not_configured",
@@ -731,7 +764,7 @@ Deno.serve(async (request) => {
       const webContext = sources.map((s, i) => (i + 1) + ". " + s.title + " (" + s.url + "): " + s.snippet).join("\\n");
       const userParts = buildUserParts(prompt, attachments, webContext);
       let payload: Json | null = null;
-      for (const model of MODEL_CHAIN) {
+      for (const model of modelChain) {
         const { signal, cleanup } = linkAbortSignals(request.signal, MODEL_TIMEOUT_MS * 3);
         try { payload = await geminiGithubLoop(model, userParts, history, tone, outputLimit, bearer, signal); break; }
         catch (error) { console.error("github_tool_loop", error); }
@@ -806,7 +839,7 @@ Deno.serve(async (request) => {
             let lastModelStatus = 0;
             let succeeded = false;
 
-            for (const model of MODEL_CHAIN) {
+            for (const model of modelChain) {
               if (request.signal.aborted) break;
               const { signal, cleanup } = linkAbortSignals(
                 request.signal,
@@ -960,13 +993,13 @@ Deno.serve(async (request) => {
     let payload: Json | null = null;
     let lastModelStatus = 0;
     if(githubConnected){
-      for(const model of MODEL_CHAIN){
+      for(const model of modelChain){
         const {signal,cleanup}=linkAbortSignals(request.signal,MODEL_TIMEOUT_MS*3);
         try{payload=await geminiGithubLoop(model,userParts,history,tone,outputLimit,bearer,signal);break;}
         catch(e){lastModelStatus=e instanceof Error?Number(e.message.match(/http_(\\d+)/)?.[1]||0):0;}
         finally{cleanup();}
       }
-    }else for (const model of MODEL_CHAIN) {
+    }else for (const model of modelChain) {
       const { signal, cleanup } = linkAbortSignals(
         request.signal,
         MODEL_TIMEOUT_MS,

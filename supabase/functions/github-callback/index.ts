@@ -30,12 +30,17 @@ Deno.serve(async (req) => {
   if (params.has("error")) return redirect("error", "authorization_denied");
   if (!code || !state || state.length > 256) return redirect("error", "invalid_callback");
   try {
-    const clientId = Deno.env.get("GITHUB_CLIENT_ID");
-    const clientSecret = Deno.env.get("GITHUB_CLIENT_SECRET");
-    const encryptionKey = Deno.env.get("GITHUB_TOKEN_ENCRYPTION_KEY");
-    const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!clientId || !clientSecret || !encryptionKey || !supabaseUrl || !serviceKey) throw new Error("server_not_configured");
+    const required = ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_TOKEN_ENCRYPTION_KEY", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
+    const missing = required.filter((name) => !Deno.env.get(name)?.trim());
+    if (missing.length) {
+      console.error("github-callback_missing_config", missing.join(","));
+      return redirect("error", "server_not_configured");
+    }
+    const clientId = Deno.env.get("GITHUB_CLIENT_ID")!;
+    const clientSecret = Deno.env.get("GITHUB_CLIENT_SECRET")!;
+    const encryptionKey = Deno.env.get("GITHUB_TOKEN_ENCRYPTION_KEY")!;
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const admin = createClient(supabaseUrl, serviceKey, {auth: {persistSession: false}});
     const {data: userId, error: stateError} = await admin.rpc("consume_github_oauth_state", {p_state_hash: await sha256(state)});
     if (stateError || typeof userId !== "string" || !userId) return redirect("error", "invalid_or_expired_state");

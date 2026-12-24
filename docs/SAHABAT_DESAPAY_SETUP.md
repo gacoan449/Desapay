@@ -1,9 +1,29 @@
 # Sahabat DesaPay — konfigurasi rilis
 
-1. Jalankan migrasi `202612230003_sahabat_desapay_ai.sql` pada database Supabase.
-2. Tambahkan secret server-side: `supabase secrets set GEMINI_API_KEY=...` (jangan pernah menaruh key di Flutter, GitHub source, atau file .env yang dikomit).
-3. Deploy Edge Function: `supabase functions deploy sahabat-desapay --project-ref sukqrxsolvukqunrurfw`.
-4. Pastikan `SUPABASE_SERVICE_ROLE_KEY` tersedia pada Edge Functions environment (default Supabase secret), dan uji GET/POST menggunakan Firebase ID token yang valid.
-5. Admin mengatur kuota, konteks, output token, gaya bahasa, dan maintenance melalui Command Center. Aksi simpan hanya menerima Super Admin dengan klaim TOTP.
+## AI Sahabat
+1. Pastikan migrasi `202612230003_sahabat_desapay_ai.sql` sudah diterapkan.
+2. Tambahkan `GEMINI_API_KEY` sebagai Supabase Edge Function secret. Jangan menaruh key di Flutter, GitHub source, atau file yang dikomit.
+3. Deploy Edge Function `sahabat-desapay`.
+4. Admin mengatur ID model dan urutan fallback melalui Admin Dashboard. Model ID tidak boleh menjadi konstanta di APK atau Edge Function.
 
-Gemini API key yang belum tersedia membuat endpoint POST fail-closed dengan HTTP 503; tidak ada dummy key atau fallback ke client-side.
+## GitHub Plugin OAuth
+Pastikan semua secret berikut tersedia pada Supabase project `sukqrxsolvukqunrurfw`:
+- `GITHUB_CLIENT_ID` — Client ID OAuth App GitHub.
+- `GITHUB_CLIENT_SECRET` — Client secret OAuth App GitHub.
+- `GITHUB_TOKEN_ENCRYPTION_KEY` — Base64 dari tepat 32 byte acak untuk AES-256-GCM (secret ini sudah dibuat sebelumnya; jangan diganti setelah token terenkripsi tersimpan).
+- `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` — secret bawaan Edge Functions Supabase.
+
+GitHub OAuth App harus memakai callback URL persis:
+`https://sukqrxsolvukqunrurfw.supabase.co/functions/v1/github-callback`
+
+Contoh membuat encryption key satu kali:
+`openssl rand -base64 32`
+
+Jangan pernah commit nilai secret ke repository. Endpoint `github-oauth-start` akan mengembalikan nama secret yang belum ada pada properti `missing`, tanpa mengungkap nilainya. Setelah secret dilengkapi, deploy ulang `github-oauth-start` dan `github-callback`.
+
+## Verifikasi
+- Buka Plugin Hub dan tekan Hubungkan GitHub.
+- `github-oauth-start` harus merespons HTTP 200 dengan URL otorisasi GitHub.
+- Selesaikan OAuth; callback harus kembali ke aplikasi dengan `status=success`.
+- Periksa status GitHub melalui `github-executor` action `status`.
+- Uji daftar repo dan satu operasi read-only sebelum menguji penulisan.

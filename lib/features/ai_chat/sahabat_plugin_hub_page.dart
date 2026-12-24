@@ -63,7 +63,16 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage> {
     if (decoded is! Map) throw StateError('Respons server tidak valid.');
     final data = Map<String, dynamic>.from(decoded);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError((data['message'] ?? data['error'] ?? 'Permintaan gagal').toString());
+      final error = data['error']?.toString() ?? 'request_failed';
+      final missing = data['missing'] is List
+          ? (data['missing'] as List).map((value) => value.toString()).join(', ')
+          : '';
+      if (error == 'server_not_configured') {
+        throw StateError(
+          'Server OAuth GitHub belum lengkap. Secret yang belum tersedia: ${missing.isEmpty ? 'periksa konfigurasi Supabase' : missing}.',
+        );
+      }
+      throw StateError((data['message'] ?? error).toString());
     }
     return data;
   }
@@ -168,7 +177,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage> {
             const SizedBox(height: 26),
             const Text('Baru & Patut Dicoba  ›', style: TextStyle(color: Color(0xFFE6E6E6), fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 14),
-            _pluginRow(_PluginItem('Sahabat DesaPay Tools', 'Analisis transaksi, ringkas struk, dan otomasi bisnis', Icons.auto_awesome_rounded, const Color(0xFF0EA5E9), 'Terpasang', null)),
+            _pluginRow(_PluginItem('Sahabat DesaPay Tools', 'Tools bawaan Sahabat untuk analisis transaksi, ringkas struk, dan otomasi bisnis', Icons.auto_awesome_rounded, const Color(0xFF0EA5E9), 'Bawaan aplikasi', null)),
             if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 12))),
           ])),
           Container(
