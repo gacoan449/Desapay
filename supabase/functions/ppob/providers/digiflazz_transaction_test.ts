@@ -103,3 +103,30 @@ Deno.test("configured proxy base URL is used for provider submission", async () 
     throw new Error("configured Digiflazz proxy URL was not used");
   }
 });
+
+
+Deno.test("development test submissions explicitly include testing true", async () => {
+  let requestBody: Record<string, unknown> | null = null;
+  const result = await submitDigiflazzTransaction(
+    credentials,
+    { ...input, refId: "dp-test-unique-0001", testing: true },
+    async (_url, init) => {
+      requestBody = JSON.parse(String(init?.body));
+      return Response.json({ data: { status: "SUKSES", ref_id: "dp-test-unique-0001" } });
+    },
+  );
+  if (requestBody?.testing !== true || result.outcome !== "SUCCESS") {
+    throw new Error("development test flag was not sent");
+  }
+});
+
+Deno.test("normal customer submissions never include testing flag", async () => {
+  let requestBody: Record<string, unknown> | null = null;
+  await submitDigiflazzTransaction(credentials, input, async (_url, init) => {
+    requestBody = JSON.parse(String(init?.body));
+    return Response.json({ data: { status: "Pending" } });
+  });
+  if (requestBody && Object.hasOwn(requestBody, "testing")) {
+    throw new Error("production purchase unexpectedly included testing flag");
+  }
+});
