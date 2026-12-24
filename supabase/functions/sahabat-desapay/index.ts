@@ -484,6 +484,41 @@ async function geminiRequest(
   return first.status === 400 ? await send(false) : first;
 }
 
+
+const GITHUB_FUNCTIONS = [
+ {name:"github_list_repos",description:"List GitHub repositories.",parameters:{type:"OBJECT",properties:{visibility:{type:"STRING"},per_page:{type:"INTEGER"}}}},
+ {name:"github_read_file",description:"Read repository file.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo","path"]}},
+ {name:"github_create_or_update_file",description:"Create or update a file.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},content:{type:"STRING"},message:{type:"STRING"},branch:{type:"STRING"}},required:["repo","path","content","message"]}},
+ {name:"github_create_branch",description:"Create branch.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},branch:{type:"STRING"},base:{type:"STRING"}},required:["repo","branch"]}},
+ {name:"github_create_pr",description:"Create pull request.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},title:{type:"STRING"},body:{type:"STRING"},head:{type:"STRING"},base:{type:"STRING"}},required:["repo","title","head","base"]}},
+ {name:"github_trigger_workflow",description:"Dispatch workflow.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},workflow:{type:"STRING"},ref:{type:"STRING"},inputs:{type:"OBJECT"}},required:["repo","workflow","ref"]}}
+];
+async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryItem[],tone:string,maxTokens:number,bearer:string,signal:AbortSignal):Promise<Json>{
+ const contents:Json[]=[...history,{role:"user",parts}];
+ for(let i=0;i<6;i++){
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" Use GitHub tools when the user asks for GitHub actions. Never claim a failed tool succeeded."}]},contents,tools:[{functionDeclarations:GITHUB_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.3,maxOutputTokens:maxTokens}})});
+  if(!r.ok)throw new Error("gemini_tool_http_"+r.status);
+  const data=await r.json() as Json;
+  const cand=(Array.isArray(data.candidates)?data.candidates[0]:null) as Json|null;
+  const content=cand?.content as Json|undefined;
+  const p=Array.isArray(content?.parts)?content.parts as Json[]:[];
+  const calls=p.filter(x=>!!(x as Json).functionCall) as Json[];
+  if(!calls.length)return data;
+  contents.push(content!);
+  const resultParts:Json[]=[];
+  for(const x of calls){
+   const call=x.functionCall as Json; const name=text(call.name,80);
+   const args=call.args&&typeof call.args==="object"?call.args:{};
+   try{
+    const tr=await fetch(SUPABASE_URL+"/functions/v1/github-executor",{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify({name,args})});
+    const td=await tr.json() as Json;
+    resultParts.push({functionResponse:{name,response:tr.ok?td:{error:td.message||td.error||"github_tool_failed"}}});
+   }catch(e){resultParts.push({functionResponse:{name,response:{error:e instanceof Error?e.message:"github_tool_failed"}}});}
+  }
+  contents.push({role:"user",parts:resultParts});
+ }
+ throw new Error("github_tool_call_limit_exceeded");
+}
 function visibleAnswer(payload: Json): string {
   const candidates = Array.isArray(payload.candidates)
     ? payload.candidates as Json[]
@@ -685,6 +720,10 @@ Deno.serve(async (request) => {
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
     const action = detectAction(prompt);
     const needWeb = attachments.length === 0 && shouldSearchWeb(prompt);
+    const {data:githubIntegration,error:githubIntegrationError}=await db!.from("user_integrations").select("is_active").eq("user_id",uid).eq("provider","github").maybeSingle();
+    if(githubIntegrationError)throw new Error("github_connection_check_failed");
+    const githubConnected=githubIntegration?.is_active===true;
+
 
     // 2. Mode Streaming SSE (Real-time kata per kata + keep-alive + timeout + web search)
     if (wantsStream) {
@@ -894,7 +933,14 @@ Deno.serve(async (request) => {
 
     let payload: Json | null = null;
     let lastModelStatus = 0;
-    for (const model of MODEL_CHAIN) {
+    if(githubConnected){
+      for(const model of MODEL_CHAIN){
+        const {signal,cleanup}=linkAbortSignals(request.signal,MODEL_TIMEOUT_MS*3);
+        try{payload=await geminiGithubLoop(model,userParts,history,tone,outputLimit,bearer,signal);break;}
+        catch(e){lastModelStatus=e instanceof Error?Number(e.message.match(/http_(\\d+)/)?.[1]||0):0;}
+        finally{cleanup();}
+      }
+    }else for (const model of MODEL_CHAIN) {
       const { signal, cleanup } = linkAbortSignals(
         request.signal,
         MODEL_TIMEOUT_MS,
