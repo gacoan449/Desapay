@@ -211,7 +211,7 @@ function isImageGenerationRequest(input: string): boolean {
     || /\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b.{0,70}\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang)\b/.test(s);
 }
 async function geminiImagePrompt(model: string, userPrompt: string, history: Array<{ role: string; parts: Array<{ text: string }> }>, signal?: AbortSignal): Promise<{ prompt: string; usage: Json }> {
-  const url = \`https://generativelanguage.googleapis.com/v1beta/models/\${model}:generateContent\`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const tools = [{ functionDeclarations: [{
     name: "generate_image",
     description: "Translate and expand the user's explicit image-generation request into a detailed English visual prompt. Call this function only when the user asks to create an image. Do not return prose or a URL.",
@@ -228,7 +228,7 @@ async function geminiImagePrompt(model: string, userPrompt: string, history: Arr
       generationConfig: { temperature: 0.4, maxOutputTokens: 512 },
     }),
   });
-  if (!res.ok) throw new Error(\`image_prompt_model_http_\${res.status}\`);
+  if (!res.ok) throw new Error(`image_prompt_model_http_${res.status}`);
   const data = await res.json() as Json;
   const candidates = Array.isArray(data.candidates) ? data.candidates as Json[] : [];
   const content = candidates[0]?.content && typeof candidates[0].content === "object" ? candidates[0].content as Json : {};
@@ -241,7 +241,7 @@ async function geminiImagePrompt(model: string, userPrompt: string, history: Arr
   return { prompt, usage: data.usageMetadata && typeof data.usageMetadata === "object" ? data.usageMetadata as Json : {} };
 }
 function pollinationsImageUrl(prompt: string): string {
-  return \`https://image.pollinations.ai/prompt/\${encodeURIComponent(prompt)}?width=768&height=768&nologo=true&safe=true\`;
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true&safe=true`;
 }
 
 function visibleAnswer(payload: Json): string {
