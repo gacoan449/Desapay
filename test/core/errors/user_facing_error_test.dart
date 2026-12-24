@@ -18,11 +18,11 @@ void main() {
       );
     });
 
-    test('maps insufficient balance and expired session', () {
-      expect(
-        UserFacingError.message(StateError('insufficient_balance')),
-        'Saldo tidak mencukupi. Periksa saldo lalu coba kembali.',
-      );
+    test('maps insufficient balance variants and expired session', () {
+      const expected = 'Saldo tidak mencukupi. Periksa saldo lalu coba kembali.';
+      expect(UserFacingError.message(StateError('insufficient_balance')), expected);
+      expect(UserFacingError.message(StateError('insufficient_available_balance')), expected);
+      expect(UserFacingError.message(StateError('insufficient_funds')), expected);
       expect(
         UserFacingError.message(StateError('jwt_expired')),
         'Sesi kamu telah berakhir. Silakan masuk kembali.',
