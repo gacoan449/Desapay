@@ -833,7 +833,7 @@ Deno.serve(async (request) => {
       return response(request, {
         reply: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya.",
         imageUrl, imagePrompt: generated.prompt, imageProvider: "Pollinations", model: imageModel,
-        remaining: quota.remaining, used: quota.used_count, action,
+        remaining: quota.remaining, used: quota.used_count, action: null,
         usage: { inputTokens: int(generated.usage.promptTokenCount, inputEstimate, 1, 1000000), outputTokens },
       });
     }
