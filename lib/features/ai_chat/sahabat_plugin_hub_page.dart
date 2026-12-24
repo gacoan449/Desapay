@@ -168,7 +168,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage> {
             const SizedBox(height: 26),
             const Text('Baru & Patut Dicoba  ›', style: TextStyle(color: Color(0xFFE6E6E6), fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 14),
-            _pluginRow(_PluginItem('Sahabat DesaPay Tools', 'Analisis transaksi, ringkas struk, dan otomasi bisnis', Icons.auto_awesome_rounded, const Color(0xFF0EA5E9), 'Terpasang', null)),
+            _pluginRow(_PluginItem('Sahabat DesaPay Tools', 'Tools bawaan Sahabat untuk analisis transaksi, ringkas struk, dan otomasi bisnis', Icons.auto_awesome_rounded, const Color(0xFF0EA5E9), 'Bawaan aplikasi', null)),
             if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 12))),
           ])),
           Container(
