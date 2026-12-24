@@ -63,7 +63,16 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage> {
     if (decoded is! Map) throw StateError('Respons server tidak valid.');
     final data = Map<String, dynamic>.from(decoded);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError((data['message'] ?? data['error'] ?? 'Permintaan gagal').toString());
+      final error = data['error']?.toString() ?? 'request_failed';
+      final missing = data['missing'] is List
+          ? (data['missing'] as List).map((value) => value.toString()).join(', ')
+          : '';
+      if (error == 'server_not_configured') {
+        throw StateError(
+          'Server OAuth GitHub belum lengkap. Secret yang belum tersedia: ${missing.isEmpty ? 'periksa konfigurasi Supabase' : missing}.',
+        );
+      }
+      throw StateError((data['message'] ?? error).toString());
     }
     return data;
   }
