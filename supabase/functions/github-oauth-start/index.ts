@@ -15,7 +15,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", {headers: cors});
   if (req.method !== "POST") return json({error: "method_not_allowed"}, 405);
   try {
-    const token = req.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") ?? "";
+    const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
     const claims = await verifyFirebaseIdToken(token);
     if (!claims?.sub) return json({error: "unauthorized"}, 401);
 
