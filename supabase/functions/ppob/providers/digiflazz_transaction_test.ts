@@ -53,6 +53,35 @@ Deno.test("network, 5xx and malformed success bodies become UNKNOWN without retr
   }
 });
 
+Deno.test("HTTP 400 exposes safe Digiflazz RC and message without secrets", async () => {
+  const result = await submitDigiflazzTransaction(
+    { username: "buyer-name", apiKey: "private-api-key" },
+    input,
+    async () => Response.json({
+      data: {
+        rc: "45",
+        message: "IP Anda tidak kami kenali untuk buyer-name",
+        echoed_key: "private-api-key",
+        customer_no: input.customerNo,
+      },
+    }, { status: 400 }),
+  );
+  if (result.outcome !== "FAILED" ||
+      result.message !== "provider_http_400_rc_45: IP Anda tidak kami kenali untuk [redacted]" ||
+      result.message.includes("private-api-key") ||
+      result.message.includes(input.customerNo)) {
+    throw new Error("safe provider HTTP diagnostic was not extracted/redacted");
+  }
+});
+
+Deno.test("HTTP errors with non-JSON bodies do not expose arbitrary response text", async () => {
+  const result = await submitDigiflazzTransaction(credentials, input, async () =>
+    new Response("<html>gateway internals and secrets</html>", { status: 400 }));
+  if (result.message !== "provider_http_400_no_safe_message") {
+    throw new Error("untrusted non-JSON provider body was exposed");
+  }
+});
+
 Deno.test("invalid input is rejected before any provider call", async () => {
   let called = false;
   let rejected = false;
