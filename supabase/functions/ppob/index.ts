@@ -2,6 +2,7 @@ import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { createHash } from "node:crypto";
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { decodeDocument, getDocument, queryDocuments, createWrite, commitWrites } from "../_shared/firestore_rest.ts";
+import { bootstrapLegacyWalletAccount } from "../_shared/legacy_wallet_bootstrap.ts";
 import {
   lookupDigiflazzTransaction,
   submitDigiflazzTransaction,
@@ -194,6 +195,8 @@ Deno.serve(async (request) => {
       const refId = `dp-${uid.slice(0, 8)}-${requestId}`;
       if (refId.length > 180) return json({ error: "invalid_reference" }, 400);
       const requestHash = await sha256(JSON.stringify({ uid, requestId, sku, customerNo, price, coinAmount }));
+      stage = "wallet_bootstrap";
+      await bootstrapLegacyWalletAccount(uid);
       stage = "wallet_reservation";
       const reserved = await rpc("reserve_ppob_purchase", {
         p_user_id: uid, p_idempotency_key: requestId, p_request_hash: requestHash,
