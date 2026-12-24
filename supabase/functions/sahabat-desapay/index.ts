@@ -725,6 +725,32 @@ Deno.serve(async (request) => {
     const githubConnected=githubIntegration?.is_active===true;
 
 
+
+    if (wantsStream && githubConnected) {
+      const sources = needWeb ? await webSearch(prompt) : [];
+      const webContext = sources.map((s, i) => (i + 1) + ". " + s.title + " (" + s.url + "): " + s.snippet).join("\\n");
+      const userParts = buildUserParts(prompt, attachments, webContext);
+      let payload: Json | null = null;
+      for (const model of MODEL_CHAIN) {
+        const { signal, cleanup } = linkAbortSignals(request.signal, MODEL_TIMEOUT_MS * 3);
+        try { payload = await geminiGithubLoop(model, userParts, history, tone, outputLimit, bearer, signal); break; }
+        catch (error) { console.error("github_tool_loop", error); }
+        finally { cleanup(); }
+      }
+      const answer = payload ? visibleAnswer(payload).trim() : "";
+      if (!answer) return response(request, { error: "github_ai_unavailable", message: "Sahabat gagal menyelesaikan permintaan GitHub. Coba lagi ya." }, 503);
+      const usage = payload?.usageMetadata && typeof payload.usageMetadata === "object" ? payload.usageMetadata as Json : {};
+      const outputTokens = int(usage.candidatesTokenCount, estimateTokens(answer), 0, 1000000);
+      await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({ start(controller) {
+        controller.enqueue(encoder.encode(formatSseEvent("delta", { text: answer })));
+        controller.enqueue(encoder.encode(formatSseEvent("done", { reply: answer, remaining: quota.remaining, used: quota.used_count, action, fast: false, sources, usage: { inputTokens: int(usage.promptTokenCount, inputEstimate, 0, 1000000), outputTokens } })));
+        controller.close();
+      }});
+      return sseResponse(request, stream);
+    }
+
     // 2. Mode Streaming SSE (Real-time kata per kata + keep-alive + timeout + web search)
     if (wantsStream) {
       const encoder = new TextEncoder();
