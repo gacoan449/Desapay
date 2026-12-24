@@ -23,6 +23,7 @@ import '../services/admin_operations_backend_service.dart';
 import 'admin_banner_editor_page.dart';
 import 'admin_sahabat_config_page.dart';
 import 'admin_games_page.dart';
+import 'digiflazz_test_page.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -677,6 +678,7 @@ class _AdminShellState extends State<AdminShell> {
         _AdminNavItem('Peran Admin', Icons.admin_panel_settings_outlined, 'Sistem', {AdminRole.superAdmin}, 'roles'),
         _AdminNavItem('Sahabat DesaPay', Icons.auto_awesome, 'Sistem', {AdminRole.superAdmin}, 'sahabat_ai'),
         _AdminNavItem('Mini Game & Koin', Icons.sports_esports_rounded, 'Sistem', {AdminRole.superAdmin}, 'games'),
+        _AdminNavItem('Tes Digiflazz (Dev)', Icons.science_outlined, 'Sistem', {AdminRole.superAdmin}, 'digiflazz_test'),
       ]);
     } else if (role == AdminRole.finance) {
       items.add(const _AdminNavItem('Keuangan', Icons.account_balance_wallet_outlined, 'Keuangan', {AdminRole.finance}, 'finance'));
@@ -866,6 +868,7 @@ class _AdminShellState extends State<AdminShell> {
       'roles' => const AdminRoleManagementPage(),
       'sahabat_ai' => const AdminSahabatConfigPage(),
       'games' => const AdminGamesPage(),
+      'digiflazz_test' => const DigiflazzTestPage(),
       'products' => const AdminDashboardScreen(initialMenu: 1, embedded: true),
       'transactions' => const AdminDashboardScreen(initialMenu: 2, embedded: true),
       'users' => const AdminDashboardScreen(initialMenu: 3, embedded: true),
