@@ -86,4 +86,95 @@ Deno.serve(async (request) => {
   const input = normalizePinRequest(parsed);
   if (!input) return json({ error: "invalid_json" }, 400);
   const action = input.action;
-
+  if (!["status", "create", "change", "verify", "authorize_withdrawal", "authorize_purchase", "authorize_belanjaku"].includes(String(action))) return json({ error: "invalid_action" }, 400);
+  const uid = claims.sub;
+  try {
+    const security = await getSecurity(uid);
+    if (action === "status") {
+      return json({ hasPin: Boolean(security?.pin_hash), lockedUntil: security?.locked_until ?? null });
+    }
+    if (action === "create") {
+      if (!validPin(input.pin) || weakPin(input.pin)) return json({ error: "pin_must_be_six_digits_and_not_weak" }, 400);
+      if (security?.pin_hash) return json({ error: "pin_already_set" }, 409);
+      const salt = randomHex(16);
+      const hash = await derive(input.pin, salt);
+      const saved = await rest("rpc/save_user_pin", {
+        method: "POST",
+        body: JSON.stringify({ p_user_id: uid, p_salt: salt, p_hash: hash, p_expected_version: 0, p_create: true }),
+      });
+      if (!saved?.ok) return json({ error: "pin_already_set_or_conflict" }, 409);
+      return json({ success: true });
+    }
+    if (!validPin(input.pin)) return json({ error: "invalid_pin_format" }, 400);
+    if (!security?.pin_hash) return json({ error: "pin_not_set" }, 409);
+    const version = await verifyPin(uid, input.pin, security);
+    if (action === "verify") return json({ success: true });
+    if (action === "change") {
+      if (!validPin(input.newPin) || weakPin(input.newPin) || input.newPin === input.pin) {
+        return json({ error: "new_pin_invalid_or_weak" }, 400);
+      }
+      const salt = randomHex(16), hash = await derive(input.newPin, salt);
+      const saved = await rest("rpc/save_user_pin", {
+        method: "POST",
+        body: JSON.stringify({ p_user_id: uid, p_salt: salt, p_hash: hash, p_expected_version: version, p_create: false }),
+      });
+      if (!saved?.ok) return json({ error: "pin_update_conflict" }, 409);
+      return json({ success: true });
+    }
+    if (action === "authorize_purchase" || action === "authorize_belanjaku") {
+      const requestId = typeof input.requestId === "string" ? input.requestId.trim() : "";
+      const sku = action === "authorize_belanjaku" ? "BELANJAKU_BALANCE" :
+        (typeof input.sku === "string" ? input.sku.trim() : "");
+      const customerNo = action === "authorize_belanjaku"
+        ? (typeof input.fingerprint === "string" ? input.fingerprint.trim() : "")
+        : (typeof input.customerNo === "string" ? input.customerNo.trim() : "");
+      if (action === "authorize_belanjaku") {
+        if (!/^[A-Fa-f0-9]{32}$/.test(requestId) || !/^[a-f0-9]{64}$/.test(customerNo)) {
+          return json({ error: "invalid_checkout_authorization" }, 400);
+        }
+      } else if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId) || !sku || sku.length > 100 ||
+        !customerNo || customerNo.length > 100) {
+        return json({ error: "invalid_purchase_authorization" }, 400);
+      }
+      const token = randomHex(32);
+      const tokenHash = await sha256(token);
+      await rest("purchase_pin_authorizations", {
+        method: "POST", headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          token_hash: tokenHash, user_id: uid,
+          purpose: action === "authorize_belanjaku" ? "belanjaku" : "ppob",
+          request_id: requestId, sku, customer_no: customerNo,
+          expires_at: new Date(Date.now() + 120_000).toISOString(),
+        }),
+      });
+      return json(action === "authorize_belanjaku"
+        ? { authorizationId: token }
+        : { authorizationId: token });
+    }
+    const amount = input.amount;
+    if (!Number.isSafeInteger(amount) || Number(amount) <= 0 || Number(amount) > 100_000_000) {
+      return json({ error: "invalid_amount" }, 400);
+    }
+    const destination = normalizeDestination(input);
+    const destinationFingerprint = await sha256(JSON.stringify(destination));
+    const token = randomHex(32);
+    const tokenHash = await sha256(token);
+    const expiresAt = new Date(Date.now() + 120_000).toISOString();
+    await rest("pin_authorizations", {
+      method: "POST", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        token_hash: tokenHash, user_id: uid, purpose: "withdrawal",
+        amount: Number(amount), destination_fingerprint: destinationFingerprint,
+        expires_at: expiresAt,
+      }),
+    });
+    return json({ success: true, authorizationToken: token, expiresAt });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "pin_operation_failed";
+    if (message === "pin_locked") return json({ error: message }, 423);
+    if (message === "pin_not_set") return json({ error: message }, 409);
+    if (message === "invalid_pin") return json({ error: message }, 401);
+    if (message === "invalid_destination") return json({ error: message }, 400);
+    return json({ error: "pin_operation_failed" }, 503);
+  }
+});
