@@ -125,7 +125,7 @@ jobs:
                           <data android:scheme="desapay" android:host="oauth-callback" />
                       </intent-filter>
               '''
-              source = source.replace("            </activity>", block + "\\n            </activity>", 1)
+              source = source.replace("            </activity>", block + "\n            </activity>", 1)
               manifest.write_text(source)
           PY
       - name: Generate Launcher Icons
