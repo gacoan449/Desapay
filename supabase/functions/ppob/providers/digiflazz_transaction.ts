@@ -71,12 +71,13 @@ export async function submitDigiflazzTransaction(
   // A server error can happen after the provider has accepted the request.
   if (response.status >= 500) return unknownResult("provider_http_ambiguous");
   if (!response.ok) {
+    const diagnostic = await readProviderHttpError(response, [username, apiKey, customerNo]);
     return {
       outcome: "FAILED",
       providerStatus: null,
       providerReference: null,
       serialNumber: null,
-      message: `provider_http_${response.status}`,
+      message: diagnostic,
       raw: null,
     };
   }
@@ -108,6 +109,58 @@ export async function submitDigiflazzTransaction(
     message: stringOrNull(item.message),
     raw: item,
   };
+}
+
+
+/**
+ * Extract only the provider's public error code and message from non-2xx
+ * responses. Never return or log the raw body because gateways may echo
+ * request details. Credentials, signatures and customer numbers are redacted.
+ */
+async function readProviderHttpError(
+  response: Response,
+  secrets: string[],
+): Promise<string> {
+  let body = "";
+  try {
+    body = (await response.text()).slice(0, 16_384);
+  } catch {
+    return `provider_http_${response.status}_body_unreadable`;
+  }
+
+  let root: Record<string, unknown> | null = null;
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      root = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Do not surface HTML, proxy diagnostics, or arbitrary response text.
+  }
+
+  const data = root?.data && typeof root.data === "object" && !Array.isArray(root.data)
+    ? root.data as Record<string, unknown>
+    : {};
+  const error = root?.error && typeof root.error === "object" && !Array.isArray(root.error)
+    ? root.error as Record<string, unknown>
+    : {};
+  const codeValue = data.rc ?? data.error_code ?? data.code ??
+    root?.rc ?? root?.error_code ?? root?.code ?? error.code;
+  const code = typeof codeValue === "string" || typeof codeValue === "number"
+    ? String(codeValue).trim().slice(0, 20)
+    : "";
+  const messageValue = data.message ?? root?.message ?? error.message;
+  let message = typeof messageValue === "string" ? messageValue : "";
+  message = message.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  for (const secret of secrets) {
+    if (secret) message = message.split(secret).join("[redacted]");
+  }
+  message = message.slice(0, 300);
+
+  const suffix = code && /^[A-Za-z0-9_-]{1,20}$/.test(code) ? `_rc_${code}` : "";
+  return message
+    ? `provider_http_${response.status}${suffix}: ${message}`
+    : `provider_http_${response.status}${suffix}_no_safe_message`;
 }
 
 function stringOrNull(value: unknown): string | null {
