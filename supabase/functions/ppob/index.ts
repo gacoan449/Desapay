@@ -1,7 +1,7 @@
 import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { createHash } from "node:crypto";
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
-import { decodeDocument, getDocument, createWrite, commitWrites } from "../_shared/firestore_rest.ts";
+import { decodeDocument, getDocument, queryDocuments, createWrite, commitWrites } from "../_shared/firestore_rest.ts";
 import {
   lookupDigiflazzTransaction,
   submitDigiflazzTransaction,
@@ -97,7 +97,18 @@ async function financeActor(request: Request, claims: Record<string, unknown>): 
   return !!attrs && typeof attrs === "object" && (attrs as Json).adminRole === role;
 }
 async function trustedProduct(sku: string): Promise<{ price: number; product: Json }> {
-  const doc = await getDocument(`products/${encodeURIComponent(sku)}`);
+  // Legacy Firestore catalogs are not always keyed by the provider SKU.
+  // Try the canonical document ID first, then resolve by the stored SKU field.
+  let doc = await getDocument(`products/${encodeURIComponent(sku)}`);
+  if (!doc) {
+    for (const field of ["sku", "buyer_sku_code", "buyerSkuCode", "code"]) {
+      const matches = await queryDocuments("products", [{ field, value: sku }], 1);
+      if (matches.length) {
+        doc = matches[0];
+        break;
+      }
+    }
+  }
   if (!doc) throw new Error("product_not_found");
   const product = decodeDocument(doc) as Json;
   if (product.active !== true || product.isTest === true) throw new Error("product_unavailable");
