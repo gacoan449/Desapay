@@ -172,10 +172,14 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
 }
 
 function asksForGithubAction(input: string): boolean {
-  const s = input.toLowerCase();
-  return /\b(github|git hub|repository|repositories|repo|branch|pull request|\bpr\b|commit|workflow|github actions|push ke github|deploy ke github|baca file di repo|ubah file di repo|buat file di repo|perbaiki repo|cek repo)\b/.test(s);
+  const s = input.toLowerCase().replace(/\s+/g, " ").trim();
+  // Mentioning or denying GitHub is not an instruction to use it.
+  if (/\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not)\b.{0,55}\b(github|git hub|repo|repository)\b/.test(s)) return false;
+  if (/\b(github|git hub|repo|repository|repositories)\b.{0,45}\b(bukan|jangan|tidak|nggak|enggak|tanpa|not)\b/.test(s)) return false;
+  // Require an explicit action directed at a repository.
+  return /\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|buatkan|perbaiki|deploy|jalankan)\b.{0,90}\b(github|git hub|repo|repository|repositories|branch|pull request|workflow|file)\b/.test(s)
+    || /\b(github|git hub|repo|repository|repositories)\b.{0,90}\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\b/.test(s);
 }
-
 function detectAction(input: string): Json | null {
   const s = input.toLowerCase();
   if (/\b(saldo|dompet|top\s?up|isi saldo|transfer|tarik saldo)\b/.test(s)) {
