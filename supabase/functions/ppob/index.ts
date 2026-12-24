@@ -177,6 +177,7 @@ Deno.serve(async (request) => {
   const data = body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data as Json : body;
   const action = text(body.action, 40);
   const uid = text(auth.claims.sub, 128);
+  let stage = "request_received";
   try {
     const adminRole = text(auth.claims.adminRole, 40);
     if (adminRole) await writeAdminAudit({ actorUid: uid, actorRole: adminRole, action, resourceType: "ppob", metadata: data, request });
@@ -188,10 +189,12 @@ Deno.serve(async (request) => {
       const coinAmount = safeInteger(data.coin_amount ?? data.coinAmount) ?? 0;
       if (!sku || !customerNo || coinAmount < 0 || !/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) return json({ error: "invalid_transaction_input" }, 400);
       if (!/^[a-f0-9]{64}$/.test(pinAuthorizationId)) return json({ error: "pin_authorization_required" }, 412);
+      stage = "product_lookup";
       const { price, product } = await trustedProduct(sku);
       const refId = `dp-${uid.slice(0, 8)}-${requestId}`;
       if (refId.length > 180) return json({ error: "invalid_reference" }, 400);
       const requestHash = await sha256(JSON.stringify({ uid, requestId, sku, customerNo, price, coinAmount }));
+      stage = "wallet_reservation";
       const reserved = await rpc("reserve_ppob_purchase", {
         p_user_id: uid, p_idempotency_key: requestId, p_request_hash: requestHash,
         p_ref_id: refId, p_sku: sku, p_customer_no: customerNo,
@@ -204,6 +207,7 @@ Deno.serve(async (request) => {
         if (!existing) return json({ error: "transaction_lookup_failed" }, 503);
         return json(responseFromTransaction(existing, { reused: true, saldoAkhir: reserved.saldoAkhir ?? null }));
       }
+      stage = "provider_submission";
       await rpc("mark_ppob_submitting", { p_transaction_id: reserved.id });
       const result = await submitDigiflazzTransaction(providerCredentials(), {
         buyerSkuCode: sku, customerNo, refId,
@@ -328,6 +332,8 @@ Deno.serve(async (request) => {
     return json({ error: "invalid_action" }, 400);
   } catch (error) {
     const message = error instanceof Error ? error.message : "ppob_request_failed";
+    const errorCode = /^[a-z0-9_]{1,80}$/.test(message) ? message : "ppob_request_failed";
+    console.error("[ppob] request failed", { action, stage, error_code: errorCode });
     const status = message.includes("not_found") ? 404
       : message.includes("insufficient") || message.includes("idempotency_conflict") ? 409
       : message.includes("pin_authorization") ? 401
