@@ -6,12 +6,6 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
 
-const DEFAULT_FREE_MODELS = [
-  "gemma-4-26b-a4b-it",
-  "gemini-3.1-flash-lite",
-  "gemini-3.5-flash-lite",
-] as const;
-
 const MAX_CONTEXT_MESSAGES = 6;
 const FREE_MAX_OUTPUT_TOKENS_DEFAULT = 1024;
 const PAID_MAX_OUTPUT_TOKENS_DEFAULT = 4096;
@@ -33,69 +27,6 @@ type TierConfig = {
   hold_rp?: number;
   models: TierModel[];
 };
-
-const DEFAULT_TIERS: TierConfig[] = [
-  {
-    id: "gratis",
-    label: "Gratis",
-    description: "Teman curhat & obrolan harian ringan (kuota harian, panjang bisa diatur admin)",
-    paid: false,
-    agent_mode: false,
-    pricing_mode: "free",
-    flat_price_rp: 0,
-    min_charge_rp: 0,
-    rate_per_1k_tokens_rp: 0,
-    hold_rp: 0,
-    models: [
-      { id: "gemma-4-26b-a4b-it", label: "Sahabat Ringan" },
-      { id: "gemini-3.1-flash-lite", label: "Sahabat Cepat" },
-    ],
-  },
-  {
-    id: "hemat",
-    label: "Hemat",
-    description: "Jawaban panjang & riset ringan dengan biaya terjangkau",
-    paid: true,
-    agent_mode: false,
-    pricing_mode: "metered",
-    flat_price_rp: 50,
-    min_charge_rp: 25,
-    rate_per_1k_tokens_rp: 40,
-    hold_rp: 500,
-    models: [
-      { id: "gemini-3.1-flash-lite", label: "Nusa Lite" },
-      { id: "gemini-3.5-flash-lite", label: "Nusa Swift" },
-    ],
-  },
-  {
-    id: "sedang",
-    label: "Sedang",
-    description: "Analisa menengah, penulisan rapi, dan tanya jawab mendalam",
-    paid: true,
-    agent_mode: false,
-    pricing_mode: "metered",
-    flat_price_rp: 150,
-    min_charge_rp: 75,
-    rate_per_1k_tokens_rp: 120,
-    hold_rp: 1500,
-    models: [{ id: "gemini-2.5-flash", label: "Nusa Cerdas" }],
-  },
-  {
-    id: "pro",
-    label: "Pro Agent",
-    description: "Mode Agent & Coding dengan mesin penalaran tingkat tinggi",
-    paid: true,
-    agent_mode: true,
-    pricing_mode: "metered",
-    flat_price_rp: 500,
-    min_charge_rp: 250,
-    rate_per_1k_tokens_rp: 450,
-    hold_rp: 5000,
-    models: [
-      { id: "gemini-2.5-flash", label: "Nusa Agent" },
-    ],
-  },
-];
 
 const db = SUPABASE_URL && SERVICE_KEY
   ? createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
@@ -122,7 +53,7 @@ function int(v: unknown, fallback: number, min: number, max: number): number {
 }
 
 function parseTiers(raw: unknown): TierConfig[] {
-  if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_TIERS;
+  if (!Array.isArray(raw) || raw.length === 0) return [];
   const parsed: TierConfig[] = [];
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
@@ -139,6 +70,7 @@ function parseTiers(raw: unknown): TierConfig[] {
       return mid ? [{ id: mid, label: ml }] : [];
     });
     const pm = text(t.pricing_mode, 16);
+    if (models.length === 0) continue;
     parsed.push({
       id,
       label,
@@ -152,10 +84,10 @@ function parseTiers(raw: unknown): TierConfig[] {
       min_charge_rp: int(t.min_charge_rp, 0, 0, 1000000),
       rate_per_1k_tokens_rp: int(t.rate_per_1k_tokens_rp, 0, 0, 1000000),
       hold_rp: int(t.hold_rp, 0, 0, 1000000),
-      models: models.length > 0 ? models : [{ id: "gemini-3.1-flash-lite", label: "Gemini Flash-Lite" }],
+      models,
     });
   }
-  return parsed.length > 0 ? parsed : DEFAULT_TIERS;
+  return parsed;
 }
 
 function computeChargeRp(tier: TierConfig, inputTokens: number, outputTokens: number): number {
@@ -199,7 +131,9 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
     updated_at: new Date().toISOString(),
   };
   if (Array.isArray(value.tiers)) {
-    update.tiers = parseTiers(value.tiers);
+    const parsedTiers = parseTiers(value.tiers);
+    if (parsedTiers.length === 0) throw new Error("at_least_one_model_required");
+    update.tiers = parsedTiers;
   }
   const { data, error } = await db.from("ai_chat_config").update(update).eq("id", true).select("*").single();
   if (error || !data) throw new Error("ai_chat_config_update_failed");
@@ -318,6 +252,7 @@ Deno.serve(async (request) => {
   try {
     const cfg = await config();
     const tiers = parseTiers(cfg.tiers);
+    if (tiers.length === 0) return response(request, { error: "ai_model_not_configured", message: "Admin belum mengatur tier dan model aktif." }, 503);
     const defaultSpendLimit = int(cfg.default_daily_spend_limit_rp, DAILY_SPEND_LIMIT_DEFAULT, 0, 1000000);
 
     if (request.method === "GET") {
@@ -389,10 +324,9 @@ Deno.serve(async (request) => {
     const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt].join("\n"));
 
     const requestedModel = text(body.model, 80);
-    const selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || DEFAULT_FREE_MODELS[0];
-    const modelChain = isPaid
-      ? Array.from(new Set([selectedModel, ...tier.models.map((m) => m.id)]))
-      : Array.from(new Set([selectedModel, ...DEFAULT_FREE_MODELS]));
+    const selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || "";
+    if (!selectedModel) return response(request, { error: "ai_model_not_configured", message: "Tier ini belum memiliki model dari Admin Dashboard." }, 503);
+    const modelChain = Array.from(new Set([selectedModel, ...tier.models.map((m) => m.id)]));
 
     let refId = "";
     let quotaRemaining: number | null = null;
