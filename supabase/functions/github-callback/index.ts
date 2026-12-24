@@ -1,0 +1,74 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const redirect = (status: string, reason?: string) => {
+  const url = new URL("desapay://oauth-callback");
+  url.searchParams.set("provider", "github");
+  url.searchParams.set("status", status);
+  if (reason) url.searchParams.set("reason", reason);
+  return Response.redirect(url.toString(), 302);
+};
+const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const sha256 = async (value: string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
+async function encryptToken(token: string, secret: string): Promise<string> {
+  const raw = Uint8Array.from(atob(secret), (c) => c.charCodeAt(0));
+  if (raw.length !== 32) throw new Error("GITHUB_TOKEN_ENCRYPTION_KEY_must_be_base64_32_bytes");
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({name: "AES-GCM", iv}, key, new TextEncoder().encode(token)));
+  return "v1." + btoa(String.fromCharCode(...iv)) + "." + btoa(String.fromCharCode(...encrypted));
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", {headers: {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+  }});
+  const params = new URL(req.url).searchParams;
+  const code = params.get("code");
+  const state = params.get("state");
+  if (params.has("error")) return redirect("error", "authorization_denied");
+  if (!code || !state || state.length > 256) return redirect("error", "invalid_callback");
+  try {
+    const clientId = Deno.env.get("GITHUB_CLIENT_ID");
+    const clientSecret = Deno.env.get("GITHUB_CLIENT_SECRET");
+    const encryptionKey = Deno.env.get("GITHUB_TOKEN_ENCRYPTION_KEY");
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!clientId || !clientSecret || !encryptionKey || !supabaseUrl || !serviceKey) throw new Error("server_not_configured");
+    const admin = createClient(supabaseUrl, serviceKey, {auth: {persistSession: false}});
+    const {data: userId, error: stateError} = await admin.rpc("consume_github_oauth_state", {p_state_hash: await sha256(state)});
+    if (stateError || typeof userId !== "string" || !userId) return redirect("error", "invalid_or_expired_state");
+
+    const exchange = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: {"Accept": "application/json", "Content-Type": "application/json"},
+      body: JSON.stringify({client_id: clientId, client_secret: clientSecret, code}),
+    });
+    const oauth = await exchange.json();
+    if (!exchange.ok || typeof oauth.access_token !== "string") return redirect("error", "token_exchange_failed");
+
+    const profileResponse = await fetch("https://api.github.com/user", {
+      headers: {Authorization: `Bearer ${oauth.access_token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+    });
+    if (!profileResponse.ok) return redirect("error", "github_profile_failed");
+    const profile = await profileResponse.json();
+    if (typeof profile.login !== "string" || !profile.login) return redirect("error", "invalid_github_profile");
+    const scopes = typeof oauth.scope === "string" ? oauth.scope.split(/[ ,]+/).filter(Boolean) : [];
+    const encrypted = await encryptToken(oauth.access_token, encryptionKey);
+    const {error} = await admin.from("user_integrations").upsert({
+      user_id: userId,
+      provider: "github",
+      access_token: encrypted,
+      github_username: profile.login,
+      scopes,
+      is_active: true,
+      updated_at: new Date().toISOString(),
+    }, {onConflict: "user_id,provider"});
+    if (error) throw error;
+    return redirect("success");
+  } catch (error) {
+    console.error("github-callback", error);
+    return redirect("error", "callback_failed");
+  }
+});

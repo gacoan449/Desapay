@@ -14,6 +14,7 @@ import '../home/models/home_banner.dart';
 import '../home/repositories/home_banner_repository.dart';
 import 'widgets/sahabat_markdown_view.dart';
 import 'widgets/slim_chat_promo_strip.dart';
+import 'sahabat_plugin_hub_page.dart';
 
 const _blue = Color(0xFF125BC3);
 const _sky = Color(0xFF08A7E8);
@@ -1539,133 +1540,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   }
 
   Future<void> _openPluginHub() async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final plugins = [
-      (
-        'Cek Transaksi PPOB',
-        'Otomatis analisis status transaksi, token, dan tagihan',
-        Icons.receipt_long_rounded,
-        const Color(0xFF2563EB),
-        true,
-      ),
-      (
-        'Scan Struk & Nota',
-        'Ekstrak nominal, kode bayar, dan nomor pelanggan dari foto',
-        Icons.qr_code_scanner_rounded,
-        const Color(0xFF0D9488),
-        true,
-      ),
-      (
-        'Asisten Komisi & Koin',
-        'Hitung potensi komisi, cashback, dan tukar koin DesaPay',
-        Icons.monetization_on_rounded,
-        const Color(0xFFD97706),
-        true,
-      ),
-      (
-        'Eskalasi CS WhatsApp',
-        'Terhubung langsung ke tim support resmi DesaPay',
-        Icons.support_agent_rounded,
-        const Color(0xFF16A34A),
-        true,
-      ),
-    ];
-
-    await showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(Icons.extension_rounded, color: _blue),
-                  SizedBox(width: 8),
-                  Text(
-                    'Plugin Hub DesaPay AI',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              for (final p in plugins)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isDark
-                          ? const Color(0xFF334155)
-                          : const Color(0xFFE2E8F0),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: p.$4.withOpacity(0.14),
-                          borderRadius: BorderRadius.circular(11),
-                        ),
-                        child: Icon(p.$3, color: p.$4, size: 20),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              p.$1,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13.5,
-                              ),
-                            ),
-                            Text(
-                              p.$2,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: isDark
-                                    ? const Color(0xFF94A3B8)
-                                    : const Color(0xFF64748B),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF10B981).withOpacity(0.14),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: const Text(
-                          'Aktif',
-                          style: TextStyle(
-                            color: Color(0xFF059669),
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const SahabatPluginHubPage(),
       ),
     );
   }

@@ -62,6 +62,9 @@ jobs:
           deno check supabase/functions/register-device/index.ts
           deno check supabase/functions/unregister-device/index.ts
           deno check supabase/functions/health/index.ts
+          deno check supabase/functions/github-oauth-start/index.ts
+          deno check supabase/functions/github-callback/index.ts
+          deno check supabase/functions/github-executor/index.ts
           deno check supabase/functions/sahabat-desapay/index.ts
           deno test supabase/functions/sahabat-desapay/index_test.ts
           deno check supabase/functions/pricing/index.ts
@@ -107,6 +110,24 @@ jobs:
           # flutter create generates a default widget_test.dart when creating the platform.
           # DesaPay does not use that template test, and its MyApp reference does not match the app root.
           rm -f test/widget_test.dart
+          # Register the DesaPay OAuth callback scheme in the generated Android host.
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          marker = '            <category android:name="android.intent.category.BROWSABLE" />'
+          if 'android:scheme="desapay"' not in source:
+              block = '''
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="desapay" android:host="oauth-callback" />
+                      </intent-filter>
+              '''
+              source = source.replace("            </activity>", block + "\n            </activity>", 1)
+              manifest.write_text(source)
+          PY
       - name: Generate Launcher Icons
         run: dart run flutter_launcher_icons || echo "Launcher icons dilewati"
       - name: Clean Flutter
