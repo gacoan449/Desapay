@@ -171,6 +171,11 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
   return data as Json;
 }
 
+function asksForGithubAction(input: string): boolean {
+  const s = input.toLowerCase();
+  return /\\b(github|git hub|repository|repositories|repo|branch|pull request|\\bpr\\b|commit|workflow|github actions|push ke github|deploy ke github|baca file di repo|ubah file di repo|buat file di repo|perbaiki repo|cek repo)\\b/.test(s);
+}
+
 function detectAction(input: string): Json | null {
   const s = input.toLowerCase();
   if (/\b(saldo|dompet|top\s?up|isi saldo|transfer|tarik saldo)\b/.test(s)) {
@@ -753,13 +758,21 @@ Deno.serve(async (request) => {
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
     const action = detectAction(prompt);
     const needWeb = attachments.length === 0 && shouldSearchWeb(prompt);
-    const {data:githubIntegration,error:githubIntegrationError}=await db!.from("user_integrations").select("is_active").eq("user_id",uid).eq("provider","github").maybeSingle();
-    if(githubIntegrationError)throw new Error("github_connection_check_failed");
-    const githubConnected=githubIntegration?.is_active===true;
+    const configuredTiers = Array.isArray(cfg.tiers) ? cfg.tiers as Json[] : [];
+    const githubAgentEnabled = configuredTiers.some((tier) =>
+      tier && typeof tier === "object" &&
+      (tier as Json).paid !== true &&
+      (tier as Json).agent_mode === true
+    );
+    const useGithubTools = githubAgentEnabled && asksForGithubAction(prompt);
+    let githubConnected = false;
+    if (useGithubTools) {
+      const {data:githubIntegration,error:githubIntegrationError}=await db!.from("user_integrations").select("is_active").eq("user_id",uid).eq("provider","github").maybeSingle();
+      if(githubIntegrationError)throw new Error("github_connection_check_failed");
+      githubConnected=githubIntegration?.is_active===true;
+    }
 
-
-
-    if (wantsStream && githubConnected) {
+    if (wantsStream && useGithubTools && githubConnected) {
       const sources = needWeb ? await webSearch(prompt) : [];
       const webContext = sources.map((s, i) => (i + 1) + ". " + s.title + " (" + s.url + "): " + s.snippet).join("\\n");
       const userParts = buildUserParts(prompt, attachments, webContext);
@@ -992,7 +1005,7 @@ Deno.serve(async (request) => {
 
     let payload: Json | null = null;
     let lastModelStatus = 0;
-    if(githubConnected){
+    if(useGithubTools && githubConnected){
       for(const model of modelChain){
         const {signal,cleanup}=linkAbortSignals(request.signal,MODEL_TIMEOUT_MS*3);
         try{payload=await geminiGithubLoop(model,userParts,history,tone,outputLimit,bearer,signal);break;}
