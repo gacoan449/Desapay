@@ -72,8 +72,9 @@ Deno.serve(async req => {
     const body=await req.json();
     const supabaseUrl=Deno.env.get("SUPABASE_URL")!, serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, encryptionKey=Deno.env.get("GITHUB_TOKEN_ENCRYPTION_KEY")!;
     const admin=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
-    const {data:integration,error}=await admin.from("user_integrations").select("access_token,github_username,is_active").eq("user_id",claims.sub).eq("provider","github").maybeSingle();
+    const {data:integration,error}=await admin.from("user_integrations").select("access_token,github_username,scopes,is_active").eq("user_id",claims.sub).eq("provider","github").maybeSingle();
     if(error) throw error;
+    if(body.action === "status") return reply({connected:integration?.is_active===true,username:integration?.github_username??null,scopes:integration?.scopes??[]});
     if(!integration?.is_active) return reply({error:"github_not_connected",message:"Hubungkan akun GitHub terlebih dahulu."},403);
     const token=await decryptToken(integration.access_token,encryptionKey);
     const name=String(body.name||""); const args=(body.args||{}) as Args;
