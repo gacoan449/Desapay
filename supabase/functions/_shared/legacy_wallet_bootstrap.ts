@@ -1,4 +1,5 @@
 import { decodeDocument, getDocument } from "./firestore_rest.ts";
+import { normalizeLegacyWalletStatus } from "./legacy_wallet_bootstrap_core.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -11,16 +12,6 @@ function serviceHeaders(): Headers {
     authorization: `Bearer ${SERVICE_KEY}`,
     "content-type": "application/json",
   });
-}
-
-function normalizeAccountStatus(value: unknown): "active" | "suspended" | "pending" | "closed" {
-  if (value === null || value === undefined || value === "") return "active";
-  const status = String(value).trim().toLowerCase();
-  if (["aktif", "active"].includes(status)) return "active";
-  if (["suspended", "nonaktif", "non-aktif", "ditangguhkan", "blocked", "banned"].includes(status)) return "suspended";
-  if (["closed", "ditutup"].includes(status)) return "closed";
-  if (["pending", "menunggu"].includes(status)) return "pending";
-  return "pending";
 }
 
 async function accountExists(uid: string): Promise<boolean> {
@@ -55,7 +46,7 @@ export async function bootstrapLegacyWalletAccount(uid: string): Promise<Json> {
     throw new Error("legacy_wallet_source_timestamp_missing");
   }
 
-  const accountStatus = normalizeAccountStatus(user.status);
+  const accountStatus = normalizeLegacyWalletStatus(user.status);
   const sourceHash = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(JSON.stringify({
