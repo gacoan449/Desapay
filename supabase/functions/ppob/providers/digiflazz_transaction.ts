@@ -10,6 +10,7 @@ export type DigiflazzTransactionInput = {
   buyerSkuCode: string;
   customerNo: string;
   refId: string;
+  testing?: boolean;
 };
 
 export type DigiflazzSubmissionResult = {
@@ -60,6 +61,7 @@ export async function submitDigiflazzTransaction(
         customer_no: customerNo,
         ref_id: refId,
         sign,
+        ...(input.testing === true ? { testing: true } : {}),
       }),
     });
   } catch {
