@@ -145,7 +145,7 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
     updated_at: new Date().toISOString(),
   };
   if (Array.isArray(value.tiers)) {
-    const tiers = value.tiers.slice(0, 20).map((raw) => {
+    const tiers: Json[] = value.tiers.slice(0, 20).map((raw): Json => {
       if (!raw || typeof raw !== "object") return {};
       const tier = raw as Json;
       const models = Array.isArray(tier.models) ? tier.models.slice(0, 12)
