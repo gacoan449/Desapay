@@ -1,5 +1,6 @@
 import scryptJs from "npm:scrypt-js@3.0.1";
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
+import { normalizePinRequest } from "../_shared/pin_request.ts";
 
 const { scrypt } = scryptJs;
 
@@ -80,8 +81,10 @@ Deno.serve(async (request) => {
   const auth = await firebaseAuthGate(request, PROJECT_ID);
   if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
   const claims = auth.claims as { sub: string };
-  let input: Record<string, unknown>;
-  try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  let parsed: unknown;
+  try { parsed = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  const input = normalizePinRequest(parsed);
+  if (!input) return json({ error: "invalid_json" }, 400);
   const action = input.action;
   if (!["status", "create", "change", "verify", "authorize_withdrawal", "authorize_purchase", "authorize_belanjaku"].includes(String(action))) return json({ error: "invalid_action" }, 400);
   const uid = claims.sub;
