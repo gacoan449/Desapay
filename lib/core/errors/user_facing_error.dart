@@ -13,7 +13,14 @@ class UserFacingError {
     if (_has(normalized, ['insufficient_coins', 'insufficient_coin'])) {
       return 'Koin kamu belum cukup untuk menyelesaikan permintaan ini.';
     }
-    if (_has(normalized, ['insufficient_balance', 'insufficient_funds'])) {
+    // Wallet RPC uses this more specific code when available Rupiah is below
+    // the requested purchase amount. Keep it mapped to the same user message.
+    if (_has(normalized, [
+      'insufficient_balance',
+      'insufficient_available_balance',
+      'insufficient_funds',
+      'insufficient_available_funds',
+    ])) {
       return 'Saldo tidak mencukupi. Periksa saldo lalu coba kembali.';
     }
     if (_has(normalized, ['unauthorized', 'invalid_token', 'jwt_expired', 'session_expired'])) {
