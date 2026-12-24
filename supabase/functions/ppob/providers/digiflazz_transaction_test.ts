@@ -109,11 +109,12 @@ Deno.test("development test submissions explicitly include testing true", async 
   let requestBody: Record<string, unknown> | null = null;
   const result = await submitDigiflazzTransaction(
     credentials,
-    { ...input, refId: "dp-test-unique-0001", testing: true },
+    { ...input, refId: "dp-test-unique-0001" },
     async (_url, init) => {
       requestBody = JSON.parse(String(init?.body));
       return Response.json({ data: { status: "SUKSES", ref_id: "dp-test-unique-0001" } });
     },
+    true,
   );
   if (requestBody?.testing !== true || result.outcome !== "SUCCESS") {
     throw new Error("development test flag was not sent");
