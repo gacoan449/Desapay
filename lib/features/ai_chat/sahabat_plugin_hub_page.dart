@@ -29,6 +29,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage> {
   void initState() {
     super.initState();
     _linkSubscription = _appLinks.uriLinkStream.listen(_handleLink);
+    _appLinks.getInitialLink().then((uri) { if (uri != null) _handleLink(uri); }).catchError((_) {});
     _refreshStatus();
   }
 
