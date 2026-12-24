@@ -97,3 +97,7 @@ verify_jwt = false
 
 [functions.github-executor]
 verify_jwt = false
+
+# Firebase RS256 tokens are verified inside the super-admin-only Digiflazz dev test handler.
+[functions.digiflazz-test]
+verify_jwt = false
