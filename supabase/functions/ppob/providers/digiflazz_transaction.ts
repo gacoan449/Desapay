@@ -151,7 +151,7 @@ async function readProviderHttpError(
     : "";
   const messageValue = data.message ?? root?.message ?? error.message;
   let message = typeof messageValue === "string" ? messageValue : "";
-  message = message.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim();
+  message = message.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
   for (const secret of secrets) {
     if (secret) message = message.split(secret).join("[redacted]");
   }
