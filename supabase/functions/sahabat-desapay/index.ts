@@ -94,7 +94,7 @@ function int(v: unknown, fallback: number, min: number, max: number): number {
 }
 
 function configuredModelChain(cfg: Json): string[] {
-  const tiers = Array.isArray(cfg.tiers) ? cfg.tiers as Json[] : [];
+  const tiers = Array.isArray(cfg.tiers) ? (cfg.tiers as Json[]).filter((tier) => tier && typeof tier === "object" && (tier as Json).paid !== true) : [];
   const models: string[] = [];
   for (const tier of tiers) {
     if (!tier || typeof tier !== "object") continue;
