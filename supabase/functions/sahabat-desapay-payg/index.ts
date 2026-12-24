@@ -559,7 +559,7 @@ Deno.serve(async (request) => {
       reply: answer,
       remaining: quotaRemaining,
       used: quotaUsed,
-      action: detectAction(prompt),
+      action: imageUrl ? null : detectAction(prompt),
       billing,
       ...(imageUrl ? { imageUrl, imageProvider: "Pollinations" } : {}),
       usage: { inputTokens, outputTokens },
