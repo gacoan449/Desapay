@@ -80,8 +80,24 @@ Deno.serve(async (request) => {
   const auth = await firebaseAuthGate(request, PROJECT_ID);
   if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
   const claims = auth.claims as { sub: string };
-  let input: Record<string, unknown>;
-  try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  let rawInput: Record<string, unknown>;
+  try {
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return json({ error: "invalid_json" }, 400);
+    }
+    rawInput = parsed as Record<string, unknown>;
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+  // SupabaseBusinessFunctions.invoke wraps arguments as { action, data }.
+  // Accept that canonical envelope while retaining compatibility with direct callers.
+  const nested = rawInput.data && typeof rawInput.data === "object" && !Array.isArray(rawInput.data)
+    ? rawInput.data as Record<string, unknown>
+    : null;
+  const input: Record<string, unknown> = nested
+    ? { ...nested, action: rawInput.action }
+    : rawInput;
   const action = input.action;
   if (!["status", "create", "change", "verify", "authorize_withdrawal", "authorize_purchase", "authorize_belanjaku"].includes(String(action))) return json({ error: "invalid_action" }, 400);
   const uid = claims.sub;
