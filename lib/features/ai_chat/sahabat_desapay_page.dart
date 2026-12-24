@@ -1592,15 +1592,49 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
         body: SafeArea(
           child: Column(
             children: [
-              // Header
+              // Header ringkas: semua tindakan dipindahkan ke menu titik tiga.
               Container(
                 color: bg,
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+                padding: const EdgeInsets.fromLTRB(8, 5, 12, 8),
                 child: Row(
                   children: [
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: Icon(Icons.arrow_back, color: ink),
+                    PopupMenuButton<String>(
+                      tooltip: 'Menu Sahabat DesaPay',
+                      icon: Icon(Icons.more_vert_rounded, color: accent, size: 27),
+                      onSelected: (value) {
+                        switch (value) {
+                          case 'back':
+                            Navigator.pop(context);
+                            break;
+                          case 'history':
+                            _history();
+                            break;
+                          case 'settings':
+                            _settings();
+                            break;
+                          case 'new':
+                            _newChat();
+                            break;
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'back', child: ListTile(
+                          dense: true, contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.arrow_back_rounded), title: Text('Kembali'),
+                        )),
+                        PopupMenuItem(value: 'history', child: ListTile(
+                          dense: true, contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.history_rounded), title: Text('Riwayat obrolan'),
+                        )),
+                        PopupMenuItem(value: 'settings', child: ListTile(
+                          dense: true, contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.tune_rounded), title: Text('Pengaturan ngobrol'),
+                        )),
+                        PopupMenuItem(value: 'new', child: ListTile(
+                          dense: true, contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.add_comment_outlined), title: Text('Obrolan baru'),
+                        )),
+                      ],
                     ),
                     Container(
                       width: 36,
@@ -1609,46 +1643,20 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                         gradient: const LinearGradient(colors: [_blue, _sky]),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
-                        Icons.auto_awesome,
-                        color: Colors.white,
-                        size: 20,
-                      ),
+                      child: const Icon(Icons.auto_awesome, color: Colors.white, size: 20),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Sahabat DesaPay',
-                            style: TextStyle(
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w800,
-                              color: ink,
-                            ),
-                          ),
-                          Text(
-                            '$_remaining/$_dailyLimit chat tersisa · Konteks $_context',
-                            style: TextStyle(fontSize: 11, color: muted),
-                          ),
+                          Text('Sahabat DesaPay', style: TextStyle(
+                            fontSize: 16.5, fontWeight: FontWeight.w800, color: ink,
+                          )),
+                          Text('$_remaining/$_dailyLimit chat tersisa · Konteks $_context',
+                            style: TextStyle(fontSize: 11, color: muted)),
                         ],
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'Riwayat Obrolan',
-                      onPressed: _history,
-                      icon: Icon(Icons.history, color: accent),
-                    ),
-                    IconButton(
-                      tooltip: 'Pengaturan Hemat Token',
-                      onPressed: _settings,
-                      icon: Icon(Icons.tune, color: accent),
-                    ),
-                    IconButton(
-                      tooltip: 'Obrolan Baru',
-                      onPressed: _newChat,
-                      icon: Icon(Icons.add_comment_outlined, color: accent),
                     ),
                   ],
                 ),
