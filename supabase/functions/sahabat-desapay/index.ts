@@ -556,6 +556,46 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
  }
  throw new Error("github_tool_call_limit_exceeded");
 }
+
+function isImageGenerationRequest(input: string): boolean {
+  const s = input.toLowerCase();
+  return /\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang|gambarkan|render)\b.{0,90}\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b/.test(s)
+    || /\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b.{0,70}\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang)\b/.test(s);
+}
+async function geminiImagePrompt(model: string, userPrompt: string, history: HistoryItem[], signal?: AbortSignal): Promise<{ prompt: string; usage: Json }> {
+  const url = \`https://generativelanguage.googleapis.com/v1beta/models/\${model}:generateContent\`;
+  const tools = [{ functionDeclarations: [{
+    name: "generate_image",
+    description: "Translate and expand the user's explicit image-generation request into a detailed English visual prompt. Call this function only when the user asks to create an image. Do not return prose or a URL.",
+    parameters: { type: "OBJECT", properties: { prompt: { type: "STRING", description: "Detailed English image prompt, maximum 900 characters." } }, required: ["prompt"] },
+  }] }];
+  const contents = [...history.slice(-4), { role: "user", parts: [{ text: userPrompt }] }];
+  const res = await fetch(url, {
+    method: "POST", signal,
+    headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: "Translate the user's request into a vivid, detailed English image prompt. Preserve any requested visible wording as closely as possible. Call generate_image and do not answer with prose." }] },
+      contents, tools,
+      toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["generate_image"] } },
+      generationConfig: { temperature: 0.4, maxOutputTokens: 512 },
+    }),
+  });
+  if (!res.ok) throw new Error(\`image_prompt_model_http_\${res.status}\`);
+  const data = await res.json() as Json;
+  const candidates = Array.isArray(data.candidates) ? data.candidates as Json[] : [];
+  const content = candidates[0]?.content && typeof candidates[0].content === "object" ? candidates[0].content as Json : {};
+  const parts = Array.isArray(content.parts) ? content.parts as Json[] : [];
+  const part = parts.find((x) => x && typeof x === "object" && (x as Json).functionCall) as Json | undefined;
+  const call = part?.functionCall && typeof part.functionCall === "object" ? part.functionCall as Json : {};
+  const args = call.args && typeof call.args === "object" ? call.args as Json : {};
+  const prompt = text(args.prompt, 900);
+  if (call.name !== "generate_image" || prompt.length < 8) throw new Error("image_prompt_tool_call_missing");
+  return { prompt, usage: data.usageMetadata && typeof data.usageMetadata === "object" ? data.usageMetadata as Json : {} };
+}
+function pollinationsImageUrl(prompt: string): string {
+  return \`https://image.pollinations.ai/prompt/\${encodeURIComponent(prompt)}?width=768&height=768&nologo=true&safe=true\`;
+}
+
 function visibleAnswer(payload: Json): string {
   const candidates = Array.isArray(payload.candidates)
     ? payload.candidates as Json[]
@@ -774,6 +814,28 @@ Deno.serve(async (request) => {
       const {data:githubIntegration,error:githubIntegrationError}=await db!.from("user_integrations").select("is_active").eq("user_id",uid).eq("provider","github").maybeSingle();
       if(githubIntegrationError)throw new Error("github_connection_check_failed");
       githubConnected=githubIntegration?.is_active===true;
+    }
+
+
+    if (attachments.length === 0 && isImageGenerationRequest(prompt)) {
+      let generated: { prompt: string; usage: Json } | null = null;
+      let imageModel = "";
+      for (const model of modelChain) {
+        const { signal, cleanup } = linkAbortSignals(request.signal, MODEL_TIMEOUT_MS);
+        try { generated = await geminiImagePrompt(model, prompt, history, signal); imageModel = model; break; }
+        catch (error) { console.warn("image_generation_prompt_failed", error); if (request.signal.aborted) break; }
+        finally { cleanup(); }
+      }
+      if (!generated) return response(request, { error: "image_generation_unavailable", message: "Belum berhasil menyiapkan gambar. Coba lagi sebentar atau ubah deskripsinya.", remaining: quota.remaining }, 503);
+      const imageUrl = pollinationsImageUrl(generated.prompt);
+      const outputTokens = int(generated.usage.candidatesTokenCount, 64, 1, 1000000);
+      await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
+      return response(request, {
+        reply: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya.",
+        imageUrl, imagePrompt: generated.prompt, imageProvider: "Pollinations", model: imageModel,
+        remaining: quota.remaining, used: quota.used_count, action,
+        usage: { inputTokens: int(generated.usage.promptTokenCount, inputEstimate, 1, 1000000), outputTokens },
+      });
     }
 
     if (wantsStream && useGithubTools && githubConnected) {
