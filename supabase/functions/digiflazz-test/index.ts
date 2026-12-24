@@ -86,7 +86,9 @@ Deno.serve(async (request) => {
         apiKey,
         baseUrl: (Deno.env.get("DIGIFLAZZ_DEV_PROXY_URL") || "https://api.digiflazz.com/v1").replace(/\/$/, ""),
       },
-      { buyerSkuCode, customerNo, refId, testing: true },
+      { buyerSkuCode, customerNo, refId },
+      fetch,
+      true,
     );
 
     return json({
