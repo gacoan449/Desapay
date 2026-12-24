@@ -826,9 +826,14 @@ Deno.serve(async (request) => {
         catch (error) { console.warn("image_generation_prompt_failed", error); if (request.signal.aborted) break; }
         finally { cleanup(); }
       }
-      if (!generated) return response(request, { error: "image_generation_unavailable", message: "Belum berhasil menyiapkan gambar. Coba lagi sebentar atau ubah deskripsinya.", remaining: quota.remaining }, 503);
+      // Jika model tidak mendukung function calling atau sedang rate-limit,
+      // tetap teruskan deskripsi asli ke penyedia gambar agar permintaan tidak langsung gagal.
+      if (!generated) {
+        generated = { prompt: prompt.slice(0, 900), usage: {} };
+        imageModel = modelChain[0] || "prompt-fallback";
+      }
       const imageUrl = pollinationsImageUrl(generated.prompt);
-      const outputTokens = int(generated.usage.candidatesTokenCount, 64, 1, 1000000);
+      const outputTokens = int(generated.usage.candidatesTokenCount, 0, 0, 1000000);
       await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
       return response(request, {
         reply: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya.",
