@@ -803,148 +803,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     );
   }
 
-  Future<void> _settings() async {
-    String tone = _tone;
-    int ctx = _context;
-    bool save = _saveHistory;
-    int spendLimit = _dailySpendLimitRp.clamp(0, 100000).toInt();
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (c) => SafeArea(
-        top: false,
-        child: StatefulBuilder(
-          builder: (c, set) => Padding(
-            padding: EdgeInsets.fromLTRB(
-              22,
-              20,
-              22,
-              MediaQuery.viewInsetsOf(c).bottom + 20,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Center(
-                  child: Text(
-                    'Pengaturan Ngobrol & Hemat Token',
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Atur panjang ingatan dan gaya bahasa agar kuota tetap awet.',
-                  style: TextStyle(color: Theme.of(c).hintColor),
-                ),
-                const SizedBox(height: 20),
-                const Text(
-                  'Gaya bahasa',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final t in ['santai', 'seimbang', 'solutif'])
-                      ChoiceChip(
-                        label: Text(t[0].toUpperCase() + t.substring(1)),
-                        selected: tone == t,
-                        onSelected: (_) => set(() => tone = t),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Panjang konteks',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                for (final n in [4, 6, 10])
-                  RadioListTile<int>(
-                    contentPadding: EdgeInsets.zero,
-                    value: n,
-                    groupValue: ctx,
-                    title: Text(
-                      n == 4
-                          ? 'Hemat · 4 pesan'
-                          : n == 6
-                              ? 'Standar · 6 pesan'
-                              : 'Panjang · 10 pesan',
-                    ),
-                    subtitle: n > _context
-                        ? Text('Dibatasi admin (maks. $_context)')
-                        : null,
-                    onChanged: n > _context ? null : (v) => set(() => ctx = v ?? ctx),
-                  ),
-                if (_tiers.any((tier) => tier['paid'] == true)) ...[
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Batas pengeluaran AI per hari',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  Text(
-                    spendLimit == 0
-                        ? 'Rp0 · Mode berbayar dinonaktifkan'
-                        : 'Maksimal Rp${spendLimit.toString()} per hari',
-                    style: TextStyle(color: Theme.of(c).hintColor),
-                  ),
-                  Slider(
-                    value: spendLimit.toDouble(),
-                    min: 0,
-                    max: 100000,
-                    divisions: 200,
-                    label: 'Rp${spendLimit.toString()}',
-                    onChanged: (value) => set(() => spendLimit = value.round()),
-                  ),
-                ],
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: save,
-                  title: const Text('Simpan riwayat obrolan'),
-                  subtitle: const Text('Riwayat tersimpan lokal pada perangkat ini.'),
-                  onChanged: (v) => set(() => save = v),
-                ),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () async {
-                      try {
-                        if (_tiers.any((tier) => tier['paid'] == true)) {
-                          await _invokeJson(
-                            'POST',
-                            functionName: 'sahabat-desapay-payg',
-                            body: {
-                              'action': 'set_spend_limit',
-                              'dailySpendLimitRp': spendLimit,
-                            },
-                          );
-                        }
-                        if (!mounted) return;
-                        setState(() {
-                          _tone = tone;
-                          _context = ctx;
-                          _saveHistory = save;
-                          _dailySpendLimitRp = spendLimit;
-                        });
-                        Navigator.pop(c);
-                      } catch (error) {
-                        _snack('Batas pengeluaran belum berhasil disimpan. Coba lagi ya.');
-                      }
-                    },
-                    child: const Text('Simpan pengaturan'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _history() async {
     final search = TextEditingController();
     await showModalBottomSheet<void>(
@@ -1609,9 +1467,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                           case 'history':
                             _history();
                             break;
-                          case 'settings':
-                            _settings();
-                            break;
                           case 'new':
                             _newChat();
                             break;
@@ -1625,10 +1480,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                         PopupMenuItem(value: 'history', child: ListTile(
                           dense: true, contentPadding: EdgeInsets.zero,
                           leading: Icon(Icons.history_rounded), title: Text('Riwayat obrolan'),
-                        )),
-                        PopupMenuItem(value: 'settings', child: ListTile(
-                          dense: true, contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.tune_rounded), title: Text('Pengaturan ngobrol'),
                         )),
                         PopupMenuItem(value: 'new', child: ListTile(
                           dense: true, contentPadding: EdgeInsets.zero,
