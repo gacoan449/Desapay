@@ -111,3 +111,7 @@ verify_jwt = false
 
 [functions.google-executor]
 verify_jwt = false
+
+# Firebase RS256 ID tokens are verified inside the Supabase user connector.
+[functions.supabase-user-connector]
+verify_jwt = false
