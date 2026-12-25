@@ -1056,7 +1056,7 @@ Deno.serve(async (request) => {
             catch { closed = true; }
           };
           try {
-            emit("status", {message: googleService ? "Memeriksa koneksi Google..." : "Memeriksa koneksi GitHub..."});
+            emit("status", {message: googleService ? "Memeriksa koneksi Google..." : supabaseRequest ? "Memeriksa koneksi Supabase..." : "Memeriksa koneksi GitHub..."});
             const sources = needWeb ? await webSearch(prompt) : [];
             const webContext = sources.map((source, index) =>
               (index + 1) + ". " + source.title + " (" + source.url + "): " + source.snippet
