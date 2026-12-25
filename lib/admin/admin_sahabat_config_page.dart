@@ -28,6 +28,7 @@ class _TierDraft {
   final TextEditingController minChargeRp;
   final TextEditingController ratePer1kTokensRp;
   final TextEditingController holdRp;
+  final TextEditingController maxOutputTokens;
   bool paid;
   bool agentMode;
   String pricingMode;
@@ -44,6 +45,7 @@ class _TierDraft {
     int minChargeRp = 0,
     int ratePer1kTokensRp = 0,
     int holdRp = 0,
+    int maxOutputTokens = 1024,
     List<_ModelDraft>? models,
   })  : label = TextEditingController(text: label),
         description = TextEditingController(text: description),
@@ -51,9 +53,10 @@ class _TierDraft {
         minChargeRp = TextEditingController(text: '$minChargeRp'),
         ratePer1kTokensRp = TextEditingController(text: '$ratePer1kTokensRp'),
         holdRp = TextEditingController(text: '$holdRp'),
+        maxOutputTokens = TextEditingController(text: '$maxOutputTokens'),
         models = models ?? [];
 
-  factory _TierDraft.fromJson(Map<String, dynamic> raw) {
+  factory _TierDraft.fromJson(Map<String, dynamic> raw, {int defaultMaxOutputTokens = 1024}) {
     final rawModels = raw['models'];
     final parsedModels = <_ModelDraft>[];
     if (rawModels is List) {
@@ -66,9 +69,14 @@ class _TierDraft {
         }
       }
     }
+    final tierId = (raw['id'] ?? '').toString();
+    final rawLabel = (raw['label'] ?? '').toString();
+    final displayLabel = tierId == 'sedang'
+        ? 'Plus'
+        : (tierId == 'pro' && rawLabel.toLowerCase() == 'pro agent' ? 'Pro' : rawLabel);
     return _TierDraft(
-      id: (raw['id'] ?? '').toString(),
-      label: (raw['label'] ?? '').toString(),
+      id: tierId,
+      label: displayLabel,
       description: (raw['description'] ?? '').toString(),
       paid: raw['paid'] == true,
       agentMode: raw['agent_mode'] == true,
@@ -77,6 +85,7 @@ class _TierDraft {
       minChargeRp: (raw['min_charge_rp'] as num?)?.toInt() ?? 0,
       ratePer1kTokensRp: (raw['rate_per_1k_tokens_rp'] as num?)?.toInt() ?? 0,
       holdRp: (raw['hold_rp'] as num?)?.toInt() ?? 0,
+      maxOutputTokens: (raw['max_output_tokens'] as num?)?.toInt() ?? defaultMaxOutputTokens,
       models: parsedModels,
     );
   }
@@ -92,6 +101,7 @@ class _TierDraft {
         'min_charge_rp': int.tryParse(minChargeRp.text.trim()) ?? 0,
         'rate_per_1k_tokens_rp': int.tryParse(ratePer1kTokensRp.text.trim()) ?? 0,
         'hold_rp': int.tryParse(holdRp.text.trim()) ?? 0,
+        'max_output_tokens': int.tryParse(maxOutputTokens.text.trim()) ?? 1024,
         'models': models.map((m) => m.toJson()).where((m) => (m['id'] as String).isNotEmpty).toList(),
       };
 
@@ -102,6 +112,7 @@ class _TierDraft {
     minChargeRp.dispose();
     ratePer1kTokensRp.dispose();
     holdRp.dispose();
+    maxOutputTokens.dispose();
     for (final m in models) {
       m.dispose();
     }
@@ -175,7 +186,12 @@ class _AdminSahabatConfigPageState extends State<AdminSahabatConfigPage> {
     if (rawTiers is List) {
       for (final item in rawTiers) {
         if (item is Map) {
-          _tiers.add(_TierDraft.fromJson(Map<String, dynamic>.from(item)));
+          _tiers.add(_TierDraft.fromJson(
+            Map<String, dynamic>.from(item),
+            defaultMaxOutputTokens: item['paid'] == true
+                ? (int.tryParse(_paidOutput.text) ?? 4096)
+                : (int.tryParse(_freeOutput.text) ?? 1024),
+          ));
         }
       }
     }
@@ -212,6 +228,16 @@ class _AdminSahabatConfigPageState extends State<AdminSahabatConfigPage> {
       _message = null;
     });
     try {
+      final tierIds = _tiers.map((tier) => tier.id.toLowerCase()).toSet();
+      final hasPlus = tierIds.contains('plus') || tierIds.contains('sedang');
+      if (_tiers.length != 4 || !tierIds.contains('gratis') || !tierIds.contains('hemat') || !hasPlus || !tierIds.contains('pro')) {
+        throw StateError('Empat tier Gratis, Hemat, Plus, dan Pro wajib tetap tersedia. Tidak ada perubahan yang disimpan.');
+      }
+      for (final tier in _tiers) {
+        if (tier.models.every((model) => model.id.text.trim().isEmpty)) {
+          throw StateError('Tier ${tier.label.text.trim()} wajib memiliki minimal satu ID model. Tidak ada perubahan yang disimpan.');
+        }
+      }
       final configPayload = <String, dynamic>{
         'enabled': _enabled,
         'daily_limit': int.tryParse(_limit.text.trim()) ?? 20,
@@ -290,6 +316,14 @@ class _AdminSahabatConfigPageState extends State<AdminSahabatConfigPage> {
             controller: tier.description,
             maxLines: 2,
             decoration: const InputDecoration(labelText: 'Deskripsi singkat (tampil ke user)', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 8),
+          _number(
+            'Maksimum output token',
+            tier.maxOutputTokens,
+            min: tier.paid ? 256 : 64,
+            max: 1000000,
+            helper: 'Batas khusus tier ini; pengaturan tier lain tidak ikut berubah.',
           ),
           const SizedBox(height: 8),
           SwitchListTile(

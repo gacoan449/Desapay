@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
-async function verifyFirebaseIdToken(token:string):Promise<{sub:string}|null>{
+async function verifyFirebaseIdToken(token:string):Promise<Record<string, unknown>|null>{
  const project="desapay-9918f";const parts=token.split(".");if(parts.length!==3||token.length>16384)return null;
  const decode=(s:string)=>{try{return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),x=>x.charCodeAt(0))))}catch{return null}};
  const h=decode(parts[0]),claims=decode(parts[1]);if(!h||!claims||h.alg!=="RS256"||!h.kid)return null;
@@ -10,7 +10,7 @@ async function verifyFirebaseIdToken(token:string):Promise<{sub:string}|null>{
  const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
  const sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-parts[2].length%4)%4)),x=>x.charCodeAt(0));
  const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,sig,new TextEncoder().encode(parts[0]+"."+parts[1]));
- return valid?{sub:claims.sub}:null;
+ return valid ? claims as Record<string, unknown> : null;
 }
 
 
@@ -169,7 +169,7 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
           if (!/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(id)) return null;
           return { id, label: text(model.label, 100) || id };
         }).filter((entry) => entry !== null) : [];
-      return { ...tier, models };
+      return { ...tier, max_output_tokens: int(tier.max_output_tokens, tier.paid === true ? 4096 : 1024, 64, 1000000), models };
     });
     if (!tiers.some((tier) => Array.isArray(tier.models) && tier.models.length > 0)) {
       throw new Error("at_least_one_model_required");

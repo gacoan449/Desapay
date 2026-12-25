@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
-async function verifyFirebaseIdToken(token:string):Promise<{sub:string}|null>{
- const project="desapay-9918f";const parts=token.split(".");if(parts.length!==3||token.length>16384)return null;
+async function verifyFirebaseIdToken(token:string, options: { projectId?: string } = {}):Promise<Record<string, unknown>|null>{
+ const project=options.projectId || "desapay-9918f";const parts=token.split(".");if(parts.length!==3||token.length>16384)return null;
  const decode=(s:string)=>{try{return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),x=>x.charCodeAt(0))))}catch{return null}};
  const h=decode(parts[0]),claims=decode(parts[1]);if(!h||!claims||h.alg!=="RS256"||!h.kid)return null;
  const now=Math.floor(Date.now()/1000);
@@ -10,7 +10,7 @@ async function verifyFirebaseIdToken(token:string):Promise<{sub:string}|null>{
  const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
  const sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-parts[2].length%4)%4)),x=>x.charCodeAt(0));
  const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,sig,new TextEncoder().encode(parts[0]+"."+parts[1]));
- return valid?{sub:claims.sub}:null;
+ return valid ? claims as Record<string, unknown> : null;
 }
 
 
@@ -38,6 +38,7 @@ type TierConfig = {
   min_charge_rp?: number;
   rate_per_1k_tokens_rp?: number;
   hold_rp?: number;
+  max_output_tokens?: number;
   models: TierModel[];
 };
 
@@ -97,6 +98,7 @@ function parseTiers(raw: unknown): TierConfig[] {
       min_charge_rp: int(t.min_charge_rp, 0, 0, 1000000),
       rate_per_1k_tokens_rp: int(t.rate_per_1k_tokens_rp, 0, 0, 1000000),
       hold_rp: int(t.hold_rp, 0, 0, 1000000),
+      max_output_tokens: int(t.max_output_tokens, t.paid === true ? PAID_MAX_OUTPUT_TOKENS_DEFAULT : FREE_MAX_OUTPUT_TOKENS_DEFAULT, t.paid === true ? 256 : 64, 1000000),
       models,
     });
   }
@@ -538,9 +540,14 @@ Deno.serve(async (request) => {
     let quotaRemaining: number | null = null;
     let quotaUsed: number | null = null;
     const holdRp = isPaid ? Math.max(0, int(tier.hold_rp, tier.flat_price_rp ?? 100, 0, 100000)) : 0;
-    let outputLimit = isPaid
-      ? int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000)
-      : int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000);
+    let outputLimit = int(
+      tier.max_output_tokens,
+      isPaid
+        ? int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000)
+        : int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
+      isPaid ? 256 : 64,
+      1000000,
+    );
 
     const minimumChargeRp = tier.pricing_mode === "flat"
       ? int(tier.flat_price_rp, 0, 0, 1000000)
