@@ -570,7 +570,8 @@ const GOOGLE_FUNCTIONS = [
 const SUPABASE_FUNCTIONS = [
  {name:"supabase_connection_status",description:"Check whether the user's Supabase OAuth connection is active, which project is selected, and which permissions are granted. Does not run SQL.",parameters:{type:"OBJECT",properties:{}}},
  {name:"supabase_list_tables",description:"List tables and columns in the user-connected Supabase project.",parameters:{type:"OBJECT",properties:{}}},
- {name:"supabase_read_sql",description:"Execute a read-only SELECT query in the user-connected Supabase project. Max 200 rows.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
+ {name:"supabase_read_sql",description:"Execute a read-only SELECT query in the user-connected Supabase project. Max 200 rows.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}},
+ {name:"supabase_write_sql",description:"Prepare a database change (INSERT, UPDATE, DELETE, CREATE TABLE/INDEX, ALTER TABLE). Never execute without returning the approval preview to the user. Call only when the user explicitly asks to change their connected database.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
 ];
 const PLUGIN_FUNCTIONS = [...GITHUB_FUNCTIONS,...GOOGLE_FUNCTIONS,...SUPABASE_FUNCTIONS];
 function asksForSupabase(input:string):boolean {
@@ -643,7 +644,7 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
     let body:Json={name,args};
     if(supabase){
       endpoint=SUPABASE_URL+"/functions/v1/supabase-user-connector";
-      const action=name==="supabase_connection_status"?"status":name==="supabase_list_tables"?"list_tables":"execute_sql";
+      const action=name==="supabase_connection_status"?"status":name==="supabase_list_tables"?"list_tables":name==="supabase_write_sql"?"prepare_write":"execute_sql";
       body={action,...(args||{})};
     } else if(google){
       endpoint=SUPABASE_URL+"/functions/v1/google-executor";
@@ -655,6 +656,9 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
     const toolSignal=AbortSignal.any([signal,AbortSignal.timeout(18000)]);
     const tr=await fetch(endpoint,{method:"POST",signal:toolSignal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(body)});
     const td=await tr.json() as Json;
+    if(tr.ok && supabase && name==="supabase_write_sql" && td.approval_required===true){
+      return {_pendingSupabaseApproval:td};
+    }
     if(tr.ok){
       resultParts.push({functionResponse:{name,response:td}});
     }else{
@@ -1050,6 +1054,11 @@ Deno.serve(async (request) => {
               } finally { cleanup(); }
             }
             if(request.signal.aborted) return;
+            if(payload && payload._pendingSupabaseApproval && typeof payload._pendingSupabaseApproval==="object"){
+              emit("approval",payload._pendingSupabaseApproval as Json);
+              emit("done",{reply:"SQL sudah disiapkan. Periksa rincian dan berikan izin untuk menjalankannya.",remaining:quota.remaining,used:quota.used_count,action:null,fast:false,sources:[]});
+              return;
+            }
             const answer=payload?visibleAnswer(payload).trim():"";
             if(!answer) {
               emit("error",{error:"plugin_ai_unavailable",message:"Plugin belum dapat menyelesaikan permintaan. Periksa koneksi atau coba lagi."});
