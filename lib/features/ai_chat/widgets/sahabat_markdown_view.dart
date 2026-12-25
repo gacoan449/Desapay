@@ -224,6 +224,43 @@ abstract class _MdBlock {
   Widget build(SahabatMarkdownView v);
 }
 
+class _CodeBlock extends _MdBlock {
+  _CodeBlock({required this.code, required this.language});
+  final String code;
+  final String language;
+
+  @override
+  Widget build(SahabatMarkdownView v) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: v.codeBgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: v.borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (language.isNotEmpty) ...[
+            Text(language, style: TextStyle(color: v.mutedColor, fontSize: 11, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+          ],
+          SelectableText(
+            code,
+            style: TextStyle(
+              color: v.textColor,
+              fontFamily: 'monospace',
+              fontSize: 12.5,
+              height: 1.45,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ParagraphBlock extends _MdBlock {
   _ParagraphBlock({required this.text});
   final String text;
