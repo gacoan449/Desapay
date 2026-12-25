@@ -601,10 +601,16 @@ async function cloudflareImageData(prompt: string, signal?: AbortSignal): Promis
   const onAbort = () => controller.abort();
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/@cf/black-forest-labs/flux-1-schnell`, {
+    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/@cf/leonardo/lucid-origin`, {
       method: "POST", signal: controller.signal,
       headers: { "authorization": `Bearer ${apiToken}`, "content-type": "application/json" },
-      body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 8 }),
+      body: JSON.stringify({
+        prompt: prompt.slice(0, 2048),
+        width: 1024,
+        height: 1024,
+        guidance: 5,
+        steps: 12,
+      }),
     });
     const data = await res.json() as Json;
     if (!res.ok || data.success === false) {
@@ -614,7 +620,7 @@ async function cloudflareImageData(prompt: string, signal?: AbortSignal): Promis
     const result = data.result && typeof data.result === "object" ? data.result as Json : data;
     const image = text(result.image, 12_000_000);
     if (!image) throw new Error("cloudflare_image_empty_response");
-    return `data:image/jpeg;base64,${image}`;
+    return `data:image/png;base64,${image}`;
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener("abort", onAbort);
