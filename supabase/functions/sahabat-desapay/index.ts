@@ -744,7 +744,7 @@ Deno.serve(async (request) => {
   }
   const bearer =
     request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1] || "";
-  const claims = await verifyFirebaseIdToken(bearer, { projectId: PROJECT_ID });
+  const claims = await verifyFirebaseIdToken(bearer);
   if (!claims) return response(request, { error: "unauthorized" }, 401);
   const uid = text(claims.sub, 128);
   if (!uid) return response(request, { error: "unauthorized" }, 401);
