@@ -165,8 +165,9 @@ function classifyWrite(query:string): {ok:boolean;risk:"normal"|"dangerous";reas
   const allowed=/^(insert\s+into|update|delete\s+from|create\s+(table|index|unique\s+index)|alter\s+table|drop\s+(table|index)|truncate\s+table)\b/i;
   if(!allowed.test(normalized)) return {ok:false,risk:"dangerous",reason:"statement_type_not_allowed"};
   if(/\b(grant|revoke|do|call|copy|vacuum|refresh|create\s+(role|user|extension|function|procedure|trigger|policy)|alter\s+(role|user|system)|set\s+role)\b/i.test(normalized)) return {ok:false,risk:"dangerous",reason:"privilege_or_server_operation_blocked"};
-  const dangerous=/^\s*(drop|truncate)\b/i.test(normalized) ||
-    (/^\s*(update|delete)\b/i.test(normalized) && !/\bwhere\b/i.test(normalized));
+  const dangerous=/^\s*(drop|truncate|delete)\b/i.test(normalized) ||
+    (/^\s*update\b/i.test(normalized) && !/\bwhere\b/i.test(normalized)) ||
+    (/^\s*alter\s+table\b/i.test(normalized) && /\b(drop|type|rename)\b/i.test(normalized));
   return {ok:true,risk:dangerous?"dangerous":"normal"};
 }
 async function queryDbWrite(accessToken:string,ref:string,query:string) {
