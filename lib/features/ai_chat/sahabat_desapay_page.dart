@@ -637,10 +637,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     final isAgent = tier['agent_mode'] == true;
     if (!isPaid || id == 'gratis') {
       return (
-        icon: Icons.bolt_rounded,
-        accent: const Color(0xFF3B82F6),
-        badge: '$_dailyLimit/hari',
-        description: 'Cepat untuk obrolan, curhat & tanya harian',
+        icon: Icons.card_giftcard_rounded,
+        accent: const Color(0xFF19D99A),
+        badge: 'Tanpa Saldo',
+        description: 'Gunakan tanpa perlu top up saldo.',
       );
     }
     if (id == 'hemat') {
@@ -669,6 +669,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
   Future<void> _openModelPicker() async {
     if (_tiers.isEmpty) return;
+    final displayTiers = [..._tiers]
+      ..sort((a, b) {
+        final aFree = a['id']?.toString() == 'gratis';
+        final bFree = b['id']?.toString() == 'gratis';
+        if (aFree == bFree) return 0;
+        return aFree ? 1 : -1;
+      });
     String tempTierId = _selectedTierId;
     await showModalBottomSheet<void>(
       context: context,
@@ -677,6 +684,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, refreshSheet) {
           return Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.9,
+            ),
             decoration: const BoxDecoration(
               color: Color(0xFF0E1628),
               borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -702,6 +712,21 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   ),
                 ),
                 const SizedBox(height: 18),
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2563EB).withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: const Color(0xFF3B82F6).withOpacity(0.35)),
+                  ),
+                  child: const Icon(
+                    Icons.smart_toy_rounded,
+                    color: Color(0xFF60A5FA),
+                    size: 38,
+                  ),
+                ),
+                const SizedBox(height: 12),
                 const Text(
                   'Pilih Model Sahabat DesaPay',
                   textAlign: TextAlign.center,
@@ -713,7 +738,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Pindah kapan saja. Model berbayar memotong saldo hanya saat dipakai.',
+                  'Pindah kapan saja. Gratis tanpa potong saldo; model berbayar hanya ditagih saat dipakai.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13.5,
@@ -722,7 +747,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                for (final tier in _tiers) ...[
+                for (final tier in displayTiers) ...[
                   Builder(
                     builder: (_) {
                       final tierId = tier['id'].toString();
@@ -742,15 +767,28 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
                               color: isSelected
-                                  ? const Color(0xFF152544)
+                                  ? (tierId == 'gratis'
+                                      ? const Color(0xFF064E3B)
+                                      : const Color(0xFF152544))
                                   : const Color(0xFF141E33),
-                              borderRadius: BorderRadius.circular(18),
+                              borderRadius: BorderRadius.circular(20),
                               border: Border.all(
                                 color: isSelected
-                                    ? const Color(0xFF3B82F6)
+                                    ? (tierId == 'gratis'
+                                        ? const Color(0xFF19D99A)
+                                        : const Color(0xFF3B82F6))
                                     : const Color(0xFF23304A),
-                                width: isSelected ? 1.5 : 1,
+                                width: isSelected ? 2 : 1,
                               ),
+                              boxShadow: isSelected && tierId == 'gratis'
+                                  ? [
+                                      BoxShadow(
+                                        color: const Color(0xFF19D99A).withOpacity(0.16),
+                                        blurRadius: 18,
+                                        spreadRadius: 1,
+                                      ),
+                                    ]
+                                  : null,
                             ),
                             child: Row(
                               children: [
@@ -820,7 +858,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                 if (isSelected)
                                   const Icon(
                                     Icons.check_circle_rounded,
-                                    color: Color(0xFF3B82F6),
+                                    color: tierId == 'gratis'
+                                        ? Color(0xFF19D99A)
+                                        : Color(0xFF3B82F6),
                                     size: 26,
                                   )
                                 else if (isPaid)
