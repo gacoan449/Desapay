@@ -982,15 +982,19 @@ Deno.serve(async (request) => {
     );
     const useGithubTools = githubAgentEnabled && asksForGithubAction(prompt);
     const googleService = githubAgentEnabled ? requestedGoogleService(prompt) : "";
-    const supabaseRequest = githubAgentEnabled && asksForSupabase(prompt);
+    // Supabase is an independent Plugin Hub connector; it must not depend on
+    // the GitHub agent tier flag, otherwise every Supabase request is silently
+    // routed to plain Gemini and no connector request appears in Edge logs.
+    const supabaseRequest = asksForSupabase(prompt);
     let githubConnected = false;
     if (useGithubTools) {
       const {data:githubIntegration,error:githubIntegrationError}=await db!.from("user_integrations").select("is_active").eq("user_id",uid).eq("provider","github").maybeSingle();
       if(githubIntegrationError)throw new Error("github_connection_check_failed");
       githubConnected=githubIntegration?.is_active===true;
     }
-    const usePluginTools = githubAgentEnabled && (
-      (useGithubTools && githubConnected) || googleService.length > 0 || supabaseRequest
+    const usePluginTools = (
+      (githubAgentEnabled && ((useGithubTools && githubConnected) || googleService.length > 0)) ||
+      supabaseRequest
     );
 
     // Status Supabase diverifikasi langsung di Edge sebelum model menjawab.
