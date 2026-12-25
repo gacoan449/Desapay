@@ -5,7 +5,28 @@ const redirect = (status: string, reason?: string) => {
   url.searchParams.set("provider", "github");
   url.searchParams.set("status", status);
   if (reason) url.searchParams.set("reason", reason);
-  return Response.redirect(url.toString(), 302);
+  const deepLink = url.toString();
+  const heading = status === "success"
+    ? "GitHub berhasil terhubung"
+    : "Koneksi GitHub belum selesai";
+  const html = '<!doctype html><html lang="id"><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>Kembali ke DesaPay</title>' +
+    '<body style="margin:0;background:#0b1220;color:#fff;font:16px system-ui;display:grid;min-height:100vh;place-items:center">' +
+    '<main style="max-width:420px;padding:28px;text-align:center">' +
+    '<h2>' + heading + '</h2>' +
+    '<p>Tekan tombol berikut untuk kembali ke aplikasi DesaPay.</p>' +
+    '<a id="open-app" href="' + deepLink + '" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#1473d2;color:#fff;text-decoration:none;font-weight:700">Buka DesaPay</a>' +
+    '<p style="color:#9ca3af;font-size:13px">Jika aplikasi tidak terbuka otomatis, tekan tombol tersebut.</p>' +
+    '</main></body></html>';
+  return new Response(html, {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
 };
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const sha256 = async (value: string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
