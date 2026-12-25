@@ -20,6 +20,7 @@ Deno.serve(async(req:Request)=>{
   if(!db)return reply({error:"supabase_backend_not_configured"},503);
   const body=await req.json() as Record<string,unknown>;
   const action=String(body.action||"");
+  if(action==="status")return reply({connected:true,project:PROJECT,capabilities:["list_tables","read_sql"],read_only:true});
   if(action==="list_tables"){
    const {data,error}=await db.rpc("admin_agent_list_tables");
    if(error)throw error;
