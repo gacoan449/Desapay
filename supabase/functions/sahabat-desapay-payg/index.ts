@@ -208,8 +208,8 @@ const PLUGIN_FUNCTIONS = [
  {name:"google_calendar_list_events",description:"List upcoming events in the connected Google Calendar.",parameters:{type:"OBJECT",properties:{}}},
  {name:"google_gmail_list_messages",description:"Search email messages in the connected Gmail account.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
  {name:"google_gmail_get_message",description:"Read one email from the connected Gmail account by message ID.",parameters:{type:"OBJECT",properties:{messageId:{type:"STRING"}},required:["messageId"]}},
- {name:"supabase_list_tables",description:"List tables and columns in DesaPay Supabase.",parameters:{type:"OBJECT",properties:{}}},
- {name:"supabase_read_sql",description:"Execute a read-only SELECT query in DesaPay Supabase. Max 200 rows; no writes.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
+ {name:"supabase_list_tables",description:"List tables and columns in the user-connected Supabase project (read-only).",parameters:{type:"OBJECT",properties:{}}},
+ {name:"supabase_read_sql",description:"Execute a read-only SELECT query in the user-connected Supabase project. Max 200 rows; no writes.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
 ];
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
@@ -244,7 +244,7 @@ async function geminiPluginLoop(
       const args=call.args&&typeof call.args==="object"?call.args as Json:{};
       const google=name.startsWith("google_");
       const supabase=name.startsWith("supabase_");
-      const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-executor":"github-executor");
+      const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-user-connector":"github-executor");
       let requestBody:Json={name,args};
       if(supabase){
         requestBody={action:name==="supabase_list_tables"?"list_tables":"read_sql",...(args||{})};
