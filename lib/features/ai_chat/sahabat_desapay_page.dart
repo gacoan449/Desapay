@@ -1974,8 +1974,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
             left: 0,
             right: 0,
             child: Container(
-              color: bg.withOpacity(0.72),
-              child: // Lapisan toolbar transparan; konten chat tetap bisa bergulir di belakangnya.
+              color: bg,
+              child: // Toolbar solid agar teks status tidak berbayang/tembus dari konten di belakangnya.
               SizedBox(
                 height: 52,
                 child: Row(
@@ -2450,12 +2450,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                 ),
             ],
           ),
-          const SizedBox(height: 22),
-          Text(
-            'Balasan real-time via Supabase Edge Function SSE. $_context pesan konteks · $_dailyLimit chat gratis/hari.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: muted, height: 1.5, fontSize: 12),
-          ),
+
         ],
       ),
     );
