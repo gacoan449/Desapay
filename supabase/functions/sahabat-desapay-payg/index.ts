@@ -186,6 +186,10 @@ function asksForGithubAction(input: string): boolean {
   return /\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\b.{0,90}\b(github|repo|repository|branch|pull request|workflow|file)\b/.test(value)
     || /\b(github|repo|repository)\b.{0,90}\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\b/.test(value);
 }
+function asksForSupabase(input:string):boolean {
+ const s=input.toLowerCase();
+ return /\\b(supabase|database|basis data|tabel|table|query sql|sql|postgres|postgre|log database)\\b/.test(s);
+}
 function requestedGoogleService(input: string): string {
   const value=input.toLowerCase();
   if(/\b(gmail|email|e-mail|kotak masuk|inbox|surat elektronik)\b/.test(value))return "gmail";
@@ -203,7 +207,9 @@ const PLUGIN_FUNCTIONS = [
  {name:"google_drive_list_files",description:"Search or list files in the connected Google Drive.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
  {name:"google_calendar_list_events",description:"List upcoming events in the connected Google Calendar.",parameters:{type:"OBJECT",properties:{}}},
  {name:"google_gmail_list_messages",description:"Search email messages in the connected Gmail account.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
- {name:"google_gmail_get_message",description:"Read one email from the connected Gmail account by message ID.",parameters:{type:"OBJECT",properties:{messageId:{type:"STRING"}},required:["messageId"]}}
+ {name:"google_gmail_get_message",description:"Read one email from the connected Gmail account by message ID.",parameters:{type:"OBJECT",properties:{messageId:{type:"STRING"}},required:["messageId"]}},
+ {name:"supabase_list_tables",description:"List tables and columns in DesaPay Supabase.",parameters:{type:"OBJECT",properties:{}}},
+ {name:"supabase_read_sql",description:"Execute a read-only SELECT query in DesaPay Supabase. Max 200 rows; no writes.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
 ];
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
@@ -217,7 +223,7 @@ async function geminiPluginLoop(
       method:"POST",signal,
       headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
       body:JSON.stringify({
-        systemInstruction:{parts:[{text:buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true)+" Use GitHub and Google tools only when explicitly requested. Never claim an action succeeded unless the tool result confirms it. If a plugin is disconnected or permission is missing, explain how to connect it in Plugin Hub."}]},
+        systemInstruction:{parts:[{text:buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true)+" Use GitHub, Google, and Supabase tools only when explicitly requested. Never claim an action succeeded unless the tool result confirms it. If a plugin is disconnected or permission is missing, explain how to connect it in Plugin Hub."}]},
         contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],
         toolConfig:{functionCallingConfig:{mode:"AUTO"}},
         generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking},
@@ -237,9 +243,12 @@ async function geminiPluginLoop(
       const name=text(call.name,80);
       const args=call.args&&typeof call.args==="object"?call.args as Json:{};
       const google=name.startsWith("google_");
-      const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":"github-executor");
+      const supabase=name.startsWith("supabase_");
+      const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-executor":"github-executor");
       let requestBody:Json={name,args};
-      if(google){
+      if(supabase){
+        requestBody={action:name==="supabase_list_tables"?"list_tables":"read_sql",...(args||{})};
+      } else if(google){
         const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
         const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
         requestBody={service,action,...args};
@@ -625,7 +634,8 @@ Deno.serve(async (request) => {
       payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: {} };
     } else {
       const googleService = agentMode ? requestedGoogleService(prompt) : "";
-      const usePluginTools = agentMode && (asksForGithubAction(prompt) || googleService.length > 0);
+      const supabaseRequest = agentMode && asksForSupabase(prompt);
+      const usePluginTools = agentMode && (asksForGithubAction(prompt) || googleService.length > 0 || supabaseRequest);
       const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
       for (const model of modelChain) {
         try {
