@@ -130,7 +130,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
   Future<void> _refreshStatus({bool showErrors = true}) async {
     if (mounted) setState(() => _loading = true);
     final results = await Future.wait([
-      _safeCall('sahabat-desapay', const {}, method: 'GET'),
+      _safeCall('supabase-executor', const {'action': 'status'}),
       _safeCall('github-executor', const {'action': 'status'}),
       _safeCall('google-executor', const {'action': 'status', 'service': 'drive'}),
       _safeCall('google-executor', const {'action': 'status', 'service': 'calendar'}),
@@ -138,7 +138,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     ]);
     if (!mounted) return;
     setState(() {
-      _supabaseConnected = results[0] != null;
+      _supabaseConnected = results[0]?['connected'] == true;
       _githubConnected = results[1]?['connected'] == true;
       _githubUsername = results[1]?['username']?.toString();
       _driveConnected = results[2]?['connected'] == true;
@@ -221,7 +221,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     final all = <_PluginItem>[
       _PluginItem(
         name: 'Supabase',
-        description: 'Database dan Edge Functions yang menjalankan layanan DesaPay',
+        description: 'Database DesaPay · baca skema dan jalankan query SQL read-only di Agent Mode',
         icon: Icons.storage_rounded,
         color: const Color(0xFF3ECF8E),
         status: _supabaseConnected ? 'Terhubung' : 'Tidak aktif',
