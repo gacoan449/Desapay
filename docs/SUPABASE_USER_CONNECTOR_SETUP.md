@@ -24,9 +24,9 @@ In the MAIN DesaPay project, add:
 - CONNECTOR_STORE_URL: https://njrbexnnllmwipxoezkx.supabase.co
 - CONNECTOR_STORE_SERVICE_ROLE_KEY: the server-side service role/secret key from the separate connector-vault project only
 - CONNECTOR_TOKEN_ENCRYPTION_KEY: a fresh random 32-byte key, 64 hexadecimal characters
-- SUPABASE_OAUTH_CLIENT_ID: OAuth app client ID from the publisher organization's OAuth Apps page
-- SUPABASE_OAUTH_CLIENT_SECRET: OAuth app client secret from that same page
-- SUPABASE_OAUTH_REDIRECT_URI: https://sukqrxsolvukqunrurfw.supabase.co/functions/v1/supabase-user-connector
+- OAUTH_CLIENT_ID: OAuth app client ID from the publisher organization's OAuth Apps page
+- OAUTH_CLIENT_SECRET: OAuth app client secret from that same page
+- OAUTH_REDIRECT_URI: https://sukqrxsolvukqunrurfw.supabase.co/functions/v1/supabase-user-connector
 
 Never put these values in Flutter, GitHub source, APK build arguments, or chat. Enter them only in the Supabase Dashboard secrets UI. Do not use the DesaPay production service-role key for the vault.
 
