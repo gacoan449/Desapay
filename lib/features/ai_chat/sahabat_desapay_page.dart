@@ -856,11 +856,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                 ),
                                 const SizedBox(width: 10),
                                 if (isSelected)
-                                  const Icon(
+                                  Icon(
                                     Icons.check_circle_rounded,
                                     color: tierId == 'gratis'
-                                        ? Color(0xFF19D99A)
-                                        : Color(0xFF3B82F6),
+                                        ? const Color(0xFF19D99A)
+                                        : const Color(0xFF3B82F6),
                                     size: 26,
                                   )
                                 else if (isPaid)
