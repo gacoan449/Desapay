@@ -230,7 +230,7 @@ class _ParagraphBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final style = TextStyle(color: v.textColor, fontSize: 16, height: 1.62);
+    final style = TextStyle(color: v.textColor, fontSize: 15.5, height: 1.5);
     return SelectableText.rich(v._buildInline(text, style));
   }
 }
@@ -242,11 +242,11 @@ class _HeadingBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final size = level == 1 ? 19.0 : (level == 2 ? 17.0 : 15.5);
+    final size = 18.0;
     final style = TextStyle(
       color: v.textColor,
       fontSize: size,
-      fontWeight: FontWeight.w800,
+      fontWeight: FontWeight.w600,
       height: 1.35,
     );
     return SelectableText.rich(v._buildInline(text, style));
@@ -310,175 +310,31 @@ class _ListBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final style = TextStyle(color: v.textColor, fontSize: 15, height: 1.55);
-    if (ordered) {
-      final isDark = v.textColor.computeLuminance() > 0.5;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text(
-              'Step-by-Step Cards',
-              style: TextStyle(
-                color: v.mutedColor,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.2,
-              ),
-            ),
-          ),
-          for (int i = 0; i < items.length; i++)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: v.borderColor),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: v.accentColor.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '[${i + 1}]',
-                      style: TextStyle(
-                        color: v.accentColor,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: SelectableText.rich(v._buildInline(items[i], style)),
-                  ),
-                  const SizedBox(width: 6),
-                  if (i == 0)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF1E3A8A).withOpacity(0.45)
-                            : const Color(0xFFE0ECFF),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        'Aplikasi Aktif',
-                        style: TextStyle(
-                          color: v.accentColor,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    )
-                  else
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: v.mutedColor,
-                    ),
-                ],
-              ),
-            ),
-        ],
-      );
-    }
-
+    final style = TextStyle(color: v.textColor, fontSize: 15.5, height: 1.5);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (int i = 0; i < items.length; i++)
           Padding(
-            padding: const EdgeInsets.only(bottom: 4),
+            padding: const EdgeInsets.only(bottom: 5),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(
-                  width: 16,
+                  width: ordered ? 24 : 17,
                   child: Text(
-                    '•',
+                    ordered ? '${i + 1}.' : '•',
                     style: style.copyWith(
                       color: v.accentColor,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: SelectableText.rich(v._buildInline(items[i], style)),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _CodeBlock extends _MdBlock {
-  _CodeBlock({required this.code, required this.language});
-  final String code;
-  final String language;
-
-  @override
-  Widget build(SahabatMarkdownView v) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: v.codeBgColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: v.borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 6, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    language.isEmpty ? 'kode' : language,
-                    style: TextStyle(
-                      color: v.mutedColor,
-                      fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Salin kode',
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(Icons.copy, size: 15, color: v.mutedColor),
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: code));
-                  },
-                ),
+                Expanded(child: SelectableText.rich(v._buildInline(items[i], style))),
               ],
             ),
           ),
-          Divider(height: 1, color: v.borderColor),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(12),
-            child: SelectableText(
-              code,
-              style: TextStyle(
-                color: v.textColor,
-                fontFamily: 'monospace',
-                fontSize: 13,
-                height: 1.45,
-              ),
-            ),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }
