@@ -74,7 +74,30 @@ Deno.serve(async req => {
     const admin=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
     const {data:integration,error}=await admin.from("user_integrations").select("access_token,github_username,scopes,is_active").eq("user_id",claims.sub).eq("provider","github").maybeSingle();
     if(error) throw error;
-    if(body.action === "status") return reply({connected:integration?.is_active===true,username:integration?.github_username??null,scopes:integration?.scopes??[]});
+    if(body.action === "status") {
+      if (integration?.is_active !== true || typeof integration.access_token !== "string") {
+        return reply({connected:false,username:null,scopes:[]});
+      }
+      const storedToken = await decryptToken(integration.access_token, encryptionKey);
+      try {
+        const profile = await gh(storedToken, "/user") as Record<string, unknown>;
+        return reply({
+          connected: true,
+          username: typeof profile.login === "string" ? profile.login : integration.github_username,
+          scopes: integration.scopes ?? [],
+        });
+      } catch (statusError) {
+        const message = statusError instanceof Error ? statusError.message : "github_status_failed";
+        if (message.startsWith("github_api_401")) {
+          await admin.from("user_integrations").update({
+            is_active: false,
+            updated_at: new Date().toISOString(),
+          }).eq("user_id", claims.sub).eq("provider", "github");
+          return reply({connected:false,username:null,scopes:[],reason:"token_revoked"});
+        }
+        throw statusError;
+      }
+    }
     if(body.action === "tools") {
       if(!integration?.is_active) return reply({error:"github_not_connected",tools:[]},403);
       return reply({connected:true,tools:[{functionDeclarations:tools}]});
