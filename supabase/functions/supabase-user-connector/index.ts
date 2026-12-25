@@ -280,7 +280,7 @@ Deno.serve(async(req:Request)=>{
       const c=await loadConnection(uid);
       if(!c) return reply({connected:false});
       const projects=await getProjects(c.access_token);
-      const grantedScopes=String(c.tokens.scope||"").split(/\\s+/).filter(Boolean);
+      const grantedScopes=String(c.tokens.scope||"").split(/\s+/).filter(Boolean);
       const databaseWrite=grantedScopes.includes("database:write");
       let writeAlways=false;
       if(c.project_ref) {
@@ -325,7 +325,7 @@ Deno.serve(async(req:Request)=>{
       const result=await queryDb(c.access_token,c.project_ref,"select * from ("+q+") as _desapay_user_query limit 200");
       return reply({ok:true,result});
     }
-    const scopes=String(c.tokens.scope||"").split(/\\s+/).filter(Boolean);
+    const scopes=String(c.tokens.scope||"").split(/\s+/).filter(Boolean);
     if(action==="write_grant") {
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
       const enabled=body.enabled===true;
