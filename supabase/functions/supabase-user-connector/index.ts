@@ -159,7 +159,7 @@ function redirectResult(status:string,reason?:string) {
   const url=new URL("desapay://oauth-callback");
   url.searchParams.set("provider","supabase");url.searchParams.set("status",status);
   if(reason) url.searchParams.set("reason",reason.slice(0,100));
-  return Response.redirect(url.toString(),302);
+  return new Response(null,{status:302,headers:{location:url.toString(),"cache-control":"no-store"}});
 }
 async function oauthCallback(url:URL) {
   const code=url.searchParams.get("code")||"",state=url.searchParams.get("state")||"",oauthError=url.searchParams.get("error")||"";
