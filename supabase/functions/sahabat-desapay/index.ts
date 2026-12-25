@@ -557,10 +557,16 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
  throw new Error("github_tool_call_limit_exceeded");
 }
 
-function isImageGenerationRequest(input: string): boolean {
+function isImageGenerationRequest(input: string, history: Array<{ role: string; parts: Array<{ text?: string }> }> = []): boolean {
   const s = input.toLowerCase();
-  return /\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang|gambarkan|render)\b.{0,90}\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b/.test(s)
+  const explicitRequest = /\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang|gambarkan|render)\b.{0,90}\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b/.test(s)
     || /\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b.{0,70}\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang)\b/.test(s);
+  const recentImageWasGenerated = history.slice(-8).some((item) =>
+    (item.role === "model" || item.role === "assistant") &&
+    (item.parts || []).some((part) => /ini gambar yang kamu minta|gambar berhasil dibuat/i.test(part.text || ""))
+  );
+  const imageRevisionRequest = /\b(lebih profesional|lebih bagus|lebih menarik|ada hiasan|tambahkan hiasan|tambah hiasan|buat variasi|versi lain|ubah desain|perbaiki desain|perbagus|revisi|hiasan|warna lebih|tulisan lebih)\b/i.test(input);
+  return explicitRequest || (recentImageWasGenerated && imageRevisionRequest);
 }
 function isBannerImageRequest(input: string): boolean {
   return /\\b(banner|spanduk|banner toko|banner warung|papan nama|signage|flyer|poster)\\b/i.test(input);
@@ -860,7 +866,7 @@ Deno.serve(async (request) => {
     }
 
 
-    if (attachments.length === 0 && isImageGenerationRequest(prompt)) {
+    if (attachments.length === 0 && isImageGenerationRequest(prompt, history)) {
       let generated: { prompt: string; usage: Json } | null = null;
       let imageModel = "";
       for (const model of modelChain) {
