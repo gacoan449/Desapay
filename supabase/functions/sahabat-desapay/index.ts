@@ -568,8 +568,9 @@ const GOOGLE_FUNCTIONS = [
  {name:"google_gmail_get_message",description:"Read one email message from the connected Gmail account using its message ID.",parameters:{type:"OBJECT",properties:{messageId:{type:"STRING"}},required:["messageId"]}}
 ];
 const SUPABASE_FUNCTIONS = [
- {name:"supabase_list_tables",description:"List tables and columns in the user-connected Supabase project (read-only).",parameters:{type:"OBJECT",properties:{}}},
- {name:"supabase_read_sql",description:"Execute a read-only SELECT query in the user-connected Supabase project. Max 200 rows; no writes.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
+ {name:"supabase_connection_status",description:"Check whether the user's Supabase OAuth connection is active, which project is selected, and which permissions are granted. Does not run SQL.",parameters:{type:"OBJECT",properties:{}}},
+ {name:"supabase_list_tables",description:"List tables and columns in the user-connected Supabase project.",parameters:{type:"OBJECT",properties:{}}},
+ {name:"supabase_read_sql",description:"Execute a read-only SELECT query in the user-connected Supabase project. Max 200 rows.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
 ];
 const PLUGIN_FUNCTIONS = [...GITHUB_FUNCTIONS,...GOOGLE_FUNCTIONS,...SUPABASE_FUNCTIONS];
 function asksForSupabase(input:string):boolean {
@@ -642,17 +643,30 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
     let body:Json={name,args};
     if(supabase){
       endpoint=SUPABASE_URL+"/functions/v1/supabase-user-connector";
-      body={action:name==="supabase_list_tables"?"list_tables":"execute_sql",...(args||{})};
+      const action=name==="supabase_connection_status"?"status":name==="supabase_list_tables"?"list_tables":"execute_sql";
+      body={action,...(args||{})};
     } else if(google){
       endpoint=SUPABASE_URL+"/functions/v1/google-executor";
       const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
       const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
       body={service,action,...args};
     }
-    const tr=await fetch(endpoint,{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(body)});
+    // Isolate each plugin call: a slow Supabase/GitHub endpoint must not abort the whole AI turn.
+    const toolSignal=AbortSignal.any([signal,AbortSignal.timeout(18000)]);
+    const tr=await fetch(endpoint,{method:"POST",signal:toolSignal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(body)});
     const td=await tr.json() as Json;
-    resultParts.push({functionResponse:{name,response:tr.ok?td:{error:td.message||td.error||(google?"google_tool_failed":"github_tool_failed")}}});
-   }catch(e){resultParts.push({functionResponse:{name,response:{error:e instanceof Error?e.message:"plugin_tool_failed"}}});}
+    if(tr.ok){
+      resultParts.push({functionResponse:{name,response:td}});
+    }else{
+      const reason=String(td.message||td.error||(google?"google_tool_failed":supabase?"supabase_tool_failed":"github_tool_failed"));
+      console.warn("plugin_tool_http_error",{tool:name,status:tr.status,reason:reason.slice(0,180)});
+      resultParts.push({functionResponse:{name,response:{error:reason,http_status:tr.status}}});
+    }
+   }catch(e){
+    const reason=e instanceof Error?e.message:"plugin_tool_failed";
+    console.warn("plugin_tool_call_failed",{tool:name,reason:reason.slice(0,180)});
+    resultParts.push({functionResponse:{name,response:{error:reason}}});
+   }
   }
   contents.push({role:"user",parts:resultParts});
  }
