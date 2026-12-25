@@ -197,7 +197,7 @@ async function gemini(
         ? {
             ...baseConfig,
             thinkingConfig: model.startsWith("gemini-3")
-              ? { thinkingLevel: reasoningEffort === "high" ? "HIGH" : "LOW" }
+              ? { thinkingLevel: reasoningEffort === "high" ? "HIGH" : reasoningEffort === "low" ? "MEDIUM" : "LOW" }
               : { thinkingBudget: reasoningEffort === "high" ? 8192 : reasoningEffort === "low" ? 1024 : 0 },
           }
         : baseConfig,
