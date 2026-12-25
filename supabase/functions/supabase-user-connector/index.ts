@@ -90,9 +90,15 @@ async function exchangeCode(code:string,verifier:string) {
     method:"POST",headers:{authorization:"Basic "+basic,"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
     body:new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:OAUTH_REDIRECT_URI,code_verifier:verifier})
   });
-  const data=await response.json();
-  if(!response.ok) throw new Error("oauth_token_exchange_failed_"+response.status);
-  return data as Record<string,unknown>;
+  const raw=await response.text();
+  let data:Record<string,unknown>={};
+  try { data=raw?JSON.parse(raw):{}; } catch { data={error_description:raw.slice(0,240)}; }
+  if(!response.ok) {
+    const reason=String(data.error||data.code||data.error_description||data.message||"unknown").replace(/[^a-zA-Z0-9_. -]/g," ").slice(0,120);
+    console.error("[supabase-oauth] token exchange rejected",{status:response.status,reason});
+    throw new Error("oauth_token_exchange_failed_"+response.status+":"+reason);
+  }
+  return data;
 }
 async function refreshTokens(tokens:Record<string,unknown>) {
   const expiry=Number(tokens.expires_at||0);
