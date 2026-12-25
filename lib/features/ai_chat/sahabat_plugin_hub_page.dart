@@ -101,6 +101,10 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         final missing = data['missing'] is List
             ? (data['missing'] as List).map((v) => v.toString()).join(', ')
             : '';
+        if (error == 'connector_vault_not_configured') {
+          final requiredSecrets = missing.isEmpty ? 'CONNECTOR_STORE_URL, CONNECTOR_STORE_SERVICE_ROLE_KEY, CONNECTOR_TOKEN_ENCRYPTION_KEY' : missing;
+          throw StateError('Vault konektor belum dikonfigurasi. Secret diperlukan: ' + requiredSecrets);
+        }
         if (error == 'server_not_configured') {
           final requiredSecrets = missing.isEmpty
               ? 'GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_TOKEN_ENCRYPTION_KEY'
@@ -282,6 +286,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         color: const Color(0xFF3ECF8E),
         status: _supabaseConnected ? 'Terhubung' : 'Tidak aktif',
         connected: _supabaseConnected,
+        loading: _connecting == 'supabase',
         action: _supabaseConnected ? _showSupabaseInfo : _connectSupabase,
       ),
       _PluginItem(
@@ -291,7 +296,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         color: const Color(0xFFB9C4D0),
         status: _githubConnected ? 'Terhubung' : 'Hubungkan',
         connected: _githubConnected,
-        loading: _connecting == 'supabase',
+        loading: _connecting == 'github',
         action: _githubConnected ? () => _showConnectedInfo('github') : _connectGithub,
       ),
       _PluginItem(
