@@ -181,16 +181,16 @@ function reasoningConfig(model: string, effort: string): Json | null {
   return null;
 }
 function asksForGithubAction(input: string): boolean {
-  const value=input.toLowerCase().replace(/\\s+/g," ").trim();
-  if(/\\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not)\\b.{0,55}\\b(github|repo|repository)\\b/.test(value))return false;
-  return /\\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\\b.{0,90}\\b(github|repo|repository|branch|pull request|workflow|file)\\b/.test(value)
-    || /\\b(github|repo|repository)\\b.{0,90}\\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\\b/.test(value);
+  const value=input.toLowerCase().replace(/\s+/g," ").trim();
+  if(/\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not)\b.{0,55}\b(github|repo|repository)\b/.test(value))return false;
+  return /\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\b.{0,90}\b(github|repo|repository|branch|pull request|workflow|file)\b/.test(value)
+    || /\b(github|repo|repository)\b.{0,90}\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\b/.test(value);
 }
 function requestedGoogleService(input: string): string {
   const value=input.toLowerCase();
-  if(/\\b(gmail|email|e-mail|kotak masuk|inbox|surat elektronik)\\b/.test(value))return "gmail";
-  if(/\\b(google drive|drive|file di drive|berkas di drive)\\b/.test(value))return "drive";
-  if(/\\b(google calendar|calendar|kalender|agenda)\\b/.test(value))return "calendar";
+  if(/\b(gmail|email|e-mail|kotak masuk|inbox|surat elektronik)\b/.test(value))return "gmail";
+  if(/\b(google drive|drive|file di drive|berkas di drive)\b/.test(value))return "drive";
+  if(/\b(google calendar|calendar|kalender|agenda)\b/.test(value))return "calendar";
   return "";
 }
 const PLUGIN_FUNCTIONS = [
@@ -626,7 +626,7 @@ Deno.serve(async (request) => {
     } else {
       const googleService = agentMode ? requestedGoogleService(prompt) : "";
       const usePluginTools = agentMode && (asksForGithubAction(prompt) || googleService.length > 0);
-      const bearer = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") || "";
+      const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
       for (const model of modelChain) {
         try {
           let candidatePayload: Json;
