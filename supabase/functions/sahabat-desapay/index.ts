@@ -555,8 +555,8 @@ const GOOGLE_FUNCTIONS = [
  {name:"google_gmail_get_message",description:"Read one email message from the connected Gmail account using its message ID.",parameters:{type:"OBJECT",properties:{messageId:{type:"STRING"}},required:["messageId"]}}
 ];
 const SUPABASE_FUNCTIONS = [
- {name:"supabase_list_tables",description:"List tables and columns in DesaPay Supabase.",parameters:{type:"OBJECT",properties:{}}},
- {name:"supabase_read_sql",description:"Execute a read-only SELECT query in DesaPay Supabase. Max 200 rows; no writes.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
+ {name:"supabase_list_tables",description:"List tables and columns in the user-connected Supabase project (read-only).",parameters:{type:"OBJECT",properties:{}}},
+ {name:"supabase_read_sql",description:"Execute a read-only SELECT query in the user-connected Supabase project. Max 200 rows; no writes.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
 ];
 const PLUGIN_FUNCTIONS = [...GITHUB_FUNCTIONS,...GOOGLE_FUNCTIONS,...SUPABASE_FUNCTIONS];
 function asksForSupabase(input:string):boolean {
@@ -596,7 +596,7 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
     let endpoint=SUPABASE_URL+"/functions/v1/github-executor";
     let body:Json={name,args};
     if(supabase){
-      endpoint=SUPABASE_URL+"/functions/v1/supabase-executor";
+      endpoint=SUPABASE_URL+"/functions/v1/supabase-user-connector";
       body={action:name==="supabase_list_tables"?"list_tables":"read_sql",...(args||{})};
     } else if(google){
       endpoint=SUPABASE_URL+"/functions/v1/google-executor";
