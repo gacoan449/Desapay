@@ -993,6 +993,31 @@ Deno.serve(async (request) => {
       (useGithubTools && githubConnected) || googleService.length > 0 || supabaseRequest
     );
 
+    // Status Supabase diverifikasi langsung di Edge sebelum model menjawab.
+    // Ini mencegah model menyimpulkan "belum terhubung" dari riwayat percakapan lama.
+    let supabaseStatusContext = "";
+    if (supabaseRequest) {
+      const statusSignal = AbortSignal.any([request.signal, AbortSignal.timeout(12000)]);
+      const statusResponse = await fetch(SUPABASE_URL + "/functions/v1/supabase-user-connector", {
+        method: "POST",
+        signal: statusSignal,
+        headers: { "content-type": "application/json", "authorization": "Bearer " + bearer },
+        body: JSON.stringify({ action: "status" }),
+      });
+      const statusData = await statusResponse.json() as Json;
+      if (!statusResponse.ok) {
+        console.error("supabase_status_preflight_failed", { status: statusResponse.status, error: text(statusData.error, 120) });
+        throw new Error("supabase_status_check_failed_" + statusResponse.status);
+      }
+      const connected = statusData.connected === true;
+      const projectRef = text(statusData.project_ref, 80);
+      const readAccess = statusData.database_read === true;
+      const writeAccess = statusData.database_write === true;
+      console.info("supabase_status_preflight", { connected, project_selected: !!projectRef, database_read: readAccess, database_write: writeAccess });
+      supabaseStatusContext = connected
+        ? "VERIFIKASI EDGE TERBARU: OAuth Supabase TERHUBUNG. Proyek aktif: " + (projectRef || "BELUM DIPILIH") + ". database_read=" + readAccess + ", database_write=" + writeAccess + ". Jangan menyatakan akun belum terhubung. Jika proyek belum dipilih, jelaskan bahwa pengguna perlu memilih proyek. Jalankan tool yang sesuai untuk permintaan pengguna."
+        : "VERIFIKASI EDGE TERBARU: OAuth Supabase BELUM TERHUBUNG. Jangan mengarang hasil query; jelaskan bahwa pengguna perlu menghubungkan akun.";
+    }
 
     if (attachments.length === 0 && isImageGenerationRequest(prompt, history)) {
       let generated: { prompt: string; usage: Json } | null = null;
@@ -1037,6 +1062,7 @@ Deno.serve(async (request) => {
               (index + 1) + ". " + source.title + " (" + source.url + "): " + source.snippet
             ).join("\\n");
             const userParts = buildUserParts(prompt, attachments, webContext);
+            if (supabaseStatusContext) userParts.unshift({ text: supabaseStatusContext });
             let payload: Json | null = null;
             for (const model of modelChain) {
               if (request.signal.aborted) break;
@@ -1290,6 +1316,7 @@ Deno.serve(async (request) => {
       .map((s, idx) => `${idx + 1}. ${s.title} (${s.url}): ${s.snippet}`)
       .join("\n");
     const userParts = buildUserParts(prompt, attachments, webContext);
+    if (supabaseStatusContext) userParts.unshift({ text: supabaseStatusContext });
 
     let payload: Json | null = null;
     let lastModelStatus = 0;
