@@ -4,9 +4,9 @@ async function verifyFirebaseIdToken(token:string):Promise<{sub:string}|null>{
  const decode=(s:string)=>{try{return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),x=>x.charCodeAt(0))))}catch{return null}};
  const h=decode(parts[0]),claims=decode(parts[1]);if(!h||!claims||h.alg!=="RS256"||!h.kid)return null;
  const now=Math.floor(Date.now()/1000);
- if(claims.iss!=="https://securetoken.google.com/"+project||claims.aud!==project||typeof claims.sub!=="string"||!claims.sub||claims.exp<=now||claims.iat>now+60||claims.auth_time>now+60)return null;
+ if(claims.iss!=="https://securetoken.google.com/"+project||claims.aud!==project||typeof claims.sub!=="string"||claims.sub.length<1||claims.sub.length>128||typeof claims.exp!=="number"||!Number.isFinite(claims.exp)||claims.exp<=now||typeof claims.iat!=="number"||!Number.isFinite(claims.iat)||claims.iat>now+60||claims.exp<=claims.iat||typeof claims.auth_time!=="number"||!Number.isFinite(claims.auth_time)||claims.auth_time>now+60||claims.auth_time>claims.iat+60||("nbf" in claims&&(typeof claims.nbf!=="number"||!Number.isFinite(claims.nbf)||claims.nbf>now+60)))return null;
  const response=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
- if(!response.ok)return null;const jwks=await response.json();const jwk=(jwks.keys||[]).find((k:any)=>k.kid===h.kid&&k.kty==="RSA");if(!jwk)return null;
+ if(!response.ok)return null;const jwks=await response.json();const jwk=(jwks.keys||[]).find((k:any)=>k.kid===h.kid&&k.kty==="RSA"&&(k.alg===undefined||k.alg==="RS256")&&(k.use===undefined||k.use==="sig"));if(!jwk)return null;
  const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
  const sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-parts[2].length%4)%4)),x=>x.charCodeAt(0));
  const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,sig,new TextEncoder().encode(parts[0]+"."+parts[1]));
@@ -27,7 +27,7 @@ async function rpc(token:string,ref:string,method:string,params:Record<string,un
 async function verify(token:string,ref:string){const a=await rpc(token,ref,"initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"Sahabat DesaPay",version:"1.0"}});await rpc(token,ref,"notifications/initialized",{},a.sid);const b=await rpc(token,ref,"tools/list",{},a.sid);const names=(b.body?.result?.tools||[]).map((x:any)=>x.name);if(!names.includes("list_tables")||!names.includes("execute_sql"))throw Error("MCP tools database tidak tersedia");return names.filter((x:string)=>["list_tables","execute_sql","list_migrations","get_issues","get_advisors","query_logs"].includes(x));}
 async function connection(uid:string){if(!store)throw Error("connector_vault_not_configured");const {data,error}=await store.from("user_supabase_connections").select("project_ref,token_ciphertext,token_iv").eq("firebase_uid",uid).maybeSingle();if(error)throw error;if(!data)return null;return {ref:data.project_ref,token:await unseal(data.token_ciphertext,data.token_iv)};}
 async function tool(token:string,ref:string,name:string,args:Record<string,unknown>){const a=await rpc(token,ref,"initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"Sahabat DesaPay",version:"1.0"}});
-await rpc(token,ref,"notifications/initialized",{},a.sid);const b=await rpc(token,ref,"tools/call",{name,arguments:args},a.sid);if(b.body?.error)throw Error(b.body.error.message||"MCP tool failed");return b.body?.result??b.body;}
+await rpc(token,ref,"notifications/initialized",{},a.sid);const b=await rpc(token,ref,"tools/call",{name,arguments:args},a.sid);if(b.body?.error||b.body?.result?.isError)throw Error(b.body?.error?.message||b.body?.result?.content?.[0]?.text||"MCP tool failed");return b.body?.result??b.body;}
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return reply({ok:true});if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
  try{
@@ -50,7 +50,7 @@ Deno.serve(async(req:Request)=>{
    const q=typeof body.query==="string"?body.query.trim():"";
    if(!/^select\b/i.test(q)||/;\s*\S/.test(q)||/\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|copy|call|do)\b/i.test(q))return reply({error:"read_only_select_only"},403);
    if(q.length>12000)return reply({error:"query_too_long"},400);
-   return reply({ok:true,result:await tool(c.token,c.ref,"execute_sql",{query:q})});
+   return reply({ok:true,result:await tool(c.token,c.ref,"execute_sql",{query:"select * from ("+q+") as _sdp_user_query limit 200"})});
   }
   return reply({error:"unsupported_action"},400);
  }catch(e){return reply({error:"supabase_connector_error",message:e instanceof Error?e.message:"connector_failed"},400);}
