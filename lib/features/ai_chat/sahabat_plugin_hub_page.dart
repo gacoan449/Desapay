@@ -277,6 +277,15 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         connected: false,
         action: null,
       ),
+      _PluginItem(
+        name: 'Sahabat DesaPay Tools',
+        description: 'Tools bawaan untuk analisis transaksi, ringkas struk, dan bantuan bisnis',
+        icon: Icons.auto_awesome_rounded,
+        color: const Color(0xFF06B6D4),
+        status: 'Bawaan aplikasi',
+        connected: false,
+        action: null,
+      ),
     ];
     final filtered = all.where((p) =>
         query.isEmpty ||
