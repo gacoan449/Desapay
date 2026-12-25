@@ -193,17 +193,28 @@ small{display:block;color:#9eaaa2;margin-top:18px;line-height:1.5}
 <main>
 <h1>${htmlEscape(title)}</h1>
 <p>${htmlEscape(message)}</p>
-<a href="${htmlEscape(destination)}">Kembali ke DesaPay</a>
-<small>Jika aplikasi tidak terbuka otomatis, tekan tombol di atas. Setelah kembali, pilih proyek Supabase yang akan digunakan.</small>
+<a id="open-app" href="${htmlEscape(destination)}">Buka DesaPay</a>
+<small>Browser mungkin meminta izin membuka aplikasi. Jika tidak berpindah otomatis, tekan tombol Buka DesaPay.</small>
 </main>
+<script>
+(function(){
+  var target=${JSON.stringify(destination)};
+  window.addEventListener("load",function(){
+    setTimeout(function(){ window.location.href=target; },250);
+  });
+  document.getElementById("open-app").addEventListener("click",function(){
+    window.location.href=target;
+  });
+})();
+</script>
 </body>
 </html>`;
   return new Response(html,{status:200,headers:{
-    "content-type":"text/html; charset=utf-8",
-    "cache-control":"no-store, max-age=0",
-    "x-content-type-options":"nosniff",
-    "referrer-policy":"no-referrer",
-    "content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "Content-Type":"text/html; charset=UTF-8",
+    "Cache-Control":"no-store, max-age=0",
+    "Content-Disposition":"inline",
+    "Referrer-Policy":"no-referrer",
+    "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   }});
 }
 async function oauthCallback(url:URL) {
