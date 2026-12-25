@@ -123,8 +123,8 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
     daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
     max_context_messages: int(value.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
     max_output_tokens: int(value.max_output_tokens, 640, 32, 1024),
-    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 4096),
-    paid_max_output_tokens: int(value.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 8192),
+    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
+    paid_max_output_tokens: int(value.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000),
     default_daily_spend_limit_rp: int(value.default_daily_spend_limit_rp, DAILY_SPEND_LIMIT_DEFAULT, 0, 1000000),
     default_tone: ["santai", "seimbang", "solutif"].includes(text(value.default_tone, 20)) ? text(value.default_tone, 20) : "santai",
     maintenance_message: text(value.maintenance_message, 240) || "Sahabat DesaPay sedang istirahat sebentar. Coba lagi nanti ya.",
@@ -452,8 +452,8 @@ Deno.serve(async (request) => {
         used,
         remaining: Math.max(0, limit - used),
         maxContextMessages: int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
-        freeMaxOutputTokens: int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 4096),
-        paidMaxOutputTokens: int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 8192),
+        freeMaxOutputTokens: int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
+        paidMaxOutputTokens: int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000),
         defaultTone: text(cfg.default_tone, 20),
         maintenanceMessage: text(cfg.maintenance_message, 240),
         tiers,
@@ -517,8 +517,8 @@ Deno.serve(async (request) => {
     let quotaUsed: number | null = null;
     const holdRp = isPaid ? Math.max(0, int(tier.hold_rp, tier.flat_price_rp ?? 100, 0, 100000)) : 0;
     let outputLimit = isPaid
-      ? int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 8192)
-      : int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 4096);
+      ? int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000)
+      : int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000);
 
     const minimumChargeRp = tier.pricing_mode === "flat"
       ? int(tier.flat_price_rp, 0, 0, 1000000)
