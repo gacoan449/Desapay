@@ -260,7 +260,16 @@ Deno.serve(async(req:Request)=>{
       const c=await loadConnection(uid);
       if(!c) return reply({connected:false});
       const projects=await getProjects(c.access_token);
-      return reply({connected:true,project_ref:c.project_ref,projects,read_only:true,auth_method:"oauth"});
+      const grantedScopes=String(c.tokens.scope||"").split(/\\s+/).filter(Boolean);
+      const databaseWrite=grantedScopes.includes("database:write");
+      return reply({
+        connected:true,project_ref:c.project_ref,projects,
+        granted_scopes:grantedScopes,
+        database_read:grantedScopes.includes("database:read"),
+        database_write:databaseWrite,
+        read_only:!databaseWrite,
+        auth_method:"oauth"
+      });
     }
     if(action==="disconnect") {
       const {error}=await store.from("user_supabase_connections").delete().eq("firebase_uid",uid);
