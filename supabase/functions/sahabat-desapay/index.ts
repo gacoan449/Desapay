@@ -562,6 +562,18 @@ function isImageGenerationRequest(input: string): boolean {
   return /\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang|gambarkan|render)\b.{0,90}\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b/.test(s)
     || /\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b.{0,70}\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang)\b/.test(s);
 }
+function isBannerImageRequest(input: string): boolean {
+  return /\\b(banner|spanduk|banner toko|banner warung|papan nama|signage|flyer|poster)\\b/i.test(input);
+}
+function bannerDimensions(input: string): { width: number; height: number } {
+  return isBannerImageRequest(input)
+    ? { width: 1600, height: 900 }
+    : { width: 1024, height: 1024 };
+}
+function fallbackImagePrompt(input: string): string {
+  const original = input.trim().slice(0, 500);
+  return `Create a polished, professional image that follows this request: "${original}". Interpret the request faithfully. If it asks for a banner, sign, poster, or flyer, create a clean flat graphic-design layout in a wide landscape 16:9 composition, not a photograph of a banner installed in a real location. Preserve every requested Indonesian name and visible wording exactly as written, in uppercase and inside quotation marks. Render only the exact requested wording; do not translate, paraphrase, invent extra copy, add pseudo-text, Chinese characters, random letters, or unrelated signage. Use clear typography, strong hierarchy, balanced margins, and high contrast.`;
+}
 async function geminiImagePrompt(model: string, userPrompt: string, history: HistoryItem[], signal?: AbortSignal): Promise<{ prompt: string; usage: Json }> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const tools = [{ functionDeclarations: [{
@@ -592,7 +604,7 @@ async function geminiImagePrompt(model: string, userPrompt: string, history: His
   if (call.name !== "generate_image" || prompt.length < 8) throw new Error("image_prompt_tool_call_missing");
   return { prompt, usage: data.usageMetadata && typeof data.usageMetadata === "object" ? data.usageMetadata as Json : {} };
 }
-async function cloudflareImageData(prompt: string, signal?: AbortSignal): Promise<string> {
+async function cloudflareImageData(prompt: string, signal?: AbortSignal, dimensions: { width: number; height: number } = { width: 1024, height: 1024 }): Promise<string> {
   const accountId = Deno.env.get("CLOUDFLARE_ACCOUNT_ID") || "";
   const apiToken = Deno.env.get("CLOUDFLARE_API_TOKEN") || "";
   if (!accountId || !apiToken) throw new Error("cloudflare_image_not_configured");
@@ -606,10 +618,10 @@ async function cloudflareImageData(prompt: string, signal?: AbortSignal): Promis
       headers: { "authorization": `Bearer ${apiToken}`, "content-type": "application/json" },
       body: JSON.stringify({
         prompt: prompt.slice(0, 2048),
-        width: 1024,
-        height: 1024,
-        guidance: 5,
-        steps: 12,
+        width: dimensions.width,
+        height: dimensions.height,
+        guidance: 7.5,
+        num_steps: 30,
       }),
     });
     const data = await res.json() as Json;
@@ -857,13 +869,13 @@ Deno.serve(async (request) => {
         catch (error) { console.warn("image_generation_prompt_failed", error); if (request.signal.aborted) break; }
         finally { cleanup(); }
       }
-      // Jika model tidak mendukung function calling atau sedang rate-limit,
-      // tetap teruskan deskripsi asli ke penyedia gambar agar permintaan tidak langsung gagal.
+      // Fallback tetap memakai instruksi visual berbahasa Inggris; jangan kirim pesan Indonesia mentah.
       if (!generated) {
-        generated = { prompt: prompt.slice(0, 900), usage: {} };
-        imageModel = modelChain[0] || "prompt-fallback";
+        generated = { prompt: fallbackImagePrompt(prompt), usage: {} };
+        imageModel = modelChain[0] || "english-prompt-fallback";
       }
-      const imageData = await cloudflareImageData(generated.prompt, request.signal);
+      const dimensions = bannerDimensions(prompt);
+      const imageData = await cloudflareImageData(generated.prompt, request.signal, dimensions);
       const outputTokens = int(generated.usage.candidatesTokenCount, 0, 0, 1000000);
       await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
       return response(request, {
