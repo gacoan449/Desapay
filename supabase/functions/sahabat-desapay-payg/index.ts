@@ -176,6 +176,7 @@ async function gemini(
   tier: TierConfig,
   agentMode: boolean,
   signal?: AbortSignal,
+  reasoningEffort = "minimal",
 ) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const contents = [...history, { role: "user", parts: [{ text: prompt }] }];
@@ -192,7 +193,14 @@ async function gemini(
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemText }] },
       contents,
-      generationConfig: thinking ? { ...baseConfig, thinkingConfig: { thinkingBudget: 0 } } : baseConfig,
+      generationConfig: thinking
+        ? {
+            ...baseConfig,
+            thinkingConfig: model.startsWith("gemini-3")
+              ? { thinkingLevel: reasoningEffort === "high" ? "HIGH" : "LOW" }
+              : { thinkingBudget: reasoningEffort === "high" ? 8192 : reasoningEffort === "low" ? 1024 : 0 },
+          }
+        : baseConfig,
     }),
   });
   try {
@@ -502,6 +510,9 @@ Deno.serve(async (request) => {
     }
 
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
+    const reasoningEffort = ["minimal", "low", "high"].includes(text(body.reasoningEffort, 12).toLowerCase())
+      ? text(body.reasoningEffort, 12).toLowerCase()
+      : "minimal";
 
     let payload: Json | null = null;
     let usedModel = selectedModel;
@@ -528,7 +539,7 @@ Deno.serve(async (request) => {
     } else {
       for (const model of modelChain) {
         try {
-          const result = await gemini(model, prompt, history, tone, outputLimit, tier, agentMode, request.signal);
+          const result = await gemini(model, prompt, history, tone, outputLimit, tier, agentMode, request.signal, reasoningEffort);
           lastModelStatus = result.status;
           if (!result.ok) continue;
           const candidatePayload = await result.json() as Json;
