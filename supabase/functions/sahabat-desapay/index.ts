@@ -566,7 +566,7 @@ async function geminiImagePrompt(model: string, userPrompt: string, history: His
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const tools = [{ functionDeclarations: [{
     name: "generate_image",
-    description: "Translate and expand the user's explicit image-generation request into a detailed English visual prompt. Call this function only when the user asks to create an image. Do not return prose or a URL.",
+    description: "Translate and expand the user's explicit image-generation request into a precise, detailed English visual prompt. For banners, posters, flyers, signs, and shop signage, use professional flat-vector graphic-design layout, clear visual hierarchy, balanced margins, high contrast, and a landscape banner composition unless the user asks otherwise. Identify every exact visible word requested by the user, preserve it verbatim in the original language, convert it to uppercase, and include it in the prompt inside double quotation marks, e.g. text \"WARTEG BERKAH\". Explicitly instruct the image model to render only that exact wording, with correct spelling, no extra letters, no gibberish, and no unrelated signage. Never translate, paraphrase, or invent the requested text. For ordinary illustrations/photos, do not force a banner layout. Call this function only when the user asks to create an image. Do not return prose or a URL.",
     parameters: { type: "OBJECT", properties: { prompt: { type: "STRING", description: "Detailed English image prompt, maximum 900 characters." } }, required: ["prompt"] },
   }] }];
   const contents = [...history.slice(-4), { role: "user", parts: [{ text: userPrompt }] }];
@@ -574,7 +574,7 @@ async function geminiImagePrompt(model: string, userPrompt: string, history: His
     method: "POST", signal,
     headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: "Translate the user's request into a vivid, detailed English image prompt. Preserve any requested visible wording as closely as possible. Call generate_image and do not answer with prose." }] },
+      systemInstruction: { parts: [{ text: "You are an expert commercial graphic designer and image-prompt engineer. Convert the user's image request into a detailed English prompt while preserving their intent. BANNER/POSTER/SIGN RULES: use a professional flat vector graphic design banner, strong hierarchy, clean composition, readable typography, balanced spacing, and landscape layout unless another ratio is requested. Extract the exact shop/business name and all requested wording from the user's original Indonesian message. Keep those words in Indonesian, uppercase them, and write them literally inside double quotation marks in the prompt, for example text \\"WARTEG BERKAH\\". Tell the image model to reproduce only that exact text with correct spelling, no translation, no paraphrase, no extra text, no pseudo-letters, and no unrelated signs. If the user gives only a business name, use that name as the main headline; do not fabricate other copy. For non-banner image requests, describe the requested subject/style without adding banner instructions. Call generate_image and do not answer with prose." }] },
       contents, tools,
       toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["generate_image"] } },
       generationConfig: { temperature: 0.4, maxOutputTokens: 512 },
