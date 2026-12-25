@@ -130,7 +130,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
   Future<void> _refreshStatus({bool showErrors = true}) async {
     if (mounted) setState(() => _loading = true);
     final results = await Future.wait([
-      _safeCall('supabase-executor', const {'action': 'status'}),
+      _safeCall('supabase-user-connector', const {'action': 'status'}),
       _safeCall('github-executor', const {'action': 'status'}),
       _safeCall('google-executor', const {'action': 'status', 'service': 'drive'}),
       _safeCall('google-executor', const {'action': 'status', 'service': 'calendar'}),
@@ -198,6 +198,62 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     }
   }
 
+  Future<void> _showSupabaseInfo() async {
+    final info = await _safeCall('supabase-user-connector', const {'action': 'status'});
+    if (!mounted) return;
+    showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: const Color(0xFF202020),
+      title: const Text('Supabase terhubung', style: TextStyle(color: Colors.white)),
+      content: Text('Proyek: ${info?['project_ref'] ?? '-'}\\nMode: read-only',
+        style: const TextStyle(color: Color(0xFFCCCCCC))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup')),
+        TextButton(onPressed: () async {
+          Navigator.pop(ctx);
+          try { await _call('supabase-user-connector', const {'action':'disconnect'}); await _refreshStatus(); }
+          catch (e) { if (mounted) setState(() => _error = e.toString()); }
+        }, child: const Text('Putuskan koneksi')),
+      ],
+    ));
+  }
+
+  Future<void> _connectSupabase() async {
+    final ref = TextEditingController();
+    final pat = TextEditingController();
+    bool hidden = true;
+    final values = await showDialog<Map<String,String>>(context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
+        backgroundColor: const Color(0xFF202020),
+        title: const Text('Hubungkan Supabase', style: TextStyle(color: Colors.white)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Masukkan project ref dan Personal Access Token dari akun Supabase milikmu. Token akan dienkripsi di server.',
+            style: TextStyle(color: Color(0xFFCCCCCC), fontSize: 12)),
+          TextField(controller: ref, style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(labelText: 'Project ref')),
+          TextField(controller: pat, obscureText: hidden, style: const TextStyle(color: Colors.white),
+            decoration: InputDecoration(labelText: 'Personal Access Token',
+              suffixIcon: IconButton(onPressed: () => setDialog(() => hidden = !hidden),
+                icon: Icon(hidden ? Icons.visibility : Icons.visibility_off)))),
+          const SizedBox(height: 8),
+          const Text('Akses awal hanya baca skema dan SELECT. Perubahan database belum diaktifkan.',
+            style: TextStyle(color: Color(0xFFFFD180), fontSize: 11)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, {'project_ref':ref.text.trim(),'access_token':pat.text.trim()}),
+            child: const Text('Verifikasi')),
+        ],
+      )));
+    if (values == null || !mounted) { ref.dispose(); pat.dispose(); return; }
+    setState(() { _connecting = 'supabase'; _error = null; });
+    try {
+      await _call('supabase-user-connector', {'action':'connect', ...values});
+      await _refreshStatus();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Supabase berhasil dihubungkan.')));
+    } catch (e) { if (mounted) setState(() => _error = e.toString()); }
+    finally { ref.dispose(); pat.dispose(); if (mounted) setState(() => _connecting = null); }
+  }
+
   Future<void> _connectGithub() =>
       _launchAuthorization('github-oauth-start', const {}, 'github');
 
@@ -221,12 +277,12 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     final all = <_PluginItem>[
       _PluginItem(
         name: 'Supabase',
-        description: 'Database DesaPay · baca skema dan jalankan query SQL read-only di Agent Mode',
+        description: 'Hubungkan proyek Supabase milikmu sendiri untuk bantuan SQL dan pemeriksaan database (read-only)',
         icon: Icons.storage_rounded,
         color: const Color(0xFF3ECF8E),
         status: _supabaseConnected ? 'Terhubung' : 'Tidak aktif',
         connected: _supabaseConnected,
-        action: _refreshStatus,
+        action: _supabaseConnected ? _showSupabaseInfo : _connectSupabase,
       ),
       _PluginItem(
         name: 'GitHub',
@@ -235,7 +291,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         color: const Color(0xFFB9C4D0),
         status: _githubConnected ? 'Terhubung' : 'Hubungkan',
         connected: _githubConnected,
-        loading: _connecting == 'github',
+        loading: _connecting == 'supabase',
         action: _githubConnected ? () => _showConnectedInfo('github') : _connectGithub,
       ),
       _PluginItem(
@@ -359,7 +415,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
                     ),
                   const SizedBox(height: 14),
                   const Text(
-                    'Google memerlukan OAuth Client ID, Client Secret, dan API yang aktif di Google Cloud sebelum bisa tersambung.',
+                    'Supabase memakai Personal Access Token milik pengguna. Koneksi awal dibatasi read-only dan terpisah dari database produksi DesaPay.',
                     style: TextStyle(color: Color(0xFF8F8F8F), fontSize: 11.5, height: 1.4),
                   ),
                 ],
