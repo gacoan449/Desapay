@@ -548,10 +548,26 @@ const GITHUB_FUNCTIONS = [
  {name:"github_create_pr",description:"Create pull request.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},title:{type:"STRING"},body:{type:"STRING"},head:{type:"STRING"},base:{type:"STRING"}},required:["repo","title","head","base"]}},
  {name:"github_trigger_workflow",description:"Dispatch workflow.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},workflow:{type:"STRING"},ref:{type:"STRING"},inputs:{type:"OBJECT"}},required:["repo","workflow","ref"]}}
 ];
-async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryItem[],tone:string,maxTokens:number,bearer:string,signal:AbortSignal):Promise<Json>{
+const GOOGLE_FUNCTIONS = [
+ {name:"google_drive_list_files",description:"Search or list files in the connected Google Drive. Use query as a Drive search expression when provided.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
+ {name:"google_calendar_list_events",description:"List upcoming events in the connected Google Calendar.",parameters:{type:"OBJECT",properties:{}}},
+ {name:"google_gmail_list_messages",description:"Search and list messages in the connected Gmail inbox. Use a Gmail search query such as from:, subject:, or newer_than: when useful.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
+ {name:"google_gmail_get_message",description:"Read one email message from the connected Gmail account using its message ID.",parameters:{type:"OBJECT",properties:{messageId:{type:"STRING"}},required:["messageId"]}}
+];
+const PLUGIN_FUNCTIONS = [...GITHUB_FUNCTIONS,...GOOGLE_FUNCTIONS];
+function requestedGoogleService(input: string): string {
+ const value=input.toLowerCase();
+ if(/\\b(gmail|email|e-mail|kotak masuk|inbox|surat elektronik)\\b/.test(value)) return "gmail";
+ if(/\\b(google drive|drive|file di drive|berkas di drive)\\b/.test(value)) return "drive";
+ if(/\\b(google calendar|calendar|kalender|agenda)\\b/.test(value)) return "calendar";
+ return "";
+}
+async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryItem[],tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort="minimal"):Promise<Json>{
  const contents:Json[]=[...history,{role:"user",parts}];
+ const thinking=reasoningConfig(model,reasoningEffort);
+ if(!thinking) throw new Error("reasoning_not_supported_for_selected_model");
  for(let i=0;i<6;i++){
-  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" Use GitHub tools when the user asks for GitHub actions. Never claim a failed tool succeeded."}]},contents,tools:[{functionDeclarations:GITHUB_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.3,maxOutputTokens:maxTokens}})});
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" Use GitHub and Google tools only when explicitly requested. Never claim that a tool action succeeded unless its result confirms success. If a plugin is disconnected or permission is missing, explain how to connect it in the Plugin menu."}]},contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking}})});
   if(!r.ok)throw new Error("gemini_tool_http_"+r.status);
   const data=await r.json() as Json;
   const cand=(Array.isArray(data.candidates)?data.candidates[0]:null) as Json|null;
@@ -563,16 +579,25 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
   const resultParts:Json[]=[];
   for(const x of calls){
    const call=x.functionCall as Json; const name=text(call.name,80);
-   const args=call.args&&typeof call.args==="object"?call.args:{};
+   const args=call.args&&typeof call.args==="object"?call.args as Json:{};
    try{
-    const tr=await fetch(SUPABASE_URL+"/functions/v1/github-executor",{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify({name,args})});
+    const google=name.startsWith("google_");
+    let endpoint=SUPABASE_URL+"/functions/v1/github-executor";
+    let body:Json={name,args};
+    if(google){
+      endpoint=SUPABASE_URL+"/functions/v1/google-executor";
+      const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
+      const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
+      body={service,action,...args};
+    }
+    const tr=await fetch(endpoint,{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(body)});
     const td=await tr.json() as Json;
-    resultParts.push({functionResponse:{name,response:tr.ok?td:{error:td.message||td.error||"github_tool_failed"}}});
-   }catch(e){resultParts.push({functionResponse:{name,response:{error:e instanceof Error?e.message:"github_tool_failed"}}});}
+    resultParts.push({functionResponse:{name,response:tr.ok?td:{error:td.message||td.error||(google?"google_tool_failed":"github_tool_failed")}}});
+   }catch(e){resultParts.push({functionResponse:{name,response:{error:e instanceof Error?e.message:"plugin_tool_failed"}}});}
   }
   contents.push({role:"user",parts:resultParts});
  }
- throw new Error("github_tool_call_limit_exceeded");
+ throw new Error("plugin_tool_call_limit_exceeded");
 }
 
 function isImageGenerationRequest(input: string, history: HistoryItem[] = []): boolean {
@@ -879,12 +904,16 @@ Deno.serve(async (request) => {
       (tier as Json).agent_mode === true
     );
     const useGithubTools = githubAgentEnabled && asksForGithubAction(prompt);
+    const googleService = githubAgentEnabled ? requestedGoogleService(prompt) : "";
     let githubConnected = false;
     if (useGithubTools) {
       const {data:githubIntegration,error:githubIntegrationError}=await db!.from("user_integrations").select("is_active").eq("user_id",uid).eq("provider","github").maybeSingle();
       if(githubIntegrationError)throw new Error("github_connection_check_failed");
       githubConnected=githubIntegration?.is_active===true;
     }
+    const usePluginTools = githubAgentEnabled && (
+      (useGithubTools && githubConnected) || googleService.length > 0
+    );
 
 
     if (attachments.length === 0 && isImageGenerationRequest(prompt, history)) {
@@ -913,14 +942,14 @@ Deno.serve(async (request) => {
       });
     }
 
-    if (wantsStream && useGithubTools && githubConnected) {
+    if (wantsStream && usePluginTools) {
       const sources = needWeb ? await webSearch(prompt) : [];
       const webContext = sources.map((s, i) => (i + 1) + ". " + s.title + " (" + s.url + "): " + s.snippet).join("\\n");
       const userParts = buildUserParts(prompt, attachments, webContext);
       let payload: Json | null = null;
       for (const model of modelChain) {
         const { signal, cleanup } = linkAbortSignals(request.signal, MODEL_TIMEOUT_MS * 3);
-        try { payload = await geminiGithubLoop(model, userParts, history, tone, outputLimit, bearer, signal); break; }
+        try { payload = await geminiGithubLoop(model, userParts, history, tone, outputLimit, bearer, signal, reasoningEffort); break; }
         catch (error) { console.error("github_tool_loop", error); }
         finally { cleanup(); }
       }
@@ -1148,10 +1177,10 @@ Deno.serve(async (request) => {
 
     let payload: Json | null = null;
     let lastModelStatus = 0;
-    if(useGithubTools && githubConnected){
+    if(usePluginTools){
       for(const model of modelChain){
         const {signal,cleanup}=linkAbortSignals(request.signal,MODEL_TIMEOUT_MS*3);
-        try{payload=await geminiGithubLoop(model,userParts,history,tone,outputLimit,bearer,signal);break;}
+        try{payload=await geminiGithubLoop(model,userParts,history,tone,outputLimit,bearer,signal,reasoningEffort);break;}
         catch(e){lastModelStatus=e instanceof Error?Number(e.message.match(/http_(\\d+)/)?.[1]||0):0;}
         finally{cleanup();}
       }
