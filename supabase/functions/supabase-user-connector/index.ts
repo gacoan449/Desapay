@@ -155,11 +155,50 @@ function safeSelect(q:string) {
     /\b(pg_[a-z_]+|dblink[a-z_]*|lo_[a-z_]+|set_config|nextval|setval)\s*\(/i.test(s)) return false;
   return true;
 }
+function htmlEscape(value:string) {
+  return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
 function redirectResult(status:string,reason?:string) {
   const url=new URL("desapay://oauth-callback");
   url.searchParams.set("provider","supabase");url.searchParams.set("status",status);
   if(reason) url.searchParams.set("reason",reason.slice(0,100));
-  return new Response(null,{status:302,headers:{location:url.toString(),"cache-control":"no-store"}});
+  const destination=url.toString();
+  const success=status==="success";
+  const title=success?"Supabase berhasil dihubungkan":"Otorisasi Supabase belum selesai";
+  const message=success
+    ?"Persetujuan sudah tersimpan. Kembali ke DesaPay untuk memilih proyek Supabase."
+    :"Koneksi belum selesai. Buka kembali DesaPay untuk mencoba lagi."+(reason?" Detail: "+reason:"");
+  const html=`<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>${htmlEscape(title)}</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#101412;color:#f4f7f5;margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box}
+main{max-width:480px;width:100%;background:#1b211e;border:1px solid #303a34;border-radius:20px;padding:28px;box-sizing:border-box}
+h1{font-size:22px;margin:0 0 12px}p{line-height:1.6;color:#c6d0c9}
+a{display:block;text-align:center;background:#3ecf8e;color:#082016;text-decoration:none;font-weight:700;border-radius:12px;padding:15px 18px;margin-top:24px}
+small{display:block;color:#9eaaa2;margin-top:18px;line-height:1.5}
+</style>
+</head>
+<body>
+<main>
+<h1>${htmlEscape(title)}</h1>
+<p>${htmlEscape(message)}</p>
+<a href="${htmlEscape(destination)}">Kembali ke DesaPay</a>
+<small>Jika aplikasi tidak terbuka otomatis, tekan tombol di atas. Setelah kembali, pilih proyek Supabase yang akan digunakan.</small>
+</main>
+</body>
+</html>`;
+  return new Response(html,{status:200,headers:{
+    "content-type":"text/html; charset=utf-8",
+    "cache-control":"no-store, max-age=0",
+    "x-content-type-options":"nosniff",
+    "referrer-policy":"no-referrer",
+    "content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }});
 }
 async function oauthCallback(url:URL) {
   const code=url.searchParams.get("code")||"",state=url.searchParams.get("state")||"",oauthError=url.searchParams.get("error")||"";
@@ -180,8 +219,10 @@ async function oauthCallback(url:URL) {
     const verifier=await unseal(data.verifier_ciphertext,data.verifier_iv);
     const tokens=await exchangeCode(code,verifier);
     await saveConnection(String(data.firebase_uid),tokens);
+    console.info("[supabase-oauth] callback completed and encrypted connection saved");
     return redirectResult("success");
   } catch(e) {
+    console.error("[supabase-oauth] callback completion failed",e instanceof Error?e.name:"unknown_error");
     return redirectResult("error",e instanceof Error?e.message:"token_exchange_failed");
   }
 }
