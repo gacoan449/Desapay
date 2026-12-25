@@ -1450,61 +1450,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       value: overlay,
       child: Scaffold(
         backgroundColor: bg,
-        body: SafeArea(
-          child: Column(
-            children: [
-              // Toolbar minimal: menu di kiri, paket di pojok kanan.
-              SizedBox(
-                height: 48,
-                child: Row(
-                  children: [
-                    PopupMenuButton<String>(
-                      tooltip: 'Menu obrolan',
-                      icon: Icon(Icons.more_vert_rounded, color: accent, size: 25),
-                      onSelected: (value) {
-                        switch (value) {
-                          case 'back': Navigator.pop(context); break;
-                          case 'history': _history(); break;
-                          case 'new': _newChat(); break;
-                          case 'plugins': _openPluginHub(); break;
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'back', child: Text('Kembali')),
-                        PopupMenuItem(value: 'history', child: Text('Riwayat obrolan')),
-                        PopupMenuItem(value: 'new', child: Text('Obrolan baru')),
-                        PopupMenuItem(value: 'plugins', child: Text('Plugin')),
-                      ],
-                    ),
-                    const Spacer(),
-                    if (_tiers.isNotEmpty)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(999),
-                        onTap: _openModelPicker,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: accent,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Icon(_tierMeta(_activeTier).icon, color: Colors.white, size: 15),
-                            const SizedBox(width: 6),
-                            Text(
-                              (_activeTier['id'] == 'sedang' ? 'Plus' : (_activeTier['label'] ?? _selectedTierId)).toString(),
-                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(width: 3),
-                            const Icon(Icons.expand_more_rounded, color: Colors.white, size: 17),
-                          ]),
-                        ),
-                      ),
-                    const SizedBox(width: 8),
-                  ],
-                ),
-              ),
-              Divider(height: 1, color: border),
-
+        body: Stack(
+        children: [
+          Positioned.fill(
+            child: Column(
+              children: [
               // Area Chat (Full-width AI + User Pill)
               Expanded(
                 child: _messages.isEmpty
@@ -1518,7 +1468,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                       )
                     : ListView.builder(
                         controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                        padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 62, 20, 24),
                         itemCount: _messages.length,
                         itemBuilder: (c, i) {
                           final m = _messages[i];
@@ -1668,6 +1618,12 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                       ),
               ),
 
+
+                SafeArea(
+                  top: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
               if (!_enabled || _remaining <= 0)
                 Container(
                   margin: const EdgeInsets.fromLTRB(14, 4, 14, 8),
@@ -1691,15 +1647,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
               // Composer
               Container(
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 7),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                  border: Border(top: BorderSide(color: border)),
+                  color: (isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC)).withOpacity(0.96),
                 ),
                 child: Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                      padding: const EdgeInsets.fromLTRB(6, 0, 6, 3),
                       child: Row(
                         children: [
                           Container(
@@ -1717,23 +1672,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: muted, fontSize: 11),
-                            ),
-                          ),
-                          DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: _reasoningEffort,
-                              isDense: true,
-                              icon: Icon(Icons.tune_rounded, size: 15, color: muted),
-                              dropdownColor: surface,
-                              style: TextStyle(color: ink, fontSize: 11, fontWeight: FontWeight.w600),
-                              items: const [
-                                DropdownMenuItem(value: 'minimal', child: Text('Minimal')),
-                                DropdownMenuItem(value: 'low', child: Text('Low')),
-                                DropdownMenuItem(value: 'high', child: Text('High')),
-                              ],
-                              onChanged: _sending ? null : (value) {
-                                if (value != null) setState(() => _reasoningEffort = value);
-                              },
                             ),
                           ),
                         ],
@@ -1838,15 +1776,15 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                 borderSide: BorderSide(color: accent, width: 1.3),
                               ),
                               contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 13,
+                                horizontal: 12,
+                                vertical: 9,
                               ),
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         CircleAvatar(
-                          radius: 25,
+                          radius: 23,
                           backgroundColor: accent,
                           child: IconButton(
                             tooltip: 'Kirim',
@@ -1861,9 +1799,74 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   ],
                 ),
               ),
-            ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
+          Positioned(
+            top: MediaQuery.paddingOf(context).top,
+            left: 0,
+            right: 0,
+            child: Container(
+              color: bg.withOpacity(0.72),
+              child: // Lapisan toolbar transparan; konten chat tetap bisa bergulir di belakangnya.
+              SizedBox(
+                height: 52,
+                child: Row(
+                  children: [
+                    PopupMenuButton<String>(
+                      tooltip: 'Menu obrolan',
+                      icon: Icon(Icons.more_vert_rounded, color: accent, size: 25),
+                      onSelected: (value) {
+                        switch (value) {
+                          case 'back': Navigator.pop(context); break;
+                          case 'history': _history(); break;
+                          case 'new': _newChat(); break;
+                          case 'plugins': _openPluginHub(); break;
+                          case 'reasoning': _showReasoningPicker(); break;
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'back', child: Text('Kembali')),
+                        PopupMenuItem(value: 'history', child: Text('Riwayat obrolan')),
+                        PopupMenuItem(value: 'new', child: Text('Obrolan baru')),
+                        PopupMenuItem(value: 'plugins', child: Text('Plugin')),
+                        PopupMenuItem(value: 'reasoning', child: Text('Penalaran')),
+                      ],
+                    ),
+                    const Spacer(),
+                    if (_tiers.isNotEmpty)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: _openModelPicker,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: accent,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(_tierMeta(_activeTier).icon, color: Colors.white, size: 15),
+                            const SizedBox(width: 6),
+                            Text(
+                              (_activeTier['id'] == 'sedang' ? 'Plus' : (_activeTier['label'] ?? _selectedTierId)).toString(),
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(width: 3),
+                            const Icon(Icons.expand_more_rounded, color: Colors.white, size: 17),
+                          ]),
+                        ),
+                      ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: border),,
+            ),
+          ),
+        ],
       ),
     );
   }
