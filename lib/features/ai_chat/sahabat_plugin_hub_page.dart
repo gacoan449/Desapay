@@ -221,7 +221,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     showDialog<void>(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: const Color(0xFF202020),
       title: const Text('Supabase terhubung', style: TextStyle(color: Colors.white)),
-      content: Text('Proyek aktif: ${projects.firstWhere((p) => p['ref'] == selected, orElse: () => {'name': selected ?? 'Belum dipilih'})['name']}\\nAutentikasi: OAuth\\nAkses: read-only',
+      content: Text('Proyek aktif: ${projects.firstWhere((p) => p['ref'] == selected, orElse: () => {'name': selected ?? 'Belum dipilih'})['name']}\\nAutentikasi: OAuth\\nAkses database: ${info['database_write'] == true ? 'Read & Write (perubahan tetap perlu persetujuan)' : 'Read Only'}',
         style: const TextStyle(color: Color(0xFFCCCCCC))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup')),
@@ -294,7 +294,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     final all = <_PluginItem>[
       _PluginItem(
         name: 'Supabase',
-        description: 'Hubungkan akun Supabase dengan OAuth resmi untuk bantuan SQL dan pemeriksaan database (read-only)',
+        description: 'Hubungkan akun Supabase dengan OAuth resmi untuk bantuan SQL, pemeriksaan, dan debugging database',
         icon: Icons.storage_rounded,
         color: const Color(0xFF3ECF8E),
         status: _supabaseConnected ? 'Terhubung' : 'Tidak aktif',
