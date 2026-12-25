@@ -222,7 +222,7 @@ Deno.serve(async(req:Request)=>{
     if(!c.project_ref) return reply({error:"select_a_project_first"},409);
     if(action==="list_tables") {
       const result=await queryDb(c.access_token,c.project_ref,
-        "select table_schema, table_name from information_schema.tables where table_schema not in ('pg_catalog','information_schema') and table_type='BASE TABLE' order by table_schema,table_name limit 200");
+        "select t.table_schema, t.table_name, json_agg(json_build_object('column_name',c.column_name,'data_type',c.data_type,'is_nullable',c.is_nullable) order by c.ordinal_position) as columns from information_schema.tables t join information_schema.columns c on c.table_schema=t.table_schema and c.table_name=t.table_name where t.table_schema not in ('pg_catalog','information_schema') and t.table_type='BASE TABLE' group by t.table_schema,t.table_name order by t.table_schema,t.table_name limit 200");
       return reply({ok:true,result});
     }
     if(action==="execute_sql") {
