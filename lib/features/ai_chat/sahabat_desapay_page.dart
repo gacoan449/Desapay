@@ -806,37 +806,80 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     );
   }
 
+  Future<void> _showReasoningPicker() async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF171717),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Penalaran', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              for (final option in const [
+                ('minimal', 'Minimal', 'Lebih cepat untuk pertanyaan sederhana'),
+                ('low', 'Rendah', 'Seimbang untuk tugas umum'),
+                ('high', 'Tinggi', 'Analisis lebih mendalam untuk tugas kompleks'),
+              ])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(option.$2, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  subtitle: Text(option.$3, style: const TextStyle(color: Color(0xFFAAAAAA), fontSize: 12)),
+                  trailing: _reasoningEffort == option.$1
+                      ? const Icon(Icons.check_circle, color: Color(0xFF3ECF8E))
+                      : const Icon(Icons.circle_outlined, color: Color(0xFF777777)),
+                  onTap: () => Navigator.pop(sheetContext, option.$1),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (selected != null && mounted) {
+      setState(() => _reasoningEffort = selected);
+    }
+  }
+
   Future<void> _history() async {
     final search = TextEditingController();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: const Color(0xFF111111),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, refreshSheet) => Padding(
           padding: EdgeInsets.fromLTRB(
-            18,
-            18,
-            18,
-            MediaQuery.viewInsetsOf(sheetContext).bottom + 20,
+            18, 18, 18, MediaQuery.viewInsetsOf(sheetContext).bottom + 16,
           ),
           child: SizedBox(
-            height: MediaQuery.sizeOf(sheetContext).height * .65,
+            height: MediaQuery.sizeOf(sheetContext).height * .68,
             child: Column(
               children: [
-                const Text(
-                  'Riwayat Obrolan',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 12),
+                const Text('Riwayat Obrolan', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 14),
                 TextField(
                   controller: search,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search, color: Color(0xFFBDBDBD)),
                     hintText: 'Cari obrolan...',
-                    border: OutlineInputBorder(),
+                    hintStyle: const TextStyle(color: Color(0xFF999999)),
+                    filled: true,
+                    fillColor: const Color(0xFF242424),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFF3B82F6))),
                   ),
                   onChanged: (_) => refreshSheet(() {}),
                 ),
@@ -845,59 +888,56 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   child: ListView(
                     children: [
                       for (final thread in _threads.where((item) =>
-                          (item['title'] ?? '')
-                              .toString()
-                              .toLowerCase()
-                              .contains(search.text.toLowerCase())))
-                        ListTile(
-                          leading: Icon(
-                            thread['pinned'] == true
-                                ? Icons.push_pin
-                                : Icons.chat_bubble_outline,
-                            color: _blue,
-                          ),
-                          title: Text((thread['title'] ?? 'Obrolan').toString()),
-                          subtitle: Text(
-                            (thread['updated'] ?? '').toString(),
-                            maxLines: 1,
-                          ),
+                        (item['title'] ?? '').toString().toLowerCase().contains(search.text.toLowerCase())))
+                        InkWell(
                           onTap: () {
                             setState(() {
-                              for (final item in _threads) {
-                                item['active'] = false;
-                              }
+                              for (final item in _threads) { item['active'] = false; }
                               thread['active'] = true;
                               _messages
                                 ..clear()
                                 ..addAll((thread['messages'] as List? ?? [])
-                                    .whereType<Map>()
-                                    .map((item) =>
-                                        Map<String, dynamic>.from(item)));
+                                  .whereType<Map>()
+                                  .map((item) => Map<String, dynamic>.from(item)));
                             });
                             _persist();
                             Navigator.pop(sheetContext);
                             _toBottom();
                           },
-                          trailing: PopupMenuButton<String>(
-                            onSelected: (value) async {
-                              if (value == 'pin') {
-                                thread['pinned'] = thread['pinned'] != true;
-                              } else if (value == 'delete') {
-                                _threads.remove(thread);
-                              }
-                              await _persist();
-                              refreshSheet(() {});
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: 'pin',
-                                child: Text('Pin / Lepas pin'),
-                              ),
-                              PopupMenuItem(
-                                value: 'delete',
-                                child: Text('Hapus'),
-                              ),
-                            ],
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 2),
+                            child: Row(
+                              children: [
+                                Icon(thread['pinned'] == true ? Icons.push_pin_outlined : Icons.chat_bubble_outline, color: const Color(0xFF60A5FA), size: 21),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text((thread['title'] ?? 'Obrolan').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
+                                      const SizedBox(height: 3),
+                                      Text((thread['updated'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF929292), fontSize: 11)),
+                                    ],
+                                  ),
+                                ),
+                                PopupMenuButton<String>(
+                                  icon: const Icon(Icons.more_vert, color: Color(0xFFAAAAAA), size: 20),
+                                  onSelected: (value) async {
+                                    if (value == 'pin') {
+                                      thread['pinned'] = thread['pinned'] != true;
+                                    } else if (value == 'delete') {
+                                      _threads.remove(thread);
+                                    }
+                                    await _persist();
+                                    refreshSheet(() {});
+                                  },
+                                  itemBuilder: (_) => const [
+                                    PopupMenuItem(value: 'pin', child: Text('Pin / Lepas pin')),
+                                    PopupMenuItem(value: 'delete', child: Text('Hapus')),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                     ],
@@ -1863,7 +1903,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   ],
                 ),
               ),
-              Divider(height: 1, color: border),,
+
             ),
           ),
         ],
