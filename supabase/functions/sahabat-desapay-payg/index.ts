@@ -260,7 +260,7 @@ async function geminiPluginLoop(
       const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-user-connector":"github-executor");
       let requestBody:Json={name,args};
       if(supabase){
-        requestBody={action:name==="supabase_list_tables"?"list_tables":"read_sql",...(args||{})};
+        requestBody={action:name==="supabase_list_tables"?"list_tables":"execute_sql",...(args||{})};
       } else if(google){
         const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
         const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
