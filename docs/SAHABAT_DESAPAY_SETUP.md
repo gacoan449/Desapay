@@ -27,3 +27,15 @@ Jangan pernah commit nilai secret ke repository. Endpoint `github-oauth-start` a
 - Selesaikan OAuth; callback harus kembali ke aplikasi dengan `status=success`.
 - Periksa status GitHub melalui `github-executor` action `status`.
 - Uji daftar repo dan satu operasi read-only sebelum menguji penulisan.
+
+
+## Google Plugin OAuth (Drive, Calendar, Gmail)
+Tambahkan secret berikut di Supabase Edge Function Secrets, bukan di APK atau GitHub:
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET`
+- `GOOGLE_TOKEN_ENCRYPTION_KEY` — Base64 dari tepat 32 byte acak untuk AES-256-GCM. Gunakan kunci terpisah dari `GITHUB_TOKEN_ENCRYPTION_KEY`.
+
+Daftarkan callback URL persis:
+`https://sukqrxsolvukqunrurfw.supabase.co/functions/v1/google-callback`
+
+Aktifkan Google Drive API, Google Calendar API, dan Gmail API di Google Cloud. Atur OAuth consent screen dan akun penguji sebelum menghubungkan layanan. Drive dan Gmail memakai akses baca saja; Calendar memakai akses baca saja. UI baru akan menandai layanan Google sebagai terhubung setelah server memvalidasi akun dan token.
