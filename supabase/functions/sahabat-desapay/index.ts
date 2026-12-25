@@ -575,8 +575,12 @@ const SUPABASE_FUNCTIONS = [
 ];
 const PLUGIN_FUNCTIONS = [...GITHUB_FUNCTIONS,...GOOGLE_FUNCTIONS,...SUPABASE_FUNCTIONS];
 function asksForSupabase(input:string):boolean {
- const s=input.toLowerCase();
- return /\b(supabase|database|basis data|tabel|table|query sql|sql|postgres|postgre|log database)\b/.test(s);
+ const s=input.toLowerCase().trim();
+ // Raw SQL sent directly by the user (e.g. SELECT * FROM public.health_probe)
+ // must enter the Supabase connector even when the word "Supabase" is absent.
+ const sqlStatement = /(?:^|[;\s])(select|with|insert|update|delete|create|alter|drop|truncate|grant|revoke)\s+(?:[\s\S]{1,20})/i.test(s);
+ const qualifiedTable = /\b(?:from|join|into|update|table)\s+[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*\b/i.test(s);
+ return /\b(supabase|database|basis data|tabel|table|query sql|sql|postgres|postgre|log database)\b/.test(s) || sqlStatement || qualifiedTable;
 }
 function requestedGoogleService(input: string): string {
  const value=input.toLowerCase();
