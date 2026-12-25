@@ -554,7 +554,15 @@ const GOOGLE_FUNCTIONS = [
  {name:"google_gmail_list_messages",description:"Search and list messages in the connected Gmail inbox. Use a Gmail search query such as from:, subject:, or newer_than: when useful.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
  {name:"google_gmail_get_message",description:"Read one email message from the connected Gmail account using its message ID.",parameters:{type:"OBJECT",properties:{messageId:{type:"STRING"}},required:["messageId"]}}
 ];
-const PLUGIN_FUNCTIONS = [...GITHUB_FUNCTIONS,...GOOGLE_FUNCTIONS];
+const SUPABASE_FUNCTIONS = [
+ {name:"supabase_list_tables",description:"List tables and columns in DesaPay Supabase.",parameters:{type:"OBJECT",properties:{}}},
+ {name:"supabase_read_sql",description:"Execute a read-only SELECT query in DesaPay Supabase. Max 200 rows; no writes.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
+];
+const PLUGIN_FUNCTIONS = [...GITHUB_FUNCTIONS,...GOOGLE_FUNCTIONS,...SUPABASE_FUNCTIONS];
+function asksForSupabase(input:string):boolean {
+ const s=input.toLowerCase();
+ return /\\b(supabase|database|basis data|tabel|table|query sql|sql|postgres|postgre|log database)\\b/.test(s);
+}
 function requestedGoogleService(input: string): string {
  const value=input.toLowerCase();
  if(/\b(gmail|email|e-mail|kotak masuk|inbox|surat elektronik)\b/.test(value)) return "gmail";
@@ -568,7 +576,7 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
  if(!thinking) throw new Error("reasoning_not_supported_for_selected_model");
  progress?.("Menganalisis permintaan dan menyiapkan plugin...");
  for(let i=0;i<6;i++){
-  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" Use GitHub and Google tools only when explicitly requested. Never claim that a tool action succeeded unless its result confirms success. If a plugin is disconnected or permission is missing, explain how to connect it in the Plugin menu."}]},contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking}})});
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" Use GitHub, Google, and Supabase tools only when explicitly requested. Never claim that a tool action succeeded unless its result confirms success. If a plugin is disconnected or permission is missing, explain how to connect it in the Plugin menu."}]},contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking}})});
   if(!r.ok)throw new Error("gemini_tool_http_"+r.status);
   const data=await r.json() as Json;
   const cand=(Array.isArray(data.candidates)?data.candidates[0]:null) as Json|null;
@@ -583,10 +591,14 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
    const args=call.args&&typeof call.args==="object"?call.args as Json:{};
    try{
     const google=name.startsWith("google_");
-    progress?.(google ? "Mengambil data dari layanan Google..." : "Menjalankan alat GitHub...");
+    const supabase=name.startsWith("supabase_");
+    progress?.(google ? "Mengambil data dari layanan Google..." : supabase ? "Memeriksa database Supabase..." : "Menjalankan alat GitHub...");
     let endpoint=SUPABASE_URL+"/functions/v1/github-executor";
     let body:Json={name,args};
-    if(google){
+    if(supabase){
+      endpoint=SUPABASE_URL+"/functions/v1/supabase-executor";
+      body={action:name==="supabase_list_tables"?"list_tables":"read_sql",...(args||{})};
+    } else if(google){
       endpoint=SUPABASE_URL+"/functions/v1/google-executor";
       const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
       const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
@@ -907,6 +919,7 @@ Deno.serve(async (request) => {
     );
     const useGithubTools = githubAgentEnabled && asksForGithubAction(prompt);
     const googleService = githubAgentEnabled ? requestedGoogleService(prompt) : "";
+    const supabaseRequest = githubAgentEnabled && asksForSupabase(prompt);
     let githubConnected = false;
     if (useGithubTools) {
       const {data:githubIntegration,error:githubIntegrationError}=await db!.from("user_integrations").select("is_active").eq("user_id",uid).eq("provider","github").maybeSingle();
@@ -914,7 +927,7 @@ Deno.serve(async (request) => {
       githubConnected=githubIntegration?.is_active===true;
     }
     const usePluginTools = githubAgentEnabled && (
-      (useGithubTools && githubConnected) || googleService.length > 0
+      (useGithubTools && githubConnected) || googleService.length > 0 || supabaseRequest
     );
 
 
