@@ -321,7 +321,9 @@ Deno.serve(async(req:Request)=>{
       return reply({ok:true,result});
     }
     if(action==="execute_sql") {
-      const q=typeof body.query==="string"?body.query:"";
+      const raw=typeof body.query==="string"?body.query:"";
+      // Permit one conventional trailing semicolon, but never multiple SQL statements.
+      const q=raw.trim().replace(/;\\s*$/,"").trim();
       if(!safeSelect(q)) return reply({error:"read_only_select_only"},403);
       const result=await queryDb(c.access_token,c.project_ref,"select * from ("+q+") as _desapay_user_query limit 200");
       return reply({ok:true,result});
