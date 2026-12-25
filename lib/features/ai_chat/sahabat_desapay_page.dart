@@ -669,6 +669,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
   Future<void> _openModelPicker() async {
     if (_tiers.isEmpty) return;
+    final displayTiers = [..._tiers]
+      ..sort((a, b) {
+        final aFree = a['id']?.toString() == 'gratis';
+        final bFree = b['id']?.toString() == 'gratis';
+        if (aFree == bFree) return 0;
+        return aFree ? 1 : -1;
+      });
     String tempTierId = _selectedTierId;
     await showModalBottomSheet<void>(
       context: context,
@@ -740,7 +747,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                for (final tier in _tiers) ...[
+                for (final tier in displayTiers) ...[
                   Builder(
                     builder: (_) {
                       final tierId = tier['id'].toString();
