@@ -282,11 +282,18 @@ Deno.serve(async(req:Request)=>{
       const projects=await getProjects(c.access_token);
       const grantedScopes=String(c.tokens.scope||"").split(/\\s+/).filter(Boolean);
       const databaseWrite=grantedScopes.includes("database:write");
+      let writeAlways=false;
+      if(c.project_ref) {
+        const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
+        if(grantError) throw grantError;
+        writeAlways=grant?.enabled===true;
+      }
       return reply({
         connected:true,project_ref:c.project_ref,projects,
         granted_scopes:grantedScopes,
         database_read:grantedScopes.includes("database:read"),
         database_write:databaseWrite,
+        write_always:writeAlways,
         read_only:!databaseWrite,
         auth_method:"oauth"
       });
