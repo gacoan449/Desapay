@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
-async function verifyFirebaseIdToken(token:string):Promise<Record<string, unknown>|null>{
- const project="desapay-9918f";const parts=token.split(".");if(parts.length!==3||token.length>16384)return null;
+async function verifyFirebaseIdToken(token:string, options: { projectId?: string } = {}):Promise<Record<string, unknown>|null>{
+ const project=options.projectId || "desapay-9918f";const parts=token.split(".");if(parts.length!==3||token.length>16384)return null;
  const decode=(s:string)=>{try{return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),x=>x.charCodeAt(0))))}catch{return null}};
  const h=decode(parts[0]),claims=decode(parts[1]);if(!h||!claims||h.alg!=="RS256"||!h.kid)return null;
  const now=Math.floor(Date.now()/1000);
