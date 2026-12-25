@@ -99,6 +99,14 @@ jobs:
           from pathlib import Path
           import re
 
+          wrapper = Path("android/gradle/wrapper/gradle-wrapper.properties")
+          wrapper_source = wrapper.read_text()
+          wrapper_source = re.sub(
+              r"distributionUrl=.*",
+              "distributionUrl=https\\://downloads.gradle.org/distributions/gradle-9.5.0-all.zip",
+              wrapper_source,
+          )
+          wrapper.write_text(wrapper_source)
           settings = Path("android/settings.gradle.kts")
           source = settings.read_text()
           match = re.search(r"pluginManagement\s*\{.*?repositories\s*\{(.*?)\}", source, re.S)
