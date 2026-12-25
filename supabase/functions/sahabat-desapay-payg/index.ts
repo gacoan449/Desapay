@@ -240,8 +240,33 @@ async function geminiImagePrompt(model: string, userPrompt: string, history: Arr
   if (call.name !== "generate_image" || prompt.length < 8) throw new Error("image_prompt_tool_call_missing");
   return { prompt, usage: data.usageMetadata && typeof data.usageMetadata === "object" ? data.usageMetadata as Json : {} };
 }
-function pollinationsImageUrl(prompt: string): string {
-  return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true&safe=true`;
+async function cloudflareImageData(prompt: string, signal?: AbortSignal): Promise<string> {
+  const accountId = Deno.env.get("CLOUDFLARE_ACCOUNT_ID") || "";
+  const apiToken = Deno.env.get("CLOUDFLARE_API_TOKEN") || "";
+  if (!accountId || !apiToken) throw new Error("cloudflare_image_not_configured");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 110000);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/@cf/black-forest-labs/flux-1-schnell`, {
+      method: "POST", signal: controller.signal,
+      headers: { "authorization": `Bearer ${apiToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 8 }),
+    });
+    const data = await res.json() as Json;
+    if (!res.ok || data.success === false) {
+      const errors = Array.isArray(data.errors) ? data.errors as Json[] : [];
+      throw new Error(text(errors[0]?.message, 240) || `cloudflare_image_http_${res.status}`);
+    }
+    const result = data.result && typeof data.result === "object" ? data.result as Json : data;
+    const image = text(result.image, 12_000_000);
+    if (!image) throw new Error("cloudflare_image_empty_response");
+    return `data:image/jpeg;base64,${image}`;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }
 
 function visibleAnswer(payload: Json): string {
@@ -458,14 +483,14 @@ Deno.serve(async (request) => {
     let usedModel = selectedModel;
     let lastModelStatus = 0;
 
-    let imageUrl: string | null = null;
+    let imageData: string | null = null;
     if (isImageGenerationRequest(prompt)) {
+      let imagePrompt = prompt.slice(0, 900);
       for (const model of modelChain) {
         try {
           const generated = await geminiImagePrompt(model, prompt, history, request.signal);
-          imageUrl = pollinationsImageUrl(generated.prompt);
+          imagePrompt = generated.prompt;
           usedModel = model;
-          payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: generated.usage };
           break;
         } catch (error) {
           if (request.signal.aborted) {
@@ -474,6 +499,8 @@ Deno.serve(async (request) => {
           }
         }
       }
+      imageData = await cloudflareImageData(imagePrompt, request.signal);
+      payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: {} };
     } else {
       for (const model of modelChain) {
         try {
@@ -490,14 +517,6 @@ Deno.serve(async (request) => {
           }
         }
       }
-    }
-
-    if (!payload && isImageGenerationRequest(prompt)) {
-      // Fallback: teruskan deskripsi asli ke Pollinations saat semua model gagal
-      // membuat prompt terstruktur; permintaan gambar tidak perlu berhenti di sini.
-      imageUrl = pollinationsImageUrl(prompt.slice(0, 900));
-      usedModel = modelChain[0] || selectedModel;
-      payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: {} };
     }
 
     if (!payload) {
@@ -567,9 +586,9 @@ Deno.serve(async (request) => {
       reply: answer,
       remaining: quotaRemaining,
       used: quotaUsed,
-      action: imageUrl ? null : detectAction(prompt),
+      action: imageData ? null : detectAction(prompt),
       billing,
-      ...(imageUrl ? { imageUrl, imageProvider: "Pollinations" } : {}),
+      ...(imageData ? { imageData, imageProvider: "Cloudflare Workers AI" } : {}),
       usage: { inputTokens, outputTokens },
     });
   } catch (error) {
