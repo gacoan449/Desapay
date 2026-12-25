@@ -341,8 +341,15 @@ Deno.serve(async(req:Request)=>{
         expires_at:new Date(Date.now()+5*60*1000).toISOString()
       }).select("id,expires_at,risk_level").single();
       if(error) throw error;
-      return reply({ok:true,approval_required:!(grant?.enabled===true)||check.risk==="dangerous",
-        write_always:grant?.enabled===true,approval_id:pending.id,expires_at:pending.expires_at,
+      if(grant?.enabled===true && check.risk==="normal") {
+        const {data:claimed,error:claimError}=await store.from("user_supabase_pending_writes").update({used_at:new Date().toISOString()}).eq("id",pending.id).is("used_at",null).select("id").maybeSingle();
+        if(claimError || !claimed) throw claimError || new Error("write_approval_claim_failed");
+        const result=await queryDbWrite(c.access_token,c.project_ref,q.trim());
+        console.info("[supabase-write] executed under project grant",{uid_hash:(await sha256(uid)).slice(0,12),project_ref:c.project_ref,risk_level:check.risk,approval_id:pending.id});
+        return reply({ok:true,executed:true,write_always:true,result,project_ref:c.project_ref,risk_level:check.risk});
+      }
+      return reply({ok:true,approval_required:true,write_always:grant?.enabled===true,
+        approval_id:pending.id,expires_at:pending.expires_at,
         risk_level:check.risk,query:q.trim(),project_ref:c.project_ref,
         message:check.risk==="dangerous"?"Operasi berisiko tinggi selalu memerlukan konfirmasi khusus.":"Tinjau SQL dan setujui sebelum dijalankan."});
     }
