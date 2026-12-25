@@ -154,6 +154,26 @@ async function queryDb(accessToken:string,ref:string,query:string) {
     method:"POST",body:JSON.stringify({query})
   });
 }
+
+function classifyWrite(query:string): {ok:boolean;risk:"normal"|"dangerous";reason?:string} {
+  const q=query.trim();
+  if(!q || q.length>12000 || q.includes("\\0") || /--|\\/\\*|\\*\\//.test(q)) return {ok:false,risk:"dangerous",reason:"invalid_or_oversized_sql"};
+  // Only one statement. A trailing semicolon is allowed; interior semicolons are not.
+  const normalized=q.replace(/;\\s*$/,"").trim();
+  if(normalized.includes(";")) return {ok:false,risk:"dangerous",reason:"multiple_statements_not_allowed"};
+  if(/^\\s*(select|with|show|explain)\\b/i.test(normalized)) return {ok:false,risk:"dangerous",reason:"use_read_only_query_tool"};
+  const allowed=/^(insert\\s+into|update|delete\\s+from|create\\s+(table|index|unique\\s+index)|alter\\s+table|drop\\s+(table|index)|truncate\\s+table)\\b/i;
+  if(!allowed.test(normalized)) return {ok:false,risk:"dangerous",reason:"statement_type_not_allowed"};
+  if(/\\b(grant|revoke|do|call|copy|vacuum|refresh|create\\s+(role|user|extension|function|procedure|trigger|policy)|alter\\s+(role|user|system)|set\\s+role)\\b/i.test(normalized)) return {ok:false,risk:"dangerous",reason:"privilege_or_server_operation_blocked"};
+  const dangerous=/^\\s*(drop|truncate)\\b/i.test(normalized) ||
+    (/^\\s*(update|delete)\\b/i.test(normalized) && !/\\bwhere\\b/i.test(normalized));
+  return {ok:true,risk:dangerous?"dangerous":"normal"};
+}
+async function queryDbWrite(accessToken:string,ref:string,query:string) {
+  return management(accessToken,"/v1/projects/"+encodeURIComponent(ref)+"/database/query",{
+    method:"POST",body:JSON.stringify({query})
+  });
+}
 function safeSelect(q:string) {
   const s=q.trim();
   if(s.length<6||s.length>12000||!/^select\b/i.test(s)||/[;]|--|\/\*/.test(s)||
@@ -297,6 +317,53 @@ Deno.serve(async(req:Request)=>{
       if(!safeSelect(q)) return reply({error:"read_only_select_only"},403);
       const result=await queryDb(c.access_token,c.project_ref,"select * from ("+q+") as _desapay_user_query limit 200");
       return reply({ok:true,result});
+    }
+    const scopes=String(c.tokens.scope||"").split(/\\s+/).filter(Boolean);
+    if(action==="write_grant") {
+      if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
+      const enabled=body.enabled===true;
+      const {error}=await store.from("user_supabase_write_grants").upsert({
+        firebase_uid:uid,project_ref:c.project_ref,enabled,granted_at:enabled?new Date().toISOString():null,updated_at:new Date().toISOString()
+      },{onConflict:"firebase_uid,project_ref"});
+      if(error) throw error;
+      return reply({ok:true,write_always:enabled,project_ref:c.project_ref});
+    }
+    if(action==="prepare_write") {
+      if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
+      const q=typeof body.query==="string"?body.query:"";
+      const check=classifyWrite(q);
+      if(!check.ok) return reply({error:check.reason||"sql_not_allowed"},403);
+      const hash=await sha256(q.trim().replace(/;\\s*$/,""));
+      const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
+      if(grantError) throw grantError;
+      const {data:pending,error}=await store.from("user_supabase_pending_writes").insert({
+        firebase_uid:uid,project_ref:c.project_ref,query_text:q.trim(),query_hash:hash,risk_level:check.risk,
+        expires_at:new Date(Date.now()+5*60*1000).toISOString()
+      }).select("id,expires_at,risk_level").single();
+      if(error) throw error;
+      return reply({ok:true,approval_required:!(grant?.enabled===true)||check.risk==="dangerous",
+        write_always:grant?.enabled===true,approval_id:pending.id,expires_at:pending.expires_at,
+        risk_level:check.risk,query:q.trim(),project_ref:c.project_ref,
+        message:check.risk==="dangerous"?"Operasi berisiko tinggi selalu memerlukan konfirmasi khusus.":"Tinjau SQL dan setujui sebelum dijalankan."});
+    }
+    if(action==="execute_write") {
+      if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
+      const approvalId=typeof body.approval_id==="string"?body.approval_id:"";
+      const {data:pending,error}=await store.from("user_supabase_pending_writes").select("*").eq("id",approvalId).eq("firebase_uid",uid).eq("project_ref",c.project_ref).is("used_at",null).maybeSingle();
+      if(error) throw error;
+      if(!pending || new Date(pending.expires_at).getTime()<Date.now()) return reply({error:"approval_expired_or_invalid"},409);
+      const hash=await sha256(String(pending.query_text).trim().replace(/;\\s*$/,""));
+      if(hash!==pending.query_hash) return reply({error:"approval_query_mismatch"},409);
+      if(pending.risk_level==="dangerous" && body.confirm_dangerous!==true) return reply({error:"dangerous_operation_confirmation_required",risk_level:"dangerous"},403);
+      const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
+      if(grantError) throw grantError;
+      if(pending.risk_level==="normal" && grant?.enabled!==true && body.confirm_once!==true) return reply({error:"explicit_approval_required"},403);
+      const {data:claimed,error:claimError}=await store.from("user_supabase_pending_writes").update({used_at:new Date().toISOString()}).eq("id",approvalId).eq("firebase_uid",uid).is("used_at",null).select("id").maybeSingle();
+      if(claimError) throw claimError;
+      if(!claimed) return reply({error:"approval_already_used"},409);
+      const result=await queryDbWrite(c.access_token,c.project_ref,String(pending.query_text));
+      console.info("[supabase-write] executed",{uid_hash:(await sha256(uid)).slice(0,12),project_ref:c.project_ref,risk_level:pending.risk_level,approval_id:approvalId});
+      return reply({ok:true,result,project_ref:c.project_ref,risk_level:pending.risk_level});
     }
     return reply({error:"unsupported_action"},400);
   } catch(e) {
