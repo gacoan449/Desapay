@@ -159,13 +159,19 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
   void _handleLink(Uri uri) {
     if (uri.scheme != 'desapay' || uri.host != 'oauth-callback') return;
     final provider = uri.queryParameters['provider'] ?? '';
-    if (!['github', 'google_drive', 'google_calendar', 'google_gmail'].contains(provider)) return;
+    if (!['github', 'google_drive', 'google_calendar', 'google_gmail', 'supabase'].contains(provider)) return;
     if (uri.queryParameters['status'] == 'success') {
-      _refreshStatus();
+      if (provider == 'supabase') {
+        _completeSupabaseOAuth();
+      } else {
+        _refreshStatus();
+      }
       if (mounted) {
         final label = provider == 'github'
             ? 'GitHub'
-            : provider.replaceFirst('google_', 'Google ').replaceAll('_', ' ');
+            : provider == 'supabase'
+                ? 'Supabase'
+                : provider.replaceFirst('google_', 'Google ').replaceAll('_', ' ');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(label + ' berhasil terhubung.')),
         );
@@ -204,14 +210,18 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
 
   Future<void> _showSupabaseInfo() async {
     final info = await _safeCall('supabase-user-connector', const {'action': 'status'});
-    if (!mounted) return;
+    if (!mounted || info == null) return;
+    final projects = (info['projects'] is List ? info['projects'] as List : const [])
+        .whereType<Map>().map((p) => Map<String, dynamic>.from(p)).toList();
+    final selected = info['project_ref']?.toString();
     showDialog<void>(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: const Color(0xFF202020),
       title: const Text('Supabase terhubung', style: TextStyle(color: Colors.white)),
-      content: Text('Proyek: ${info?['project_ref'] ?? '-'}\\nMode: read-only',
+      content: Text('Proyek aktif: ${projects.firstWhere((p) => p['ref'] == selected, orElse: () => {'name': selected ?? 'Belum dipilih'})['name']}\\nAutentikasi: OAuth\\nAkses: read-only',
         style: const TextStyle(color: Color(0xFFCCCCCC))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup')),
+        TextButton(onPressed: () async { Navigator.pop(ctx); await _chooseSupabaseProject(projects); }, child: const Text('Pilih proyek')),
         TextButton(onPressed: () async {
           Navigator.pop(ctx);
           try { await _call('supabase-user-connector', const {'action':'disconnect'}); await _refreshStatus(); }
@@ -221,42 +231,41 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     ));
   }
 
-  Future<void> _connectSupabase() async {
-    final ref = TextEditingController();
-    final pat = TextEditingController();
-    bool hidden = true;
-    final values = await showDialog<Map<String,String>>(context: context,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
-        backgroundColor: const Color(0xFF202020),
-        title: const Text('Hubungkan Supabase', style: TextStyle(color: Colors.white)),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Masukkan project ref dan Personal Access Token dari akun Supabase milikmu. Token akan dienkripsi di server.',
-            style: TextStyle(color: Color(0xFFCCCCCC), fontSize: 12)),
-          TextField(controller: ref, style: const TextStyle(color: Colors.white),
-            decoration: const InputDecoration(labelText: 'Project ref')),
-          TextField(controller: pat, obscureText: hidden, style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(labelText: 'Personal Access Token',
-              suffixIcon: IconButton(onPressed: () => setDialog(() => hidden = !hidden),
-                icon: Icon(hidden ? Icons.visibility : Icons.visibility_off)))),
-          const SizedBox(height: 8),
-          const Text('Akses awal hanya baca skema dan SELECT. Perubahan database belum diaktifkan.',
-            style: TextStyle(color: Color(0xFFFFD180), fontSize: 11)),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, {'project_ref':ref.text.trim(),'access_token':pat.text.trim()}),
-            child: const Text('Verifikasi')),
-        ],
-      )));
-    if (values == null || !mounted) { ref.dispose(); pat.dispose(); return; }
-    setState(() { _connecting = 'supabase'; _error = null; });
-    try {
-      await _call('supabase-user-connector', {'action':'connect', ...values});
-      await _refreshStatus();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Supabase berhasil dihubungkan.')));
-    } catch (e) { if (mounted) setState(() => _error = e.toString()); }
-    finally { ref.dispose(); pat.dispose(); if (mounted) setState(() => _connecting = null); }
+  Future<void> _completeSupabaseOAuth() async {
+    await _refreshStatus();
+    final info = await _safeCall('supabase-user-connector', const {'action':'status'});
+    if (!mounted || info == null) return;
+    final projects = (info['projects'] is List ? info['projects'] as List : const [])
+        .whereType<Map>().map((p) => Map<String, dynamic>.from(p)).toList();
+    if (projects.isEmpty) {
+      setState(() => _error = 'OAuth berhasil, tetapi akun ini belum memiliki proyek yang dapat diakses.');
+      return;
+    }
+    await _chooseSupabaseProject(projects);
   }
+
+  Future<void> _chooseSupabaseProject(List<Map<String, dynamic>> projects) async {
+    if (!mounted || projects.isEmpty) return;
+    final selected = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: const Color(0xFF202020),
+      title: const Text('Pilih proyek Supabase', style: TextStyle(color: Colors.white)),
+      content: SizedBox(width: double.maxFinite, child: ListView(shrinkWrap: true, children: [
+        for (final project in projects)
+          ListTile(title: Text(project['name']?.toString() ?? project['ref'].toString(), style: const TextStyle(color: Colors.white)),
+            subtitle: Text(project['ref']?.toString() ?? '', style: const TextStyle(color: Color(0xFFAAAAAA))),
+            onTap: () => Navigator.pop(ctx, project['ref']?.toString())),
+      ])),
+    ));
+    if (selected == null || !mounted) return;
+    try {
+      await _call('supabase-user-connector', {'action':'select_project','project_ref':selected});
+      await _refreshStatus();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Proyek Supabase berhasil dipilih.')));
+    } catch (e) { if (mounted) setState(() => _error = e.toString()); }
+  }
+
+  Future<void> _connectSupabase() =>
+      _launchAuthorization('supabase-user-connector', const {'action':'oauth_start'}, 'supabase');
 
   Future<void> _connectGithub() =>
       _launchAuthorization('github-oauth-start', const {}, 'github');
@@ -281,7 +290,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     final all = <_PluginItem>[
       _PluginItem(
         name: 'Supabase',
-        description: 'Hubungkan proyek Supabase milikmu sendiri untuk bantuan SQL dan pemeriksaan database (read-only)',
+        description: 'Hubungkan akun Supabase dengan OAuth resmi untuk bantuan SQL dan pemeriksaan database (read-only)',
         icon: Icons.storage_rounded,
         color: const Color(0xFF3ECF8E),
         status: _supabaseConnected ? 'Terhubung' : 'Tidak aktif',
@@ -420,7 +429,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
                     ),
                   const SizedBox(height: 14),
                   const Text(
-                    'Supabase memakai Personal Access Token milik pengguna. Koneksi awal dibatasi read-only dan terpisah dari database produksi DesaPay.',
+                    'Supabase memakai OAuth resmi. Pengguna mengizinkan akses akun sendiri; query database dibatasi read-only dan maksimal 200 baris.',
                     style: TextStyle(color: Color(0xFF8F8F8F), fontSize: 11.5, height: 1.4),
                   ),
                 ],
