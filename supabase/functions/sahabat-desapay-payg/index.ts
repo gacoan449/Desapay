@@ -180,6 +180,82 @@ function reasoningConfig(model: string, effort: string): Json | null {
   }
   return null;
 }
+function asksForGithubAction(input: string): boolean {
+  const value=input.toLowerCase().replace(/\\s+/g," ").trim();
+  if(/\\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not)\\b.{0,55}\\b(github|repo|repository)\\b/.test(value))return false;
+  return /\\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\\b.{0,90}\\b(github|repo|repository|branch|pull request|workflow|file)\\b/.test(value)
+    || /\\b(github|repo|repository)\\b.{0,90}\\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\\b/.test(value);
+}
+function requestedGoogleService(input: string): string {
+  const value=input.toLowerCase();
+  if(/\\b(gmail|email|e-mail|kotak masuk|inbox|surat elektronik)\\b/.test(value))return "gmail";
+  if(/\\b(google drive|drive|file di drive|berkas di drive)\\b/.test(value))return "drive";
+  if(/\\b(google calendar|calendar|kalender|agenda)\\b/.test(value))return "calendar";
+  return "";
+}
+const PLUGIN_FUNCTIONS = [
+ {name:"github_list_repos",description:"List GitHub repositories.",parameters:{type:"OBJECT",properties:{visibility:{type:"STRING"},per_page:{type:"INTEGER"}}}},
+ {name:"github_read_file",description:"Read repository file.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo","path"]}},
+ {name:"github_create_or_update_file",description:"Create or update a file.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},content:{type:"STRING"},message:{type:"STRING"},branch:{type:"STRING"}},required:["repo","path","content","message"]}},
+ {name:"github_create_branch",description:"Create branch.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},branch:{type:"STRING"},base:{type:"STRING"}},required:["repo","branch"]}},
+ {name:"github_create_pr",description:"Create pull request.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},title:{type:"STRING"},body:{type:"STRING"},head:{type:"STRING"},base:{type:"STRING"}},required:["repo","title","head","base"]}},
+ {name:"github_trigger_workflow",description:"Dispatch workflow.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},workflow:{type:"STRING"},ref:{type:"STRING"},inputs:{type:"OBJECT"}},required:["repo","workflow","ref"]}},
+ {name:"google_drive_list_files",description:"Search or list files in the connected Google Drive.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
+ {name:"google_calendar_list_events",description:"List upcoming events in the connected Google Calendar.",parameters:{type:"OBJECT",properties:{}}},
+ {name:"google_gmail_list_messages",description:"Search email messages in the connected Gmail account.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
+ {name:"google_gmail_get_message",description:"Read one email from the connected Gmail account by message ID.",parameters:{type:"OBJECT",properties:{messageId:{type:"STRING"}},required:["messageId"]}}
+];
+async function geminiPluginLoop(
+  model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
+  tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
+):Promise<Json>{
+  const contents:Json[]=[...history,{role:"user",parts:[{text:prompt}]}];
+  const thinking=reasoningConfig(model,reasoningEffort);
+  if(!thinking)throw new Error("reasoning_not_supported_for_selected_model");
+  for(let i=0;i<6;i++){
+    const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
+      method:"POST",signal,
+      headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
+      body:JSON.stringify({
+        systemInstruction:{parts:[{text:buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true)+" Use GitHub and Google tools only when explicitly requested. Never claim an action succeeded unless the tool result confirms it. If a plugin is disconnected or permission is missing, explain how to connect it in Plugin Hub."}]},
+        contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],
+        toolConfig:{functionCallingConfig:{mode:"AUTO"}},
+        generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking},
+      }),
+    });
+    if(!res.ok)throw new Error("gemini_plugin_tool_http_"+res.status);
+    const data=await res.json() as Json;
+    const cand=(Array.isArray(data.candidates)?data.candidates[0]:null) as Json|null;
+    const content=cand?.content as Json|undefined;
+    const parts=Array.isArray(content?.parts)?content.parts as Json[]:[];
+    const calls=parts.filter(part=>!!(part as Json).functionCall) as Json[];
+    if(!calls.length)return data;
+    contents.push(content!);
+    const functionResponses:Json[]=[];
+    for(const item of calls){
+      const call=item.functionCall as Json;
+      const name=text(call.name,80);
+      const args=call.args&&typeof call.args==="object"?call.args as Json:{};
+      const google=name.startsWith("google_");
+      const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":"github-executor");
+      let requestBody:Json={name,args};
+      if(google){
+        const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
+        const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
+        requestBody={service,action,...args};
+      }
+      try{
+        const toolRes=await fetch(endpoint,{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
+        const result=await toolRes.json() as Json;
+        functionResponses.push({functionResponse:{name,response:toolRes.ok?result:{error:result.message||result.error||(google?"google_tool_failed":"github_tool_failed")}}});
+      }catch(error){
+        functionResponses.push({functionResponse:{name,response:{error:error instanceof Error?error.message:"plugin_tool_failed"}}});
+      }
+    }
+    contents.push({role:"user",parts:functionResponses});
+  }
+  throw new Error("plugin_tool_call_limit_exceeded");
+}
 async function gemini(
   model: string,
   prompt: string,
@@ -548,18 +624,32 @@ Deno.serve(async (request) => {
       imageData = await cloudflareImageData(imagePrompt, request.signal, bannerDimensions(prompt));
       payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: {} };
     } else {
+      const googleService = agentMode ? requestedGoogleService(prompt) : "";
+      const usePluginTools = agentMode && (asksForGithubAction(prompt) || googleService.length > 0);
+      const bearer = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") || "";
       for (const model of modelChain) {
         try {
-          const result = await gemini(model, prompt, history, tone, outputLimit, tier, agentMode, request.signal, reasoningEffort);
-          lastModelStatus = result.status;
-          if (!result.ok) continue;
-          const candidatePayload = await result.json() as Json;
+          let candidatePayload: Json;
+          if (usePluginTools) {
+            candidatePayload = await geminiPluginLoop(
+              model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
+            );
+            lastModelStatus = 200;
+          } else {
+            const result = await gemini(model, prompt, history, tone, outputLimit, tier, agentMode, request.signal, reasoningEffort);
+            lastModelStatus = result.status;
+            if (!result.ok) continue;
+            candidatePayload = await result.json() as Json;
+          }
           if (!visibleAnswer(candidatePayload)) continue;
           payload = candidatePayload; usedModel = model; break;
         } catch (error) {
           if (request.signal.aborted) {
             if (isPaid && refId) await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted" });
             throw error;
+          }
+          if (error instanceof Error && error.message.includes("gemini_plugin_tool_http_")) {
+            lastModelStatus = Number(error.message.match(/http_(\\d+)/)?.[1] || 0);
           }
         }
       }
