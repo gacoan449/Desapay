@@ -221,9 +221,19 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     showDialog<void>(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: const Color(0xFF202020),
       title: const Text('Supabase terhubung', style: TextStyle(color: Colors.white)),
-      content: Text('Proyek aktif: ${projects.firstWhere((p) => p['ref'] == selected, orElse: () => {'name': selected ?? 'Belum dipilih'})['name']}\\nAutentikasi: OAuth\\nAkses database: ${info['database_write'] == true ? 'Read & Write (perubahan tetap perlu persetujuan)' : 'Read Only'}',
+      content: Text('Proyek aktif: ${projects.firstWhere((p) => p['ref'] == selected, orElse: () => {'name': selected ?? 'Belum dipilih'})['name']}\\nAutentikasi: OAuth\\nAkses database: ${info['database_write'] == true ? 'Read & Write (persetujuan per perubahan)' : 'Read Only'}\\nIzin selalu: ${info['write_always'] == true ? 'Aktif untuk proyek ini' : 'Nonaktif'}',
         style: const TextStyle(color: Color(0xFFCCCCCC))),
       actions: [
+        if (info['write_always'] == true)
+          TextButton(onPressed: () async {
+            Navigator.pop(ctx);
+            try {
+              await _call('supabase-user-connector', const {'action':'write_grant','enabled':false});
+              await _refreshStatus();
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Izin selalu sudah dicabut.')));
+            } catch (e) { if (mounted) setState(() => _error = e.toString()); }
+          }, child: const Text('Cabut izin selalu')),
+
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup')),
         TextButton(onPressed: () async { Navigator.pop(ctx); await _chooseSupabaseProject(projects); }, child: const Text('Pilih proyek')),
         TextButton(onPressed: () async {
