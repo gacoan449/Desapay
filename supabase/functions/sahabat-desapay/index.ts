@@ -493,6 +493,7 @@ async function geminiRequest(
   streaming: boolean,
   signal?: AbortSignal,
   desapayContext = "",
+  reasoningEffort = "minimal",
 ): Promise<Response> {
   const action = streaming ? "streamGenerateContent?alt=sse" : "generateContent";
   const url =
@@ -512,7 +513,12 @@ async function geminiRequest(
         systemInstruction: { parts: [{ text: systemText }] },
         contents,
         generationConfig: thinking
-          ? { ...baseConfig, thinkingConfig: { thinkingBudget: 0 } }
+          ? {
+              ...baseConfig,
+              thinkingConfig: model.startsWith("gemini-3")
+                ? { thinkingLevel: reasoningEffort === "high" ? "HIGH" : "LOW" }
+                : { thinkingBudget: reasoningEffort === "high" ? 8192 : reasoningEffort === "low" ? 1024 : 0 },
+            }
           : baseConfig,
       }),
     });
@@ -849,6 +855,9 @@ Deno.serve(async (request) => {
 
     const outputLimit = int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, MAX_OUTPUT_TOKENS, 64, 4096);
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
+    const reasoningEffort = ["minimal", "low", "high"].includes(text(body.reasoningEffort, 12).toLowerCase())
+      ? text(body.reasoningEffort, 12).toLowerCase()
+      : "minimal";
     const action = detectAction(prompt);
     const needWeb = attachments.length === 0 && shouldSearchWeb(prompt);
     const configuredTiers = Array.isArray(cfg.tiers) ? cfg.tiers as Json[] : [];
@@ -987,6 +996,8 @@ Deno.serve(async (request) => {
                   outputLimit,
                   true,
                   signal,
+                  "",
+                  reasoningEffort,
                 );
                 lastModelStatus = upstream.status;
                 if (!upstream.ok || !upstream.body) {
@@ -1146,6 +1157,8 @@ Deno.serve(async (request) => {
           outputLimit,
           false,
           signal,
+          "",
+          reasoningEffort,
         );
         lastModelStatus = result.status;
         if (!result.ok) continue;
