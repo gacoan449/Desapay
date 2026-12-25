@@ -101,3 +101,13 @@ verify_jwt = false
 # Firebase RS256 tokens are verified inside the super-admin-only Digiflazz dev test handler.
 [functions.digiflazz-test]
 verify_jwt = false
+
+# Google OAuth handlers verify Firebase RS256 tokens inside each handler.
+[functions.google-oauth-start]
+verify_jwt = false
+
+[functions.google-callback]
+verify_jwt = false
+
+[functions.google-executor]
+verify_jwt = false
