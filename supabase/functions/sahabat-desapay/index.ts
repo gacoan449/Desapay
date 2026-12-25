@@ -610,7 +610,7 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
     let body:Json={name,args};
     if(supabase){
       endpoint=SUPABASE_URL+"/functions/v1/supabase-user-connector";
-      body={action:name==="supabase_list_tables"?"list_tables":"read_sql",...(args||{})};
+      body={action:name==="supabase_list_tables"?"list_tables":"execute_sql",...(args||{})};
     } else if(google){
       endpoint=SUPABASE_URL+"/functions/v1/google-executor";
       const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
