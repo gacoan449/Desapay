@@ -557,9 +557,9 @@ const GOOGLE_FUNCTIONS = [
 const PLUGIN_FUNCTIONS = [...GITHUB_FUNCTIONS,...GOOGLE_FUNCTIONS];
 function requestedGoogleService(input: string): string {
  const value=input.toLowerCase();
- if(/\\b(gmail|email|e-mail|kotak masuk|inbox|surat elektronik)\\b/.test(value)) return "gmail";
- if(/\\b(google drive|drive|file di drive|berkas di drive)\\b/.test(value)) return "drive";
- if(/\\b(google calendar|calendar|kalender|agenda)\\b/.test(value)) return "calendar";
+ if(/\b(gmail|email|e-mail|kotak masuk|inbox|surat elektronik)\b/.test(value)) return "gmail";
+ if(/\b(google drive|drive|file di drive|berkas di drive)\b/.test(value)) return "drive";
+ if(/\b(google calendar|calendar|kalender|agenda)\b/.test(value)) return "calendar";
  return "";
 }
 async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryItem[],tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort="minimal"):Promise<Json>{
