@@ -8,7 +8,7 @@ Create one OAuth app in the DesaPay publisher organization in Supabase:
 
 - Dashboard: https://supabase.com/dashboard/org/_/apps
 - App name: DesaPay Supabase Connector
-- Website: https://gaco449.github.io/Desapay/ (replace with the public DesaPay landing page if different)
+- Website: https://gacoan449.github.io/ (replace with the public DesaPay landing page if different)
 - Redirect URL: https://sukqrxsolvukqunrurfw.supabase.co/functions/v1/supabase-user-connector
 
 Request only these scopes:
