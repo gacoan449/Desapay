@@ -77,7 +77,8 @@ Deno.serve(async req=>{
     let result:Obj;
     if(service==="drive"&&body.action==="list_files"){
       const url=new URL("https://www.googleapis.com/drive/v3/files");
-      url.searchParams.set("pageSize","30");url.searchParams.set("orderBy","modifiedTime desc");url.searchParams.set("q","trashed = false");
+      url.searchParams.set("pageSize","30");url.searchParams.set("orderBy","modifiedTime desc");const driveQuery=typeof body.query==="string"&&body.query.trim()?body.query.trim().slice(0,160):"";
+      url.searchParams.set("q",driveQuery?("trashed = false and ("+driveQuery+")"):"trashed = false");
       url.searchParams.set("fields","files(id,name,mimeType,modifiedTime,webViewLink),nextPageToken");
       result=await googleRequest(accessToken,url.toString());
     }else if(service==="calendar"&&body.action==="list_events"){
