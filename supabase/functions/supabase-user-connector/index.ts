@@ -29,9 +29,9 @@ async function verifyFirebaseIdToken(token: string): Promise<{sub:string}|null> 
 const STORE_URL = Deno.env.get("CONNECTOR_STORE_URL") || "";
 const STORE_KEY = Deno.env.get("CONNECTOR_STORE_SERVICE_ROLE_KEY") || "";
 const ENC_KEY = Deno.env.get("CONNECTOR_TOKEN_ENCRYPTION_KEY") || "";
-const OAUTH_CLIENT_ID = Deno.env.get("SUPABASE_OAUTH_CLIENT_ID") || "";
-const OAUTH_CLIENT_SECRET = Deno.env.get("SUPABASE_OAUTH_CLIENT_SECRET") || "";
-const OAUTH_REDIRECT_URI = Deno.env.get("SUPABASE_OAUTH_REDIRECT_URI") || "";
+const OAUTH_CLIENT_ID = Deno.env.get("OAUTH_CLIENT_ID") || "";
+const OAUTH_CLIENT_SECRET = Deno.env.get("OAUTH_CLIENT_SECRET") || "";
+const OAUTH_REDIRECT_URI = Deno.env.get("OAUTH_REDIRECT_URI") || "";
 const store = STORE_URL && STORE_KEY ? createClient(STORE_URL,STORE_KEY,{auth:{persistSession:false,autoRefreshToken:false}}) : null;
 const reply = (d:unknown,s=200)=>Response.json(d,{status:s,headers:{"cache-control":"no-store"}});
 const enc = (s:string)=>new TextEncoder().encode(s);
@@ -62,8 +62,8 @@ function randomToken(bytes:number) { return b64(crypto.getRandomValues(new Uint8
 function configured() { return !!(store && ENC_KEY && OAUTH_CLIENT_ID && OAUTH_CLIENT_SECRET && OAUTH_REDIRECT_URI); }
 function missing() {
   return [!STORE_URL?"CONNECTOR_STORE_URL":null,!STORE_KEY?"CONNECTOR_STORE_SERVICE_ROLE_KEY":null,
-    !ENC_KEY?"CONNECTOR_TOKEN_ENCRYPTION_KEY":null,!OAUTH_CLIENT_ID?"SUPABASE_OAUTH_CLIENT_ID":null,
-    !OAUTH_CLIENT_SECRET?"SUPABASE_OAUTH_CLIENT_SECRET":null,!OAUTH_REDIRECT_URI?"SUPABASE_OAUTH_REDIRECT_URI":null].filter(Boolean);
+    !ENC_KEY?"CONNECTOR_TOKEN_ENCRYPTION_KEY":null,!OAUTH_CLIENT_ID?"OAUTH_CLIENT_ID":null,
+    !OAUTH_CLIENT_SECRET?"OAUTH_CLIENT_SECRET":null,!OAUTH_REDIRECT_URI?"OAUTH_REDIRECT_URI":null].filter(Boolean);
 }
 async function oauthStart(uid:string) {
   if(!configured()) return reply({error:"connector_not_configured",missing},503);
