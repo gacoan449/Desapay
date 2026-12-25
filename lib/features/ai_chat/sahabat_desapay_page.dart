@@ -424,6 +424,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                 });
                 _toBottom();
               }
+            } else if (currentEvent == 'approval') {
+              setState(() {
+                _messages[aiIndex]['supabaseApproval'] = payload;
+                _streamStatus = '';
+              });
             } else if (currentEvent == 'done') {
               setState(() {
                 _streamStatus = '';
@@ -483,6 +488,78 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           });
         }
       }
+    }
+  }
+
+  Future<void> _runSupabaseApproval(int messageIndex, {bool always = false}) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final approval = _messages[messageIndex]['supabaseApproval'];
+    if (approval is! Map) return;
+    final approvalId = (approval['approval_id'] ?? '').toString();
+    final risk = (approval['risk_level'] ?? 'normal').toString();
+    if (approvalId.isEmpty) return;
+    bool confirmDangerous = false;
+    if (risk == 'dangerous') {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Row(children: [
+            Icon(Icons.lock_outline, color: Colors.orange),
+            SizedBox(width: 8),
+            Expanded(child: Text('Konfirmasi keamanan tambahan')),
+          ]),
+          content: const Text('Operasi ini berisiko tinggi dan dapat menghapus atau mengubah banyak data. Pastikan SQL dan proyek sudah benar. Lanjutkan?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Saya pahami, lanjutkan')),
+          ],
+        ),
+      );
+      if (accepted != true) return;
+      confirmDangerous = true;
+    }
+    try {
+      final token = await _requireAuthToken();
+      final uri = Uri.parse('$_supabaseUrl/functions/v1/supabase-user-connector');
+      final client = http.Client();
+      try {
+        if (always) {
+          final grantRequest = http.Request('POST', uri)
+            ..headers.addAll({'apikey': _supabaseKey, 'Authorization': 'Bearer $token', 'Content-Type': 'application/json'})
+            ..body = jsonEncode({'action': 'write_grant', 'enabled': true});
+          final grantResponse = await client.send(grantRequest);
+          final grantBody = await http.Response.fromStream(grantResponse);
+          final grantData = jsonDecode(grantBody.body);
+          if (grantResponse.statusCode < 200 || grantResponse.statusCode >= 300) {
+            throw StateError((grantData is Map ? grantData['error'] : null)?.toString() ?? 'Gagal menyimpan izin selalu.');
+          }
+        }
+        final request = http.Request('POST', uri)
+          ..headers.addAll({'apikey': _supabaseKey, 'Authorization': 'Bearer $token', 'Content-Type': 'application/json'})
+          ..body = jsonEncode({
+            'action': 'execute_write',
+            'approval_id': approvalId,
+            'confirm_once': true,
+            'confirm_dangerous': confirmDangerous,
+          });
+        final response = await client.send(request);
+        final result = await http.Response.fromStream(response);
+        final data = jsonDecode(result.body);
+        if (result.statusCode < 200 || result.statusCode >= 300) {
+          throw StateError((data is Map ? data['error'] : null)?.toString() ?? 'SQL gagal dijalankan.');
+        }
+        if (!mounted) return;
+        setState(() {
+          _messages[messageIndex]['supabaseApproval'] = null;
+          _messages[messageIndex]['text'] = _messages[messageIndex]['text'].toString() + '\n\nPerubahan Supabase berhasil dijalankan.';
+        });
+        await _saveThread();
+        _snack('SQL berhasil dijalankan.');
+      } finally {
+        client.close();
+      }
+    } catch (e) {
+      if (mounted) _snack('Tidak dapat menjalankan SQL: $e');
     }
   }
 
@@ -1594,6 +1671,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                     borderColor: border,
                                     accentColor: accent,
                                   ),
+                                  if (m['supabaseApproval'] is Map)
+                                    _buildSupabaseApprovalCard(
+                                      Map<String, dynamic>.from(m['supabaseApproval'] as Map),
+                                      () => _runSupabaseApproval(i),
+                                      () => _runSupabaseApproval(i, always: true),
+                                      surface, border, ink, muted, accent,
+                                    ),
                                 ],
                                 if (m['billing'] is Map && (m['billing'] as Map)['amountRp'] is num)
                                   Padding(
@@ -1980,6 +2064,57 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
       icon: Icon(icon, size: 17, color: color),
       onPressed: onTap,
+    );
+  }
+
+  Widget _buildSupabaseApprovalCard(
+    Map<String, dynamic> approval,
+    VoidCallback once,
+    VoidCallback always,
+    Color surface,
+    Color border,
+    Color ink,
+    Color muted,
+    Color accent,
+  ) {
+    final sql = (approval['query'] ?? '').toString();
+    final risk = (approval['risk_level'] ?? 'normal').toString();
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: risk == 'dangerous' ? Colors.orange.withOpacity(.65) : border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.lock_outline_rounded, size: 18, color: risk == 'dangerous' ? Colors.orange : Colors.green),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Izin perubahan Supabase', style: TextStyle(color: ink, fontWeight: FontWeight.w700))),
+          if (risk == 'dangerous') const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 18),
+        ]),
+        const SizedBox(height: 8),
+        Text(risk == 'dangerous' ? 'Operasi berisiko tinggi. Konfirmasi tambahan wajib.' : 'Periksa SQL sebelum mengizinkan eksekusi.', style: TextStyle(color: muted, fontSize: 12.5)),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: Colors.black.withOpacity(.08), borderRadius: BorderRadius.circular(10)),
+          child: SelectableText(sql, style: TextStyle(color: ink, fontFamily: 'monospace', fontSize: 12)),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(width: double.infinity, child: FilledButton.icon(
+          onPressed: once,
+          icon: const Icon(Icons.lock_open_rounded, size: 17),
+          label: const Text('Izinkan sekali'),
+        )),
+        SizedBox(width: double.infinity, child: OutlinedButton(
+          onPressed: always,
+          child: const Text('Izinkan selalu untuk proyek ini'),
+        )),
+        Text('Izin selalu dapat dicabut dari pengaturan konektor. Operasi berisiko tetap meminta konfirmasi khusus.', style: TextStyle(color: muted, fontSize: 11.5)),
+      ]),
     );
   }
 
