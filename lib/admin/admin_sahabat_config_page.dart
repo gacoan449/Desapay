@@ -222,6 +222,24 @@ class _AdminSahabatConfigPageState extends State<AdminSahabatConfigPage> {
     }
   }
 
+  String _friendlySaveError(Object error) {
+    if (error is StateError) return error.message.toString();
+    final raw = error.toString().toLowerCase();
+    if (raw.contains('403') || raw.contains('forbidden')) {
+      return 'Akses ditolak. Gunakan akun Super Admin yang sudah menyelesaikan verifikasi TOTP.';
+    }
+    if (raw.contains('401') || raw.contains('unauthorized')) {
+      return 'Sesi admin tidak valid atau sudah kedaluwarsa. Masuk ulang dan selesaikan verifikasi TOTP.';
+    }
+    if (raw.contains('429')) {
+      return 'Terlalu banyak percobaan. Tunggu sebentar lalu coba simpan kembali.';
+    }
+    if (raw.contains('timeout') || raw.contains('socketexception') || raw.contains('network')) {
+      return 'Koneksi ke server terganggu. Periksa internet lalu coba kembali.';
+    }
+    return 'Pengaturan belum berhasil disimpan. Data lama tetap dipertahankan; coba kembali sebentar lagi.';
+  }
+
   Future<void> _save() async {
     setState(() {
       _saving = true;
@@ -255,7 +273,7 @@ class _AdminSahabatConfigPageState extends State<AdminSahabatConfigPage> {
         setState(() => _message = 'Pengaturan Sahabat DesaPay, tier model & tarif berhasil disimpan.');
       }
     } catch (e) {
-      if (mounted) setState(() => _message = 'Gagal menyimpan: $e');
+      if (mounted) setState(() => _message = 'Gagal menyimpan: ${_friendlySaveError(e)}');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
