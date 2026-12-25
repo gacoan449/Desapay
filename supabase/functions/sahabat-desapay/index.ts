@@ -132,9 +132,9 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
     enabled: value.enabled === true,
     daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
     max_context_messages: int(value.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
-    max_output_tokens: int(value.max_output_tokens, MAX_OUTPUT_TOKENS, 32, 1024),
-    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, 640, 64, 4096),
-    paid_max_output_tokens: int(value.paid_max_output_tokens, 4096, 256, 8192),
+    max_output_tokens: int(value.max_output_tokens, MAX_OUTPUT_TOKENS, 32, 1000000),
+    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, 640, 64, 1000000),
+    paid_max_output_tokens: int(value.paid_max_output_tokens, 4096, 256, 1000000),
     default_daily_spend_limit_rp: int(value.default_daily_spend_limit_rp, 5000, 0, 1000000),
     default_tone:
       ["santai", "seimbang", "solutif"].includes(text(value.default_tone, 20))
@@ -892,7 +892,7 @@ Deno.serve(async (request) => {
       }, 429);
     }
 
-    const outputLimit = int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, MAX_OUTPUT_TOKENS, 64, 4096);
+    const outputLimit = int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, MAX_OUTPUT_TOKENS, 64, 1000000);
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
     const reasoningEffort = ["minimal", "low", "high"].includes(text(body.reasoningEffort, 12).toLowerCase())
       ? text(body.reasoningEffort, 12).toLowerCase()
