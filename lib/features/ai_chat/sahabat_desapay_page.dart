@@ -54,6 +54,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   String _selectedTierId = 'gratis';
   String _selectedModelId = '';
   String _tone = 'santai';
+  String _reasoningEffort = 'minimal';
   String _maintenance = '';
   String _streamStatus = '';
   final ImagePicker _picker = ImagePicker();
@@ -297,6 +298,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           'tier': _selectedTierId,
           'model': _selectedModelId,
           'agentMode': _isAgentMode,
+          'reasoningEffort': _reasoningEffort,
           'refId': 'ai_${_uid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random.secure().nextInt(1 << 32)}',
         });
         final paidResponse = await client.send(paidRequest);
@@ -339,6 +341,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
         'history': history,
         'contextLimit': _context,
         'tone': _tone,
+        'reasoningEffort': _reasoningEffort,
         'stream': true,
         if (attachmentsToSend.isNotEmpty) 'attachments': attachmentsToSend,
       });
@@ -1450,284 +1453,53 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
         body: SafeArea(
           child: Column(
             children: [
-              // Header ringkas: semua tindakan dipindahkan ke menu titik tiga.
-              Container(
-                color: bg,
-                padding: const EdgeInsets.fromLTRB(8, 5, 12, 8),
+              // Toolbar minimal: menu di kiri, paket di pojok kanan.
+              SizedBox(
+                height: 48,
                 child: Row(
                   children: [
                     PopupMenuButton<String>(
-                      tooltip: 'Menu Sahabat DesaPay',
-                      icon: Icon(Icons.more_vert_rounded, color: accent, size: 27),
+                      tooltip: 'Menu obrolan',
+                      icon: Icon(Icons.more_vert_rounded, color: accent, size: 25),
                       onSelected: (value) {
                         switch (value) {
-                          case 'back':
-                            Navigator.pop(context);
-                            break;
-                          case 'history':
-                            _history();
-                            break;
-                          case 'new':
-                            _newChat();
-                            break;
+                          case 'back': Navigator.pop(context); break;
+                          case 'history': _history(); break;
+                          case 'new': _newChat(); break;
+                          case 'plugins': _openPluginHub(); break;
                         }
                       },
                       itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'back', child: ListTile(
-                          dense: true, contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.arrow_back_rounded), title: Text('Kembali'),
-                        )),
-                        PopupMenuItem(value: 'history', child: ListTile(
-                          dense: true, contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.history_rounded), title: Text('Riwayat obrolan'),
-                        )),
-                        PopupMenuItem(value: 'new', child: ListTile(
-                          dense: true, contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.add_comment_outlined), title: Text('Obrolan baru'),
-                        )),
+                        PopupMenuItem(value: 'back', child: Text('Kembali')),
+                        PopupMenuItem(value: 'history', child: Text('Riwayat obrolan')),
+                        PopupMenuItem(value: 'new', child: Text('Obrolan baru')),
+                        PopupMenuItem(value: 'plugins', child: Text('Plugin')),
                       ],
                     ),
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [_blue, _sky]),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(Icons.auto_awesome, color: Colors.white, size: 20),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Sahabat DesaPay', style: TextStyle(
-                            fontSize: 16.5, fontWeight: FontWeight.w800, color: ink,
-                          )),
-                          Text('$_remaining/$_dailyLimit chat tersisa · Konteks $_context',
-                            style: TextStyle(fontSize: 11, color: muted)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, color: border),
-              if (_tiers.isNotEmpty)
-                Container(
-                  width: double.infinity,
-                  color: bg,
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Builder(
-                            builder: (_) {
-                              final meta = _tierMeta(_activeTier);
-                              final displayLabel = _activeTier['id'] == 'sedang'
-                                  ? 'Plus'
-                                  : (_activeTier['label'] ?? _selectedTierId)
-                                      .toString();
-                              return InkWell(
-                                borderRadius: BorderRadius.circular(999),
-                                onTap: _openModelPicker,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: accent,
-                                    borderRadius: BorderRadius.circular(999),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: accent.withOpacity(0.22),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        meta.icon,
-                                        size: 16,
-                                        color: Colors.white,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        displayLabel,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      const Icon(
-                                        Icons.keyboard_arrow_down_rounded,
-                                        size: 17,
-                                        color: Colors.white,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
+                    const Spacer(),
+                    if (_tiers.isNotEmpty)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: _openModelPicker,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: accent,
+                            borderRadius: BorderRadius.circular(999),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(999),
-                              onTap: _openModelPicker,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF2B2412)
-                                      : const Color(0xFFFFF8E6),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: isDark
-                                        ? const Color(0xFF6B5320)
-                                        : const Color(0xFFEBD28E),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Icon(
-                                      Icons.star_rounded,
-                                      size: 16,
-                                      color: Color(0xFFEAB308),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        'Upgrade ke Pro Plus · Hemat · Plus',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: isDark
-                                              ? const Color(0xFFFDE68A)
-                                              : const Color(0xFF1D4ED8),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(_tierMeta(_activeTier).icon, color: Colors.white, size: 15),
+                            const SizedBox(width: 6),
+                            Text(
+                              (_activeTier['id'] == 'sedang' ? 'Plus' : (_activeTier['label'] ?? _selectedTierId)).toString(),
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                             ),
-                          ),
-                        ],
-                      ),
-                      if (_isPaidMode) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Saldo tersedia Rp$_walletBalance · Pemakaian AI hari ini Rp$_dailySpentRp / batas Rp$_dailySpendLimitRp',
-                            style: TextStyle(fontSize: 11, color: muted),
-                          ),
+                            const SizedBox(width: 3),
+                            const Icon(Icons.expand_more_rounded, color: Colors.white, size: 17),
+                          ]),
                         ),
-                      ],
-                      if (_isPaidMode && _activeModels.length > 1)
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              for (final model in _activeModels)
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.only(right: 6, top: 4),
-                                  child: FilterChip(
-                                    label: Text(model['label'].toString()),
-                                    selected: _selectedModelId == model['id'],
-                                    onSelected: (_) => setState(
-                                      () => _selectedModelId =
-                                          model['id'].toString(),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-
-              // Fitur AI Unggulan strip
-              Container(
-                width: double.infinity,
-                color: bg,
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Fitur AI Unggulan',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: ink,
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _featuredToolChip(
-                            icon: Icons.insights_rounded,
-                            iconColor: const Color(0xFF2563EB),
-                            label: 'Analisis\nTransaksi',
-                            isDark: isDark,
-                            border: border,
-                            ink: ink,
-                            onTap: () => _send('Bantu analisis transaksi terakhir saya'),
-                          ),
-                          const SizedBox(width: 8),
-                          _featuredToolChip(
-                            icon: Icons.receipt_long_rounded,
-                            iconColor: const Color(0xFF0D9488),
-                            label: 'Ringkas\nStruk/PPOB',
-                            isDark: isDark,
-                            border: border,
-                            ink: ink,
-                            onTap: () => _send('Ringkas struk transaksi PPOB saya'),
-                          ),
-                          const SizedBox(width: 8),
-                          _featuredToolChip(
-                            icon: Icons.business_center_rounded,
-                            iconColor: const Color(0xFFB45309),
-                            label: 'Konsultasi\nBisnis',
-                            isDark: isDark,
-                            border: border,
-                            ink: ink,
-                            onTap: () => _send('Berikan saran bisnis dan strategi jualan DesaPay'),
-                          ),
-                          const SizedBox(width: 8),
-                          _featuredToolChip(
-                            icon: Icons.photo_camera_rounded,
-                            iconColor: const Color(0xFF475569),
-                            label: 'Voice &\nFoto',
-                            isDark: isDark,
-                            border: border,
-                            ink: ink,
-                            onTap: _enabled && _remaining > 0 && !_sending
-                                ? _pickAttachment
-                                : () {},
-                          ),
-                        ],
-                      ),
-                    ),
+                    const SizedBox(width: 8),
                   ],
                 ),
               ),
@@ -1746,7 +1518,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                       )
                     : ListView.builder(
                         controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
                         itemCount: _messages.length,
                         itemBuilder: (c, i) {
                           final m = _messages[i];
@@ -1786,120 +1558,39 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                             );
                           }
 
-                          // AI response: Corporate rich card
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 18),
-                            padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-                            decoration: BoxDecoration(
-                              color: isDark ? const Color(0xFF141E30) : Colors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(
-                                color: isDark
-                                    ? const Color(0xFF24324B)
-                                    : const Color(0xFFE2E8F0),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withOpacity(isDark ? 0.22 : 0.04),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
+                          // Jawaban AI tampil bersih dan lebar, tanpa kartu identitas asisten.
+                          return Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 8, 4, 24),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      width: 24,
-                                      height: 24,
-                                      decoration: BoxDecoration(
-                                        gradient: const LinearGradient(
-                                          colors: [_blue, _sky],
-                                        ),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Icon(
-                                        Icons.auto_awesome,
-                                        color: Colors.white,
-                                        size: 14,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Flexible(
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            'Sahabat DesaPay',
-                                            style: TextStyle(
-                                              color: accent,
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 12.5,
-                                            ),
-                                          ),
-                                          Flexible(
-                                            child: Text(
-                                              ' · Asisten AI Bisnis & Keuangan',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: muted,
-                                                fontWeight: FontWeight.w500,
-                                                fontSize: 11.5,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Icon(
-                                            Icons.verified_rounded,
-                                            size: 15,
-                                            color: accent,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (isStreaming) ...[
-                                      const SizedBox(width: 8),
-                                      SizedBox(
-                                        width: 12,
-                                        height: 12,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 1.8,
-                                          color: accent,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
                                 if (content.isEmpty && isStreaming)
-                                  Text(
-                                    _streamStatus.isNotEmpty
-                                        ? _streamStatus
-                                        : 'Sahabat sedang mengetik…',
-                                    style: TextStyle(
-                                      color: muted,
-                                      fontStyle: FontStyle.italic,
-                                      fontSize: 14,
-                                    ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 12),
+                                    child: Row(children: [
+                                      SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: accent)),
+                                      const SizedBox(width: 10),
+                                      Expanded(child: Text(
+                                        _streamStatus.isNotEmpty ? _streamStatus : 'Sedang menyiapkan jawaban…',
+                                        style: TextStyle(color: muted, fontSize: 14),
+                                      )),
+                                    ]),
                                   )
                                 else ...[
                                   if (m['imageData'] is String)
                                     Padding(
-                                      padding: const EdgeInsets.only(bottom: 10),
+                                      padding: const EdgeInsets.only(bottom: 12),
                                       child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(14),
+                                        borderRadius: BorderRadius.circular(16),
                                         child: Image.memory(
                                           base64Decode(m['imageData'].toString().split(',').last),
                                           width: double.infinity,
-                                          height: 280,
+                                          height: 320,
                                           fit: BoxFit.contain,
                                           errorBuilder: (context, error, stack) => Container(
                                             height: 120,
                                             alignment: Alignment.center,
-                                            color: isDark ? const Color(0xFF0D1728) : const Color(0xFFF1F5F9),
+                                            color: surface,
                                             child: Text('Gambar gagal ditampilkan. Coba buat ulang ya.', style: TextStyle(color: muted)),
                                           ),
                                         ),
@@ -1914,10 +1605,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                     accentColor: accent,
                                   ),
                                 ],
-                                if (m['billing'] is Map &&
-                                    (m['billing'] as Map)['amountRp'] is num)
+                                if (m['billing'] is Map && (m['billing'] as Map)['amountRp'] is num)
                                   Padding(
-                                    padding: const EdgeInsets.only(top: 8),
+                                    padding: const EdgeInsets.only(top: 10),
                                     child: Text(
                                       'Biaya: Rp${(m['billing'] as Map)['amountRp']} · Saldo tersisa: Rp${(m['billing'] as Map)['balanceAfter'] ?? _walletBalance}',
                                       style: TextStyle(fontSize: 11, color: muted, fontWeight: FontWeight.w600),
@@ -1935,131 +1625,42 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                   Padding(
                                     padding: const EdgeInsets.only(top: 10),
                                     child: OutlinedButton.icon(
-                                      onPressed: () =>
-                                          _action(action['target'].toString()),
-                                      icon: const Icon(
-                                        Icons.arrow_forward_rounded,
-                                        size: 16,
-                                      ),
-                                      label: Text(
-                                        action['label']?.toString() ??
-                                            'Buka layanan',
-                                      ),
+                                      onPressed: () => _action(action['target'].toString()),
+                                      icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                                      label: Text(action['label']?.toString() ?? 'Buka layanan'),
                                     ),
                                   ),
-                                if (m['sources'] is List &&
-                                    (m['sources'] as List).isNotEmpty)
+                                if (m['sources'] is List && (m['sources'] as List).isNotEmpty)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 10),
                                     child: Wrap(
                                       spacing: 6,
                                       runSpacing: 6,
                                       children: [
-                                        for (final src
-                                            in (m['sources'] as List)
-                                                .whereType<Map>())
+                                        for (final src in (m['sources'] as List).whereType<Map>())
                                           ActionChip(
-                                            avatar: Icon(
-                                              Icons.public_rounded,
-                                              size: 14,
-                                              color: accent,
-                                            ),
-                                            label: Text(
-                                              (src['title'] ?? 'Sumber')
-                                                  .toString(),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: ink,
-                                              ),
-                                            ),
+                                            avatar: Icon(Icons.public_rounded, size: 14, color: accent),
+                                            label: Text((src['title'] ?? 'Sumber').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: ink)),
                                             backgroundColor: surface,
                                             side: BorderSide(color: border),
-                                            onPressed: () => _openSourceUrl(
-                                              (src['url'] ?? '').toString(),
-                                            ),
+                                            onPressed: () => _openSourceUrl((src['url'] ?? '').toString()),
                                           ),
                                       ],
                                     ),
                                   ),
-                                const SizedBox(height: 8),
-                                Divider(height: 1, color: border.withOpacity(0.6)),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    if (content.isNotEmpty)
-                                      _actionIcon(
-                                        tooltip: 'Salin teks',
-                                        icon: Icons.copy_rounded,
-                                        color: muted,
-                                        onTap: () {
-                                          Clipboard.setData(
-                                            ClipboardData(text: content),
-                                          );
-                                          _snack('Teks disalin.');
-                                        },
-                                      ),
-                                    if (isStreaming)
-                                      TextButton.icon(
-                                        onPressed: _stop,
-                                        style: TextButton.styleFrom(
-                                          visualDensity: VisualDensity.compact,
-                                          foregroundColor: Colors.redAccent,
-                                        ),
-                                        icon: const Icon(
-                                          Icons.stop_circle_outlined,
-                                          size: 16,
-                                        ),
-                                        label: const Text(
-                                          'Stop generating',
-                                          style: TextStyle(fontSize: 12),
-                                        ),
-                                      )
-                                    else ...[
-                                      _actionIcon(
-                                        tooltip: 'Suka',
-                                        icon: Icons.thumb_up_alt_outlined,
-                                        color: muted,
-                                        onTap: () => _snack(
-                                          'Terima kasih atas penilaianmu.',
-                                        ),
-                                      ),
-                                      _actionIcon(
-                                        tooltip: 'Kurang membantu',
-                                        icon: Icons.thumb_down_alt_outlined,
-                                        color: muted,
-                                        onTap: () => _snack('Masukan diterima.'),
-                                      ),
-                                      _actionIcon(
-                                        tooltip: 'Jawab ulang',
-                                        icon: Icons.refresh_rounded,
-                                        color: muted,
-                                        onTap: _repeatLast,
-                                      ),
-                                      _actionIcon(
-                                        tooltip: 'Bagikan',
-                                        icon: Icons.share_outlined,
-                                        color: muted,
-                                        onTap: () {
-                                          Clipboard.setData(
-                                            ClipboardData(text: content),
-                                          );
-                                          _snack('Teks siap dibagikan.');
-                                        },
-                                      ),
-                                    ],
-                                    const Spacer(),
-                                    Text(
-                                      'Sahabat AI',
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        color: muted,
-                                        fontWeight: FontWeight.w500,
-                                      ),
+                                if (content.isNotEmpty && !isStreaming)
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: IconButton(
+                                      tooltip: 'Salin jawaban',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () {
+                                        Clipboard.setData(ClipboardData(text: content));
+                                        _snack('Jawaban disalin.');
+                                      },
+                                      icon: Icon(Icons.copy_rounded, size: 18, color: muted),
                                     ),
-                                  ],
-                                ),
+                                  ),
                               ],
                             ),
                           );
@@ -2118,12 +1719,21 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                               style: TextStyle(color: muted, fontSize: 11),
                             ),
                           ),
-                          Text(
-                            'Smart AI v4.0',
-                            style: TextStyle(
-                              color: muted,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                          DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              value: _reasoningEffort,
+                              isDense: true,
+                              icon: Icon(Icons.tune_rounded, size: 15, color: muted),
+                              dropdownColor: surface,
+                              style: TextStyle(color: ink, fontSize: 11, fontWeight: FontWeight.w600),
+                              items: const [
+                                DropdownMenuItem(value: 'minimal', child: Text('Minimal')),
+                                DropdownMenuItem(value: 'low', child: Text('Low')),
+                                DropdownMenuItem(value: 'high', child: Text('High')),
+                              ],
+                              onChanged: _sending ? null : (value) {
+                                if (value != null) setState(() => _reasoningEffort = value);
+                              },
                             ),
                           ),
                         ],
@@ -2236,15 +1846,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                         ),
                         const SizedBox(width: 8),
                         CircleAvatar(
-                          radius: 24,
-                          backgroundColor: _sending ? Colors.redAccent : accent,
+                          radius: 25,
+                          backgroundColor: accent,
                           child: IconButton(
-                            tooltip: _sending ? 'Stop generating' : 'Kirim',
-                            onPressed: _sending ? _stop : () => _send(),
-                            icon: Icon(
-                              _sending ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                              color: Colors.white,
-                            ),
+                            tooltip: 'Kirim',
+                            onPressed: _sending ? null : () => _send(),
+                            icon: _sending
+                                ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                : const Icon(Icons.arrow_upward_rounded, color: Colors.white),
                           ),
                         ),
                       ],
