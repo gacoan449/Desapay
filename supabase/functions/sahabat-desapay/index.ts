@@ -484,6 +484,19 @@ function linkAbortSignals(
   };
 }
 
+function reasoningConfig(model: string, effort: string): Json | null {
+  const selected = ["minimal", "low", "high"].includes(effort) ? effort : "minimal";
+  const level = selected === "high" ? "HIGH" : selected === "low" ? "LOW" : "MINIMAL";
+  // Gemini 3/4 and Gemini Helium families use thinkingLevel.
+  if (/gemini-(?:3|4|helium|hydrogen|neon|argon|carbon)/i.test(model)) {
+    return { thinkingLevel: level };
+  }
+  // Gemini 2.5 uses thinkingBudget instead of thinkingLevel.
+  if (/gemini-2\.5/i.test(model)) {
+    return { thinkingBudget: selected === "high" ? 8192 : selected === "low" ? 1024 : 0 };
+  }
+  return null;
+}
 async function geminiRequest(
   model: string,
   userParts: GeminiPart[],
@@ -501,30 +514,29 @@ async function geminiRequest(
   const contents = [...history, { role: "user", parts: userParts }];
   const systemText = buildSystemInstruction(tone, desapayContext);
   const baseConfig = { temperature: 0.7, maxOutputTokens };
-  const send = (thinking: boolean) =>
-    fetch(url, {
-      method: "POST",
-      signal,
-      headers: {
-        "content-type": "application/json",
-        "x-goog-api-key": GEMINI_API_KEY,
+  const thinking = reasoningConfig(model, reasoningEffort);
+  if (!thinking) {
+    return new Response(JSON.stringify({
+      error: "reasoning_not_supported",
+      message: "Model aktif tidak mendukung kontrol tingkat penalaran. Pilih model Gemini 2.5 atau Gemini 3/4/Helium yang mendukungnya.",
+    }), {status: 400, headers: {"content-type":"application/json"}});
+  }
+  return await fetch(url, {
+    method: "POST",
+    signal,
+    headers: {
+      "content-type": "application/json",
+      "x-goog-api-key": GEMINI_API_KEY,
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents,
+      generationConfig: {
+        ...baseConfig,
+        thinkingConfig: thinking,
       },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemText }] },
-        contents,
-        generationConfig: thinking
-          ? {
-              ...baseConfig,
-              thinkingConfig: model.startsWith("gemini-3")
-                ? { thinkingLevel: reasoningEffort === "high" ? "HIGH" : reasoningEffort === "low" ? "MEDIUM" : "LOW" }
-                : { thinkingBudget: reasoningEffort === "high" ? 8192 : reasoningEffort === "low" ? 1024 : 0 },
-            }
-          : baseConfig,
-      }),
-    });
-  const first = await send(true);
-  // Sebagian model (mis. varian Gemma) menolak thinkingConfig.
-  return first.status === 400 ? await send(false) : first;
+    }),
+  });
 }
 
 
