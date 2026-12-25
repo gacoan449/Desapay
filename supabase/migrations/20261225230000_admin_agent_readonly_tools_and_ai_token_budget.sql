@@ -29,8 +29,8 @@ begin
   if length(v_query) < 6 or length(v_query) > 12000
      or v_query !~* '^(select|with)[[:space:]]'
      or position(';' in v_query) > 0
-     or v_query ~* '\\m(insert|update|delete|merge|alter|drop|create|truncate|grant|revoke|copy|call|do|execute|pg_read_file|pg_write_file|dblink|lo_import|lo_export)\\M'
-     or v_query ~* '--|/\\*|\\*/' then
+     or v_query ~* '\m(insert|update|delete|merge|alter|drop|create|truncate|grant|revoke|copy|call|do|execute|pg_read_file|pg_write_file|dblink|lo_import|lo_export)\M'
+     or v_query ~* '--|/\*|\*/' then
     raise exception 'only_single_read_only_select_queries_allowed';
   end if;
   execute 'select coalesce(jsonb_agg(to_jsonb(q) - array[''access_token'',''refresh_token'',''id_token'',''token'',''secret'',''password'',''pin_hash'',''pin_salt'',''api_key'',''service_role_key'']), ''[]''::jsonb) from (' || v_query || ' limit 200) q'
