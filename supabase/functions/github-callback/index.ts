@@ -18,7 +18,7 @@ const redirect = (status: string, reason?: string) => {
     '<p>Tekan tombol berikut untuk kembali ke aplikasi DesaPay.</p>' +
     '<a id="open-app" href="' + deepLink + '" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#1473d2;color:#fff;text-decoration:none;font-weight:700">Buka DesaPay</a>' +
     '<p style="color:#9ca3af;font-size:13px">Jika aplikasi tidak terbuka otomatis, tekan tombol tersebut.</p>' +
-    '</main></body></html>';
+    '</main><script>setTimeout(function(){window.location.href=' + JSON.stringify(deepLink) + ';},300);</script></body></html>';
   return new Response(html, {
     status: 200,
     headers: {
