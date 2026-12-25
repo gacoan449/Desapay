@@ -592,8 +592,33 @@ async function geminiImagePrompt(model: string, userPrompt: string, history: His
   if (call.name !== "generate_image" || prompt.length < 8) throw new Error("image_prompt_tool_call_missing");
   return { prompt, usage: data.usageMetadata && typeof data.usageMetadata === "object" ? data.usageMetadata as Json : {} };
 }
-function pollinationsImageUrl(prompt: string): string {
-  return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true&safe=true`;
+async function cloudflareImageData(prompt: string, signal?: AbortSignal): Promise<string> {
+  const accountId = Deno.env.get("CLOUDFLARE_ACCOUNT_ID") || "";
+  const apiToken = Deno.env.get("CLOUDFLARE_API_TOKEN") || "";
+  if (!accountId || !apiToken) throw new Error("cloudflare_image_not_configured");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 110000);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/@cf/black-forest-labs/flux-1-schnell`, {
+      method: "POST", signal: controller.signal,
+      headers: { "authorization": `Bearer ${apiToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 8 }),
+    });
+    const data = await res.json() as Json;
+    if (!res.ok || data.success === false) {
+      const errors = Array.isArray(data.errors) ? data.errors as Json[] : [];
+      throw new Error(text(errors[0]?.message, 240) || `cloudflare_image_http_${res.status}`);
+    }
+    const result = data.result && typeof data.result === "object" ? data.result as Json : data;
+    const image = text(result.image, 12_000_000);
+    if (!image) throw new Error("cloudflare_image_empty_response");
+    return `data:image/jpeg;base64,${image}`;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }
 
 function visibleAnswer(payload: Json): string {
@@ -832,12 +857,12 @@ Deno.serve(async (request) => {
         generated = { prompt: prompt.slice(0, 900), usage: {} };
         imageModel = modelChain[0] || "prompt-fallback";
       }
-      const imageUrl = pollinationsImageUrl(generated.prompt);
+      const imageData = await cloudflareImageData(generated.prompt, request.signal);
       const outputTokens = int(generated.usage.candidatesTokenCount, 0, 0, 1000000);
       await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
       return response(request, {
         reply: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya.",
-        imageUrl, imagePrompt: generated.prompt, imageProvider: "Pollinations", model: imageModel,
+        imageData, imagePrompt: generated.prompt, imageProvider: "Cloudflare Workers AI", model: imageModel,
         remaining: quota.remaining, used: quota.used_count, action: null,
         usage: { inputTokens: int(generated.usage.promptTokenCount, inputEstimate, 1, 1000000), outputTokens },
       });
