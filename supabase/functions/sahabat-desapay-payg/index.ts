@@ -205,10 +205,16 @@ async function gemini(
 }
 
 
-function isImageGenerationRequest(input: string): boolean {
+function isImageGenerationRequest(input: string, history: Array<{ role: string; parts: Array<{ text?: string }> }> = []): boolean {
   const s = input.toLowerCase();
-  return /\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang|gambarkan|render)\b.{0,90}\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b/.test(s)
+  const explicitRequest = /\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang|gambarkan|render)\b.{0,90}\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b/.test(s)
     || /\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b.{0,70}\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang)\b/.test(s);
+  const recentImageWasGenerated = history.slice(-8).some((item) =>
+    (item.role === "model" || item.role === "assistant") &&
+    (item.parts || []).some((part) => /ini gambar yang kamu minta|gambar berhasil dibuat/i.test(part.text || ""))
+  );
+  const imageRevisionRequest = /\b(lebih profesional|lebih bagus|lebih menarik|ada hiasan|tambahkan hiasan|tambah hiasan|buat variasi|versi lain|ubah desain|perbaiki desain|perbagus|revisi|hiasan|warna lebih|tulisan lebih)\b/i.test(input);
+  return explicitRequest || (recentImageWasGenerated && imageRevisionRequest);
 }
 function isBannerImageRequest(input: string): boolean {
   return /\\b(banner|spanduk|banner toko|banner warung|papan nama|signage|flyer|poster)\\b/i.test(input);
@@ -502,7 +508,7 @@ Deno.serve(async (request) => {
     let lastModelStatus = 0;
 
     let imageData: string | null = null;
-    if (isImageGenerationRequest(prompt)) {
+    if (isImageGenerationRequest(prompt, history)) {
       let imagePrompt = fallbackImagePrompt(prompt);
       for (const model of modelChain) {
         try {
