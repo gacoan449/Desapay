@@ -1,5 +1,18 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
-import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+async function verifyFirebaseIdToken(token:string):Promise<{sub:string}|null>{
+ const project="desapay-9918f";const parts=token.split(".");if(parts.length!==3||token.length>16384)return null;
+ const decode=(s:string)=>{try{return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),x=>x.charCodeAt(0))))}catch{return null}};
+ const h=decode(parts[0]),claims=decode(parts[1]);if(!h||!claims||h.alg!=="RS256"||!h.kid)return null;
+ const now=Math.floor(Date.now()/1000);
+ if(claims.iss!=="https://securetoken.google.com/"+project||claims.aud!==project||typeof claims.sub!=="string"||!claims.sub||claims.exp<=now||claims.iat>now+60||claims.auth_time>now+60)return null;
+ const response=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+ if(!response.ok)return null;const jwks=await response.json();const jwk=(jwks.keys||[]).find((k:any)=>k.kid===h.kid&&k.kty==="RSA");if(!jwk)return null;
+ const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+ const sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-parts[2].length%4)%4)),x=>x.charCodeAt(0));
+ const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,sig,new TextEncoder().encode(parts[0]+"."+parts[1]));
+ return valid?{sub:claims.sub}:null;
+}
+
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
