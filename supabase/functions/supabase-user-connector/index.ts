@@ -189,7 +189,7 @@ async function oauthCallback(url:URL) {
 Deno.serve(async(req:Request)=>{
   const url=new URL(req.url);
   if(req.method==="OPTIONS") return reply({ok:true});
-  if(req.method==="GET" && url.searchParams.get("action")==="oauth_callback") return await oauthCallback(url);
+  if(req.method==="GET") return await oauthCallback(url);
   if(req.method!=="POST") return reply({error:"method_not_allowed"},405);
   try {
     const bearer=req.headers.get("authorization")?.replace(/^Bearer\s+/i,"")||"";
