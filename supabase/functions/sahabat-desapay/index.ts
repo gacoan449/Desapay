@@ -583,13 +583,45 @@ function requestedGoogleService(input: string): string {
  if(/\b(google calendar|calendar|kalender|agenda)\b/.test(value)) return "calendar";
  return "";
 }
+function waitForGeminiRetry(delayMs:number,signal?:AbortSignal|null):Promise<void>{
+ return new Promise((resolve,reject)=>{
+  if(signal?.aborted){reject(signal.reason??new Error("request_aborted"));return;}
+  const onAbort=()=>{clearTimeout(timer);reject(signal?.reason??new Error("request_aborted"));};
+  const timer=setTimeout(()=>{signal?.removeEventListener("abort",onAbort);resolve();},delayMs);
+  signal?.addEventListener("abort",onAbort,{once:true});
+ });
+}
+async function fetchGeminiWithRetry(input:RequestInfo|URL,init:RequestInit):Promise<Response>{
+ const retryable=new Set([429,500,502,503,504]);
+ const signal=init.signal;
+ for(let attempt=0;attempt<3;attempt++){
+  let result:Response;
+  try{
+   result=await fetch(input,init);
+  }catch(error){
+   if(signal?.aborted||attempt===2)throw error;
+   const delayMs=400*(2**attempt);
+   console.warn("plugin_gemini_network_retry",{attempt:attempt+1,delay_ms:delayMs});
+   await waitForGeminiRetry(delayMs,signal);
+   continue;
+  }
+  if(result.ok||!retryable.has(result.status)||attempt===2)return result;
+  const retryAfter=Number(result.headers.get("retry-after")||"");
+  const baseDelay=400*(2**attempt);
+  const delayMs=Math.min(2000,Number.isFinite(retryAfter)&&retryAfter>0?Math.max(baseDelay,retryAfter*1000):baseDelay);
+  try{await result.body?.cancel();}catch{/* Ignore response-body cleanup errors before retry. */}
+  console.warn("plugin_gemini_http_retry",{status:result.status,attempt:attempt+1,delay_ms:delayMs});
+  await waitForGeminiRetry(delayMs,signal);
+ }
+ throw new Error("gemini_retry_exhausted");
+}
 async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryItem[],tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort="minimal",progress?:(message:string)=>void):Promise<Json>{
  const contents:Json[]=[...history,{role:"user",parts}];
  const thinking=reasoningConfig(model,reasoningEffort);
  if(!thinking) throw new Error("reasoning_not_supported_for_selected_model");
  progress?.("Menganalisis permintaan dan menyiapkan plugin...");
  for(let i=0;i<6;i++){
-  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" Use GitHub, Google, and Supabase tools only when explicitly requested. Never claim that a tool action succeeded unless its result confirms success. If a plugin is disconnected or permission is missing, explain how to connect it in the Plugin menu."}]},contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking}})});
+  const r=await fetchGeminiWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" Use GitHub, Google, and Supabase tools only when explicitly requested. Never claim that a tool action succeeded unless its result confirms success. If a plugin is disconnected or permission is missing, explain how to connect it in the Plugin menu."}]},contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking}})});
   if(!r.ok)throw new Error("gemini_tool_http_"+r.status);
   const data=await r.json() as Json;
   const cand=(Array.isArray(data.candidates)?data.candidates[0]:null) as Json|null;
