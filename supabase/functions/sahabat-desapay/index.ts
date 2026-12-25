@@ -562,10 +562,11 @@ function requestedGoogleService(input: string): string {
  if(/\b(google calendar|calendar|kalender|agenda)\b/.test(value)) return "calendar";
  return "";
 }
-async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryItem[],tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort="minimal"):Promise<Json>{
+async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryItem[],tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort="minimal",progress?:(message:string)=>void):Promise<Json>{
  const contents:Json[]=[...history,{role:"user",parts}];
  const thinking=reasoningConfig(model,reasoningEffort);
  if(!thinking) throw new Error("reasoning_not_supported_for_selected_model");
+ progress?.("Menganalisis permintaan dan menyiapkan plugin...");
  for(let i=0;i<6;i++){
   const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" Use GitHub and Google tools only when explicitly requested. Never claim that a tool action succeeded unless its result confirms success. If a plugin is disconnected or permission is missing, explain how to connect it in the Plugin menu."}]},contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking}})});
   if(!r.ok)throw new Error("gemini_tool_http_"+r.status);
@@ -582,6 +583,7 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
    const args=call.args&&typeof call.args==="object"?call.args as Json:{};
    try{
     const google=name.startsWith("google_");
+    progress?.(google ? "Mengambil data dari layanan Google..." : "Menjalankan alat GitHub...");
     let endpoint=SUPABASE_URL+"/functions/v1/github-executor";
     let body:Json={name,args};
     if(google){
@@ -943,28 +945,61 @@ Deno.serve(async (request) => {
     }
 
     if (wantsStream && usePluginTools) {
-      const sources = needWeb ? await webSearch(prompt) : [];
-      const webContext = sources.map((s, i) => (i + 1) + ". " + s.title + " (" + s.url + "): " + s.snippet).join("\\n");
-      const userParts = buildUserParts(prompt, attachments, webContext);
-      let payload: Json | null = null;
-      for (const model of modelChain) {
-        const { signal, cleanup } = linkAbortSignals(request.signal, MODEL_TIMEOUT_MS * 3);
-        try { payload = await geminiGithubLoop(model, userParts, history, tone, outputLimit, bearer, signal, reasoningEffort); break; }
-        catch (error) { console.error("github_tool_loop", error); }
-        finally { cleanup(); }
-      }
-      const answer = payload ? visibleAnswer(payload).trim() : "";
-      if (!answer) return response(request, { error: "github_ai_unavailable", message: "Sahabat gagal menyelesaikan permintaan GitHub. Coba lagi ya." }, 503);
-      const usage = payload?.usageMetadata && typeof payload.usageMetadata === "object" ? payload.usageMetadata as Json : {};
-      const outputTokens = int(usage.candidatesTokenCount, estimateTokens(answer), 0, 1000000);
-      await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
       const encoder = new TextEncoder();
-      const stream = new ReadableStream<Uint8Array>({ start(controller) {
-        controller.enqueue(encoder.encode(formatSseEvent("delta", { text: answer })));
-        controller.enqueue(encoder.encode(formatSseEvent("done", { reply: answer, remaining: quota.remaining, used: quota.used_count, action, fast: false, sources, usage: { inputTokens: int(usage.promptTokenCount, inputEstimate, 0, 1000000), outputTokens } })));
-        controller.close();
-      }});
-      return sseResponse(request, stream);
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          let closed = false;
+          const emit = (event: string, payload: Json) => {
+            if (closed) return;
+            try { controller.enqueue(encoder.encode(formatSseEvent(event, payload))); }
+            catch { closed = true; }
+          };
+          try {
+            emit("status", {message: googleService ? "Memeriksa koneksi Google..." : "Memeriksa koneksi GitHub..."});
+            const sources = needWeb ? await webSearch(prompt) : [];
+            const webContext = sources.map((source, index) =>
+              (index + 1) + ". " + source.title + " (" + source.url + "): " + source.snippet
+            ).join("\\n");
+            const userParts = buildUserParts(prompt, attachments, webContext);
+            let payload: Json | null = null;
+            for (const model of modelChain) {
+              if (request.signal.aborted) break;
+              const {signal,cleanup}=linkAbortSignals(request.signal,MODEL_TIMEOUT_MS*3);
+              try {
+                emit("status", {message:"Mengatur tingkat penalaran dan menyiapkan jawaban..."});
+                payload=await geminiGithubLoop(
+                  model,userParts,history,tone,outputLimit,bearer,signal,reasoningEffort,
+                  (message)=>emit("status",{message}),
+                );
+                break;
+              } catch(error) {
+                console.error("plugin_tool_loop",error);
+                if(request.signal.aborted) break;
+              } finally { cleanup(); }
+            }
+            if(request.signal.aborted) return;
+            const answer=payload?visibleAnswer(payload).trim():"";
+            if(!answer) {
+              emit("error",{error:"plugin_ai_unavailable",message:"Plugin belum dapat menyelesaikan permintaan. Periksa koneksi atau coba lagi."});
+              return;
+            }
+            const usage=payload?.usageMetadata&&typeof payload.usageMetadata==="object"?payload.usageMetadata as Json:{};
+            const outputTokens=int(usage.candidatesTokenCount,estimateTokens(answer),0,1000000);
+            await db!.rpc("record_ai_chat_output_usage",{p_user_id:uid,p_output_tokens_est:outputTokens});
+            emit("delta",{text:answer});
+            emit("done",{
+              reply:answer,remaining:quota.remaining,used:quota.used_count,action,fast:false,sources,
+              usage:{inputTokens:int(usage.promptTokenCount,inputEstimate,0,1000000),outputTokens},
+            });
+          } catch(error) {
+            const message=error instanceof Error?error.message:"plugin_request_failed";
+            emit("error",{error:message,message:"Terjadi kendala saat menjalankan plugin. Coba lagi ya."});
+          } finally {
+            if(!closed){closed=true;try{controller.close();}catch{/* Stream already closed. */}}
+          }
+        },
+      });
+      return sseResponse(request,stream);
     }
 
     // 2. Mode Streaming SSE (Real-time kata per kata + keep-alive + timeout + web search)
