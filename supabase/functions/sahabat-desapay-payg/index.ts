@@ -188,7 +188,7 @@ function asksForGithubAction(input: string): boolean {
 }
 function asksForSupabase(input:string):boolean {
  const s=input.toLowerCase();
- return /\\b(supabase|database|basis data|tabel|table|query sql|sql|postgres|postgre|log database)\\b/.test(s);
+ return /\b(supabase|database|basis data|tabel|table|query sql|sql|postgres|postgre|log database)\b/.test(s);
 }
 function requestedGoogleService(input: string): string {
   const value=input.toLowerCase();
