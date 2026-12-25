@@ -101,6 +101,10 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         final missing = data['missing'] is List
             ? (data['missing'] as List).map((v) => v.toString()).join(', ')
             : '';
+        if (error == 'connector_not_configured') {
+          final requiredSecrets = missing.isEmpty ? 'SUPABASE_OAUTH_CLIENT_ID, SUPABASE_OAUTH_CLIENT_SECRET, SUPABASE_OAUTH_REDIRECT_URI, dan secret Vault' : missing;
+          throw StateError('Konektor OAuth Supabase belum dikonfigurasi. Secret diperlukan: ' + requiredSecrets);
+        }
         if (error == 'connector_vault_not_configured') {
           final requiredSecrets = missing.isEmpty ? 'CONNECTOR_STORE_URL, CONNECTOR_STORE_SERVICE_ROLE_KEY, CONNECTOR_TOKEN_ENCRYPTION_KEY' : missing;
           throw StateError('Vault konektor belum dikonfigurasi. Secret diperlukan: ' + requiredSecrets);
