@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/corporate/corporate_checkout_sheet.dart';
 import '../widgets/corporate/corporate_pin_sheet.dart';
+import 'desapay_sound_service.dart';
 import 'supabase_business_functions.dart';
 
 class TransactionRequestService {
@@ -70,6 +71,7 @@ class TransactionRequestService {
       subtotal: expectedPrice,
       availableCoins: availableCoins > 0 ? availableCoins : 0,
       onPay: ({required int totalPay, required int coinsUsed}) async {
+        DesaPaySoundService.instance.playClick();
         selectedCoins = coinsUsed;
         if (context.mounted) Navigator.pop(context);
       },
@@ -129,6 +131,7 @@ class TransactionRequestService {
     var status = 'PENDING_PROVIDER';
     var message = 'Permintaan sedang diverifikasi. Mohon tunggu.';
     var finished = false;
+    var soundPlayed = false;
     Timer? poller;
 
     await showDialog<void>(
@@ -150,7 +153,17 @@ class TransactionRequestService {
                 finished = ['SUCCEEDED', 'SUCCESS', 'FAILED', 'REVERSED', 'MANUAL_REVIEW'].contains(next);
                 priceChanged = result['providerRc'] == 'PRICE_CHANGED';
               });
-              if (finished) poller?.cancel();
+              if (finished) {
+                poller?.cancel();
+                if (!soundPlayed) {
+                  soundPlayed = true;
+                  if (next == 'SUCCEEDED' || next == 'SUCCESS') {
+                    DesaPaySoundService.instance.playSuccess();
+                  } else if (next == 'FAILED' || next == 'REVERSED') {
+                    DesaPaySoundService.instance.playAlert();
+                  }
+                }
+              }
             } catch (_) {
               // Never retry purchase on a status transport failure.
             }

@@ -140,6 +140,14 @@ jobs:
               source = source.replace("            </activity>", block + "\n            </activity>", 1)
               manifest.write_text(source)
           PY
+          # Copy DesaPay sonic branding sounds to Android raw resources (never committed to Git).
+          mkdir -p android/app/src/main/res/raw
+          cp assets/sounds/desapay_*.mp3 android/app/src/main/res/raw/
+          cat > android/app/src/main/res/raw/keep.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources xmlns:tools="http://schemas.android.com/tools"
+              tools:keep="@raw/desapay_success,@raw/desapay_notif_brand,@raw/desapay_alert" />
+          XML
       - name: Generate Launcher Icons
         run: dart run flutter_launcher_icons || echo "Launcher icons dilewati"
       - name: Clean Flutter
