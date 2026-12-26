@@ -822,24 +822,25 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                               fontWeight: FontWeight.w800,
                                             ),
                                           ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 9,
-                                              vertical: 3,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: meta.accent.withOpacity(0.18),
-                                              borderRadius: BorderRadius.circular(999),
-                                            ),
-                                            child: Text(
-                                              meta.badge,
-                                              style: TextStyle(
-                                                color: meta.accent,
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w700,
+                                          if (tierId == 'gratis')
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 9,
+                                                vertical: 3,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: meta.accent.withOpacity(0.18),
+                                                borderRadius: BorderRadius.circular(999),
+                                              ),
+                                              child: Text(
+                                                meta.badge,
+                                                style: TextStyle(
+                                                  color: meta.accent,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
                                               ),
                                             ),
-                                          ),
                                         ],
                                       ),
                                       const SizedBox(height: 5),
