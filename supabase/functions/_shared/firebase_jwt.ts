@@ -138,8 +138,7 @@ export async function verifyFirebaseIdToken(
 }
 
 export function isAllowedAdminCsClaims(claims: Record<string, unknown>): boolean {
-  if (claims.adminRole === "cs") return true;
-  if (claims.adminRole !== "super_admin") return false;
+  if (claims.adminRole !== "cs" && claims.adminRole !== "super_admin") return false;
   const firebase = claims.firebase && typeof claims.firebase === "object"
     ? claims.firebase as Record<string, unknown>
     : {};

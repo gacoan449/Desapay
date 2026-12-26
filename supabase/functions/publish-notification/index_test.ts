@@ -27,9 +27,12 @@ Deno.test("publisher denies users without marketing, ops, or super_admin role", 
   assertEquals(isAllowedNotificationPublisher({ adminRole: "cs" }), false);
 });
 
-Deno.test("publisher requires TOTP for super_admin", () => {
-  assertEquals(isAllowedNotificationPublisher({ adminRole: "super_admin", firebase: { sign_in_second_factor: "sms" } }), false);
-  assertEquals(isAllowedNotificationPublisher({ adminRole: "super_admin", firebase: { sign_in_second_factor: "totp" } }), true);
+Deno.test("publisher requires TOTP for marketing, ops, and super_admin", () => {
+  for (const role of ["marketing", "ops", "super_admin"]) {
+    assertEquals(isAllowedNotificationPublisher({ adminRole: role }), false);
+    assertEquals(isAllowedNotificationPublisher({ adminRole: role, firebase: { sign_in_second_factor: "sms" } }), false);
+    assertEquals(isAllowedNotificationPublisher({ adminRole: role, firebase: { sign_in_second_factor: "totp" } }), true);
+  }
 });
 
 Deno.test("publisher accepts only the expected idempotency unique violation", () => {

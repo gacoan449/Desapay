@@ -4,17 +4,18 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
-    // Direct Firestore admin access is restricted to Super Admin sessions
-    // authenticated with a second factor. Custom claims are set only by Admin SDK.
+    // Direct Firestore admin/staff access (super_admin, cs, finance, marketing, ops)
+    // requires a session authenticated with a TOTP second factor. Custom claims are set only by Admin SDK.
     function hasAdminRole(role) {
-      return signedIn() && request.auth.token.adminRole == role;
+      return signedIn()
+        && request.auth.token.adminRole == role
+        && request.auth.token.firebase.sign_in_second_factor == "totp";
     }
     function isCs() { return hasAdminRole("cs"); }
     function isFinance() { return hasAdminRole("finance"); }
     function isMarketing() { return hasAdminRole("marketing"); }
     function isMarketingTotp() {
-      return hasAdminRole("marketing")
-        && request.auth.token.firebase.sign_in_second_factor == "totp";
+      return isMarketing();
     }
     function validVoucher(data, code) {
       return data.keys().hasOnly([

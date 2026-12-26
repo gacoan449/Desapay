@@ -41,8 +41,7 @@ function normalizeCode(value: unknown): string {
   return code;
 }
 function marketingAllowed(claims: Claims): boolean {
-  if (claims.adminRole === "marketing") return true;
-  if (claims.adminRole !== "super_admin") return false;
+  if (claims.adminRole !== "marketing" && claims.adminRole !== "super_admin") return false;
   return claims.firebase?.sign_in_second_factor === "totp";
 }
 function toPublicVoucher(code: string, data: Json): Json {

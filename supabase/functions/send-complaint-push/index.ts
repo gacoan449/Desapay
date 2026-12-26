@@ -34,7 +34,7 @@ Deno.serve(async (request) => {
   const firebase = claims.firebase && typeof claims.firebase === "object"
     ? claims.firebase as Record<string, unknown> : {};
   if (!["cs", "super_admin"].includes(String(role)) ||
-      (role === "super_admin" && firebase.sign_in_second_factor !== "totp")) {
+      firebase.sign_in_second_factor !== "totp") {
     return json({ error: "forbidden" }, { status: 403 });
   }
   await writeAdminAudit({ actorUid: actorUid, actorRole: String(role), action: "send_complaint_push", resourceType: "customer_support", request });

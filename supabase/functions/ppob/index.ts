@@ -62,7 +62,7 @@ async function canViewOtherTransactions(request: Request, claims: Record<string,
   const role = text(claims.adminRole, 40);
   if (!["finance", "cs", "super_admin"].includes(role)) return false;
   const firebase = claims.firebase && typeof claims.firebase === "object" ? claims.firebase as Json : {};
-  if ((role === "finance" || role === "super_admin") && firebase.sign_in_second_factor !== "totp") return false;
+  if (firebase.sign_in_second_factor !== "totp") return false;
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   const apiKey = Deno.env.get("FIREBASE_WEB_API_KEY") || "";
   if (!apiKey) throw new Error("admin_claim_verification_not_configured");
@@ -341,6 +341,6 @@ Deno.serve(async (request) => {
       : message.includes("pin_authorization") ? 401
       : message.includes("unavailable") || message.includes("not_active") ? 409
       : message.includes("credentials_missing") || message.includes("backend_not_configured") ? 503 : 400;
-    return json({ error: message }, status);
+    return json({ error: errorCode }, status);
   }
 });

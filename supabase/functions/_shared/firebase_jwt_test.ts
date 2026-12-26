@@ -109,13 +109,18 @@ Deno.test("rejects malformed token input", async () => {
   if (claims !== null) throw new Error("malformed token accepted");
 });
 
-Deno.test("preserves CS and Super Admin TOTP authorization semantics", () => {
-  if (!isAllowedAdminCsClaims({adminRole: "cs"})) throw new Error("CS role rejected");
+Deno.test("requires TOTP for CS and Super Admin authorization", () => {
+  if (!isAllowedAdminCsClaims({
+    adminRole: "cs",
+    firebase: {sign_in_second_factor: "totp"},
+  })) throw new Error("TOTP CS role rejected");
   if (!isAllowedAdminCsClaims({
     adminRole: "super_admin",
     firebase: {sign_in_second_factor: "totp"},
   })) throw new Error("TOTP Super Admin rejected");
   for (const claims of [
+    {adminRole: "cs"},
+    {adminRole: "cs", firebase: {sign_in_second_factor: "phone"}},
     {adminRole: "super_admin", firebase: {sign_in_second_factor: "phone"}},
     {adminRole: "super_admin"},
     {adminRole: "finance"},
