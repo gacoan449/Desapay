@@ -1971,58 +1971,64 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
             ),
           ),
           Positioned(
-            top: MediaQuery.paddingOf(context).top,
+            top: 0,
             left: 0,
             right: 0,
             child: SizedBox(
-              height: 52,
-              child: Row(
-                children: [
-                    PopupMenuButton<String>(
-                      tooltip: 'Menu obrolan',
-                      icon: Icon(Icons.more_vert_rounded, color: accent, size: 25),
-                      onSelected: (value) {
-                        switch (value) {
-                          case 'back': Navigator.pop(context); break;
-                          case 'history': _history(); break;
-                          case 'new': _newChat(); break;
-                          case 'plugins': _openPluginHub(); break;
-                          case 'reasoning': _showReasoningPicker(); break;
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'back', child: Text('Kembali')),
-                        PopupMenuItem(value: 'history', child: Text('Riwayat obrolan')),
-                        PopupMenuItem(value: 'new', child: Text('Obrolan baru')),
-                        PopupMenuItem(value: 'plugins', child: Text('Plugin')),
-                        PopupMenuItem(value: 'reasoning', child: Text('Penalaran')),
-                      ],
-                    ),
-                    const Spacer(),
-                    if (_tiers.isNotEmpty)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(999),
-                        onTap: _openModelPicker,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: accent,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Icon(_tierMeta(_activeTier).icon, color: Colors.white, size: 15),
-                            const SizedBox(width: 6),
-                            Text(
-                              (_activeTier['id'] == 'sedang' ? 'Plus' : (_activeTier['label'] ?? _selectedTierId)).toString(),
-                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(width: 3),
-                            const Icon(Icons.expand_more_rounded, color: Colors.white, size: 17),
-                          ]),
-                        ),
+              height: MediaQuery.paddingOf(context).top + 52,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: SizedBox(
+                  height: 52,
+                  child: Row(
+                    children: [
+                      PopupMenuButton<String>(
+                        tooltip: 'Menu obrolan',
+                        icon: Icon(Icons.more_vert_rounded, color: accent, size: 25),
+                        onSelected: (value) {
+                          switch (value) {
+                            case 'back': Navigator.pop(context); break;
+                            case 'history': _history(); break;
+                            case 'new': _newChat(); break;
+                            case 'plugins': _openPluginHub(); break;
+                            case 'reasoning': _showReasoningPicker(); break;
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'back', child: Text('Kembali')),
+                          PopupMenuItem(value: 'history', child: Text('Riwayat obrolan')),
+                          PopupMenuItem(value: 'new', child: Text('Obrolan baru')),
+                          PopupMenuItem(value: 'plugins', child: Text('Plugin')),
+                          PopupMenuItem(value: 'reasoning', child: Text('Penalaran')),
+                        ],
                       ),
-                    const SizedBox(width: 8),
-                ],
+                      const Spacer(),
+                      if (_tiers.isNotEmpty)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: _openModelPicker,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: accent,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(_tierMeta(_activeTier).icon, color: Colors.white, size: 15),
+                              const SizedBox(width: 6),
+                              Text(
+                                (_activeTier['id'] == 'sedang' ? 'Plus' : (_activeTier['label'] ?? _selectedTierId)).toString(),
+                                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(width: 3),
+                              const Icon(Icons.expand_more_rounded, color: Colors.white, size: 17),
+                            ]),
+                          ),
+                        ),
+                      const SizedBox(width: 8),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
