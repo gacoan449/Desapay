@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { verifyFirebaseIdToken } from "./_shared/firebase_jwt.ts";
+import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 
 type Args = Record<string, string | number | boolean | undefined>;
 const cors = {"Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, apikey, content-type", "Access-Control-Allow-Methods":"POST, OPTIONS", "Content-Type":"application/json"};
