@@ -188,12 +188,28 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
 
 function asksForGithubAction(input: string): boolean {
   const s = input.toLowerCase().replace(/\s+/g, " ").trim();
-  // Mentioning or denying GitHub is not an instruction to use it.
   if (/\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not)\b.{0,55}\b(github|git hub|repo|repository)\b/.test(s)) return false;
   if (/\b(github|git hub|repo|repository|repositories)\b.{0,45}\b(bukan|jangan|tidak|nggak|enggak|tanpa|not)\b/.test(s)) return false;
-  // Require an explicit action directed at a repository.
   return /\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|buatkan|perbaiki|deploy|jalankan)\b.{0,90}\b(github|git hub|repo|repository|repositories|branch|pull request|workflow|file)\b/.test(s)
     || /\b(github|git hub|repo|repository|repositories)\b.{0,90}\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\b/.test(s);
+}
+
+function asksForGithubFollowUp(input: string, historyRaw: unknown[]): boolean {
+  const s = input.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!s || /\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not|batalkan|stop)\b.{0,55}\b(github|repo|repository|cek|baca|audit|bedah|periksa)\b/.test(s)) return false;
+  const recent = historyRaw.slice(-6).map((item) => {
+    if (!item || typeof item !== "object") return "";
+    const value = (item as Json).text;
+    return typeof value === "string" ? value.toLowerCase() : "";
+  }).join(" ");
+  const hasGithubContext = /\b(github|git\s*hub|repository|repositories|repo|branch|workflow|commit)\b/.test(recent);
+  if (!hasGithubContext) return false;
+  const technicalIntent = /\b(audit|bedah(?:in)?|celah(?:nya)?|bug(?:nya)?|kerentanan|kode(?:nya)?|file(?:nya)?|folder|struktur|branch|workflow|commit)\b/.test(s);
+  const contextualReference = /\b(repo(?:nya)?|itu|tadi|tersebut|yang)\b/.test(s);
+  const inspectionVerb = /\b(cek(?:in)?|baca(?:in|kan)?|lihat|periksa(?:in|kan)?|audit|bedah(?:in)?)\b/.test(s);
+  const financialIntent = /\b(saldo|transaksi|pulsa|paket data|token listrik|tagihan|top\s?up|dompet|voucher|redeem|pembayaran|pembelian)\b/.test(s);
+  if (financialIntent && !technicalIntent) return false;
+  return technicalIntent || (contextualReference && inspectionVerb);
 }
 function detectAction(input: string): Json | null {
   const s = input.toLowerCase();
@@ -630,14 +646,22 @@ async function fetchGeminiWithRetry(input:RequestInfo|URL,init:RequestInit):Prom
  }
  throw new Error("gemini_retry_exhausted");
 }
-async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryItem[],tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort="minimal",progress?:(message:string)=>void):Promise<Json>{
+type GithubWriteGuard = { priorModelAttemptedWrite: boolean; currentModelAttemptedWrite: boolean; executedSignatures: Set<string> };
+function githubWriteSignature(name:string,args:Json):string{
+ const target:Json={};
+ for(const key of ["repo","path","branch","head","base","workflow_id","workflow"]){
+  const value=args[key];if(typeof value==="string"||typeof value==="number"||typeof value==="boolean")target[key]=value;
+ }
+ return name+":"+JSON.stringify(target);
+}
+async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryItem[],tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort="minimal",progress?:(message:string)=>void,githubWriteGuard?:GithubWriteGuard,githubConnectedContext=false):Promise<Json>{
  const contents:Json[]=[...history,{role:"user",parts}];
  const thinking=reasoningConfig(model,reasoningEffort);
  const generationConfig:Json={temperature:0.3,maxOutputTokens:maxTokens};
  if(thinking) generationConfig.thinkingConfig=thinking;
  progress?.("Menganalisis permintaan dan menyiapkan plugin...");
  for(let i=0;i<6;i++){
-  const r=await fetchGeminiWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" For GitHub requests, identify the exact repository using github_list_repos when needed. Before reading any file, call github_list_files to inspect the root or requested folder, then use only an exact path returned by that tool. Never guess file paths. Use github_list_files for folders and github_read_file only for confirmed text files. If GitHub returns 404, inspect the repository and folder again instead of repeating the same path. Use GitHub, Google, and Supabase tools only when explicitly requested. For any question about whether Supabase is connected or which project is selected, call supabase_connection_status first and do not run SQL just to check status. Use supabase_list_tables only when asked to inspect schema, and supabase_read_sql only for explicit read/query requests. When the user explicitly asks to create or modify database objects or data, call supabase_write_sql to prepare the SQL; the app will show a lock-marked approval card and the SQL must not execute until the user approves it. Never try to bypass approval or claim a write succeeded unless the execution result confirms it. Never claim that a tool action succeeded unless its result confirms success. If a plugin is disconnected or permission is missing, explain how to connect it in the Plugin menu."}]},contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig})});
+  const r=await fetchGeminiWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+(githubConnectedContext ? " GitHub TERHUBUNG untuk pengguna ini. Untuk inspeksi repo atau audit keamanan, gunakan github_list_files lalu github_read_file; jangan meminta tautan repo publik atau kode ditempel jika tool tersedia." : "")+" Untuk STATUS GITHUB, jika owner/repo belum jelas dari riwayat chat, panggil github_list_repos terlebih dahulu dan jangan menebak. For GitHub requests, identify the exact repository using github_list_repos when needed. Before reading any file, call github_list_files to inspect the root or requested folder, then use only an exact path returned by that tool. Never guess file paths. Use github_list_files for folders and github_read_file only for confirmed text files. If GitHub returns 404, inspect the repository and folder again instead of repeating the same path. Use GitHub, Google, and Supabase tools only when explicitly requested. For any question about whether Supabase is connected or which project is selected, call supabase_connection_status first and do not run SQL just to check status. Use supabase_list_tables only when asked to inspect schema, and supabase_read_sql only for explicit read/query requests. When the user explicitly asks to create or modify database objects or data, call supabase_write_sql to prepare the SQL; the app will show a lock-marked approval card and the SQL must not execute until the user approves it. Never try to bypass approval or claim a write succeeded unless the execution result confirms it. Never claim that a tool action succeeded unless its result confirms success. If a plugin is disconnected or permission is missing, explain how to connect it in the Plugin menu."}]},contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig})});
   if(!r.ok){
    const providerBody=(await r.text()).slice(0,700);
    console.error("plugin_gemini_provider_error",{model,status:r.status,body:providerBody});
@@ -670,8 +694,8 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
      const listing=entries.slice(0,100).map(entry=>{
       const e=entry as Json;
       return "- "+text(e.name,180)+" ("+text(e.type,30)+") — "+text(e.path,300);
-     }).join("\\n");
-     const answer="Berhasil membaca GitHub `"+repo+"` pada folder `"+(text(payload.path,300)||".")+"`.\\n\\n"+(listing||"Folder kosong atau tidak ada entri yang dikembalikan.");
+     }).join("\n");
+     const answer="Berhasil membaca GitHub `"+repo+"` pada folder `"+(text(payload.path,300)||".")+"`.\n\n"+(listing||"Folder kosong atau tidak ada entri yang dikembalikan.");
      console.info("github_json_command_executed",{tool:"github_list_files",repo,path:text(a.path,300),entries:entries.length});
      return {candidates:[{content:{parts:[{text:answer}]}}],usageMetadata:data.usageMetadata||{}};
     }
@@ -686,6 +710,20 @@ async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryI
    const call=x.functionCall as Json; const name=text(call.name,80);
    const args=call.args&&typeof call.args==="object"?call.args as Json:{};
    try{
+
+    const writeActions=new Set(["github_create_or_update_file","github_create_branch","github_create_pr","github_trigger_workflow"]);
+    if(writeActions.has(name)){
+      const signature=githubWriteSignature(name,args);
+      if(githubWriteGuard?.priorModelAttemptedWrite===true){
+        resultParts.push({functionResponse:{name,response:{error:"write_blocked_after_previous_model_attempt"}}});
+        continue;
+      }
+      if(githubWriteGuard?.executedSignatures.has(signature)){
+        resultParts.push({functionResponse:{name,response:{error:"duplicate_write_signature_blocked"}}});
+        continue;
+      }
+      if(githubWriteGuard){githubWriteGuard.executedSignatures.add(signature);githubWriteGuard.currentModelAttemptedWrite=true;}
+    }
     const google=name.startsWith("google_");
     const supabase=name.startsWith("supabase_");
     progress?.(google ? "Mengambil data dari layanan Google..." : supabase ? "Memeriksa database Supabase..." : "Menjalankan alat GitHub...");
@@ -828,7 +866,7 @@ function visibleAnswer(payload: Json): string {
       part && typeof part === "object" &&
       !(part as Json).thought && typeof (part as Json).text === "string"
     )
-    .map((part) => text((part as Json).text, 4000))
+    .map((part) => String((part as Json).text).slice(0, 4000))
     .join("");
 }
 
@@ -1029,7 +1067,7 @@ Deno.serve(async (request) => {
       (tier as Json).paid !== true &&
       (tier as Json).agent_mode === true
     );
-    const useGithubTools = githubAgentEnabled && asksForGithubAction(prompt);
+    const useGithubTools = githubAgentEnabled && (asksForGithubAction(prompt) || asksForGithubFollowUp(prompt, historyRaw));
     const googleService = githubAgentEnabled ? requestedGoogleService(prompt) : "";
     // Supabase is an independent Plugin Hub connector; it must not depend on
     // the GitHub agent tier flag, otherwise every Supabase request is silently
@@ -1120,7 +1158,10 @@ Deno.serve(async (request) => {
             let lastPluginError = "";
             const pluginStartedAt = Date.now();
             const pluginDeadline = pluginStartedAt + PLUGIN_TURN_TIMEOUT_MS;
-            for (const model of modelChain) {
+            const githubWriteGuard:GithubWriteGuard={priorModelAttemptedWrite:false,currentModelAttemptedWrite:false,executedSignatures:new Set<string>()};
+            for(let modelIndex=0;modelIndex<modelChain.length;modelIndex++){
+              const model=modelChain[modelIndex];
+              if(modelIndex>0){if(githubWriteGuard.currentModelAttemptedWrite)githubWriteGuard.priorModelAttemptedWrite=true;githubWriteGuard.currentModelAttemptedWrite=false;}
               if (request.signal.aborted) break;
               const remainingMs = pluginDeadline - Date.now();
               if (remainingMs <= 0) {
@@ -1133,6 +1174,7 @@ Deno.serve(async (request) => {
                 payload=await geminiGithubLoop(
                   model,userParts,history,tone,outputLimit,bearer,signal,reasoningEffort,
                   (message)=>emit("status",{message}),
+                  githubWriteGuard,githubConnected,
                 );
                 break;
               } catch(error) {
@@ -1401,9 +1443,12 @@ Deno.serve(async (request) => {
     let payload: Json | null = null;
     let lastModelStatus = 0;
     if(usePluginTools){
-      for(const model of modelChain){
+      const githubWriteGuard:GithubWriteGuard={priorModelAttemptedWrite:false,currentModelAttemptedWrite:false,executedSignatures:new Set<string>()};
+      for(let modelIndex=0;modelIndex<modelChain.length;modelIndex++){
+        const model=modelChain[modelIndex];
+        if(modelIndex>0){if(githubWriteGuard.currentModelAttemptedWrite)githubWriteGuard.priorModelAttemptedWrite=true;githubWriteGuard.currentModelAttemptedWrite=false;}
         const {signal,cleanup}=linkAbortSignals(request.signal,MODEL_TIMEOUT_MS*3);
-        try{payload=await geminiGithubLoop(model,userParts,history,tone,outputLimit,bearer,signal,reasoningEffort);break;}
+        try{payload=await geminiGithubLoop(model,userParts,history,tone,outputLimit,bearer,signal,reasoningEffort,undefined,githubWriteGuard,githubConnected);break;}
         catch(e){lastModelStatus=e instanceof Error?Number(e.message.match(/http_(\\d+)/)?.[1]||0):0;}
         finally{cleanup();}
       }
