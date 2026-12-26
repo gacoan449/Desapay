@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/corporate/corporate_checkout_sheet.dart';
+import '../widgets/corporate/corporate_pin_sheet.dart';
 import 'supabase_business_functions.dart';
 
 class TransactionRequestService {
@@ -31,52 +33,12 @@ class TransactionRequestService {
     return data['authorizationId'] as String;
   }
 
-  static Future<int?> _askCoinAmount(BuildContext context) async {
-    dynamic wallet;
+  static Future<int> _fetchCoinBalance() async {
     try {
-      wallet = await SupabaseBusinessFunctions.invoke('desapay-games', action: 'wallet');
+      final wallet = await SupabaseBusinessFunctions.invoke('desapay-games', action: 'wallet');
+      return wallet is Map ? (wallet['coinBalance'] as num?)?.toInt() ?? 0 : 0;
     } catch (_) {
       return 0; // Coin lookup is optional; a wallet read outage must not block PPOB.
-    }
-    final balance = wallet is Map ? (wallet['coinBalance'] as num?)?.toInt() ?? 0 : 0;
-    if (balance <= 0 || !context.mounted) return 0;
-    final controller = TextEditingController(text: '0');
-    try {
-      return await showDialog<int>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Gunakan Koin DesaPay?'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Saldo tersedia: $balance koin. Batas diskon akan dihitung ulang oleh server.'),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Jumlah koin yang ingin dipakai', border: OutlineInputBorder()),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext, 0), child: const Text('Tanpa koin')),
-            FilledButton(
-              onPressed: () {
-                final amount = int.tryParse(controller.text.trim());
-                if (amount != null && amount >= 0 && amount <= balance) {
-                  Navigator.pop(dialogContext, amount);
-                }
-              },
-              child: const Text('Lanjutkan'),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      controller.dispose();
     }
   }
 
@@ -96,42 +58,46 @@ class TransactionRequestService {
     }
     if (!context.mounted) return null;
 
-    final coinAmount = await _askCoinAmount(context);
-    if (coinAmount == null || !context.mounted) return null;
+    final availableCoins = await _fetchCoinBalance();
+    if (!context.mounted) return null;
+
+    final productTitle = (product['name'] ?? product['nama'] ?? sku).toString().trim();
+    int? selectedCoins;
+    await CorporateCheckoutSheet.show(
+      context,
+      title: productTitle.isEmpty ? sku : productTitle,
+      subtitle: customerNo.trim(),
+      subtotal: expectedPrice,
+      availableCoins: availableCoins > 0 ? availableCoins : 0,
+      onPay: ({required int totalPay, required int coinsUsed}) async {
+        selectedCoins = coinsUsed;
+        if (context.mounted) Navigator.pop(context);
+      },
+    );
+    if (selectedCoins == null || !context.mounted) return null;
+    final coinAmount = selectedCoins!;
 
     final requestId = _requestId();
-    final pinController = TextEditingController();
-    final pin = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Verifikasi PIN Transaksi'),
-        content: TextField(
-          controller: pinController,
-          keyboardType: TextInputType.number,
-          obscureText: true,
-          maxLength: 6,
-          decoration: const InputDecoration(labelText: 'PIN transaksi 6 digit', counterText: ''),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Batal')),
-          FilledButton(
-            onPressed: () {
-              if (RegExp(r'^\d{6}$').hasMatch(pinController.text)) {
-                Navigator.pop(dialogContext, pinController.text);
-              }
-            },
-            child: const Text('Verifikasi & Bayar'),
-          ),
-        ],
-      ),
+    String? authorizationId;
+    final authorized = await CorporatePinSheet.show(
+      context,
+      title: 'Verifikasi PIN Transaksi',
+      subtitle: 'Masukkan 6 digit PIN untuk melanjutkan pembayaran PPOB',
+      onSubmit: (pin) async {
+        try {
+          authorizationId = await authorizePurchase(
+            pin: pin,
+            requestId: requestId,
+            sku: sku,
+            customerNo: customerNo.trim(),
+          );
+          return true;
+        } catch (_) {
+          return false;
+        }
+      },
     );
-    pinController.dispose();
-    if (pin == null) return null;
-
-    final authorizationId = await authorizePurchase(
-      pin: pin, requestId: requestId, sku: sku, customerNo: customerNo.trim(),
-    );
+    if (!authorized || authorizationId == null) return null;
     // The Edge Function re-reads trusted catalog pricing; client price is not charged.
     final result = await SupabaseBusinessFunctions.invoke(
       'ppob',

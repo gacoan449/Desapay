@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../config/app_tokens.dart';
+
 /// Layar / Bottom Sheet PIN modern sekelas corporate:
 /// - Tanpa keyboard bawaan OS (custom spacious numpad).
 /// - Indikator 6 titik dengan animasi scale-pop + haptic feedback.
@@ -153,13 +155,15 @@ class _CorporatePinSheetState extends State<CorporatePinSheet>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF071326) : Colors.white;
-    final surface = isDark ? const Color(0xFF0F2038) : const Color(0xFFF7F8FA);
-    final ink = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final muted = isDark ? const Color(0xFFA8B6CC) : const Color(0xFF64748B);
-    final accent = isDark ? const Color(0xFFD4AF37) : theme.colorScheme.primary;
-    final border = isDark ? const Color(0xFF4D4122) : const Color(0xFFE2E8F0);
-    final danger = isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
+    final tokens = theme.extension<AppTokens>() ??
+        (isDark ? AppTokens.dark : AppTokens.light);
+    final bg = tokens.surface;
+    final surface = tokens.field;
+    final ink = tokens.textMain;
+    final muted = tokens.textSub;
+    final accent = isDark ? tokens.primary : theme.colorScheme.primary;
+    final border = tokens.border;
+    final danger = tokens.danger;
 
     return SafeArea(
       child: Container(
