@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../config/app_tokens.dart';
+
 /// Format angka Rupiah dengan pemisah titik sederhana (mis. 50000 -> Rp50.000).
 String formatRupiahCorporate(int amount) {
   final neg = amount < 0;
@@ -116,14 +118,16 @@ class _CorporateCheckoutSheetState extends State<CorporateCheckoutSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF071326) : const Color(0xFFF7F8FA);
-    final cardBg = isDark ? const Color(0xFF0F2038) : Colors.white;
-    final border = isDark ? const Color(0xFF4D4122) : const Color(0xFFE2E8F0);
-    final ink = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final muted = isDark ? const Color(0xFFA8B6CC) : const Color(0xFF64748B);
-    final accent = isDark ? const Color(0xFFD4AF37) : theme.colorScheme.primary;
-    final onAccent = isDark ? const Color(0xFF071326) : Colors.white;
-    final success = isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
+    final tokens = theme.extension<AppTokens>() ??
+        (isDark ? AppTokens.dark : AppTokens.light);
+    final bg = tokens.background;
+    final cardBg = tokens.surface;
+    final border = tokens.border;
+    final ink = tokens.textMain;
+    final muted = tokens.textSub;
+    final accent = isDark ? tokens.primary : theme.colorScheme.primary;
+    final onAccent = isDark ? tokens.background : theme.colorScheme.onPrimary;
+    final success = tokens.success;
 
     return SafeArea(
       child: Container(
