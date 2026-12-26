@@ -170,10 +170,15 @@ service firebase.storage {
     }
 
 
+    function isCs() {
+      return signedIn()
+        && request.auth.token.adminRole == "cs"
+        && request.auth.token.firebase.sign_in_second_factor == "totp";
+    }
+
     // User attachments for support tickets: owner-only upload, CS/admin read.
     match /complaint-attachments/{uid}/{ticketId}/{fileName} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin()
-        || request.auth.token.adminRole == "cs");
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin() || isCs());
       allow create: if signedIn()
         && request.auth.uid == uid
         && request.resource.size <= 5 * 1024 * 1024
