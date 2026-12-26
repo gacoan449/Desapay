@@ -3,13 +3,12 @@ import { createHash } from "node:crypto";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { hasFinanceTotpClaims } from "./core.ts";
 
+import { corsPreflightResponse, withCorsJson } from "../_shared/cors.ts";
+
 const PROJECT_ID=Deno.env.get("FIREBASE_PROJECT_ID")||"desapay-9918f";
 const SUPABASE_URL=Deno.env.get("SUPABASE_URL")||"";
 const SERVICE_KEY=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
 type Json=Record<string,unknown>;
-function json(value:unknown,status=200):Response {
-  return Response.json(value,{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
-}
 function text(value:unknown,max=500):string {
   return typeof value==="string"?value.trim().slice(0,max):"";
 }
@@ -53,7 +52,8 @@ async function financeActor(request:Request) {
 }
 
 Deno.serve(async(request)=>{
-  if(request.method==="OPTIONS") return new Response("ok");
+  if(request.method==="OPTIONS") return corsPreflightResponse(request);
+  const json=(value:unknown,status=200)=>withCorsJson(request,value,status);
   if(request.method!=="POST") return json({error:"method_not_allowed"},405);
   let actor:{uid:string;role:string}|null;
   try{actor=await financeActor(request);}catch{return json({error:"admin_verification_unavailable"},503);}

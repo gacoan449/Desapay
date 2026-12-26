@@ -221,7 +221,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     showDialog<void>(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: const Color(0xFF202020),
       title: const Text('Supabase terhubung', style: TextStyle(color: Colors.white)),
-      content: Text('Proyek aktif: ${projects.firstWhere((p) => p['ref'] == selected, orElse: () => {'name': selected ?? 'Belum dipilih'})['name']}\\nAutentikasi: OAuth\\nAkses database: ${info['database_write'] == true ? 'Read & Write (persetujuan per perubahan)' : 'Read Only'}\\nIzin selalu: ${info['write_always'] == true ? 'Aktif untuk proyek ini' : 'Nonaktif'}',
+      content: Text('Proyek aktif: ${projects.firstWhere((p) => p['ref'] == selected, orElse: () => {'name': selected ?? 'Belum dipilih'})['name']}\nAutentikasi: OAuth\nAkses database: ${info['database_write'] == true ? 'Read & Write (persetujuan per perubahan)' : 'Read Only'}\nIzin selalu: ${info['write_always'] == true ? 'Aktif untuk proyek ini' : 'Nonaktif'}',
         style: const TextStyle(color: Color(0xFFCCCCCC))),
       actions: [
         if (info['write_always'] == true)
