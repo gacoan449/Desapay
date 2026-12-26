@@ -8,15 +8,13 @@ import {
   submitDigiflazzTransaction,
 } from "./providers/digiflazz_transaction.ts";
 
+import { attachCors, corsPreflightResponse, withCorsJson } from "../_shared/cors.ts";
+
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const encoder = new TextEncoder();
 type Json = Record<string, unknown>;
-
-function json(value: unknown, status = 200): Response {
-  return Response.json(value, { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-}
 function text(value: unknown, max = 200): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
@@ -65,7 +63,7 @@ async function canViewOtherTransactions(request: Request, claims: Record<string,
   if (!["finance", "cs", "super_admin"].includes(role)) return false;
   const firebase = claims.firebase && typeof claims.firebase === "object" ? claims.firebase as Json : {};
   if ((role === "finance" || role === "super_admin") && firebase.sign_in_second_factor !== "totp") return false;
-  const token = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") || "";
+  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   const apiKey = Deno.env.get("FIREBASE_WEB_API_KEY") || "";
   if (!apiKey) throw new Error("admin_claim_verification_not_configured");
   const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
@@ -169,10 +167,11 @@ function responseFromTransaction(tx: Json, extra: Json = {}): Json {
 }
 
 Deno.serve(async (request) => {
-  if (request.method === "OPTIONS") return new Response("ok");
+  if (request.method === "OPTIONS") return corsPreflightResponse(request);
+  const json = (value: unknown, status = 200) => withCorsJson(request, value, status);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const auth = await firebaseAuthGate(request, PROJECT_ID);
-  if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
+  if (auth.response || !auth.claims) return auth.response ? attachCors(request, auth.response) : json({ error: "unauthorized" }, 401);
   let body: Json;
   try { body = await request.json() as Json; } catch { return json({ error: "invalid_json" }, 400); }
   const data = body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data as Json : body;

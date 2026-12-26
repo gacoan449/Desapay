@@ -781,7 +781,7 @@ function isImageGenerationRequest(input: string, history: HistoryItem[] = []): b
   return explicitRequest || (recentImageWasGenerated && imageRevisionRequest);
 }
 function isBannerImageRequest(input: string): boolean {
-  return /\\b(banner|spanduk|banner toko|banner warung|papan nama|signage|flyer|poster)\\b/i.test(input);
+  return /\b(banner|spanduk|banner toko|banner warung|papan nama|signage|flyer|poster)\b/i.test(input);
 }
 function bannerDimensions(input: string): { width: number; height: number } {
   return isBannerImageRequest(input)
@@ -1156,7 +1156,7 @@ Deno.serve(async (request) => {
             const sources = needWeb ? await webSearch(prompt) : [];
             const webContext = sources.map((source, index) =>
               (index + 1) + ". " + source.title + " (" + source.url + "): " + source.snippet
-            ).join("\\n");
+            ).join("\n");
             const userParts = buildUserParts(prompt, attachments, webContext);
             if (supabaseStatusContext) userParts.unshift({ text: supabaseStatusContext });
             let payload: Json | null = null;
@@ -1454,7 +1454,7 @@ Deno.serve(async (request) => {
         if(modelIndex>0){if(githubWriteGuard.currentModelAttemptedWrite)githubWriteGuard.priorModelAttemptedWrite=true;githubWriteGuard.currentModelAttemptedWrite=false;}
         const {signal,cleanup}=linkAbortSignals(request.signal,MODEL_TIMEOUT_MS*3);
         try{payload=await geminiGithubLoop(model,userParts,history,tone,outputLimit,bearer,signal,reasoningEffort,undefined,githubWriteGuard,githubConnected);break;}
-        catch(e){lastModelStatus=e instanceof Error?Number(e.message.match(/http_(\\d+)/)?.[1]||0):0;}
+        catch(e){lastModelStatus=e instanceof Error?Number(e.message.match(/http_(\d+)/)?.[1]||0):0;}
         finally{cleanup();}
       }
     }else for (const model of modelChain) {

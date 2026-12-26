@@ -90,8 +90,8 @@ function jakartaDayKey(date = new Date()): string {
 function firestoreTimestamp(): string { return new Date().toISOString(); }
 
 async function incrementClaimAttempts(uid: string, deviceKey: string, dayKey: string): Promise<void> {
-  const limitId = await sha256(uid + "\\n" + dayKey);
-  const deviceLimitId = await sha256(deviceKey + "\\n" + dayKey);
+  const limitId = await sha256(uid + "\n" + dayKey);
+  const deviceLimitId = await sha256(deviceKey + "\n" + dayKey);
   const transaction = await beginTransaction();
   try {
     const [limitDoc, deviceDoc] = await Promise.all([

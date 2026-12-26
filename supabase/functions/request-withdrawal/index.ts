@@ -1,13 +1,11 @@
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 
+import { attachCors, corsPreflightResponse, withCorsJson } from "../_shared/cors.ts";
+
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const encoder = new TextEncoder();
-
-function json(data: unknown, status = 200): Response {
-  return Response.json(data, { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-}
 function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -51,10 +49,11 @@ function destination(input: Record<string, unknown>) {
 }
 
 Deno.serve(async (request) => {
-  if (request.method === "OPTIONS") return new Response("ok");
+  if (request.method === "OPTIONS") return corsPreflightResponse(request);
+  const json = (data: unknown, status = 200) => withCorsJson(request, data, status);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const auth = await firebaseAuthGate(request, PROJECT_ID);
-  if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
+  if (auth.response || !auth.claims) return auth.response ? attachCors(request, auth.response) : json({ error: "unauthorized" }, 401);
   const claims = auth.claims as { sub: string };
   let input: Record<string, unknown>;
   try { input = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }

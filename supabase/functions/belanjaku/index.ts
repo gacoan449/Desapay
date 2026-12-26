@@ -7,11 +7,12 @@ import {
   queryDocuments, updateWrite,
 } from "../_shared/firestore_rest.ts";
 
+import { attachCors, corsPreflightResponse, withCorsJson } from "../_shared/cors.ts";
+
 const PROJECT_ID=Deno.env.get("FIREBASE_PROJECT_ID")||"desapay-9918f";
 const SUPABASE_URL=Deno.env.get("SUPABASE_URL")||"";
 const SERVICE_KEY=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
 type Json=Record<string,unknown>;
-function json(value:unknown,status=200):Response{return Response.json(value,{status,headers:{"content-type":"application/json","cache-control":"no-store"}});}
 function text(value:unknown,max=500):string{return typeof value==="string"?value.trim().slice(0,max):"";}
 function integer(value:unknown):number|null{const n=typeof value==="number"?value:typeof value==="string"&&/^\d+$/.test(value)?Number(value):NaN;return Number.isSafeInteger(n)?n:null;}
 function sha(value:string):string{return createHash("sha256").update(value,"utf8").digest("hex");}
@@ -32,9 +33,10 @@ async function syncCouriers(){const docs=await queryDocuments("users",[{field:"r
 function errorStatus(message:string):number{return message.includes("not_found")?404:message.includes("unavailable")||message.includes("not_released")||message.includes("insufficient")||message.includes("conflict")||message.includes("stock")?409:message.includes("forbidden")||message.includes("not_active")?403:message.includes("backend_not_configured")?503:400;}
 
 Deno.serve(async(request)=>{
-  if(request.method==="OPTIONS")return new Response("ok");
+  if(request.method==="OPTIONS")return corsPreflightResponse(request);
+  const json=(value:unknown,status=200)=>withCorsJson(request,value,status);
   if(request.method!=="POST")return json({error:"method_not_allowed"},405);
-  const auth=await firebaseAuthGate(request,PROJECT_ID);if(auth.response||!auth.claims)return auth.response??json({error:"unauthorized"},401);
+  const auth=await firebaseAuthGate(request,PROJECT_ID);if(auth.response||!auth.claims)return auth.response?attachCors(request,auth.response):json({error:"unauthorized"},401);
   let body:Json;try{body=await request.json() as Json;}catch{return json({error:"invalid_json"},400);}
   const data=body.data&&typeof body.data==="object"&&!Array.isArray(body.data)?body.data as Json:body;
   const action=text(body.action,50),uid=text(auth.claims.sub,128);
