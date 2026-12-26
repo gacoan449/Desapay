@@ -196,13 +196,13 @@ function asksForGithubAction(input: string): boolean {
 
 function asksForGithubFollowUp(input: string, historyRaw: unknown[]): boolean {
   const s = input.toLowerCase().replace(/\s+/g, " ").trim();
-  if (!s || /\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not|batalkan|stop)\b.{0,55}\b(github|repo|repository|cek|baca|audit|bedah|periksa)\b/.test(s)) return false;
+  if (!s || /\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not|batalkan|stop)\b[^,;.!?]{0,35}\b(github|git\s*hub|repo(?:sitori)?|repository|cek|baca|audit|bedah|periksa)\b/.test(s)) return false;
   const recent = historyRaw.slice(-6).map((item) => {
     if (!item || typeof item !== "object") return "";
     const value = (item as Json).text;
     return typeof value === "string" ? value.toLowerCase() : "";
   }).join(" ");
-  const hasGithubContext = /\b(github|git\s*hub|repository|repositories|repo|branch|workflow|commit)\b/.test(recent);
+  const hasGithubContext = /\b(github|git\s*hub|repositori|repository|repositories|repo|branch|workflow|commit)\b/.test(recent);
   if (!hasGithubContext) return false;
   const technicalIntent = /\b(audit|bedah(?:in)?|celah(?:nya)?|bug(?:nya)?|kerentanan|kode(?:nya)?|file(?:nya)?|folder|struktur|branch|workflow|commit)\b/.test(s);
   const contextualReference = /\b(repo(?:nya)?|itu|tadi|tersebut|yang)\b/.test(s);
@@ -649,8 +649,13 @@ async function fetchGeminiWithRetry(input:RequestInfo|URL,init:RequestInit):Prom
 type GithubWriteGuard = { priorModelAttemptedWrite: boolean; currentModelAttemptedWrite: boolean; executedSignatures: Set<string> };
 function githubWriteSignature(name:string,args:Json):string{
  const target:Json={};
- for(const key of ["repo","path","branch","head","base","workflow_id","workflow"]){
-  const value=args[key];if(typeof value==="string"||typeof value==="number"||typeof value==="boolean")target[key]=value;
+ for(const key of ["repo","owner","path","file_path","branch","ref","head","base","workflow_id","workflow","inputs"]){
+  const value=args[key];
+  if(typeof value==="string"||typeof value==="number"||typeof value==="boolean"){
+   target[key]=value;
+  }else if(key==="inputs"&&value!==null&&typeof value==="object"&&!Array.isArray(value)){
+   target[key]=value;
+  }
  }
  return name+":"+JSON.stringify(target);
 }
