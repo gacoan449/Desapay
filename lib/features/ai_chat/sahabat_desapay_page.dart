@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -1975,23 +1974,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
             top: MediaQuery.paddingOf(context).top,
             left: 0,
             right: 0,
-            child: ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: bg.withOpacity(isDark ? 0.76 : 0.78),
-                    border: Border(
-                      bottom: BorderSide(
-                        color: border.withOpacity(isDark ? 0.42 : 0.5),
-                        width: 0.5,
-                      ),
-                    ),
-                  ),
-                  child: SizedBox(
-                    height: 52,
-                    child: Row(
-                  children: [
+            child: SizedBox(
+              height: 52,
+              child: Row(
+                children: [
                     PopupMenuButton<String>(
                       tooltip: 'Menu obrolan',
                       icon: Icon(Icons.more_vert_rounded, color: accent, size: 25),
@@ -2036,10 +2022,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                         ),
                       ),
                     const SizedBox(width: 8),
-                  ],
-                    ),
-                  ),
-                ),
+                ],
               ),
             ),
           ),
