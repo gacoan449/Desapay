@@ -29,7 +29,7 @@ test.before(async () => {
 
 
 test("Marketing can write valid scheduled banners but cannot use foreign image hosts", async () => {
-  const marketing = env.authenticatedContext("banner-marketing", {adminRole: "marketing"});
+  const marketing = env.authenticatedContext("banner-marketing", {adminRole: "marketing", firebase: {sign_in_second_factor: "totp"}});
   const db = marketing.firestore();
   const valid = {
     id: "banner-valid",
@@ -64,7 +64,7 @@ test("theme config requires Super Admin TOTP and valid HEX tokens", async () => 
     adminRole: "super_admin",
     firebase: {sign_in_second_factor: "totp"},
   });
-  const marketing = env.authenticatedContext("theme-marketing", {adminRole: "marketing"});
+  const marketing = env.authenticatedContext("theme-marketing", {adminRole: "marketing", firebase: {sign_in_second_factor: "totp"}});
   const valid = {
     enabled: true,
     live: {enabled: true, tokens: {
@@ -98,10 +98,10 @@ test("F3 RBAC grants only role-scoped reads while writes remain server-only", as
     await setDoc(doc(context.firestore(), "vouchers/DRAFT-RBAC"), {isActive: false});
     await setDoc(doc(context.firestore(), "transactions/tx-cs"), {uid: "customer-1"});
   });
-  const finance = env.authenticatedContext("rbac-finance", {adminRole: "finance"}).firestore();
-  const marketing = env.authenticatedContext("rbac-marketing", {adminRole: "marketing"}).firestore();
-  const cs = env.authenticatedContext("rbac-cs", {adminRole: "cs"}).firestore();
-  const ops = env.authenticatedContext("rbac-ops", {adminRole: "ops"}).firestore();
+  const finance = env.authenticatedContext("rbac-finance", {adminRole: "finance", firebase: {sign_in_second_factor: "totp"}}).firestore();
+  const marketing = env.authenticatedContext("rbac-marketing", {adminRole: "marketing", firebase: {sign_in_second_factor: "totp"}}).firestore();
+  const cs = env.authenticatedContext("rbac-cs", {adminRole: "cs", firebase: {sign_in_second_factor: "totp"}}).firestore();
+  const ops = env.authenticatedContext("rbac-ops", {adminRole: "ops", firebase: {sign_in_second_factor: "totp"}}).firestore();
   const user = env.authenticatedContext("rbac-user", {role: "user"}).firestore();
 
   await assertSucceeds(getDoc(doc(finance, "pricing_rules/global")));
@@ -336,7 +336,7 @@ test("voucher claims are private to owner and never client-writable", async () =
 test("complaint tickets are owner-readable and only CS can read all tickets", async () => {
   const owner = env.authenticatedContext("complaint-owner", {role: "user"});
   const other = env.authenticatedContext("complaint-other", {role: "user"});
-  const cs = env.authenticatedContext("complaint-cs", {adminRole: "cs"});
+  const cs = env.authenticatedContext("complaint-cs", {adminRole: "cs", firebase: {sign_in_second_factor: "totp"}});
   const ticket = doc(owner.firestore(), "keluhan_pelanggan/ticket-owner");
   await assertSucceeds(setDoc(ticket, {
     uid: "complaint-owner",
@@ -364,7 +364,7 @@ test("internal CS notes are invisible to users and readable by CS only", async (
     });
   });
   const owner = env.authenticatedContext("private-owner", {role: "user"});
-  const cs = env.authenticatedContext("private-cs", {adminRole: "cs"});
+  const cs = env.authenticatedContext("private-cs", {adminRole: "cs", firebase: {sign_in_second_factor: "totp"}});
   const note = doc(owner.firestore(), "keluhan_pelanggan/private-ticket/catatan_internal/n1");
   await assertFails(getDoc(note));
   await assertSucceeds(getDoc(doc(cs.firestore(), "keluhan_pelanggan/private-ticket/catatan_internal/n1")));
@@ -402,7 +402,7 @@ test("complaint accepts opaque Supabase transaction references without Firestore
 
 
 test("Marketing can create and update valid home menus but cannot delete them", async () => {
-  const marketing = env.authenticatedContext("menu-marketing", {adminRole: "marketing"});
+  const marketing = env.authenticatedContext("menu-marketing", {adminRole: "marketing", firebase: {sign_in_second_factor: "totp"}});
   const menu = doc(marketing.firestore(), "home_menus/custom-menu");
   await assertSucceeds(setDoc(menu, {
     title: "Layanan Baru",
@@ -442,6 +442,7 @@ test("ordinary users and Super Admin without TOTP cannot manage home menus", asy
 test("home menu document ID cannot differ from its stored ID", async () => {
   const marketing = env.authenticatedContext("menu-marketing-id-check", {
     adminRole: "marketing",
+    firebase: {sign_in_second_factor: "totp"},
   });
   await assertFails(setDoc(
     doc(marketing.firestore(), "home_menus/canonical-id"),
@@ -463,6 +464,7 @@ test("home menu document ID cannot differ from its stored ID", async () => {
 test("home menu rules reject unsafe targets and non-HTTPS icon URLs", async () => {
   const marketing = env.authenticatedContext("menu-marketing-validation", {
     adminRole: "marketing",
+    firebase: {sign_in_second_factor: "totp"},
   });
   const db = marketing.firestore();
   const base = {
