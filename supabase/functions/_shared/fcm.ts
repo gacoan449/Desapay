@@ -40,15 +40,24 @@ async function getAccessToken(account: ServiceAccount): Promise<string> {
 export async function sendFcmPayload(
   serviceAccountJson: string, deviceToken: string, title: string, body: string,
   data: Record<string, string> = {},
+  options: { channelId?: string; sound?: string } = {},
 ): Promise<{ ok: boolean; unregistered: boolean }> {
   const account = JSON.parse(serviceAccountJson) as ServiceAccount;
   if (!account.project_id || !account.client_email || !account.private_key) throw new Error("Firebase service account is incomplete");
   const accessToken = await getAccessToken(account);
+  const channelId = options.channelId || "desapay_notif_v1";
+  const sound = options.sound || "desapay_notif_brand";
   const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
     method: "POST",
     headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
     body: JSON.stringify({ message: {
-      token: deviceToken, notification: { title, body }, data, android: { priority: "high" },
+      token: deviceToken,
+      notification: { title, body },
+      data,
+      android: {
+        priority: "high",
+        notification: { channel_id: channelId, sound },
+      },
     } }),
   });
   if (response.ok) return { ok: true, unregistered: false };
@@ -60,5 +69,12 @@ export function sendFcm(
   serviceAccountJson: string, deviceToken: string, title: string, body: string,
   transactionId: string, extraData: Record<string, string> = {},
 ): Promise<{ ok: boolean; unregistered: boolean }> {
-  return sendFcmPayload(serviceAccountJson, deviceToken, title, body, { transactionId, ...extraData });
+  return sendFcmPayload(
+    serviceAccountJson,
+    deviceToken,
+    title,
+    body,
+    { transactionId, ...extraData },
+    { channelId: "desapay_trx_v1", sound: "desapay_success" },
+  );
 }

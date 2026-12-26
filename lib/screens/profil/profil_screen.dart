@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../config/app_tokens.dart';
 import '../../config/theme_controller.dart';
+import '../../services/desapay_sound_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -507,6 +508,26 @@ class _ProfilScreenState extends State<ProfilScreen> {
                             },
                           ),
                         const Divider(height: 1),
+                        _SoundSettingTile(
+                          title: 'Suara Transaksi',
+                          subtitle: 'Nada klik bayar, berhasil, & gagal',
+                          icon: Icons.payments_outlined,
+                          initialValue: DesaPaySoundService.instance.isTrxEnabled,
+                          onChanged: DesaPaySoundService.instance.setTrxEnabled,
+                          onTest: () => DesaPaySoundService.instance.playSuccess(force: true),
+                          tokens: _tokens,
+                        ),
+                        const Divider(height: 1),
+                        _SoundSettingTile(
+                          title: 'Suara Notifikasi DesaPay',
+                          subtitle: 'Sonic logo DesaPay saat notifikasi masuk',
+                          icon: Icons.notifications_active_outlined,
+                          initialValue: DesaPaySoundService.instance.isNotifEnabled,
+                          onChanged: DesaPaySoundService.instance.setNotifEnabled,
+                          onTest: () => DesaPaySoundService.instance.playNotifBrand(force: true),
+                          tokens: _tokens,
+                        ),
+                        const Divider(height: 1),
                         _menu(
                           Icons.account_balance_wallet_rounded,
                           "Penarikan Saldo",
@@ -742,6 +763,88 @@ class _PressScaleState extends State<_PressScale>
           );
         },
         child: widget.child,
+      ),
+    );
+  }
+}
+
+class _SoundSettingTile extends StatefulWidget {
+  const _SoundSettingTile({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.initialValue,
+    required this.onChanged,
+    required this.onTest,
+    required this.tokens,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool initialValue;
+  final Future<void> Function(bool) onChanged;
+  final Future<void> Function() onTest;
+  final AppTokens tokens;
+
+  @override
+  State<_SoundSettingTile> createState() => _SoundSettingTileState();
+}
+
+class _SoundSettingTileState extends State<_SoundSettingTile> {
+  late bool _enabled = widget.initialValue;
+
+  @override
+  void initState() {
+    super.initState();
+    DesaPaySoundService.instance.init().then((_) {
+      if (!mounted) return;
+      final current = widget.title == 'Suara Transaksi'
+          ? DesaPaySoundService.instance.isTrxEnabled
+          : DesaPaySoundService.instance.isNotifEnabled;
+      if (current != _enabled) {
+        setState(() => _enabled = current);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: Icon(widget.icon, color: widget.tokens.primary),
+      title: Text(
+        widget.title,
+        style: TextStyle(
+          fontWeight: FontWeight.w700,
+          color: widget.tokens.textMain,
+        ),
+      ),
+      subtitle: Row(
+        children: [
+          Expanded(
+            child: Text(
+              widget.subtitle,
+              style: TextStyle(fontSize: 12, color: widget.tokens.textSub),
+            ),
+          ),
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: widget.onTest,
+            icon: const Icon(Icons.volume_up_rounded, size: 14),
+            label: const Text('Tes Suara', style: TextStyle(fontSize: 11)),
+          ),
+        ],
+      ),
+      trailing: Switch(
+        value: _enabled,
+        onChanged: (val) async {
+          setState(() => _enabled = val);
+          await widget.onChanged(val);
+        },
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
 import '../screens/notifikasi/notifikasi_screen.dart';
+import 'desapay_sound_service.dart';
 
 class NotificationNavigation {
   NotificationNavigation._();
@@ -32,6 +33,7 @@ class NotificationNavigation {
       _pendingForeground = message;
       return;
     }
+    DesaPaySoundService.instance.playNotifBrand();
     final title = message.notification?.title ?? 'Notifikasi DesaPay';
     final body = message.notification?.body ?? 'Ada informasi baru untuk Anda.';
     messenger
