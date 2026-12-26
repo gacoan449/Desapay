@@ -1,12 +1,13 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { verifyFirebaseIdToken } from "./_shared/firebase_jwt.ts";
 
 type Args = Record<string, string | number | boolean | undefined>;
 const cors = {"Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, apikey, content-type", "Access-Control-Allow-Methods":"POST, OPTIONS", "Content-Type":"application/json"};
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status, headers:cors});
 const tools = [
   {name:"github_list_repos",description:"List repositories accessible to the connected GitHub user.",parameters:{type:"OBJECT",properties:{visibility:{type:"STRING",enum:["all","public","private"]},per_page:{type:"INTEGER"}},required:[]}},
-  {name:"github_read_file",description:"Read a repository file and return content and blob SHA.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo","path"]}},
+  {name:"github_list_files",description:"List exact file and folder paths in a repository. Omit path to list the repository root, or provide a folder path. Use this before reading files; never guess paths.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo"]}},
+  {name:"github_read_file",description:"Read a UTF-8 text file using its exact path. Use github_list_files first; do not use this tool on folders or binary files.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo","path"]}},
   {name:"github_create_or_update_file",description:"Create or update a UTF-8 file on a branch. Existing files are read first to obtain SHA.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},content:{type:"STRING"},message:{type:"STRING"},branch:{type:"STRING"}},required:["repo","path","content","message"]}},
   {name:"github_create_branch",description:"Create a branch from an existing base branch.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},branch:{type:"STRING"},base:{type:"STRING"}},required:["repo","branch"]}},
   {name:"github_create_pr",description:"Create a pull request.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},title:{type:"STRING"},body:{type:"STRING"},head:{type:"STRING"},base:{type:"STRING"}},required:["repo","title","head","base"]}},
@@ -36,13 +37,59 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
   if (name !== "github_list_repos" && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new Error("invalid_repo");
   switch(name) {
     case "github_list_repos": return await gh(token, `/user/repos?per_page=${Math.min(100,Math.max(1,Number(a.per_page)||30))}&visibility=${encodeURIComponent(String(a.visibility||"all"))}&sort=updated`);
+    case "github_list_files": {
+      const path = String(a.path ?? "").trim().split("/").filter(Boolean).join("/");
+      const query = a.ref ? "?ref=" + encodeURIComponent(String(a.ref)) : "";
+      const result = await gh(token, `/repos/${repo}/contents${path ? "/" + enc(path) : ""}${query}`);
+      const entries = (Array.isArray(result) ? result : [result]) as Record<string,unknown>[];
+      return {
+        repo,
+        path: path || ".",
+        ref: a.ref ? String(a.ref) : null,
+        entries: entries.filter((entry) => entry && typeof entry === "object").slice(0,200).map((entry) => ({
+          name: typeof entry.name === "string" ? entry.name : "",
+          path: typeof entry.path === "string" ? entry.path : "",
+          type: typeof entry.type === "string" ? entry.type : "unknown",
+          size: typeof entry.size === "number" ? entry.size : null,
+        })),
+      };
+    }
     case "github_read_file": {
-      const path = String(a.path||"");
-      const data = await gh(token, `/repos/${repo}/contents/${enc(path)}${a.ref ? "?ref="+encodeURIComponent(String(a.ref)) : ""}`) as Record<string,unknown>;
-      if (data.type !== "file" || typeof data.content !== "string") throw new Error("not_a_text_file");
-      const content = atob(data.content.replace(/\s/g,""));
-      const bytes = Uint8Array.from(content, c=>c.charCodeAt(0));
-      return {path:data.path,sha:data.sha,encoding:data.encoding,content:new TextDecoder().decode(bytes)};
+      const path = String(a.path ?? "").trim().split("/").filter(Boolean).join("/");
+      if (!path) throw new Error("github_path_required_use_github_list_files_for_root");
+      const result = await gh(token, `/repos/${repo}/contents/${enc(path)}${a.ref ? "?ref="+encodeURIComponent(String(a.ref)) : ""}`);
+      if (Array.isArray(result)) {
+        const entries = (result as Record<string,unknown>[]).slice(0,200).map((entry) => ({
+          name: typeof entry.name === "string" ? entry.name : "",
+          path: typeof entry.path === "string" ? entry.path : "",
+          type: typeof entry.type === "string" ? entry.type : "unknown",
+        }));
+        return {type:"directory",path,entries};
+      }
+      if (!result || typeof result !== "object" || (result as Record<string,unknown>).type !== "file") {
+        throw new Error("github_path_is_not_a_file_use_github_list_files");
+      }
+      const data = result as Record<string,unknown>;
+      if (data.encoding !== "base64" || typeof data.content !== "string" || !data.content.trim()) {
+        throw new Error(typeof data.size === "number" && data.size > 0
+          ? "github_file_content_unavailable_or_too_large"
+          : "github_file_content_empty");
+      }
+      let bytes: Uint8Array;
+      try {
+        const encoded = String(data.content).replaceAll(" ", "").replaceAll("\n", "").replaceAll("\r", "").replaceAll("\t", "");
+        const decoded = atob(encoded);
+        bytes = Uint8Array.from(decoded, c=>c.charCodeAt(0));
+      } catch {
+        throw new Error("github_file_base64_invalid");
+      }
+      let content: string;
+      try {
+        content = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
+      } catch {
+        throw new Error("github_binary_file_not_supported_use_github_list_files");
+      }
+      return {path:data.path,sha:data.sha,encoding:data.encoding,size:data.size,content};
     }
     case "github_create_or_update_file": {
       const path=String(a.path||""); const branch=a.branch ? String(a.branch) : undefined;

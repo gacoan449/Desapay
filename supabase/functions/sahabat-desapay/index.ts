@@ -24,6 +24,8 @@ const MAX_CONTEXT_MESSAGES = 4;
 const MAX_OUTPUT_TOKENS = 640;
 const DAILY_LIMIT_DEFAULT = 20;
 const MODEL_TIMEOUT_MS = 25000;
+const PLUGIN_TURN_TIMEOUT_MS = 65000;
+const GEMINI_REQUEST_TIMEOUT_MS = 10000;
 const WEB_SEARCH_TIMEOUT_MS = 8000;
 const KEEPALIVE_INTERVAL_MS = 8000;
 const MAX_ATTACHMENTS = 3;
@@ -499,9 +501,13 @@ function linkAbortSignals(
 
 function reasoningConfig(model: string, effort: string): Json | null {
   const selected = ["minimal", "low", "high"].includes(effort) ? effort : "minimal";
+  // Hydrogen accepts LOW/MEDIUM/HIGH/XHIGH, not MINIMAL.
+  if (/gemini-4-hydrogen/i.test(model)) {
+    return { thinkingLevel: selected === "high" ? "HIGH" : "LOW" };
+  }
   const level = selected === "high" ? "HIGH" : selected === "low" ? "LOW" : "MINIMAL";
-  // Gemini 3/4 and Gemini Helium families use thinkingLevel.
-  if (/gemini-(?:3|4|helium|hydrogen|neon|argon|carbon)/i.test(model)) {
+  // Gemini 3/4 and other supported Gemini families use thinkingLevel.
+  if (/gemini-(?:3|4|helium|neon|argon|carbon)/i.test(model)) {
     return { thinkingLevel: level };
   }
   // Gemini 2.5 uses thinkingBudget instead of thinkingLevel.
@@ -528,12 +534,8 @@ async function geminiRequest(
   const systemText = buildSystemInstruction(tone, desapayContext);
   const baseConfig = { temperature: 0.7, maxOutputTokens };
   const thinking = reasoningConfig(model, reasoningEffort);
-  if (!thinking) {
-    return new Response(JSON.stringify({
-      error: "reasoning_not_supported",
-      message: "Model aktif tidak mendukung kontrol tingkat penalaran. Pilih model Gemini 2.5 atau Gemini 3/4/Helium yang mendukungnya.",
-    }), {status: 400, headers: {"content-type":"application/json"}});
-  }
+  const generationConfig: Json = { ...baseConfig };
+  if (thinking) generationConfig.thinkingConfig = thinking;
   return await fetch(url, {
     method: "POST",
     signal,
@@ -544,10 +546,7 @@ async function geminiRequest(
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemText }] },
       contents,
-      generationConfig: {
-        ...baseConfig,
-        thinkingConfig: thinking,
-      },
+      generationConfig,
     }),
   });
 }
@@ -555,7 +554,8 @@ async function geminiRequest(
 
 const GITHUB_FUNCTIONS = [
  {name:"github_list_repos",description:"List GitHub repositories.",parameters:{type:"OBJECT",properties:{visibility:{type:"STRING"},per_page:{type:"INTEGER"}}}},
- {name:"github_read_file",description:"Read repository file.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo","path"]}},
+ {name:"github_list_files",description:"List exact file and folder paths in a repository. Omit path for the root, or provide a folder path. Use before reading; never guess paths.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo"]}},
+ {name:"github_read_file",description:"Read a UTF-8 text file using its exact path. Use github_list_files first; do not use on folders or binary files.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo","path"]}},
  {name:"github_create_or_update_file",description:"Create or update a file.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},content:{type:"STRING"},message:{type:"STRING"},branch:{type:"STRING"}},required:["repo","path","content","message"]}},
  {name:"github_create_branch",description:"Create branch.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},branch:{type:"STRING"},base:{type:"STRING"}},required:["repo","branch"]}},
  {name:"github_create_pr",description:"Create pull request.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},title:{type:"STRING"},body:{type:"STRING"},head:{type:"STRING"},base:{type:"STRING"}},required:["repo","title","head","base"]}},
@@ -599,42 +599,87 @@ function waitForGeminiRetry(delayMs:number,signal?:AbortSignal|null):Promise<voi
 }
 async function fetchGeminiWithRetry(input:RequestInfo|URL,init:RequestInit):Promise<Response>{
  const retryable=new Set([429,500,502,503,504]);
- const signal=init.signal;
+ const parentSignal=init.signal;
  for(let attempt=0;attempt<3;attempt++){
+  if(parentSignal?.aborted)throw parentSignal.reason??new Error("request_aborted");
   let result:Response;
+  const attemptSignal=AbortSignal.any([
+   ...(parentSignal?[parentSignal]:[]),
+   AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
+  ]);
   try{
-   result=await fetch(input,init);
+   result=await fetch(input,{...init,signal:attemptSignal});
   }catch(error){
-   if(signal?.aborted||attempt===2)throw error;
-   const delayMs=400*(2**attempt);
-   console.warn("plugin_gemini_network_retry",{attempt:attempt+1,delay_ms:delayMs});
-   await waitForGeminiRetry(delayMs,signal);
+   if(parentSignal?.aborted)throw parentSignal.reason??error;
+   if(attempt===2){
+    console.error("plugin_gemini_request_failed",{attempt:attempt+1,reason:error instanceof Error?error.message:"network_error"});
+    throw new Error(attemptSignal.aborted?"gemini_request_timeout":"gemini_network_failed");
+   }
+   const delayMs=500*(attempt+1);
+   console.warn(attemptSignal.aborted?"plugin_gemini_request_timeout":"plugin_gemini_network_retry",{attempt:attempt+1,delay_ms:delayMs});
+   await waitForGeminiRetry(delayMs,parentSignal);
    continue;
   }
   if(result.ok||!retryable.has(result.status)||attempt===2)return result;
   const retryAfter=Number(result.headers.get("retry-after")||"");
-  const baseDelay=400*(2**attempt);
+  const baseDelay=500*(attempt+1);
   const delayMs=Math.min(2000,Number.isFinite(retryAfter)&&retryAfter>0?Math.max(baseDelay,retryAfter*1000):baseDelay);
   try{await result.body?.cancel();}catch{/* Ignore response-body cleanup errors before retry. */}
   console.warn("plugin_gemini_http_retry",{status:result.status,attempt:attempt+1,delay_ms:delayMs});
-  await waitForGeminiRetry(delayMs,signal);
+  await waitForGeminiRetry(delayMs,parentSignal);
  }
  throw new Error("gemini_retry_exhausted");
 }
 async function geminiGithubLoop(model:string,parts:GeminiPart[],history:HistoryItem[],tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort="minimal",progress?:(message:string)=>void):Promise<Json>{
  const contents:Json[]=[...history,{role:"user",parts}];
  const thinking=reasoningConfig(model,reasoningEffort);
- if(!thinking) throw new Error("reasoning_not_supported_for_selected_model");
+ const generationConfig:Json={temperature:0.3,maxOutputTokens:maxTokens};
+ if(thinking) generationConfig.thinkingConfig=thinking;
  progress?.("Menganalisis permintaan dan menyiapkan plugin...");
  for(let i=0;i<6;i++){
-  const r=await fetchGeminiWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" Use GitHub, Google, and Supabase tools only when explicitly requested. For any question about whether Supabase is connected or which project is selected, call supabase_connection_status first and do not run SQL just to check status. Use supabase_list_tables only when asked to inspect schema, and supabase_read_sql only for explicit read/query requests. When the user explicitly asks to create or modify database objects or data, call supabase_write_sql to prepare the SQL; the app will show a lock-marked approval card and the SQL must not execute until the user approves it. Never try to bypass approval or claim a write succeeded unless the execution result confirms it. Never claim that a tool action succeeded unless its result confirms success. If a plugin is disconnected or permission is missing, explain how to connect it in the Plugin menu."}]},contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking}})});
-  if(!r.ok)throw new Error("gemini_tool_http_"+r.status);
+  const r=await fetchGeminiWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal,headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:buildSystemInstruction(tone)+" For GitHub requests, identify the exact repository using github_list_repos when needed. Before reading any file, call github_list_files to inspect the root or requested folder, then use only an exact path returned by that tool. Never guess file paths. Use github_list_files for folders and github_read_file only for confirmed text files. If GitHub returns 404, inspect the repository and folder again instead of repeating the same path. Use GitHub, Google, and Supabase tools only when explicitly requested. For any question about whether Supabase is connected or which project is selected, call supabase_connection_status first and do not run SQL just to check status. Use supabase_list_tables only when asked to inspect schema, and supabase_read_sql only for explicit read/query requests. When the user explicitly asks to create or modify database objects or data, call supabase_write_sql to prepare the SQL; the app will show a lock-marked approval card and the SQL must not execute until the user approves it. Never try to bypass approval or claim a write succeeded unless the execution result confirms it. Never claim that a tool action succeeded unless its result confirms success. If a plugin is disconnected or permission is missing, explain how to connect it in the Plugin menu."}]},contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig})});
+  if(!r.ok){
+   const providerBody=(await r.text()).slice(0,700);
+   console.error("plugin_gemini_provider_error",{model,status:r.status,body:providerBody});
+   throw new Error("gemini_tool_http_"+r.status);
+  }
   const data=await r.json() as Json;
   const cand=(Array.isArray(data.candidates)?data.candidates[0]:null) as Json|null;
   const content=cand?.content as Json|undefined;
   const p=Array.isArray(content?.parts)?content.parts as Json[]:[];
   const calls=p.filter(x=>!!(x as Json).functionCall) as Json[];
-  if(!calls.length)return data;
+  if(!calls.length){
+   // Compatibility bridge for a known read-only GitHub command emitted as plain JSON text.
+   const rawText=p.filter(x=>typeof x.text==="string").map(x=>String(x.text)).join("\n").trim();
+   const jsonText=rawText.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim();
+   try{
+    const envelope=JSON.parse(jsonText) as Json;
+    if(envelope.command==="github.get_repo_contents" && envelope.arguments && typeof envelope.arguments==="object"){
+     const a=envelope.arguments as Json;
+     const owner=text(a.owner,100), repository=text(a.repo,100);
+     const repo=owner && repository ? owner+"/"+repository : text(a.repo,200);
+     const repoParts=repo.split("/");
+     if(repoParts.length!==2 || !repoParts[0] || !repoParts[1]) throw new Error("invalid_repo_in_github_json_command");
+     progress?.("Menjalankan perintah GitHub dan membaca daftar file...");
+     const toolSignal=AbortSignal.any([signal,AbortSignal.timeout(18000)]);
+     const tr=await fetch(SUPABASE_URL+"/functions/v1/github-executor",{method:"POST",signal:toolSignal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify({name:"github_list_files",args:{repo,path:typeof a.path==="string"?a.path:"",ref:typeof a.ref==="string"?a.ref:undefined}})});
+     const result=await tr.json() as Json;
+     if(!tr.ok) throw new Error(String(result.message||result.error||"github_tool_http_"+tr.status));
+     const payload=result.result && typeof result.result==="object" ? result.result as Json : {};
+     const entries=Array.isArray(payload.entries)?payload.entries as Json[]:[];
+     const listing=entries.slice(0,100).map(entry=>{
+      const e=entry as Json;
+      return "- "+text(e.name,180)+" ("+text(e.type,30)+") — "+text(e.path,300);
+     }).join("\\n");
+     const answer="Berhasil membaca GitHub `"+repo+"` pada folder `"+(text(payload.path,300)||".")+"`.\\n\\n"+(listing||"Folder kosong atau tidak ada entri yang dikembalikan.");
+     console.info("github_json_command_executed",{tool:"github_list_files",repo,path:text(a.path,300),entries:entries.length});
+     return {candidates:[{content:{parts:[{text:answer}]}}],usageMetadata:data.usageMetadata||{}};
+    }
+   }catch(error){
+    if(error instanceof Error && error.message!=="Unexpected end of JSON input") console.warn("github_json_command_bridge_failed",{reason:error.message.slice(0,160)});
+   }
+   return data;
+  }
   contents.push(content!);
   const resultParts:Json[]=[];
   for(const x of calls){
@@ -1072,9 +1117,17 @@ Deno.serve(async (request) => {
             const userParts = buildUserParts(prompt, attachments, webContext);
             if (supabaseStatusContext) userParts.unshift({ text: supabaseStatusContext });
             let payload: Json | null = null;
+            let lastPluginError = "";
+            const pluginStartedAt = Date.now();
+            const pluginDeadline = pluginStartedAt + PLUGIN_TURN_TIMEOUT_MS;
             for (const model of modelChain) {
               if (request.signal.aborted) break;
-              const {signal,cleanup}=linkAbortSignals(request.signal,MODEL_TIMEOUT_MS*3);
+              const remainingMs = pluginDeadline - Date.now();
+              if (remainingMs <= 0) {
+                lastPluginError = "plugin_tool_loop_timeout";
+                break;
+              }
+              const {signal,cleanup}=linkAbortSignals(request.signal,Math.min(MODEL_TIMEOUT_MS*3,remainingMs));
               try {
                 emit("status", {message:"Mengatur tingkat penalaran dan menyiapkan jawaban..."});
                 payload=await geminiGithubLoop(
@@ -1083,7 +1136,12 @@ Deno.serve(async (request) => {
                 );
                 break;
               } catch(error) {
-                console.error("plugin_tool_loop",error);
+                lastPluginError = request.signal.aborted
+                  ? "client_abort"
+                  : signal.aborted
+                  ? "plugin_tool_loop_timeout"
+                  : error instanceof Error ? error.message.slice(0,180) : "plugin_tool_failed";
+                console.error("plugin_tool_loop_failed",{model,elapsed_ms:Date.now()-pluginStartedAt,reason:lastPluginError});
                 if(request.signal.aborted) break;
               } finally { cleanup(); }
             }
@@ -1095,7 +1153,21 @@ Deno.serve(async (request) => {
             }
             const answer=payload?visibleAnswer(payload).trim():"";
             if(!answer) {
-              emit("error",{error:"plugin_ai_unavailable",message:"Plugin belum dapat menyelesaikan permintaan. Periksa koneksi atau coba lagi."});
+              if (lastPluginError === "client_abort") return;
+              const timedOut = /timeout|aborted/i.test(lastPluginError);
+              const rateLimited = /gemini_tool_http_429/.test(lastPluginError);
+              const callLimit = /plugin_tool_call_limit_exceeded/.test(lastPluginError);
+              const code = timedOut ? "plugin_tool_timeout" : rateLimited ? "plugin_model_rate_limited" : callLimit ? "plugin_tool_loop_limit" : lastPluginError ? "plugin_tool_failed" : "plugin_ai_unavailable";
+              const message = timedOut
+                ? "Proses plugin melewati batas waktu. Ini belum tentu masalah koneksi; coba minta pemeriksaan satu repo atau satu file dulu."
+                : rateLimited
+                ? "Model AI sedang terkena batas permintaan (HTTP 429). Koneksi GitHub tidak otomatis bermasalah; coba model lain atau tunggu kuota pulih."
+                : callLimit
+                ? "AI terlalu banyak mengulang langkah plugin dan belum menyelesaikan tugas. Coba batasi permintaan ke satu langkah."
+                : lastPluginError
+                ? "Plugin gagal diproses (" + lastPluginError.slice(0,90) + "). Periksa detailnya di log Edge."
+                : "Plugin belum menghasilkan jawaban. Periksa log Edge untuk mengetahui tahap yang gagal.";
+              emit("error",{error:code,message});
               return;
             }
             const usage=payload?.usageMetadata&&typeof payload.usageMetadata==="object"?payload.usageMetadata as Json:{};
