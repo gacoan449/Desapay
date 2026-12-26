@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import '../core/errors/user_facing_error.dart';
 import 'package:intl/intl.dart';
@@ -678,7 +679,8 @@ class _AdminShellState extends State<AdminShell> {
         _AdminNavItem('Peran Admin', Icons.admin_panel_settings_outlined, 'Sistem', {AdminRole.superAdmin}, 'roles'),
         _AdminNavItem('Sahabat DesaPay', Icons.auto_awesome, 'Sistem', {AdminRole.superAdmin}, 'sahabat_ai'),
         _AdminNavItem('Mini Game & Koin', Icons.sports_esports_rounded, 'Sistem', {AdminRole.superAdmin}, 'games'),
-        _AdminNavItem('Tes Digiflazz (Dev)', Icons.science_outlined, 'Sistem', {AdminRole.superAdmin}, 'digiflazz_test'),
+        if (kDebugMode)
+          _AdminNavItem('Tes Digiflazz (Dev)', Icons.science_outlined, 'Sistem', {AdminRole.superAdmin}, 'digiflazz_test'),
       ]);
     } else if (role == AdminRole.finance) {
       items.add(const _AdminNavItem('Keuangan', Icons.account_balance_wallet_outlined, 'Keuangan', {AdminRole.finance}, 'finance'));
@@ -687,7 +689,7 @@ class _AdminShellState extends State<AdminShell> {
     } else if (role == AdminRole.marketing) {
       items.addAll(const [
         _AdminNavItem('Menu Layanan', Icons.apps_rounded, 'Konten', {AdminRole.marketing}, 'menus'),
-        _AdminNavItem('Marketing', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'marketing'),
+        _AdminNavItem('Promo & Voucher', Icons.local_offer_outlined, 'Marketing', {AdminRole.marketing}, 'promos'),
       ]);
     } else if (role == AdminRole.ops) {
       items.add(const _AdminNavItem('Manajemen Kurir', Icons.delivery_dining, 'Operasional', {AdminRole.ops}, 'couriers'));
@@ -862,13 +864,12 @@ class _AdminShellState extends State<AdminShell> {
       'belanjaku' => const BelanjakuAdminDashboardScreen(),
       'finance' => const AdminPricingPage(),
       'cs' => const AdminCsPage(),
-      'marketing' => const AdminVoucherPage(),
       'ops' => AdminModulePendingPage(title: item.label, role: widget.role),
       'audit' => const AdminAuditPage(),
       'roles' => const AdminRoleManagementPage(),
       'sahabat_ai' => const AdminSahabatConfigPage(),
       'games' => const AdminGamesPage(),
-      'digiflazz_test' => const DigiflazzTestPage(),
+      'digiflazz_test' => kDebugMode ? const DigiflazzTestPage() : AdminModulePendingPage(title: item.label, role: widget.role),
       'products' => const AdminDashboardScreen(initialMenu: 1, embedded: true),
       'transactions' => const AdminDashboardScreen(initialMenu: 2, embedded: true),
       'users' => const AdminDashboardScreen(initialMenu: 3, embedded: true),
@@ -1382,7 +1383,10 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
     ).toList();
   }
 
-  String _csv(String value) => '"${value.replaceAll('"', '""')}"';
+  String _csv(String value) {
+    final safe = RegExp(r'^[=+\-@\t\r]').hasMatch(value) ? "'$value" : value;
+    return '"${safe.replaceAll('"', '""')}"';
+  }
 
   Future<void> _exportPage() async {
     final fields = ['action', 'actorUid', 'actorRole', 'targetUid', 'resourcePath', 'status', 'amount', 'reason', 'createdAtMs'];
