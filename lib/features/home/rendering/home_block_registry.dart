@@ -20,7 +20,7 @@ class HomeBlockRegistry {
     for (final type in const [
       'saldo_card', 'banner_carousel', 'quick_actions', 'menu_grid',
       'announcement', 'promo_strip', 'promo_cards', 'service_highlights',
-      'member_badge', 'cs_button', 'flash_promo', 'voucher_strip',
+      'member_badge', 'cs_button',
     ]) {
       final builder = builders[type];
       registry.register(type, builder ?? (_, __) => const SizedBox.shrink());

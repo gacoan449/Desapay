@@ -13,7 +13,6 @@ class HomeMenu {
     required this.order,
     this.enabled = true,
     this.imageUrl,
-    this.highlight,
     this.startAt,
     this.endAt,
   });
@@ -27,7 +26,6 @@ class HomeMenu {
   final int order;
   final bool enabled;
   final String? imageUrl;
-  final String? highlight;
   final DateTime? startAt;
   final DateTime? endAt;
 
@@ -60,7 +58,6 @@ class HomeMenu {
       order: data['order'] is num ? (data['order'] as num).toInt() : 0,
       enabled: data['enabled'] is bool ? data['enabled'] as bool : true,
       imageUrl: imageUrl,
-      highlight: data['highlight'] is String && const {'HOT', 'BARU', 'PROMO'}.contains(data['highlight']) ? data['highlight'] as String : null,
       startAt: _parseSchedule(data['startAt']),
       endAt: _parseSchedule(data['endAt']),
     );
@@ -85,7 +82,6 @@ class HomeMenu {
 /// Data default mempertahankan daftar layanan yang sudah ada di beranda.
 class HomeMenuDefaults {
   static const List<Map<String, dynamic>> data = [
-    {'id':'game-desapay','title':'Game DesaPay','iconKey':'sports_esports','badgeColor':'#FFF7E6','iconColor':'#D97706','target':'screen:game_center','order':0},
     {'id':'belanjaku','title':'Belanjaku','iconKey':'shopping_cart','badgeColor':'#EAF3FF','iconColor':'#0866D9','target':'screen:belanjaku','order':0},
     {'id':'pulsa','title':'Pulsa','iconKey':'phone_android','badgeColor':'#EFF6FF','iconColor':'#0A55D6','target':'screen:pulsa','order':1},
     {'id':'paket-data','title':'Paket Data','iconKey':'wifi','badgeColor':'#F0FDF4','iconColor':'#16A34A','target':'ppob:Data','order':2},

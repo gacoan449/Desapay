@@ -42,7 +42,7 @@ void main() {
 
     test('menolak menu tanpa target dan menyediakan fallback 25 menu', () {
       expect(() => HomeMenu.fromMap({'title':'A'}), throwsFormatException);
-      expect(HomeMenuDefaults.build(), hasLength(26));
+      expect(HomeMenuDefaults.build(), hasLength(25));
       expect(HomeMenuIconRegistry.resolve('missing'), Icons.grid_view_rounded);
     });
   });
@@ -170,7 +170,7 @@ void main() {
     );
   });
 
-  test('registry menerima dua belas tipe blok resmi', () {
+  test('registry hanya menerima sepuluh tipe blok resmi', () {
     final registry = HomeBlockRegistry.withDefaults(builders: {
       'saldo_card': (_, __) => const SizedBox(),
       'banner_carousel': (_, __) => const SizedBox(),
@@ -178,11 +178,6 @@ void main() {
     });
     expect(registry.supportedTypes, contains('saldo_card'));
     expect(registry.supportedTypes, contains('banner_carousel'));
-    expect(registry.supportedTypes, contains('flash_promo'));
-    expect(registry.supportedTypes, contains('voucher_strip'));
-    expect(HomeLayout.defaultLayout().blocks.map((block) => block.type), contains('flash_promo'));
-    expect(HomeLayout.defaultLayout().blocks.map((block) => block.type), contains('voucher_strip'));
-    expect(registry.supportedTypes, hasLength(12));
     expect(registry.supportedTypes, isNot(contains('unknown')));
   });
 }

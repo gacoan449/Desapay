@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@theme {
+  --color-desapay-primary: #0A55D6;
+  --color-desapay-secondary: #00C4FF;
+  --color-desapay-bg: #F8FAFC;
+  --color-desapay-card: #FFFFFF;
+  --color-desapay-field: #F1F5F9;
+  --color-desapay-border: #E2E8F0;
+  --color-desapay-text: #0F172A;
+  --color-desapay-sub: #64748B;
+  --color-desapay-success: #10B981;
+  --color-desapay-danger: #EF4444;
+  --color-desapay-warning: #F59E0B;
+  --color-admin-navy: #10243D;
+  --color-admin-blue: #125BC3;
+  --color-admin-surface: #F5F7FB;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    font-family: var(--font-sans);
+  }
+
+  .dark body {
+    background-color: #0F172A;
+    color: #F8FAFC;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

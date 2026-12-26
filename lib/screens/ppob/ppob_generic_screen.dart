@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,9 +10,6 @@ import 'package:intl/intl.dart';
 
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
-import '../../widgets/ppob_bottom_payment_bar.dart';
-import '../../features/home/models/home_banner.dart';
-import '../../features/home/repositories/home_banner_repository.dart';
 
 class PpobGenericScreen extends StatefulWidget {
   final String kategori;
@@ -33,6 +32,9 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   final TextEditingController _nomorController =
       TextEditingController();
 
+  final TextEditingController _searchController =
+      TextEditingController();
+
   final FocusNode _nomorFocus = FocusNode();
 
   bool _isLoadingData = true;
@@ -47,16 +49,15 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   List<Map<String, dynamic>> _filteredProducts = [];
 
   List<String> _brands = ['Semua'];
-  late final Stream<List<HomeBanner>> _ppobBanners;
+
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+      _transactionSubscription;
 
   @override
   void initState() {
     super.initState();
 
-    _ppobBanners = HomeBannerRepository().watchBanners(
-      includeDefaults: false,
-      target: 'ppob:${widget.kategori}',
-    );
+    _searchController.addListener(_filterProduk);
     _fetchProdukDariFirestore();
   }
 
@@ -327,15 +328,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   String _resolveRequestedCategory() {
     final kategori = _normalize(widget.kategori);
 
-    if (kategori.contains('pln pasca') ||
-        (kategori.contains('listrik') && kategori.contains('pasca'))) {
+    if (kategori.contains('pln pasca')) {
       return 'pln pascabayar';
-    }
-
-    // Nama tile beranda dapat berupa "PLN" atau "Listrik PLN",
-    // bukan hanya "Token PLN". Semua tetap diarahkan ke katalog PLN.
-    if (kategori.contains('pln') || kategori == 'listrik') {
-      return 'pln';
     }
 
     if (kategori.contains('telkom') ||
@@ -348,7 +342,7 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
       return 'pulsa';
     }
 
-    if (kategori.contains('paket data') || kategori == 'data') {
+    if (kategori.contains('paket data')) {
       return 'paket data';
     }
 
@@ -534,14 +528,45 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
 
   void _filterProduk() {
-    final brand = _normalize(_selectedBrand);
-    final result = _produkList.where((product) {
-      final productBrand = _normalize(_productBrand(product));
-      return _selectedBrand == 'Semua' || productBrand == brand;
-    }).toList();
+    final query = _normalize(
+      _searchController.text,
+    );
+
+    final brand = _normalize(
+      _selectedBrand,
+    );
+
+    final result = _produkList.where(
+      (product) {
+        final nama = _normalize(
+          _productName(product),
+        );
+
+        final sku = _normalize(
+          _productSku(product),
+        );
+
+        final productBrand = _normalize(
+          _productBrand(product),
+        );
+
+        final searchMatch = query.isEmpty ||
+            nama.contains(query) ||
+            sku.contains(query) ||
+            productBrand.contains(query);
+
+        final brandMatch = _selectedBrand == 'Semua' ||
+            productBrand == brand;
+
+        return searchMatch && brandMatch;
+      },
+    ).toList();
 
     if (!mounted) return;
-    setState(() => _filteredProducts = result);
+
+    setState(() {
+      _filteredProducts = result;
+    });
   }
 
   // ==========================================================
@@ -681,66 +706,311 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
   // EKSEKUSI PEMBELIAN
   //
-  // PPOB transaction execution is handled by the Supabase Edge Function.
+  // FLUTTER -> transaction_requests
+  // BACKEND -> VALIDASI SALDO USER
+  // BACKEND -> DIGIFLAZZ
+  // BACKEND -> UPDATE STATUS
   // ==========================================================
 
   Future<void> _prosesTransaksi() async {
     final nomor = _nomorController.text.trim();
+
     if (nomor.isEmpty) {
-      _showMessage('Nomor / ID tujuan wajib diisi.');
+      _showMessage(
+        'Nomor / ID tujuan wajib diisi.',
+      );
       _nomorFocus.requestFocus();
       return;
     }
-    if (_selectedSku == null || _selectedProductData == null) {
-      _showMessage('Silakan pilih produk terlebih dahulu.');
+
+    if (_selectedSku == null ||
+        _selectedProductData == null) {
+      _showMessage(
+        'Silakan pilih produk terlebih dahulu.',
+      );
       return;
     }
+
     if (_isProcessingTransaction) return;
-    if (FirebaseAuth.instance.currentUser == null) {
-      _showMessage('Sesi login berakhir. Silakan login kembali.', danger: true);
+
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      _showMessage(
+        'Sesi login berakhir. Silakan login kembali.',
+        danger: true,
+      );
       return;
     }
-    final harga = _parseDouble(_selectedProductData!['harga']);
+
+    final harga = _parseDouble(
+      _selectedProductData!['harga'],
+    );
+
+    final cost = _parseDouble(
+      _selectedProductData!['cost'],
+    );
+
+    final margin = _parseDouble(
+      _selectedProductData!['margin'],
+    );
+
     if (harga <= 0) {
-      _showMessage('Harga produk tidak valid.', danger: true);
+      _showMessage(
+        'Harga produk tidak valid.',
+        danger: true,
+      );
       return;
     }
-    setState(() => _isProcessingTransaction = true);
+
+    setState(() {
+      _isProcessingTransaction = true;
+    });
+    var keepPendingLock = false;
+
     try {
-      if (await FirestoreService.ambilMaintenance()) {
-        _showMessage('Sistem sedang dalam pemeliharaan. Silakan coba lagi nanti.', danger: true);
+      // --------------------------------------------------------
+      // CEK MAINTENANCE APLIKASI
+      // --------------------------------------------------------
+
+      final maintenance =
+          await FirestoreService.ambilMaintenance();
+
+      if (maintenance) {
+        _showMessage(
+          'Sistem sedang dalam pemeliharaan. Silakan coba lagi nanti.',
+          danger: true,
+        );
         return;
       }
-      final transactionId = await TransactionRequestService.submit(
-        context: context,
-        product: {
-          ..._selectedProductData!,
-          'sku': _selectedSku,
-          'name': _selectedProductData!['nama'] ?? _selectedProductData!['name'],
-        },
+
+      // --------------------------------------------------------
+      // BUAT REQUEST TRANSAKSI
+      //
+      // BACKEND YANG AKAN MEMPROSES REQUEST INI.
+      // API KEY DIGIFLAZZ TIDAK PERNAH MASUK KE APK.
+      // --------------------------------------------------------
+
+      final requestRef = FirebaseFirestore.instance
+          .collection('transaction_requests')
+          .doc();
+
+      final requestId = requestRef.id;
+
+      final pin = await _mintaPinPembelian();
+      if (pin == null) {
+        if (mounted) setState(() => _isProcessingTransaction = false);
+        return;
+      }
+      final pinAuthorizationId = await TransactionRequestService.authorizePurchase(
+        pin: pin,
+        requestId: requestId,
+        sku: _selectedSku!,
         customerNo: nomor,
-        expectedPrice: harga.round(),
-        source: 'PPOB_GENERIC',
       );
-      if (transactionId == null || !mounted) return;
-      await TransactionRequestService.showStatusDialog(
-        context: context,
-        requestId: transactionId,
-        productName: (_selectedProductData!['nama'] ?? 'PPOB').toString(),
-        customerNo: nomor,
-        onPriceChanged: () async {
-          if (mounted) {
-            setState(() {
-              _selectedSku = null;
-              _selectedProductData = null;
-            });
+
+      await requestRef.set({
+        'requestId': requestId,
+
+        // USER
+        'uid': user.uid,
+        'pinAuthorizationId': pinAuthorizationId,
+
+        // PRODUK
+        'sku': _selectedSku,
+        'buyer_sku_code': _selectedSku,
+        'productName':
+            _selectedProductData!['nama']?.toString() ?? '-',
+        'category':
+            _selectedProductData!['category']?.toString() ??
+                widget.kategori,
+        'brand':
+            _selectedProductData!['brand']?.toString() ?? '',
+
+        // TUJUAN
+        'customerNo': nomor,
+        'customer_no': nomor,
+
+        // HARGA
+        'amount': harga.round(),
+        'expectedPrice': harga.round(),
+        'sellingPrice': harga.round(),
+        'cost': cost.round(),
+        'margin': margin.round(),
+
+        // STATUS
+        'status': 'WAITING',
+        'isTest': false,
+        'testMode': false,
+        'digiflazzSent': false,
+
+        // SUMBER
+        'source': 'PPOB_GENERIC',
+        'categoryScreen': widget.kategori,
+
+        // WAKTU
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      if (!mounted) return;
+
+      _showMessage(
+        'Permintaan transaksi dikirim. Memproses...',
+      );
+
+      // --------------------------------------------------------
+      // TUNGGU BACKEND MENGUBAH STATUS
+      // --------------------------------------------------------
+
+      final completer =
+          Completer<Map<String, dynamic>>();
+
+      await _transactionSubscription?.cancel();
+
+      _transactionSubscription = requestRef
+          .snapshots()
+          .listen(
+        (snapshot) {
+          if (!snapshot.exists) return;
+
+          final data = snapshot.data();
+
+          if (data == null) return;
+
+          final status =
+              data['status']?.toString().toUpperCase() ?? '';
+
+          // ----------------------------------------------------
+          // BERHASIL
+          // ----------------------------------------------------
+
+          if (status == 'SUCCESS' ||
+              status == 'SUKSES' ||
+              status == 'BERHASIL') {
+            if (!completer.isCompleted) {
+              completer.complete(data);
+            }
+            return;
+          }
+
+          // ----------------------------------------------------
+          // GAGAL
+          // ----------------------------------------------------
+
+          if (status == 'FAILED' ||
+              status == 'FAIL' ||
+              status == 'GAGAL' ||
+              status == 'ERROR' ||
+              status == 'CANCELLED' ||
+              status == 'CANCELED') {
+            if (!completer.isCompleted) {
+              completer.complete(data);
+            }
+          }
+        },
+        onError: (error) {
+          if (!completer.isCompleted) {
+            completer.completeError(error);
           }
         },
       );
+
+      // --------------------------------------------------------
+      // BATAS TUNGGU
+      // --------------------------------------------------------
+
+      final result = await completer.future.timeout(
+        const Duration(seconds: 90),
+        onTimeout: () {
+          keepPendingLock = true;
+          return {
+            'status': 'TIMEOUT',
+            'message':
+                'Transaksi masih diproses. Silakan cek riwayat transaksi.',
+          };
+        },
+      );
+
+      if (!mounted) return;
+
+      final status =
+          result['status']?.toString().toUpperCase() ?? '';
+
+      final rc = result['providerRc']?.toString() ?? result['rc']?.toString() ?? '';
+      final message = rc == 'PRICE_CHANGED'
+          ? 'Harga berubah, muat ulang'
+          : result['providerMessage']?.toString() ??
+              result['failureReason']?.toString() ??
+              result['message']?.toString() ??
+              result['msg']?.toString() ??
+              '';
+
+      // --------------------------------------------------------
+      // SUCCESS
+      // --------------------------------------------------------
+
+      if (status == 'SUCCESS' ||
+          status == 'SUKSES' ||
+          status == 'BERHASIL') {
+        _showTransactionSuccess(
+          productName:
+              _selectedProductData!['nama']?.toString() ?? '-',
+          nomor: nomor,
+          harga: harga,
+          message: message,
+        );
+
+        return;
+      }
+
+      // --------------------------------------------------------
+      // FAILED
+      // --------------------------------------------------------
+
+      if (status == 'FAILED' ||
+          status == 'FAIL' ||
+          status == 'GAGAL' ||
+          status == 'ERROR' ||
+          status == 'CANCELLED' ||
+          status == 'CANCELED') {
+        _showMessage(
+          rc == 'PRICE_CHANGED'
+              ? 'Harga berubah, muat ulang'
+              : (message.isEmpty ? 'Transaksi gagal diproses.' : message),
+          danger: true,
+        );
+        if (rc == 'PRICE_CHANGED') {
+          _selectedSku = null;
+          _selectedProductData = null;
+          await _fetchProdukDariFirestore();
+        }
+
+        return;
+      }
+
+      // --------------------------------------------------------
+      // TIMEOUT / MASIH DIPROSES
+      // --------------------------------------------------------
+
+      _showMessage(
+        'Transaksi masih diproses. Silakan cek riwayat transaksi.',
+      );
     } catch (e) {
-      if (mounted) _showMessage('Gagal membuat transaksi: $e', danger: true);
+      if (!mounted) return;
+
+      _showMessage(
+        'Gagal membuat transaksi. Silakan coba lagi.',
+        danger: true,
+      );
     } finally {
-      if (mounted) setState(() => _isProcessingTransaction = false);
+      if (!mounted) return;
+
+      if (!keepPendingLock) {
+        setState(() {
+          _isProcessingTransaction = false;
+        });
+      }
     }
   }
 
@@ -973,88 +1243,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   }
 
   // ==========================================================
-  String _categoryDescription() {
-    switch (_resolveRequestedCategory()) {
-      case 'pulsa': return 'Isi pulsa semua operator dengan pilihan nominal dan harga terbaru.';
-      case 'paket data': return 'Pilih paket internet sesuai operator dan kebutuhanmu.';
-      case 'paket sms telepon': return 'Pilih paket telepon dan SMS dari operator yang tersedia.';
-      case 'e money': return 'Top up dompet digital dengan memilih penyedia dan nominal.';
-      case 'games':
-      case 'top up game':
-      case 'voucher game': return 'Pilih voucher atau top up game sesuai produk yang tersedia.';
-      case 'pln': return 'Masukkan nomor meter atau ID pelanggan, lalu pilih token listrik.';
-      case 'pln pascabayar': return 'Masukkan ID pelanggan untuk melihat tagihan listrik.';
-      case 'pdam': return 'Masukkan nomor pelanggan PDAM untuk memilih layanan yang tersedia.';
-      case 'angsuran kredit': return 'Pilih penyedia pembiayaan dan produk pembayaran yang tersedia.';
-      case 'bpjs kesehatan': return 'Masukkan nomor peserta untuk memilih pembayaran BPJS.';
-      default: return 'Pilih penyedia dan produk yang tersedia dengan harga terbaru.';
-    }
-  }
-
-  String _targetHint() {
-    switch (_resolveRequestedCategory()) {
-      case 'pulsa':
-      case 'paket data':
-      case 'paket sms telepon':
-      case 'masa aktif': return 'Masukkan nomor HP';
-      case 'pln': return 'Nomor Meter / ID Pelanggan';
-      case 'pln pascabayar': return 'ID Pelanggan PLN';
-      case 'pdam': return 'Nomor Pelanggan PDAM';
-      case 'e money': return 'Nomor HP / ID akun tujuan';
-      case 'games':
-      case 'top up game':
-      case 'voucher game': return 'Masukkan User ID / ID akun game';
-      case 'angsuran kredit': return 'Nomor kontrak / nomor pelanggan';
-      case 'bpjs kesehatan': return 'Nomor peserta BPJS';
-      case 'telkom': return 'Nomor pelanggan / ID internet';
-      default: return 'Nomor HP / ID Pelanggan / Nomor Tujuan';
-    }
-  }
-
-  String _targetLabel() {
-    switch (_resolveRequestedCategory()) {
-      case 'pulsa':
-      case 'paket data':
-      case 'paket sms telepon':
-      case 'masa aktif': return 'Nomor tujuan';
-      case 'pln':
-      case 'pln pascabayar': return 'Nomor meter atau ID pelanggan';
-      case 'pdam': return 'Data pelanggan';
-      case 'games':
-      case 'top up game':
-      case 'voucher game': return 'ID akun game';
-      case 'e money': return 'Nomor akun tujuan';
-      default: return 'Nomor / ID pelanggan';
-    }
-  }
-
-  String _providerSectionTitle() {
-    final category = _resolveRequestedCategory();
-    if (category == 'pulsa' || category == 'paket data' || category == 'paket sms telepon') return 'Pilih Operator';
-    if (category == 'e money') return 'Pilih Dompet Digital';
-    if (category.contains('game')) return 'Pilih Provider Game';
-    if (category == 'angsuran kredit') return 'Pilih Penyedia';
-    return 'Pilih Provider';
-  }
-
-  String _productSectionTitle() {
-    switch (_resolveRequestedCategory()) {
-      case 'pulsa': return 'Pilih Nominal Pulsa';
-      case 'paket data': return 'Pilih Paket Data';
-      case 'paket sms telepon': return 'Pilih Paket Telepon & SMS';
-      case 'pln': return 'Pilih Nominal Token';
-      case 'pln pascabayar':
-      case 'pdam':
-      case 'bpjs kesehatan':
-      case 'angsuran kredit': return 'Pilih Produk Pembayaran';
-      case 'e money': return 'Pilih Nominal Top Up';
-      case 'games':
-      case 'top up game':
-      case 'voucher game': return 'Pilih Voucher / Nominal Game';
-      default: return 'Pilih Produk';
-    }
-  }
-
   // BUILD
   // ==========================================================
 
@@ -1067,13 +1255,22 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
         backgroundColor: _tokens.primary,
         foregroundColor: Colors.white,
         centerTitle: true,
-        title: Text(widget.kategori,
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+        title: Text(
+          widget.kategori,
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 18,
+          ),
+        ),
         actions: [
           IconButton(
-            tooltip: 'Muat ulang produk',
-            onPressed: _isLoadingData ? null : _fetchProdukDariFirestore,
-            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Refresh produk',
+            onPressed: _isLoadingData
+                ? null
+                : _fetchProdukDariFirestore,
+            icon: Icon(
+              Icons.refresh_rounded,
+            ),
           ),
         ],
       ),
@@ -1087,49 +1284,71 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
               ),
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 150),
+              padding: const EdgeInsets.fromLTRB(
+                20,
+                18,
+                20,
+                150,
+              ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment:
+                    CrossAxisAlignment.start,
                 children: [
                   _buildCategoryHeader(),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
                   _buildTargetField(),
-                  if (_brands.length > 1) ...[
-                    const SizedBox(height: 20),
-                    _buildSectionHeading(_providerSectionTitle()),
-                    const SizedBox(height: 10),
-                    _buildBrandFilter(),
-                  ],
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
                   _buildPromoBanner(),
                   const SizedBox(height: 22),
+                  _buildSearchField(),
+                  const SizedBox(height: 14),
+                  if (_brands.length > 1)
+                    _buildBrandFilter(),
+                  const SizedBox(height: 18),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    mainAxisAlignment:
+                        MainAxisAlignment.spaceBetween,
                     children: [
-                      Expanded(
-                        child: Text(_productSectionTitle(),
-                          style: TextStyle(fontSize: 17,
-                            fontWeight: FontWeight.w900,
-                            color: _tokens.textMain)),
+                      Text(
+                        'Pilih Produk',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                          color: _tokens.textMain,
+                        ),
                       ),
                       if (!_isLoadingData)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: _tokens.primary.withOpacity(0.08),
-                            borderRadius: BorderRadius.circular(20),
+                          padding:
+                              const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
                           ),
-                          child: Text('${_filteredProducts.length} produk',
-                            style: TextStyle(fontSize: 11,
+                          decoration: BoxDecoration(
+                            color: _tokens.primary
+                                .withOpacity(0.08),
+                            borderRadius:
+                                BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            '${_filteredProducts.length} produk',
+                            style: TextStyle(
+                              fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: _tokens.primary)),
+                              color:
+                                  _tokens.primary,
+                            ),
+                          ),
                         ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  if (_isLoadingData) _buildLoading()
-                  else if (_filteredProducts.isEmpty) _buildEmptyState()
-                  else _buildProductGrid(),
+                  if (_isLoadingData)
+                    _buildLoading()
+                  else if (_filteredProducts.isEmpty)
+                    _buildEmptyState()
+                  else
+                    _buildProductGrid(),
                 ],
               ),
             ),
@@ -1140,239 +1359,390 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
     );
   }
 
-  Widget _buildSectionHeading(String title) {
-    return Text(title, style: TextStyle(
-      color: _tokens.textMain, fontSize: 14, fontWeight: FontWeight.w800));
-  }
-
-  // CATEGORY HEADER  // CATEGORY HEADER
+  // ==========================================================
+  // CATEGORY HEADER
   // ==========================================================
 
   Widget _buildCategoryHeader() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [_tokens.primary, const Color(0xFF2563EB)],
-          begin: Alignment.topLeft, end: Alignment.bottomRight),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [BoxShadow(
-          color: _tokens.primary.withOpacity(0.18),
-          blurRadius: 20, offset: const Offset(0, 9))],
-      ),
-      child: Row(children: [
-        Container(
-          width: 58, height: 58,
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.17),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white.withOpacity(0.12))),
-          child: Icon(_categoryIcon(), color: Colors.white, size: 30)),
-        const SizedBox(width: 15),
-        Expanded(child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.kategori, maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white,
-                fontSize: 19, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 6),
-            Text(_categoryDescription(), maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white.withOpacity(0.86),
-                fontSize: 11, height: 1.35, fontWeight: FontWeight.w500)),
+          colors: [
+            _tokens.primary,
+            const Color(0xFF2563EB),
           ],
-        )),
-      ]),
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: _tokens.primary
+                .withOpacity(0.18),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.18),
+              borderRadius:
+                  BorderRadius.circular(16),
+            ),
+            child: Icon(
+              _categoryIcon(),
+              color: Colors.white,
+              size: 28,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment:
+                  CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.kategori,
+                  maxLines: 1,
+                  overflow:
+                      TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Pilih layanan favoritmu dengan harga terbaik.',
+                  maxLines: 2,
+                  style: TextStyle(
+                    color:
+                        Colors.white.withOpacity(0.82),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  // TARGET  // TARGET
+  // ==========================================================
+  // TARGET
   // ==========================================================
 
   Widget _buildTargetField() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSectionHeading(_targetLabel()),
-        const SizedBox(height: 9),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: _tokens.field),
-            boxShadow: [BoxShadow(
-              color: Colors.black.withOpacity(0.035),
-              blurRadius: 12, offset: const Offset(0, 5))],
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color:
+                Colors.black.withOpacity(0.035),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
           ),
-          child: TextField(
-            controller: _nomorController,
-            focusNode: _nomorFocus,
-            keyboardType: _resolveRequestedCategory().contains('game')
-                ? TextInputType.text : TextInputType.number,
-            textInputAction: TextInputAction.done,
-            decoration: InputDecoration(
-              hintText: _targetHint(),
-              hintStyle: TextStyle(color: _tokens.textSub, fontSize: 13),
-              prefixIcon: Container(
-                margin: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: _tokens.primary.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(11)),
-                child: Icon(_categoryIcon(), color: _tokens.primary, size: 21)),
-              suffixIcon: _nomorController.text.isNotEmpty
-                  ? IconButton(
-                      onPressed: () { _nomorController.clear(); setState(() {}); },
-                      icon: const Icon(Icons.close_rounded, size: 19))
-                  : null,
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
+        ],
+      ),
+      child: TextField(
+        controller: _nomorController,
+        focusNode: _nomorFocus,
+        keyboardType: TextInputType.phone,
+        textInputAction:
+            TextInputAction.done,
+        decoration: InputDecoration(
+          hintText:
+              'Nomor HP / ID Pelanggan / Nomor Tujuan',
+          hintStyle: TextStyle(
+            color: _tokens.textSub,
+            fontSize: 12,
+          ),
+          prefixIcon: Container(
+            margin: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: _tokens.primary
+                  .withOpacity(0.08),
+              borderRadius:
+                  BorderRadius.circular(11),
             ),
-            onChanged: (_) => setState(() {}),
+            child: Icon(
+              Icons.person_search_rounded,
+              color: _tokens.primary,
+              size: 21,
+            ),
+          ),
+          suffixIcon:
+              _nomorController.text.isNotEmpty
+                  ? IconButton(
+                      onPressed: () {
+                        _nomorController.clear();
+                        setState(() {});
+                      },
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 19,
+                      ),
+                    )
+                  : null,
+          border: InputBorder.none,
+          contentPadding:
+              const EdgeInsets.symmetric(
+            vertical: 17,
+            horizontal: 8,
           ),
         ),
-        const SizedBox(height: 7),
-        Text('Pastikan nomor atau ID tujuan sudah benar sebelum memilih produk.',
-          style: TextStyle(color: _tokens.textSub, fontSize: 10, height: 1.35)),
-      ],
+        onChanged: (_) {
+          setState(() {});
+        },
+      ),
     );
   }
 
-  // PROMO  // PROMO
+  // ==========================================================
+  // PROMO
   // ==========================================================
 
   Widget _buildPromoBanner() {
-    return StreamBuilder<List<HomeBanner>>(
-      stream: _ppobBanners,
-      builder: (context, snapshot) {
-        final banners = snapshot.data ?? const <HomeBanner>[];
-        if (banners.isEmpty) return const SizedBox.shrink();
-
-        return SizedBox(
-          height: 132,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: banners.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 12),
-            itemBuilder: (context, index) {
-              final banner = banners[index];
-              return ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: SizedBox(
-                  width: MediaQuery.sizeOf(context).width - 36,
-                  child: Stack(
-                    fit: StackFit.expand,
+    return Container(
+      height: 104,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [
+            Color(0xFF0F172A),
+            Color(0xFF1E3A8A),
+          ],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+        borderRadius:
+            BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: _tokens.primary
+                .withOpacity(0.15),
+            blurRadius: 16,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -12,
+            top: -25,
+            child: Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color:
+                    Colors.white.withOpacity(0.06),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 28,
+            bottom: -35,
+            child: Container(
+              width: 90,
+              height: 90,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color:
+                    Colors.white.withOpacity(0.05),
+              ),
+            ),
+          ),
+          Padding(
+            padding:
+                const EdgeInsets.symmetric(
+              horizontal: 18,
+              vertical: 14,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    color:
+                        Colors.white.withOpacity(0.12),
+                    borderRadius:
+                        BorderRadius.circular(16),
+                  ),
+                  child: Icon(
+                    Icons.local_offer_rounded,
+                    color: Colors.white,
+                    size: 27,
+                  ),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment:
+                        CrossAxisAlignment.start,
+                    mainAxisAlignment:
+                        MainAxisAlignment.center,
                     children: [
-                      CachedNetworkImage(
-                        imageUrl: banner.imageUrl,
-                        fit: BoxFit.cover,
-                        placeholder: (_, __) => Container(
-                          color: _tokens.primary.withOpacity(0.08),
-                        ),
-                        errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                      ),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.centerLeft,
-                            end: Alignment.centerRight,
-                            colors: [
-                              Colors.black.withOpacity(0.66),
-                              Colors.black.withOpacity(0.08),
-                            ],
-                          ),
+                      Text(
+                        'PROMO DESAPAY',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight:
+                              FontWeight.w900,
+                          letterSpacing: 1,
                         ),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (banner.badge.trim().isNotEmpty)
-                              Text(
-                                banner.badge.toUpperCase(),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 1,
-                                ),
-                              ),
-                            const SizedBox(height: 5),
-                            Text(
-                              banner.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            if (banner.subtitle.trim().isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                banner.subtitle,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white.withOpacity(0.9),
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ],
+                      const SizedBox(height: 4),
+                      Text(
+                        'Harga bersahabat, transaksi cepat.',
+                        maxLines: 1,
+                        overflow:
+                            TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight:
+                              FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Pilih layanan • cek harga • lanjutkan',
+                        style: TextStyle(
+                          color: Colors.white
+                              .withOpacity(0.72),
+                          fontSize: 9,
                         ),
                       ),
                     ],
                   ),
                 ),
-              );
-            },
+              ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
+  // ==========================================================
   // SEARCH
   // ==========================================================
 
-  // BRAND  // BRAND
+  Widget _buildSearchField() {
+    return TextField(
+      controller: _searchController,
+      decoration: InputDecoration(
+        hintText:
+            'Cari produk atau nominal...',
+        hintStyle: TextStyle(
+          fontSize: 12,
+          color: _tokens.textSub,
+        ),
+        prefixIcon: Icon(
+          Icons.search_rounded,
+          color: _tokens.primary,
+        ),
+        suffixIcon:
+            _searchController.text.isNotEmpty
+                ? IconButton(
+                    onPressed: () {
+                      _searchController.clear();
+                    },
+                    icon: Icon(
+                      Icons.close_rounded,
+                    ),
+                  )
+                : null,
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(
+          borderRadius:
+              BorderRadius.circular(16),
+          borderSide: BorderSide.none,
+        ),
+        contentPadding:
+            const EdgeInsets.symmetric(
+          vertical: 15,
+        ),
+      ),
+    );
+  }
+
+  // ==========================================================
+  // BRAND
   // ==========================================================
 
   Widget _buildBrandFilter() {
     return SizedBox(
-      height: 42,
+      height: 38,
       child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
+        scrollDirection:
+            Axis.horizontal,
+        physics:
+            const BouncingScrollPhysics(),
         itemCount: _brands.length,
         itemBuilder: (context, index) {
           final brand = _brands[index];
-          final selected = brand == _selectedBrand;
-          return Padding(
-            padding: const EdgeInsets.only(right: 9),
-            child: ChoiceChip(
-              label: Text(brand),
-              selected: selected,
-              onSelected: (_) {
-                setState(() => _selectedBrand = brand);
-                _filterProduk();
-              },
-              selectedColor: _tokens.primary,
-              backgroundColor: Colors.white,
-              side: BorderSide(color: selected ? _tokens.primary : _tokens.field),
-              labelStyle: TextStyle(
-                color: selected ? Colors.white : _tokens.textMain,
-                fontSize: 12, fontWeight: FontWeight.w700),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-              showCheckmark: false,
-              padding: const EdgeInsets.symmetric(horizontal: 7),
+          final selected =
+              brand == _selectedBrand;
+
+          return GestureDetector(
+            onTap: () {
+              setState(() {
+                _selectedBrand = brand;
+              });
+
+              _filterProduk();
+            },
+            child: AnimatedContainer(
+              duration:
+                  const Duration(milliseconds: 180),
+              margin:
+                  const EdgeInsets.only(right: 8),
+              padding:
+                  const EdgeInsets.symmetric(
+                horizontal: 15,
+              ),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected
+                    ? _tokens.primary
+                    : Colors.white,
+                borderRadius:
+                    BorderRadius.circular(20),
+                border: Border.all(
+                  color: selected
+                      ? _tokens.primary
+                      : _tokens.field,
+                ),
+              ),
+              child: Text(
+                brand,
+                style: TextStyle(
+                  color: selected
+                      ? Colors.white
+                      : _tokens.textMain,
+                  fontSize: 11,
+                  fontWeight:
+                      FontWeight.w700,
+                ),
+              ),
             ),
           );
         },
@@ -1380,7 +1750,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
     );
   }
 
-  // LOADING  // LOADING
+  // ==========================================================
+  // LOADING
   // ==========================================================
 
   Widget _buildLoading() {
@@ -1422,47 +1793,75 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
 
   Widget _buildEmptyState() {
-    final category = _resolveRequestedCategory();
-    final isProviderFiltered = widget.brandFilter != null &&
-        widget.brandFilter!.trim().isNotEmpty;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+      padding:
+          const EdgeInsets.symmetric(
+        horizontal: 25,
+        vertical: 40,
+      ),
       decoration: BoxDecoration(
-        color: Colors.white, borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: _tokens.field)),
-      child: Column(children: [
-        Container(
-          width: 76, height: 76,
-          decoration: BoxDecoration(
-            color: _tokens.primary.withOpacity(0.07), shape: BoxShape.circle),
-          child: Icon(Icons.inventory_2_outlined, color: _tokens.primary, size: 36)),
-        const SizedBox(height: 16),
-        Text('Produk belum tersedia', style: TextStyle(
-          fontSize: 17, fontWeight: FontWeight.w900, color: _tokens.textMain)),
-        const SizedBox(height: 8),
-        Text(
-          isProviderFiltered
-              ? 'Belum ada produk aktif untuk $category dari ${widget.brandFilter}.'
-              : 'Belum ada produk aktif untuk kategori ${widget.kategori}. Produk akan tampil setelah katalog provider diaktifkan.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, height: 1.45, color: _tokens.textSub)),
-        const SizedBox(height: 20),
-        OutlinedButton.icon(
-          onPressed: _fetchProdukDariFirestore,
-          icon: const Icon(Icons.refresh_rounded, size: 18),
-          label: const Text('Muat Ulang Produk'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: _tokens.primary,
-            side: BorderSide(color: _tokens.primary.withOpacity(0.35)),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12)),
-        ),
-      ]),
+        color: Colors.white,
+        borderRadius:
+            BorderRadius.circular(20),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 70,
+            height: 70,
+            decoration: BoxDecoration(
+              color: _tokens.primary
+                  .withOpacity(0.07),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.inventory_2_outlined,
+              color:
+                  _tokens.primary,
+              size: 34,
+            ),
+          ),
+          const SizedBox(height: 15),
+          Text(
+            'Produk belum tersedia',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight:
+                  FontWeight.w900,
+              color:
+                  _tokens.textMain,
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            'Belum ada produk aktif untuk kategori ${widget.kategori}.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              color:
+                  _tokens.textSub,
+            ),
+          ),
+          const SizedBox(height: 18),
+          OutlinedButton.icon(
+            onPressed:
+                _fetchProdukDariFirestore,
+            icon: Icon(
+              Icons.refresh_rounded,
+              size: 18,
+            ),
+            label: Text(
+              'Muat Ulang',
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  // PRODUCT GRID  // PRODUCT GRID
+  // ==========================================================
+  // PRODUCT GRID
   // ==========================================================
 
   Widget _buildProductGrid() {
@@ -1699,15 +2098,153 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
 
   Widget _buildBottomPayment() {
-    final selected = _selectedProductData;
-    final harga = selected == null ? 0 : _parseDouble(selected['harga']);
+    final selected =
+        _selectedProductData;
 
-    return PpobBottomPaymentBar(
-      amountLabel: _formatRupiah(harga),
-      isProcessing: _isProcessingTransaction,
-      onPressed: _selectedSku == null || _isProcessingTransaction
-          ? null
-          : _prosesTransaksi,
+    final harga = selected == null
+        ? 0
+        : _parseDouble(
+            selected['harga'],
+          );
+
+    return Align(
+      alignment:
+          Alignment.bottomCenter,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          padding:
+              const EdgeInsets.fromLTRB(
+            20,
+            12,
+            20,
+            12,
+          ),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius:
+                const BorderRadius.vertical(
+              top: Radius.circular(22),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black
+                    .withOpacity(0.08),
+                blurRadius: 20,
+                offset:
+                    const Offset(0, -7),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment:
+                      CrossAxisAlignment
+                          .start,
+                  mainAxisSize:
+                      MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Total Pembayaran',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color:
+                            _tokens.textSub,
+                        fontWeight:
+                            FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _formatRupiah(harga),
+                      style:
+                          TextStyle(
+                        fontSize: 17,
+                        color:
+                            _tokens.primary,
+                        fontWeight:
+                            FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                height: 48,
+                child: ElevatedButton(
+                  onPressed:
+                      _selectedSku == null ||
+                              _isProcessingTransaction
+                          ? null
+                          : _prosesTransaksi,
+                  style:
+                      ElevatedButton.styleFrom(
+                    backgroundColor:
+                        _tokens.primary,
+                    disabledBackgroundColor:
+                        Colors.grey.shade300,
+                    foregroundColor:
+                        Colors.white,
+                    disabledForegroundColor:
+                        Colors.grey.shade500,
+                    elevation: 0,
+                    padding:
+                        const EdgeInsets
+                            .symmetric(
+                      horizontal: 22,
+                    ),
+                    shape:
+                        RoundedRectangleBorder(
+                      borderRadius:
+                          BorderRadius
+                              .circular(15),
+                    ),
+                  ),
+                  child:
+                      _isProcessingTransaction
+                          ? const SizedBox(
+                              width: 21,
+                              height: 21,
+                              child:
+                                  CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color:
+                                    Colors.white,
+                              ),
+                            )
+                          : Row(
+                              mainAxisSize:
+                                  MainAxisSize
+                                      .min,
+                              children: [
+                                Text(
+                                  'Lanjutkan',
+                                  style:
+                                      TextStyle(
+                                    fontWeight:
+                                        FontWeight
+                                            .w800,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(
+                                  width: 7,
+                                ),
+                                Icon(
+                                  Icons
+                                      .arrow_forward_rounded,
+                                  size: 18,
+                                ),
+                              ],
+                            ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1717,8 +2254,10 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
 
   @override
   void dispose() {
+    _transactionSubscription?.cancel();
 
     _nomorController.dispose();
+    _searchController.dispose();
     _nomorFocus.dispose();
 
     super.dispose();

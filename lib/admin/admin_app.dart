@@ -3,28 +3,16 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
-import '../core/errors/user_facing_error.dart';
 import 'package:intl/intl.dart';
 
 import '../screens/admin/admin_main_dashboard_screen.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
 import 'widgets/admin_cursor_table.dart';
 import 'admin_pricing_page.dart';
-import 'admin_voucher_page.dart';
-import 'admin_cs_page.dart';
-import 'admin_home_layout_page.dart';
-import 'admin_belanjaku_layout_page.dart';
-import 'admin_menu_services_page.dart';
-import 'admin_theme_editor_page.dart';
-import '../services/admin_operations_backend_service.dart';
-import 'admin_banner_editor_page.dart';
-import 'admin_sahabat_config_page.dart';
-import 'admin_games_page.dart';
-import 'digiflazz_test_page.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -93,12 +81,7 @@ class AdminAuthGate extends StatelessWidget {
         'Akun ini belum memiliki custom claim adminRole yang sah.',
       );
     }
-    // Keep the CS role aligned when the CS/F6 module becomes active.
-    if ((role == AdminRole.superAdmin ||
-            role == AdminRole.finance ||
-            role == AdminRole.ops ||
-            role == AdminRole.marketing) &&
-        !mfaVerified) {
+    if (role == AdminRole.superAdmin && !mfaVerified) {
       return _AdminIdentity.mfaRequired(role);
     }
     return _AdminIdentity.allowed(role);
@@ -488,7 +471,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
       try {
         await _resolveTotpMfa(error.resolver);
       } catch (mfaError) {
-        setState(() => _error = UserFacingError.message(mfaError, fallback: 'Verifikasi keamanan belum berhasil. Silakan coba lagi.'));
+        setState(() => _error = mfaError.toString());
       }
     } on FirebaseAuthException {
       setState(() => _error = 'Login gagal. Periksa email, kata sandi, dan status akun.');
@@ -670,27 +653,17 @@ class _AdminShellState extends State<AdminShell> {
         _AdminNavItem('Promo & Voucher', Icons.local_offer_outlined, 'Konten', {AdminRole.superAdmin}, 'promos'),
         _AdminNavItem('Banner', Icons.image_outlined, 'Konten', {AdminRole.superAdmin}, 'banners'),
         _AdminNavItem('Menu Beranda', Icons.dashboard_outlined, 'Konten', {AdminRole.superAdmin}, 'menus'),
-        _AdminNavItem('Builder Beranda', Icons.view_quilt_outlined, 'Konten', {AdminRole.superAdmin}, 'home_layout'),
-        _AdminNavItem('Builder Belanjaku', Icons.storefront_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku_layout'),
-        _AdminNavItem('Tema Global', Icons.palette_outlined, 'Konten', {AdminRole.superAdmin}, 'theme_editor'),
         _AdminNavItem('Keluhan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.superAdmin}, 'complaints'),
         _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku'),
         _AdminNavItem('Audit Log', Icons.fact_check_outlined, 'Sistem', {AdminRole.superAdmin}, 'audit'),
         _AdminNavItem('Peran Admin', Icons.admin_panel_settings_outlined, 'Sistem', {AdminRole.superAdmin}, 'roles'),
-        _AdminNavItem('Sahabat DesaPay', Icons.auto_awesome, 'Sistem', {AdminRole.superAdmin}, 'sahabat_ai'),
-        _AdminNavItem('Mini Game & Koin', Icons.sports_esports_rounded, 'Sistem', {AdminRole.superAdmin}, 'games'),
-        if (kDebugMode)
-          _AdminNavItem('Tes Digiflazz (Dev)', Icons.science_outlined, 'Sistem', {AdminRole.superAdmin}, 'digiflazz_test'),
       ]);
     } else if (role == AdminRole.finance) {
       items.add(const _AdminNavItem('Keuangan', Icons.account_balance_wallet_outlined, 'Keuangan', {AdminRole.finance}, 'finance'));
     } else if (role == AdminRole.cs) {
       items.add(const _AdminNavItem('Layanan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.cs}, 'cs'));
     } else if (role == AdminRole.marketing) {
-      items.addAll(const [
-        _AdminNavItem('Menu Layanan', Icons.apps_rounded, 'Konten', {AdminRole.marketing}, 'menus'),
-        _AdminNavItem('Promo & Voucher', Icons.local_offer_outlined, 'Marketing', {AdminRole.marketing}, 'promos'),
-      ]);
+      items.add(const _AdminNavItem('Marketing', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'marketing'));
     } else if (role == AdminRole.ops) {
       items.add(const _AdminNavItem('Manajemen Kurir', Icons.delivery_dining, 'Operasional', {AdminRole.ops}, 'couriers'));
       items.add(const _AdminNavItem('Operasional Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.ops}, 'ops'));
@@ -863,13 +836,11 @@ class _AdminShellState extends State<AdminShell> {
       'legacy' => const AdminDashboardScreen(),
       'belanjaku' => const BelanjakuAdminDashboardScreen(),
       'finance' => const AdminPricingPage(),
-      'cs' => const AdminCsPage(),
+      'cs' => AdminModulePendingPage(title: item.label, role: widget.role),
+      'marketing' => AdminModulePendingPage(title: item.label, role: widget.role),
       'ops' => AdminModulePendingPage(title: item.label, role: widget.role),
       'audit' => const AdminAuditPage(),
       'roles' => const AdminRoleManagementPage(),
-      'sahabat_ai' => const AdminSahabatConfigPage(),
-      'games' => const AdminGamesPage(),
-      'digiflazz_test' => kDebugMode ? const DigiflazzTestPage() : AdminModulePendingPage(title: item.label, role: widget.role),
       'products' => const AdminDashboardScreen(initialMenu: 1, embedded: true),
       'transactions' => const AdminDashboardScreen(initialMenu: 2, embedded: true),
       'users' => const AdminDashboardScreen(initialMenu: 3, embedded: true),
@@ -879,12 +850,9 @@ class _AdminShellState extends State<AdminShell> {
       'couriers' => const AdminCourierManagementPage(),
       'bank' => const AdminDashboardScreen(initialMenu: 6, embedded: true),
       'announcements' => const AdminDashboardScreen(initialMenu: 7, embedded: true),
-      'promos' => const AdminVoucherPage(),
-      'banners' => const AdminBannerEditorPage(),
-      'menus' => const AdminMenuServicesPage(),
-      'home_layout' => const AdminHomeLayoutPage(),
-      'belanjaku_layout' => const AdminBelanjakuLayoutPage(),
-      'theme_editor' => const AdminThemeEditorPage(),
+      'promos' => AdminCursorTable(title: 'Voucher & Promo', query: _adminDbPromos, initialSortField: '__name__', filterField: 'status', columns: const {'__name__': 'ID', 'title': 'Nama Promo', 'status': 'Status', 'startAt': 'Mulai', 'endAt': 'Berakhir'}),
+      'banners' => AdminCursorTable(title: 'Banner', query: _adminDbBanners, initialSortField: 'order', columns: const {'__name__': 'ID', 'enabled': 'Aktif', 'order': 'Urutan', 'title': 'Judul', 'imageUrl': 'URL Gambar', 'target': 'Tujuan', 'badge': 'Badge'}),
+      'menus' => AdminCursorTable(title: 'Menu Layanan', query: _adminDbMenus, initialSortField: 'order', columns: const {'__name__': 'ID', 'title': 'Judul', 'iconKey': 'Ikon', 'enabled': 'Aktif', 'order': 'Urutan', 'target': 'Tujuan'}),
       'withdrawals' => const AdminDashboardScreen(initialMenu: 8, embedded: true),
       'complaints' => const AdminComplaintsPage(),
       _ => AdminModulePendingPage(title: item.label, role: widget.role),
@@ -919,67 +887,37 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   }
 
   Future<Map<String, int>> _load() async {
-    final db = FirebaseFirestore.instance;
     final now = DateTime.now();
-    final start = Timestamp.fromDate(DateTime(now.year, now.month, now.day));
-    final end = Timestamp.fromDate(DateTime(now.year, now.month, now.day + 1));
+    final start = DateTime(now.year, now.month, now.day);
+    final end = start.add(const Duration(days: 1));
+    final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+        .httpsCallable('adminGetDailyKpis');
+    final response = await callable.call({
+      'startAtMs': start.millisecondsSinceEpoch,
+      'endAtMs': end.millisecondsSinceEpoch,
+    });
+    final raw = response.data;
     final metrics = <String, int>{};
-
-    // Admin dashboard uses Firestore reads directly. This project deliberately
-    // does not depend on deployed Firebase callable functions / Blaze.
-    if (widget.role == AdminRole.finance || widget.role == AdminRole.superAdmin) {
-      final day = await db.collection('transactions')
-          .where('createdAt', isGreaterThanOrEqualTo: start)
-          .where('createdAt', isLessThan: end)
-          .limit(2000)
-          .get();
-      var failed = 0;
-      var omzet = 0;
-      var margin = 0;
-      var fee = 0;
-      for (final doc in day.docs) {
-        final row = doc.data();
-        if (row['status'] == 'FAILED') failed++;
-        if (row['status'] == 'SUCCESS') {
-          if (row['amount'] is num) omzet += (row['amount'] as num).round();
-          if (row['margin'] is num) margin += (row['margin'] as num).round();
-          if (row['fee'] is num) fee += (row['fee'] as num).round();
-        }
+    if (raw is Map) {
+      for (final entry in raw.entries) {
+        if (entry.key == 'role') continue;
+        final value = entry.value;
+        if (value is num) metrics[entry.key.toString()] = value.round();
       }
-      metrics['transactionCount'] = day.size;
-      metrics['failedCount'] = failed;
-      metrics['omzet'] = omzet;
-      metrics['marginNet'] = margin - fee;
-      final withdrawals = await db.collection('withdrawal_requests')
-          .where('status', isEqualTo: 'PENDING').count().get();
-      metrics['withdrawalsPending'] = withdrawals.count ?? 0;
     }
 
-    if (widget.role == AdminRole.cs || widget.role == AdminRole.superAdmin) {
-      final results = await Future.wait([
-        db.collection('keluhan_pelanggan')
-            .where('status', isEqualTo: 'Pending').count().get(),
-        db.collection('users')
-            .where('kycStatus', isEqualTo: 'Pending').count().get(),
-      ]);
-      metrics['complaintsNew'] = results[0].count ?? 0;
-      metrics['kycPending'] = results[1].count ?? 0;
-    }
-
-    if (widget.role == AdminRole.marketing || widget.role == AdminRole.superAdmin) {
-      final results = await Future.wait([
-        db.collection('promos').count().get(),
-        db.collection('banners').count().get(),
-      ]);
-      metrics['promosTotal'] = results[0].count ?? 0;
-      metrics['bannersTotal'] = results[1].count ?? 0;
-    }
-
-    if (widget.role == AdminRole.ops || widget.role == AdminRole.superAdmin) {
-      final pending = await db.collection('belanjaku_orders')
-          .where('status', whereIn: ['CONFIRMED', 'ASSIGNED', 'PREPARING'])
-          .count().get();
-      metrics['belanjakuOrdersPending'] = pending.count ?? 0;
+    if (widget.role == AdminRole.finance || widget.role == AdminRole.superAdmin) {
+      try {
+        final balanceResponse = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+            .httpsCallable('digiflazzCekSaldo').call();
+        final data = balanceResponse.data;
+        if (data is Map && data['data'] is Map) {
+          final deposit = data['data']['deposit'];
+          metrics['digiflazzBalance'] = int.tryParse(deposit.toString()) ?? 0;
+        }
+      } catch (_) {
+        // Saldo modal tetap ditandai tidak tersedia; KPI lain tetap dapat dibaca.
+      }
     }
     return metrics;
   }
@@ -1001,7 +939,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
           const Text('Ringkasan operasional',
               style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
-          const Text('KPI dibaca langsung dari Firestore sesuai role; dashboard tidak membutuhkan Firebase Cloud Functions.'),
+          const Text('KPI dihitung di server melalui agregasi Firestore; browser tidak mengunduh seluruh transaksi.'),
           const SizedBox(height: 22),
           FutureBuilder<Map<String, int>>(
             future: _metrics,
@@ -1057,7 +995,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             child: Padding(
               padding: EdgeInsets.all(18),
               child: Text(
-                'Omzet dan margin hanya menghitung transaksi SUCCESS pada tanggal lokal dashboard. Saldo modal Digiflazz tidak ditampilkan di ringkasan ini karena kredensial provider tidak boleh diakses langsung dari browser. KPI yang tampil mengikuti hak akses role.',
+                'Omzet dan margin hanya menghitung transaksi SUCCESS pada tanggal lokal dashboard. Saldo Digiflazz diambil langsung dari callable server. KPI yang tampil mengikuti hak akses role.',
                 style: TextStyle(height: 1.45),
               ),
             ),
@@ -1092,6 +1030,7 @@ class _MetricCard extends StatelessWidget {
 
 final _adminDbPromos = FirebaseFirestore.instance.collection('promos');
 final _adminDbBanners = FirebaseFirestore.instance.collection('banners');
+final _adminDbMenus = FirebaseFirestore.instance.collection('home_menus');
 
 class AdminCustomerUsersPage extends StatelessWidget {
   const AdminCustomerUsersPage({super.key});
@@ -1151,7 +1090,9 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final data = await AdminOperationsBackendService.invoke('courier_candidates');
+      final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('belanjakuListCourierCandidates').call();
+      final data = response.data;
       if (data is! Map) throw StateError('Format data kurir tidak valid.');
       List<Map<String, dynamic>> parseList(Object? value) {
         if (value is! List) return [];
@@ -1202,7 +1143,9 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
     if (confirmed != true) return;
     setState(() => _busy = true);
     try {
-      await AdminOperationsBackendService.invoke('set_courier_role', {
+      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('belanjakuAdminSetCourierRole')
+          .call({
         'uid': user['uid'],
         'makeCourier': makeCourier,
         'serviceAreaIds': makeCourier ? _selectedAreas.toList() : <String>[],
@@ -1213,6 +1156,10 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
           SnackBar(content: Text(makeCourier ? 'Role kurir berhasil diberikan.' : 'Role kurir berhasil dicabut.')),
         );
       }
+    } on FirebaseFunctionsException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message ?? 'Perubahan role kurir gagal.')),
+      );
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Perubahan role kurir gagal.')),
@@ -1318,8 +1265,24 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
 
 class AdminComplaintsPage extends StatelessWidget {
   const AdminComplaintsPage({super.key});
+
   @override
-  Widget build(BuildContext context) => const AdminCsPage();
+  Widget build(BuildContext context) {
+    return AdminCursorTable(
+      title: 'Keluhan Pelanggan',
+      query: FirebaseFirestore.instance.collection('keluhan_pelanggan'),
+      initialSortField: 'waktuMasuk',
+      filterField: 'status',
+      columns: const {
+        'status': 'Status',
+        'uid': 'UID Pengguna',
+        'namaUser': 'Nama',
+        'phoneUser': 'Telepon',
+        'pesan': 'Keluhan',
+        'waktuMasuk': 'Waktu Masuk',
+      },
+    );
+  }
 }
 
 class AdminAuditPage extends StatefulWidget {
@@ -1352,9 +1315,10 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final data = await AdminOperationsBackendService.invoke(
-        'audit_logs', {'cursor': _cursorStack.last},
-      );
+      final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('adminListAuditLogs')
+          .call({'cursor': _cursorStack.last});
+      final data = response.data;
       if (data is! Map) throw StateError('Format audit log tidak valid.');
       final rawItems = data['items'];
       final items = rawItems is List
@@ -1383,10 +1347,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
     ).toList();
   }
 
-  String _csv(String value) {
-    final safe = RegExp(r'^[=+\-@\t\r]').hasMatch(value) ? "'$value" : value;
-    return '"${safe.replaceAll('"', '""')}"';
-  }
+  String _csv(String value) => '"${value.replaceAll('"', '""')}"';
 
   Future<void> _exportPage() async {
     final fields = ['action', 'actorUid', 'actorRole', 'targetUid', 'resourcePath', 'status', 'amount', 'reason', 'createdAtMs'];
@@ -1401,7 +1362,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
         fileName: 'desapay_audit_page_${_cursorStack.length}.csv',
         type: FileType.custom,
         allowedExtensions: const ['csv'],
-        bytes: Uint8List.fromList(utf8.encode(lines.join('\r\n'))),
+        bytes: Uint8List.fromList(utf8.encode(lines.join('\\r\\n'))),
       );
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -1564,10 +1525,12 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
     }
     setState(() { _busy = true; _message = null; });
     try {
-      await AdminOperationsBackendService.invoke('set_role', {
-        'uid': _uid.text.trim(), 'role': _role,
-      });
+      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('adminSetRole')
+          .call({'uid': _uid.text.trim(), 'role': _role});
       setState(() => _message = 'Peran berhasil diperbarui. Minta pengguna login ulang agar token diperbarui.');
+    } on FirebaseFunctionsException catch (error) {
+      setState(() => _message = error.message ?? 'Gagal memperbarui peran.');
     } catch (_) {
       setState(() => _message = 'Gagal memperbarui peran.');
     } finally {
@@ -1581,7 +1544,7 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
     children: [
       const Text('Manajemen peran admin', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
-      const Text('Perubahan role diproses oleh backend Supabase yang memverifikasi Super Admin + TOTP. Jangan mengubah custom claims dari browser.'),
+      const Text('Perubahan role hanya dilakukan melalui Cloud Function. Jangan mengubah custom claims dari browser.'),
       const SizedBox(height: 20),
       TextField(controller: _uid, decoration: const InputDecoration(labelText: 'UID pengguna', border: OutlineInputBorder())),
       const SizedBox(height: 14),
@@ -1625,10 +1588,13 @@ class _AdminProductsReadOnlyPageState extends State<AdminProductsReadOnlyPage> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final data = await AdminOperationsBackendService.invoke('list_products', {
+      final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+          .httpsCallable('adminListProducts');
+      final response = await callable.call({
         'cursor': _cursorStack.last,
         'pageSize': 25,
       });
+      final data = response.data;
       final rawItems = data is Map ? data['items'] : null;
       final rawCursor = data is Map ? data['nextCursor'] : null;
       if (!mounted) return;

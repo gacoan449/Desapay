@@ -2,11 +2,10 @@ import 'dart:math';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import '../../services/belanjaku/cart_service.dart';
 import '../../services/pin_service.dart';
-import '../../services/supabase_business_functions.dart';
-import '../../features/games/services/game_backend_service.dart';
 import 'delivery_area_screen.dart';
 
 class BelanjakuCheckoutScreen extends StatefulWidget {
@@ -18,40 +17,19 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
   final addressController = TextEditingController();
   final phoneController = TextEditingController();
   final voucherController = TextEditingController();
-  final coinAmountController = TextEditingController(text: '0');
   Map<String, String>? area;
   String? appliedVoucherCode;
   int voucherDiscount = 0;
   String payment = 'COD';
   bool submitting = false;
-  bool _useCoins = false;
-  int _coinBalance = 0;
   String? _requestId;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadCoinWallet();
-  }
-
-  Future<void> _loadCoinWallet() async {
-    try {
-      final wallet = await GameBackendService.wallet();
-      if (!mounted) return;
-      setState(() => _coinBalance = (wallet['coinBalance'] as num?)?.toInt() ?? 0);
-    } catch (_) {
-      if (mounted) setState(() => _coinBalance = 0);
-    }
-  }
-
-  int get _requestedCoins => _useCoins ? (int.tryParse(coinAmountController.text.trim()) ?? 0).clamp(0, _coinBalance).toInt() : 0;
 
   String _newRequestId() {
     final random = Random.secure();
     return List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join();
   }
   String rp(int n) => 'Rp ' + n.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => m[1]! + '.');
-  @override void dispose() { addressController.dispose(); phoneController.dispose(); voucherController.dispose(); coinAmountController.dispose(); super.dispose(); }
+  @override void dispose() { addressController.dispose(); phoneController.dispose(); voucherController.dispose(); super.dispose(); }
 
   Future<void> applyVoucher() async {
     final code = voucherController.text.trim().toUpperCase();
@@ -122,28 +100,23 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
         final fingerprint = sha256.convert(utf8.encode(jsonEncode(<String, dynamic>{
           'paymentMethod': payment, 'areaId': areaId, 'address': address, 'phone': phone, 'items': items,
           if (voucherCode.isNotEmpty) 'voucherCode': voucherCode,
-          if (_useCoins) 'coinAmount': _requestedCoins,
         }))).toString();
         pinAuthorizationId = await PinService().authorizeBelanjaku(
           pin: pin, requestId: _requestId!, fingerprint: fingerprint,
         );
       }
-      final data = await SupabaseBusinessFunctions.invoke(
-        'belanjaku',
-        action: 'create_order',
-        data: <String, dynamic>{
-          'requestId': _requestId,
-          'idempotencyKey': 'belanjaku:${_requestId!}',
-          'coinAmount': _requestedCoins,
-          'paymentMethod': payment,
-          'areaId': areaId,
-          'address': address,
-          'phone': phone,
-          'items': items,
-          'voucherCode': voucherCode,
-          if (pinAuthorizationId != null) 'pinAuthorizationId': pinAuthorizationId,
-        },
-      );
+      final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2').httpsCallable('belanjakuCreateOrder');
+      final result = await callable.call(<String, dynamic>{
+        'requestId': _requestId,
+        'paymentMethod': payment,
+        'areaId': areaId,
+        'address': address,
+        'phone': phone,
+        'items': items,
+        'voucherCode': voucherCode,
+        if (pinAuthorizationId != null) 'pinAuthorizationId': pinAuthorizationId,
+      });
+      final data = Map<String, dynamic>.from(result.data as Map);
       cart.clear();
       _requestId = null;
       if (!mounted) return;
@@ -153,8 +126,8 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Selesai'))],
       ));
       if (mounted) Navigator.pop(context, true);
-    } on StateError catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Pesanan gagal diproses.')));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pesanan gagal diproses. Coba lagi.')));
     } finally { if (mounted) setState(() => submitting = false); }
@@ -196,28 +169,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       const SizedBox(height: 16),
       const Text('Metode Pembayaran', style: TextStyle(fontWeight: FontWeight.w800)),
       RadioListTile<String>(value: 'COD', groupValue: payment, onChanged: (v) => setState(() => payment = v!), title: const Text('Bayar saat barang diterima (COD)'), contentPadding: EdgeInsets.zero),
-      // Keep legacy Firestore balance debit unavailable until Supabase migration is complete.
-      RadioListTile<String>(value: 'BALANCE', groupValue: payment, onChanged: (v) => setState(() => payment = v!), title: const Text('Saldo DesaPay'), subtitle: const Text('Pembayaran aman dengan PIN dan ledger Supabase.'), contentPadding: EdgeInsets.zero),
-      if (payment == 'BALANCE' && _coinBalance > 0) ...[
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          value: _useCoins,
-          onChanged: (value) => setState(() => _useCoins = value),
-          title: const Text('Pakai Koin DesaPay', style: TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: Text('Saldo koin: $_coinBalance • diskon maksimum mengikuti batas server.'),
-        ),
-        if (_useCoins)
-          TextField(
-            controller: coinAmountController,
-            keyboardType: TextInputType.number,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              labelText: 'Jumlah koin yang digunakan',
-              helperText: 'Server menghitung batas diskon dan memotong koin secara atomik.',
-            ),
-          ),
-      ],
+      RadioListTile<String>(value: 'BALANCE', groupValue: payment, onChanged: (v) => setState(() => payment = v!), title: const Text('Saldo DesaPay'), subtitle: const Text('Saldo dipotong di server hanya jika pesanan berhasil dibuat.'), contentPadding: EdgeInsets.zero),
       const SizedBox(height: 16),
       const Text('Ringkasan Belanja', style: TextStyle(fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),

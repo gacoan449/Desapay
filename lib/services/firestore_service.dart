@@ -1,14 +1,15 @@
-import 'dart:math';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'app_notification_service.dart';
-import 'pricing_backend_service.dart';
-import 'supabase_business_functions.dart';
 
 class FirestoreService {
   static final FirebaseFirestore db =
       FirebaseFirestore.instance;
+
+  static final FirebaseFunctions functions =
+      FirebaseFunctions.instanceFor(
+    region: 'asia-southeast2',
+  );
 
   static String normalisasiLevelMember(dynamic value) {
     switch ((value ?? 'Silver').toString().trim().toLowerCase()) {
@@ -42,10 +43,10 @@ class FirestoreService {
     try {
       for (var offset = 0; offset < skus.length; offset += 150) {
         final chunk = skus.skip(offset).take(150).toList();
-        final data = await PricingBackendService.invokeLegacyName(
-          'getCatalogPrices',
-          {'skus': chunk},
-        );
+        final response = await functions.httpsCallable('getCatalogPrices').call({
+          'skus': chunk,
+        });
+        final data = response.data;
         final rows = data is Map ? data['items'] : null;
         if (rows is List) {
           for (final row in rows.whereType<Map>()) {
@@ -236,7 +237,7 @@ class FirestoreService {
     if (!margin.isFinite || margin < 0 || margin.roundToDouble() != margin) {
       throw ArgumentError('Margin harus berupa rupiah bulat dan tidak negatif.');
     }
-    await PricingBackendService.invokeLegacyName('adminSetSkuMargin', {
+    await functions.httpsCallable('adminSetSkuMargin').call({
       'sku': sku,
       'margin': margin.toInt(),
     });
@@ -246,7 +247,7 @@ class FirestoreService {
     String sku,
     bool active,
   ) async {
-    await PricingBackendService.invokeLegacyName('adminSetProductActive', {
+    await functions.httpsCallable('adminSetProductActive').call({
       'sku': sku,
       'active': active,
     });
@@ -376,23 +377,81 @@ class FirestoreService {
     final nominal = amount.toInt();
 
     try {
-      final random = Random.secure();
-      final idempotencyKey = List.generate(
-        32,
-        (_) => random.nextInt(16).toRadixString(16),
-      ).join();
-      await SupabaseBusinessFunctions.invoke(
-        'admin-wallet-operations',
-        action: 'adjust_balance',
-        data: {
-          'uid': cleanUid,
-          'amount': nominal,
-          'reason': cleanReason,
-          'idempotencyKey': idempotencyKey,
-        },
+      final callable =
+          functions.httpsCallable(
+        'adminAdjustBalance',
       );
-    } catch (error) {
-      throw Exception('Gagal mengubah saldo: $error');
+
+      await callable.call({
+        'uid': cleanUid,
+        'amount': nominal,
+        'reason': cleanReason,
+      });
+    } on FirebaseFunctionsException catch (e) {
+      switch (e.code) {
+        case 'unauthenticated':
+          throw Exception(
+            'Sesi login tidak valid. Silakan login kembali.',
+          );
+
+        case 'permission-denied':
+          throw Exception(
+            'Anda tidak memiliki hak akses admin.',
+          );
+
+        case 'not-found':
+          throw Exception(
+            'User tidak ditemukan.',
+          );
+
+        case 'invalid-argument':
+          throw Exception(
+            e.message ??
+                'Data perubahan saldo tidak valid.',
+          );
+
+        case 'failed-precondition':
+          throw Exception(
+            e.message ??
+                'Saldo tidak dapat diproses.',
+          );
+
+        case 'already-exists':
+          throw Exception(
+            e.message ??
+                'Perubahan saldo sudah diproses.',
+          );
+
+        case 'aborted':
+          throw Exception(
+            'Transaksi saldo gagal karena konflik. Silakan coba lagi.',
+          );
+
+        case 'resource-exhausted':
+          throw Exception(
+            'Terlalu banyak permintaan. Silakan coba lagi.',
+          );
+
+        case 'unavailable':
+          throw Exception(
+            'Server sedang tidak tersedia. Silakan coba lagi.',
+          );
+
+        case 'internal':
+          throw Exception(
+            'Terjadi kesalahan internal server.',
+          );
+
+        default:
+          throw Exception(
+            e.message ??
+                'Gagal memperbarui saldo.',
+          );
+      }
+    } catch (e) {
+      throw Exception(
+        'Gagal mengubah saldo: $e',
+      );
     }
   }
 
@@ -567,43 +626,18 @@ class FirestoreService {
   // PENGUMUMAN
   // =========================================================
 
-  static Future<Map<String, dynamic>> tambahPengumuman({
+  static Future<void> tambahPengumuman({
     required String title,
     required String message,
     required bool active,
-    bool showInInbox = false,
-    bool sendPush = false,
   }) async {
-    final announcement = await db.collection('announcements').add({
+    await db.collection('announcements').add({
       'title': title,
       'message': message,
       'active': active,
-      'createdAt': FieldValue.serverTimestamp(),
+      'createdAt':
+          FieldValue.serverTimestamp(),
     });
-
-    if (!active || (!showInInbox && !sendPush)) {
-      return {'id': announcement.id, 'pushSent': 0, 'pushFailed': 0};
-    }
-
-    try {
-      final delivery = await AppNotificationService.publish(
-        category: 'pengumuman',
-        title: title,
-        body: message,
-        idempotencyKey: 'announcement-${announcement.id}',
-        showInInbox: showInInbox,
-        sendPush: sendPush,
-      );
-      return {
-        'id': announcement.id,
-        'pushSent': delivery['sent'] is num ? (delivery['sent'] as num).toInt() : 0,
-        'pushFailed': delivery['failed'] is num ? (delivery['failed'] as num).toInt() : 0,
-        'duplicate': delivery['duplicate'] == true,
-        'pushError': null,
-      };
-    } catch (error) {
-      return {'id': announcement.id, 'pushSent': 0, 'pushFailed': 0, 'pushError': error.toString()};
-    }
   }
 
   static Future<List<Map<String, dynamic>>>

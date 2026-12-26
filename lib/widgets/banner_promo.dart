@@ -1,261 +1,191 @@
 import 'package:flutter/material.dart';
 import '../config/app_tokens.dart';
 
-/// Widget Komponen Visual Banner Promo Corporate DesaPay (Super-App Style).
+/// Widget Komponen Visual Banner Promo Premium DesaPay (Presentation Layer)
 class BannerPromo extends StatelessWidget {
-  final String badgeText;
-  final String title;
-  final String highlight;
-  final String subtitle;
-  final String ctaLabel;
-  final IconData icon;
-  final VoidCallback? onTap;
-  final Gradient? gradient;
+  const BannerPromo({super.key});
 
-  const BannerPromo({
-    super.key,
-    this.badgeText = 'PROMO SPESIAL HARI INI',
-    this.title = 'Cashback Untung',
-    this.highlight = 'Hingga 10%',
-    this.subtitle = 'Pulsa • Paket Data • PLN • E-Wallet',
-    this.ctaLabel = 'Klaim',
-    this.icon = Icons.local_offer_rounded,
-    this.onTap,
-    this.gradient,
-  });
-
+  // Deklarasi properti desain di tingkat kelas sebagai konstanta demi optimalisasi memori perangkat (Zero Memory Leak)
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
-    final effectiveGradient = gradient ?? tokens.heroGradient;
-    final isCompact = MediaQuery.sizeOf(context).width < 360;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(tokens.radiusCard + 2),
-        child: Ink(
-          height: 178,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(tokens.radiusCard + 2),
-            gradient: effectiveGradient,
-            border: Border.all(
-              color: tokens.glassBorder,
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: tokens.primary.withValues(alpha: 0.24),
-                blurRadius: 22,
-                offset: const Offset(0, 10),
+    final gradient = LinearGradient(colors: [tokens.primary, tokens.primary.withValues(alpha: .86), tokens.secondary], begin: Alignment.topLeft, end: Alignment.bottomRight);
+    return Container(
+      height: 175,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        gradient: gradient,
+        boxShadow: tokens.shadowCard,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        child: Stack(
+          children: [
+            // =========================================================================
+            // 1. DEKORASI ORNAMEN LINGKARAN ABSTRAK (PREMIUM FINTECH GLOWING STYLE)
+            // =========================================================================
+            Positioned(
+              right: -50,
+              top: -50,
+              child: Container(
+                width: 200,
+                height: 200,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withOpacity(0.06),
+                ),
               ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(tokens.radiusCard + 2),
-            child: Stack(
-              children: [
-                // Subtle diagonal gloss highlight (super-app sheen)
-                Positioned(
-                  left: -60,
-                  top: -90,
-                  child: Transform.rotate(
-                    angle: -0.35,
-                    child: Container(
-                      width: 240,
-                      height: 190,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.white.withValues(alpha: 0.16),
-                            Colors.white.withValues(alpha: 0.0),
-                          ],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                        ),
-                      ),
-                    ),
-                  ),
+            ),
+            Positioned(
+              right: -10,
+              bottom: -60,
+              child: Container(
+                width: 140,
+                height: 140,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: tokens.secondary.withOpacity(0.12),
                 ),
+              ),
+            ),
 
-                // Soft ambient radial glow on the right
-                Positioned(
-                  right: -46,
-                  top: -40,
-                  child: Container(
-                    width: 190,
-                    height: 190,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          tokens.secondary.withValues(alpha: 0.32),
-                          tokens.secondary.withValues(alpha: 0.0),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-                // Main content
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            // Glass promo badge
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.18),
-                                borderRadius: BorderRadius.circular(100),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.28),
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.bolt_rounded,
-                                    color: Color(0xFFFFD36B),
-                                    size: 13,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      badgeText,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: isCompact ? 8.5 : 10,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.6,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+            // =========================================================================
+            // 2. KONTEN UTAMA TEXT, BADGE & PROTEKSI OVERFLOW
+            // =========================================================================
+            Padding(
+              padding: const EdgeInsets.all(22),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        // BADGE PROMO SPESIAL (Auto Wrap / No Clipping)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.15),
+                            borderRadius: BorderRadius.circular(100),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.2),
+                              width: 1,
                             ),
-
-                            // Headline + highlight
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  title,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.stars_rounded,
+                                color: Color(0xFFFFD700), // Gold Star Icon Premium
+                                size: 14,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  "PROMO SPESIAL HARI INI",
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.15,
+                                    fontSize: MediaQuery.of(context).size.width < 360 ? 8 : 10,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.8,
                                   ),
                                 ),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    highlight,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.w900,
-                                      height: 1.08,
-                                      letterSpacing: -0.3,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
+                          ),
+                        ),
 
-                            // Subtitle + CTA row
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.86),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
+                        // JUDUL CASHBACK MEWAH DENGAN ADAPTIF KETINGGIAN FONT
+                        const Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Cashback Untung",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                "Hingga 10%",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1.1,
+                                  letterSpacing: 0.5,
                                 ),
-                                if (onTap != null) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(100),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(alpha: 0.14),
-                                          blurRadius: 8,
-                                          offset: const Offset(0, 3),
-                                        ),
-                                      ],
-                                    ),
-                                    child: Text(
-                                      ctaLabel,
-                                      style: TextStyle(
-                                        color: tokens.primary,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
+                              ),
                             ),
                           ],
+                        ),
+
+                        // SUBTITLE DAFTAR LAYANAN PPOB DESAPAY (PROTEKSI OVERFLOW TOTAL)
+                        Text(
+                          "Pulsa • Paket Data • PLN • E-Wallet",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.8),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(width: 12),
+
+                  // =========================================================================
+                  // 3. IKON UTAMA DENGAN EFEK EMBOSSED GLOW ADAPTIF
+                  // =========================================================================
+                  Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      // Efek pendaran di belakang ikon utama
+                      Container(
+                        width: 76,
+                        height: 76,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withOpacity(0.08),
                         ),
                       ),
-                      const SizedBox(width: 12),
-
-                      // Glass icon emblem
                       Container(
-                        width: 72,
-                        height: 72,
+                        padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(22),
+                          color: Colors.white.withOpacity(0.12),
+                          shape: BoxShape.circle,
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.30),
+                            color: Colors.white.withOpacity(0.2),
                             width: 1,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.12),
-                              blurRadius: 16,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
                         ),
-                        child: Icon(
-                          icon,
+                        child: const Icon(
+                          Icons.local_offer_rounded,
                           color: Colors.white,
-                          size: 36,
+                          size: 38,
                         ),
                       ),
                     ],
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

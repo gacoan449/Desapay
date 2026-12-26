@@ -1,122 +1,85 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../config/app_tokens.dart';
+
 import '../screens/home/home_screen.dart';
 import '../screens/riwayat/riwayat_screen.dart';
+import '../screens/ppob/ppob_generic_screen.dart';
 import '../screens/profil/profil_screen.dart';
-import '../features/ai_chat/sahabat_desapay_page.dart';
-import '../features/wallet/wallet_hub_page.dart';
-import '../screens/belanjaku/belanjaku_home_screen.dart';
-import '../screens/profil/bantuan_cs_screen.dart';
-import '../screens/ppob/semua_layanan_screen.dart';
-import '../features/games/game_center_page.dart';
 
 class BottomNav extends StatefulWidget {
   const BottomNav({super.key});
+
   @override
   State<BottomNav> createState() => _BottomNavState();
 }
 
 class _BottomNavState extends State<BottomNav> {
   int _currentIndex = 0;
+
+  // =========================================================
+  // HALAMAN UTAMA DESAPAY
+  // =========================================================
+
   static const List<Widget> _pages = [
     HomeScreen(),
     RiwayatScreen(),
-    SizedBox.shrink(),
-    WalletHubPage(),
+    PpobGenericScreen(kategori: 'E-Money'),
     ProfilScreen(),
   ];
 
+  // =========================================================
+  // PERUBAHAN TAB
+  // =========================================================
+
   void _changeTab(int index) {
+    if (index == _currentIndex) return;
+
     HapticFeedback.selectionClick();
-    if (index == 2) {
-      Navigator.of(context).push<String>(
-        MaterialPageRoute(builder: (_) => const SahabatDesaPayPage()),
-      ).then((target) {
-        if (!mounted || target == null) return;
-        switch (target) {
-          case 'wallet':
-            setState(() => _currentIndex = 3);
-            break;
-          case 'ppob':
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SemuaLayananScreen()),
-            );
-            break;
-          case 'belanjaku':
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const BelanjakuHomeScreen()),
-            );
-            break;
-          case 'cs':
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const BantuanCsScreen()),
-            );
-            break;
-        }
-      });
-      return;
-    }
-    if (index != _currentIndex) setState(() => _currentIndex = index);
+
+    setState(() {
+      _currentIndex = index;
+    });
   }
+
+  // =========================================================
+  // BUILD
+  // =========================================================
 
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     return Scaffold(
       backgroundColor: tokens.background,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          IndexedStack(index: _currentIndex, children: _pages),
-          if (_currentIndex == 0)
-            Positioned(
-              right: 14,
-              bottom: 14,
-              child: SafeArea(
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const GameCenterPage()),
-                    ),
-                    customBorder: const CircleBorder(),
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: tokens.goldAccentGradient,
-                        border: Border.all(color: Colors.white, width: 2.5),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFF59E0B).withValues(alpha: .32),
-                            blurRadius: 14,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.sports_esports_rounded,
-                        color: Color(0xFF51320A),
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+
+      // =======================================================
+      // INDEXED STACK
+      //
+      // Home, Riwayat, Dompet dan Profil tetap mempertahankan
+      // state masing-masing ketika user berpindah tab.
+      // =======================================================
+
+      body: IndexedStack(
+        index: _currentIndex,
+        children: _pages,
       ),
+
+      // =======================================================
+      // BOTTOM NAVIGATION
+      // =======================================================
+
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: tokens.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border(top: BorderSide(color: tokens.border.withValues(alpha: 0.6), width: 0.8)),
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(24),
+            topRight: Radius.circular(24),
+          ),
           boxShadow: [
             BoxShadow(
-              color: tokens.shadow.withValues(alpha: .10),
-              blurRadius: 22,
+              color: tokens.shadow.withOpacity(0.08),
+              blurRadius: 20,
               offset: const Offset(0, -6),
             ),
           ],
@@ -124,75 +87,140 @@ class _BottomNavState extends State<BottomNav> {
         child: SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 6, 6, 7),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _item(0, Icons.home_outlined, Icons.home_rounded, 'Beranda', tokens),
-                _item(1, Icons.receipt_long_outlined, Icons.receipt_long_rounded, 'Riwayat', tokens),
-                GestureDetector(
-                  onTap: () => _changeTab(2),
-                  child: Transform.translate(
-                    offset: const Offset(0, -13),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 58,
-                          height: 58,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: tokens.heroGradient,
-                            border: Border.all(color: Colors.white, width: 3),
-                            boxShadow: [
-                              BoxShadow(
-                                color: tokens.primary.withValues(alpha: .32),
-                                blurRadius: 18,
-                                offset: const Offset(0, 7),
-                              ),
-                            ],
-                          ),
-                          child: const Icon(Icons.auto_awesome, color: Colors.white, size: 29),
-                        ),
-                        const SizedBox(height: 3),
-                        Text('Chat AI', style: TextStyle(
-                          fontSize: 10, fontWeight: FontWeight.w800,
-                          color: tokens.primary,
-                        )),
-                      ],
-                    ),
-                  ),
+            padding: const EdgeInsets.fromLTRB(
+              10,
+              7,
+              10,
+              7,
+            ),
+            child: Theme(
+              data: Theme.of(context).copyWith(
+                splashColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+              ),
+              child: BottomNavigationBar(
+                currentIndex: _currentIndex,
+                onTap: _changeTab,
+
+                // =================================================
+                // TAMPILAN
+                // =================================================
+
+                type: BottomNavigationBarType.fixed,
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+
+                selectedItemColor:
+                    tokens.primary,
+
+                unselectedItemColor:
+                    tokens.textSub,
+
+                selectedFontSize: 11,
+                unselectedFontSize: 10,
+
+                selectedLabelStyle:
+                    const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.15,
                 ),
-                _item(3, Icons.account_balance_wallet_outlined,
-                  Icons.account_balance_wallet_rounded, 'Dompet', tokens),
-                _item(4, Icons.person_outline_rounded, Icons.person_rounded, 'Profil', tokens),
-              ],
+
+                unselectedLabelStyle:
+                    const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.1,
+                ),
+
+                showUnselectedLabels: true,
+
+                // =================================================
+                // MENU
+                // =================================================
+
+                items: const [
+                  BottomNavigationBarItem(
+                    icon: Padding(
+                      padding:
+                          EdgeInsets.only(bottom: 4),
+                      child: Icon(
+                        Icons.home_outlined,
+                        size: 25,
+                      ),
+                    ),
+                    activeIcon: Padding(
+                      padding:
+                          EdgeInsets.only(bottom: 4),
+                      child: Icon(
+                        Icons.home_rounded,
+                        size: 26,
+                      ),
+                    ),
+                    label: 'Beranda',
+                  ),
+
+                  BottomNavigationBarItem(
+                    icon: Padding(
+                      padding:
+                          EdgeInsets.only(bottom: 4),
+                      child: Icon(
+                        Icons.receipt_long_outlined,
+                        size: 25,
+                      ),
+                    ),
+                    activeIcon: Padding(
+                      padding:
+                          EdgeInsets.only(bottom: 4),
+                      child: Icon(
+                        Icons.receipt_long_rounded,
+                        size: 26,
+                      ),
+                    ),
+                    label: 'Riwayat',
+                  ),
+
+                  BottomNavigationBarItem(
+                    icon: Padding(
+                      padding:
+                          EdgeInsets.only(bottom: 4),
+                      child: Icon(
+                        Icons.account_balance_wallet_outlined,
+                        size: 25,
+                      ),
+                    ),
+                    activeIcon: Padding(
+                      padding:
+                          EdgeInsets.only(bottom: 4),
+                      child: Icon(
+                        Icons.account_balance_wallet_rounded,
+                        size: 26,
+                      ),
+                    ),
+                    label: 'Dompet',
+                  ),
+
+                  BottomNavigationBarItem(
+                    icon: Padding(
+                      padding:
+                          EdgeInsets.only(bottom: 4),
+                      child: Icon(
+                        Icons.person_outline_rounded,
+                        size: 25,
+                      ),
+                    ),
+                    activeIcon: Padding(
+                      padding:
+                          EdgeInsets.only(bottom: 4),
+                      child: Icon(
+                        Icons.person_rounded,
+                        size: 26,
+                      ),
+                    ),
+                    label: 'Profil',
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _item(int index, IconData icon, IconData active, String label, AppTokens tokens) {
-    final selected = _currentIndex == index;
-    return InkWell(
-      onTap: () => _changeTab(index),
-      borderRadius: BorderRadius.circular(14),
-      child: SizedBox(
-        width: 64,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(selected ? active : icon, size: 24,
-              color: selected ? tokens.primary : tokens.textSub),
-            const SizedBox(height: 4),
-            Text(label, style: TextStyle(
-              fontSize: 10,
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-              color: selected ? tokens.primary : tokens.textSub,
-            )),
-          ],
         ),
       ),
     );

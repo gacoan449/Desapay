@@ -17,11 +17,9 @@ import 'config/theme_controller.dart';
 import 'design_system/dp_component_catalog_screen.dart';
 import 'firebase_options.dart';
 import 'services/hybrid_backend_service.dart';
-import 'services/notification_navigation.dart';
 
 import 'screens/splash/splash_screen.dart';
 import 'screens/login/login_screen.dart';
-import 'screens/auth/email_verification_screen.dart';
 import 'widgets/bottom_nav.dart';
 import 'screens/belanjaku/courier_home_screen.dart';
 
@@ -97,32 +95,18 @@ class DesaPayApp extends StatefulWidget {
   State<DesaPayApp> createState() => _DesaPayAppState();
 }
 
-class _DesaPayAppState extends State<DesaPayApp> with WidgetsBindingObserver {
+class _DesaPayAppState extends State<DesaPayApp> {
   late final ThemeController _themeController;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _themeController = ThemeController();
     if (widget.firebaseReady) unawaited(_themeController.start());
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      NotificationNavigation.flushPending();
-    });
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        widget.firebaseReady &&
-        FirebaseAuth.instance.currentUser != null) {
-      unawaited(HybridBackendService.registerCurrentDevice());
-    }
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _themeController.dispose();
     super.dispose();
   }
@@ -133,12 +117,10 @@ class _DesaPayAppState extends State<DesaPayApp> with WidgetsBindingObserver {
       animation: _themeController,
       builder: (context, _) => MaterialApp(
       title: 'DesaPay',
-      navigatorKey: NotificationNavigation.navigatorKey,
-      scaffoldMessengerKey: NotificationNavigation.scaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: _themeController.lightTheme,
       darkTheme: _themeController.darkTheme,
-      themeMode: _themeController.themeMode,
+      themeMode: ThemeMode.system,
       routes: kDebugMode
           ? {'/debug/design-system': (_) => const DpComponentCatalogScreen()}
           : const {},
@@ -231,39 +213,19 @@ class DesaPayHome extends StatefulWidget {
 
 class _DesaPayHomeState extends State<DesaPayHome> {
   String? _loadedUid;
-  bool? _loadedEmailVerified;
   Future<_AccountDestination>? _destinationFuture;
 
   Stream<User?> get _authStream =>
-      FirebaseAuth.instance.idTokenChanges();
+      FirebaseAuth.instance.authStateChanges();
 
-  Future<_AccountDestination> _loadAccountDestination(User user) async {
+  Future<_AccountDestination> _loadAccountDestination(String uid) async {
     try {
-      // Firebase Auth emits the newly-created user immediately. The
-      // registration flow writes users/{uid} just after that event, so the
-      // first Firestore read can legitimately race the profile write.
-      // Retry briefly before showing a hard account error.
-      DocumentSnapshot<Map<String, dynamic>>? snapshot;
-      // Keep the auth gate in its loading state while the profile write
-      // catches up. Two short automatic retries avoid a premature error page.
-      const retryDelays = <Duration>[
-        Duration(milliseconds: 700),
-        Duration(milliseconds: 1000),
-      ];
-      for (var attempt = 0; attempt <= retryDelays.length; attempt++) {
-        snapshot = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get();
-        if (snapshot.exists) break;
-        if (attempt < retryDelays.length) {
-          await Future.delayed(retryDelays[attempt]);
-        }
-      }
+      final DocumentSnapshot<Map<String, dynamic>> snapshot =
+          await FirebaseFirestore.instance.collection('users').doc(uid).get();
 
-      if (snapshot == null || !snapshot.exists) {
+      if (!snapshot.exists) {
         return _AccountDestination.error(
-          'Profil akun belum tersedia. Periksa koneksi internet lalu coba lagi.',
+          'Data akun tidak ditemukan di database DesaPay. Hubungi administrator.',
         );
       }
 
@@ -307,9 +269,6 @@ class _DesaPayHomeState extends State<DesaPayHome> {
       if (role == 'courier') {
         return const _AccountDestination.courier();
       }
-      if (role == 'user' && !user.emailVerified) {
-        return const _AccountDestination.emailVerification();
-      }
       if (role == 'user') {
         return const _AccountDestination.user();
       }
@@ -337,18 +296,14 @@ class _DesaPayHomeState extends State<DesaPayHome> {
     if (!mounted) return;
     setState(() {
       _loadedUid = null;
-      _loadedEmailVerified = null;
       _destinationFuture = null;
     });
   }
 
   void _prepareDestination(User user) {
-    if (_loadedUid == user.uid &&
-        _loadedEmailVerified == user.emailVerified &&
-        _destinationFuture != null) return;
+    if (_loadedUid == user.uid && _destinationFuture != null) return;
     _loadedUid = user.uid;
-    _loadedEmailVerified = user.emailVerified;
-    _destinationFuture = _loadAccountDestination(user);
+    _destinationFuture = _loadAccountDestination(user.uid);
   }
 
   @override
@@ -379,7 +334,14 @@ class _DesaPayHomeState extends State<DesaPayHome> {
           future: future,
           builder: (context, accountSnapshot) {
             if (accountSnapshot.connectionState == ConnectionState.waiting) {
-              return const _AccountLoadingScreen();
+              return const Scaffold(
+                backgroundColor: WarnaDesaPay.lightBg,
+                body: Center(
+                  child: CircularProgressIndicator(
+                    color: WarnaDesaPay.primary,
+                  ),
+                ),
+              );
             }
 
             if (accountSnapshot.hasError) {
@@ -400,9 +362,6 @@ class _DesaPayHomeState extends State<DesaPayHome> {
 
             if (destination.isAdmin) {
               return const AdminWebOnlyScreen();
-            }
-            if (destination.isEmailVerification) {
-              return const EmailVerificationScreen();
             }
             if (destination.isCourier) {
               return const BelanjakuCourierHomeScreen();
@@ -433,14 +392,12 @@ class _AccountDestination {
   final bool isAdmin;
   final bool isUser;
   final bool isCourier;
-  final bool isEmailVerification;
   final String? errorMessage;
 
   const _AccountDestination({
     this.isAdmin = false,
     this.isUser = false,
     this.isCourier = false,
-    this.isEmailVerification = false,
     this.errorMessage,
   });
 
@@ -448,150 +405,25 @@ class _AccountDestination {
       : isAdmin = true,
         isUser = false,
         isCourier = false,
-        isEmailVerification = false,
         errorMessage = null;
 
   const _AccountDestination.user()
       : isAdmin = false,
         isUser = true,
         isCourier = false,
-        isEmailVerification = false,
         errorMessage = null;
 
   const _AccountDestination.courier()
       : isAdmin = false,
         isUser = false,
         isCourier = true,
-        isEmailVerification = false,
-        errorMessage = null;
-
-  const _AccountDestination.emailVerification()
-      : isAdmin = false,
-        isUser = false,
-        isCourier = false,
-        isEmailVerification = true,
         errorMessage = null;
 
   const _AccountDestination.error(String message)
       : isAdmin = false,
         isUser = false,
         isCourier = false,
-        isEmailVerification = false,
         errorMessage = message;
-}
-
-
-// =====================================================================
-// ACCOUNT LOADING SCREEN
-// =====================================================================
-
-class _AccountLoadingScreen extends StatefulWidget {
-  const _AccountLoadingScreen();
-
-  @override
-  State<_AccountLoadingScreen> createState() => _AccountLoadingScreenState();
-}
-
-class _AccountLoadingScreenState extends State<_AccountLoadingScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _runnerController;
-  late final Animation<double> _runnerPosition;
-
-  @override
-  void initState() {
-    super.initState();
-    _runnerController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 850),
-    )..repeat(reverse: true);
-    _runnerPosition = Tween<double>(begin: -20, end: 20).animate(
-      CurvedAnimation(parent: _runnerController, curve: Curves.easeInOut),
-    );
-  }
-
-  @override
-  void dispose() {
-    _runnerController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: WarnaDesaPay.lightBg,
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 116,
-                  height: 116,
-                  decoration: BoxDecoration(
-                    color: WarnaDesaPay.primary.withOpacity(0.08),
-                    shape: BoxShape.circle,
-                  ),
-                  child: AnimatedBuilder(
-                    animation: _runnerPosition,
-                    builder: (context, child) {
-                      final double progress = _runnerController.value;
-                      final double bounce =
-                          (progress < 0.5 ? progress : 1 - progress) * 12;
-                      return Transform.translate(
-                        offset: Offset(_runnerPosition.value, -bounce),
-                        child: Transform.scale(
-                          scaleX: progress < 0.5 ? 1 : -1,
-                          child: child,
-                        ),
-                      );
-                    },
-                    child: const Center(
-                      child: Text(
-                        '🏃‍♂️',
-                        style: TextStyle(fontSize: 58),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 26),
-                const Text(
-                  'Menyiapkan akun...',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
-                    color: WarnaDesaPay.textMain,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Mohon tunggu sebentar, kami sedang memeriksa data akun Anda.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.5,
-                    color: Colors.black54,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                const SizedBox(
-                  width: 190,
-                  child: LinearProgressIndicator(
-                    minHeight: 5,
-                    borderRadius: BorderRadius.all(Radius.circular(8)),
-                    color: WarnaDesaPay.primary,
-                    backgroundColor: Color(0xFFE3EAF7),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 

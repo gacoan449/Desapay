@@ -1,46 +1,28 @@
-import 'dart:async';
-import 'dart:math';
-
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
-import '../widgets/corporate/corporate_checkout_sheet.dart';
-import '../widgets/corporate/corporate_pin_sheet.dart';
-import 'desapay_sound_service.dart';
-import 'supabase_business_functions.dart';
-
 class TransactionRequestService {
-  static String _requestId() {
-    final random = Random.secure();
-    return List<int>.generate(24, (_) => random.nextInt(256))
-        .map((value) => value.toRadixString(16).padLeft(2, '0'))
-        .join();
-  }
-
   static Future<String> authorizePurchase({
     required String pin,
     required String requestId,
     required String sku,
     required String customerNo,
   }) async {
-    final data = await SupabaseBusinessFunctions.invoke(
-      'pin',
-      action: 'authorize_purchase',
-      data: {'pin': pin, 'requestId': requestId, 'sku': sku, 'customerNo': customerNo},
-    );
+    final result = await FirebaseFunctions.instanceFor(
+      region: 'asia-southeast2',
+    ).httpsCallable('pinAuthorizePurchase').call({
+      'pin': pin,
+      'requestId': requestId,
+      'sku': sku,
+      'customerNo': customerNo,
+    });
+    final data = result.data;
     if (data is! Map || data['authorizationId'] is! String) {
       throw StateError('Otorisasi PIN tidak valid.');
     }
     return data['authorizationId'] as String;
-  }
-
-  static Future<int> _fetchCoinBalance() async {
-    try {
-      final wallet = await SupabaseBusinessFunctions.invoke('desapay-games', action: 'wallet');
-      return wallet is Map ? (wallet['coinBalance'] as num?)?.toInt() ?? 0 : 0;
-    } catch (_) {
-      return 0; // Coin lookup is optional; a wallet read outage must not block PPOB.
-    }
   }
 
   static Future<String?> submit({
@@ -50,74 +32,76 @@ class TransactionRequestService {
     required int expectedPrice,
     required String source,
   }) async {
-    if (FirebaseAuth.instance.currentUser == null) {
-      throw StateError('Sesi login berakhir. Silakan login kembali.');
-    }
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('Sesi login berakhir. Silakan login kembali.');
     final sku = (product['sku'] ?? '').toString().trim();
     if (sku.isEmpty || customerNo.trim().isEmpty || expectedPrice <= 0) {
       throw ArgumentError('SKU, nomor tujuan, atau harga transaksi tidak valid.');
     }
-    if (!context.mounted) return null;
 
-    final availableCoins = await _fetchCoinBalance();
-    if (!context.mounted) return null;
+    final pinController = TextEditingController();
+    final pin = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Verifikasi PIN Transaksi'),
+        content: TextField(
+          controller: pinController,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 6,
+          decoration: const InputDecoration(labelText: 'PIN transaksi 6 digit', counterText: ''),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Batal')),
+          FilledButton(
+            onPressed: () {
+              if (RegExp(r'^\d{6}$').hasMatch(pinController.text)) {
+                Navigator.pop(dialogContext, pinController.text);
+              }
+            },
+            child: const Text('Verifikasi & Bayar'),
+          ),
+        ],
+      ),
+    );
+    pinController.dispose();
+    if (pin == null) return null;
 
-    final productTitle = (product['name'] ?? product['nama'] ?? sku).toString().trim();
-    int? selectedCoins;
-    await CorporateCheckoutSheet.show(
-      context,
-      title: productTitle.isEmpty ? sku : productTitle,
-      subtitle: customerNo.trim(),
-      subtotal: expectedPrice,
-      availableCoins: availableCoins > 0 ? availableCoins : 0,
-      onPay: ({required int totalPay, required int coinsUsed}) async {
-        DesaPaySoundService.instance.playClick();
-        selectedCoins = coinsUsed;
-        if (context.mounted) Navigator.pop(context);
-      },
+    final requestRef = FirebaseFirestore.instance.collection('transaction_requests').doc();
+    final authorizationId = await authorizePurchase(
+      pin: pin,
+      requestId: requestRef.id,
+      sku: sku,
+      customerNo: customerNo.trim(),
     );
-    if (selectedCoins == null || !context.mounted) return null;
-    final coinAmount = selectedCoins!;
-
-    final requestId = _requestId();
-    String? authorizationId;
-    final authorized = await CorporatePinSheet.show(
-      context,
-      title: 'Verifikasi PIN Transaksi',
-      subtitle: 'Masukkan 6 digit PIN untuk melanjutkan pembayaran PPOB',
-      onSubmit: (pin) async {
-        try {
-          authorizationId = await authorizePurchase(
-            pin: pin,
-            requestId: requestId,
-            sku: sku,
-            customerNo: customerNo.trim(),
-          );
-          return true;
-        } catch (_) {
-          return false;
-        }
-      },
-    );
-    if (!authorized || authorizationId == null) return null;
-    // The Edge Function re-reads trusted catalog pricing; client price is not charged.
-    final result = await SupabaseBusinessFunctions.invoke(
-      'ppob',
-      action: 'purchase',
-      data: {
-        'buyer_sku_code': sku,
-        'customer_no': customerNo.trim(),
-        'request_id': requestId,
-        'idempotency_key': requestId,
-        'pin_authorization_id': authorizationId,
-        'coin_amount': coinAmount,
-        'source': source,
-      },
-    );
-    if (result is! Map || result['ref_id'] is! String) {
-      throw StateError('Respons transaksi PPOB tidak valid.');
-    }
-    return result['ref_id'] as String;
+    final category = (product['category'] ?? source).toString().toUpperCase();
+    await requestRef.set({
+      'requestId': requestRef.id,
+      'transactionId': requestRef.id,
+      'uid': user.uid,
+      'pinAuthorizationId': authorizationId,
+      'type': category,
+      'category': category,
+      'sku': sku,
+      'buyer_sku_code': sku,
+      'productName': (product['name'] ?? product['product_name'] ?? '-').toString(),
+      'brand': (product['brand'] ?? '').toString(),
+      'customerNo': customerNo.trim(),
+      'customer_no': customerNo.trim(),
+      'amount': expectedPrice,
+      'expectedPrice': expectedPrice,
+      'sellingPrice': expectedPrice,
+      'paymentMethod': 'SALDO_UTAMA',
+      'source': source,
+      'status': 'WAITING',
+      'isTest': false,
+      'testMode': false,
+      'digiflazzSent': false,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return requestRef.id;
   }
 
   static Future<void> showStatusDialog({
@@ -128,78 +112,55 @@ class TransactionRequestService {
     required Future<void> Function() onPriceChanged,
   }) async {
     var priceChanged = false;
-    var status = 'PENDING_PROVIDER';
-    var message = 'Permintaan sedang diverifikasi. Mohon tunggu.';
-    var finished = false;
-    var soundPlayed = false;
-    Timer? poller;
-
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          Future<void> refresh() async {
-            try {
-              final result = await SupabaseBusinessFunctions.invoke(
-                'ppob', action: 'check_status', data: {'ref_id': requestId},
-              );
-              if (result is! Map || !dialogContext.mounted) return;
-              final next = (result['status'] ?? 'UNKNOWN').toString().toUpperCase();
-              final providerMessage = (result['providerMessage'] ?? result['message'] ?? '').toString();
-              setDialogState(() {
-                status = next;
-                if (providerMessage.isNotEmpty) message = providerMessage;
-                finished = ['SUCCEEDED', 'SUCCESS', 'FAILED', 'REVERSED', 'MANUAL_REVIEW'].contains(next);
-                priceChanged = result['providerRc'] == 'PRICE_CHANGED';
-              });
-              if (finished) {
-                poller?.cancel();
-                if (!soundPlayed) {
-                  soundPlayed = true;
-                  if (next == 'SUCCEEDED' || next == 'SUCCESS') {
-                    DesaPaySoundService.instance.playSuccess();
-                  } else if (next == 'FAILED' || next == 'REVERSED') {
-                    DesaPaySoundService.instance.playAlert();
-                  }
-                }
-              }
-            } catch (_) {
-              // Never retry purchase on a status transport failure.
-            }
+      builder: (dialogContext) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance.collection('transaction_requests').doc(requestId).snapshots(),
+        builder: (context, snapshot) {
+          final data = snapshot.data?.data() ?? <String, dynamic>{};
+          final status = (data['status'] ?? 'WAITING').toString().toUpperCase();
+          final rc = (data['providerRc'] ?? data['rc'] ?? '').toString();
+          final message = rc == 'PRICE_CHANGED'
+              ? 'Harga berubah, muat ulang'
+              : (data['providerMessage'] ?? data['failureReason'] ?? data['message'] ?? 'Transaksi tidak dapat diproses.').toString();
+          if (status == 'SUCCESS' || status == 'FAILED') {
+            priceChanged = rc == 'PRICE_CHANGED';
+            final success = status == 'SUCCESS';
+            return AlertDialog(
+              title: Text(success ? 'Transaksi Berhasil' : 'Transaksi Gagal'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(success ? Icons.check_circle : Icons.cancel,
+                      color: success ? Colors.green : Colors.red, size: 52),
+                  const SizedBox(height: 12),
+                  Text(success ? productName : message, textAlign: TextAlign.center),
+                  if (success) Text('Tujuan: $customerNo'),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Tutup'),
+                ),
+              ],
+            );
           }
-
-          poller ??= Timer.periodic(const Duration(seconds: 3), (_) => refresh());
-          if (status == 'PENDING_PROVIDER') {
-            WidgetsBinding.instance.addPostFrameCallback((_) => refresh());
-          }
-          final success = status == 'SUCCEEDED' || status == 'SUCCESS';
-          final failed = status == 'FAILED' || status == 'REVERSED';
           return AlertDialog(
-            title: Text(finished
-                ? (success ? 'Transaksi Berhasil' : failed ? 'Transaksi Gagal' : 'Perlu Pemeriksaan')
-                : 'Memproses Transaksi'),
-            content: Column(
+            title: const Text('Memproses Transaksi'),
+            content: const Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!finished) const CircularProgressIndicator(),
-                if (finished) Icon(success ? Icons.check_circle : Icons.info,
-                    color: success ? Colors.green : Colors.orange, size: 52),
-                const SizedBox(height: 12),
-                Text(success ? productName : (failed ? message : 'Status: $status. $message'),
-                    textAlign: TextAlign.center),
-                if (success) Text('Tujuan: $customerNo'),
+                CircularProgressIndicator(),
+                SizedBox(height: 14),
+                Text('Permintaan sedang diverifikasi. Mohon tunggu.', textAlign: TextAlign.center),
               ],
             ),
-            actions: [
-              if (finished)
-                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup')),
-            ],
           );
         },
       ),
     );
-    poller?.cancel();
     if (priceChanged) await onPriceChanged();
   }
 }

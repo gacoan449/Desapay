@@ -1,11 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../../services/admin_operations_backend_service.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import 'admin_orders_screen.dart';
 import 'admin_products_screen.dart';
 import 'admin_regions_screen.dart';
-import '../../../admin/admin_belanjaku_layout_page.dart';
+import 'admin_storefront_screen.dart';
 import 'admin_vouchers_screen.dart';
 
 class BelanjakuAdminDashboardScreen extends StatelessWidget {
@@ -37,8 +37,10 @@ class BelanjakuAdminDashboardScreen extends StatelessWidget {
                   ));
                   if (confirmed != true || !context.mounted) return;
                   try {
-                    await AdminOperationsBackendService.invoke('set_belanjaku_release', {'enabled': true});
+                    await FirebaseFunctions.instanceFor(region: 'asia-southeast2').httpsCallable('belanjakuSetRelease').call({'enabled': true});
                     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belanjaku berhasil dirilis. Tombol rilis akan disembunyikan.')));
+                  } on FirebaseFunctionsException catch (e) {
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Rilis gagal.')));
                   } catch (e) {
                     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rilis gagal: $e')));
                   }
@@ -55,17 +57,14 @@ class BelanjakuAdminDashboardScreen extends StatelessWidget {
                       : value == 'vouchers'
                           ? const BelanjakuAdminVouchersScreen()
                           : value == 'storefront'
-                              ? Scaffold(
-                                  appBar: AppBar(title: const Text('Builder Layout Belanjaku')),
-                                  body: const AdminBelanjakuLayoutPage(),
-                                )
+                              ? const BelanjakuAdminStorefrontScreen()
                               : const BelanjakuAdminOrdersScreen();
               Navigator.push(context, MaterialPageRoute(builder: (_) => page));
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'products', child: Text('Kelola Produk')),
               PopupMenuItem(value: 'vouchers', child: Text('Voucher & Diskon')),
-              PopupMenuItem(value: 'storefront', child: Text('Builder Layout (Draft)')),
+              PopupMenuItem(value: 'storefront', child: Text('Layout & Tema Toko')),
               PopupMenuItem(value: 'regions', child: Text('Wilayah Layanan')),
               PopupMenuItem(value: 'orders', child: Text('Pesanan')),
             ],

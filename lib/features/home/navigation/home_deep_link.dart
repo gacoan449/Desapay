@@ -7,7 +7,6 @@ import '../../../screens/ppob/ppob_generic_screen.dart';
 import '../../../screens/ppob/semua_layanan_screen.dart';
 import '../../../screens/pulsa/pulsa_screen.dart';
 import '../../../screens/saldo/topup_saldo_screen.dart';
-import '../../games/game_center_page.dart';
 
 /// Resolver deeplink beranda. Host eksternal harus di-allowlist saat build:
 /// --dart-define=DESAPAY_ALLOWED_LINK_HOSTS=example.com,help.example.com
@@ -51,12 +50,6 @@ class HomeDeepLink {
             return true;
           case 'notifikasi':
             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifikasiScreen()));
-            return true;
-          case 'promo':
-            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifikasiScreen(initialTab: 1)));
-            return true;
-          case 'game_center':
-            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GameCenterPage()));
             return true;
           default:
             return false;

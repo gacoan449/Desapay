@@ -1,7 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import '../../../core/errors/user_facing_error.dart';
-import '../../../services/app_notification_service.dart';
 
 class BelanjakuAdminVouchersScreen extends StatelessWidget {
   const BelanjakuAdminVouchersScreen({super.key});
@@ -101,8 +99,6 @@ class _VoucherEditorState extends State<_VoucherEditor> {
   late DateTime _startsAt;
   late DateTime _endsAt;
   bool _saving = false;
-  bool _showInInbox = false;
-  bool _sendPush = false;
 
   @override
   void initState() {
@@ -170,69 +166,25 @@ class _VoucherEditorState extends State<_VoucherEditor> {
     setState(() => _saving = true);
     try {
       final now = FieldValue.serverTimestamp();
-      final voucherRef = FirebaseFirestore.instance
+      await FirebaseFirestore.instance
           .collection('belanjaku_vouchers')
-          .doc(code);
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        if (widget.voucher == null) {
-          final existing = await transaction.get(voucherRef);
-          if (existing.exists) {
-            throw StateError('Kode voucher sudah digunakan. Gunakan kode lain.');
-          }
-        }
-        transaction.set(voucherRef, {
-          'code': code,
-          'discountType': _discountType,
-          'value': int.parse(_value.text),
-          'minSubtotal': int.parse(_minimum.text),
-          'maxDiscount':
-              _discountType == 'PERCENT' ? int.parse(_maximumDiscount.text) : 0,
-          'usageLimit': int.parse(_usageLimit.text),
-          if (widget.voucher == null) 'usedCount': 0,
-          'startsAt': Timestamp.fromDate(_startsAt),
-          'endsAt': Timestamp.fromDate(_endsAt),
-          'isActive': _active,
-          'updatedAt': now,
-          if (widget.voucher == null) 'createdAt': now,
-        }, SetOptions(merge: true));
-      });
-      Map<String, dynamic>? notificationResult;
-      String? notificationError;
-      if (_active && (_showInInbox || _sendPush)) {
-        final discountLabel = _discountType == 'PERCENT' ? '${_value.text}%' : 'Rp ${_value.text}';
-        try {
-          notificationResult = await AppNotificationService.publish(
-            category: 'voucher',
-            title: 'Voucher Belanjaku: $code',
-            body: 'Voucher $code tersedia di Belanjaku. Diskon $discountLabel',
-            idempotencyKey: 'belanjaku-voucher-$code-${DateTime.now().microsecondsSinceEpoch}',
-            showInInbox: _showInInbox,
-            sendPush: _sendPush,
-            routeTarget: 'belanjaku',
-          );
-        } catch (error) {
-          notificationError = UserFacingError.message(error, fallback: 'Notifikasi belum dapat dikirim. Voucher tetap tersimpan.');
-        }
-      }
-      if (mounted) {
-        final messenger = ScaffoldMessenger.of(context);
-        Navigator.pop(context);
-        if (notificationError != null) {
-          messenger.showSnackBar(SnackBar(content: Text('Voucher tersimpan, tetapi notifikasi gagal: $notificationError')));
-        } else if (_sendPush) {
-          final sent = notificationResult?['sent'] ?? 0;
-          final failed = notificationResult?['failed'] ?? 0;
-          messenger.showSnackBar(SnackBar(content: Text('Voucher tersimpan. Push terkirim ke $sent perangkat; gagal $failed.')));
-        } else if (_showInInbox) {
-          messenger.showSnackBar(const SnackBar(content: Text('Voucher tersimpan dan masuk ke Inbox Promo & Info.')));
-        }
-      }
-    } on StateError catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.message)),
-        );
-      }
+          .doc(code)
+          .set({
+        'code': code,
+        'discountType': _discountType,
+        'value': int.parse(_value.text),
+        'minSubtotal': int.parse(_minimum.text),
+        'maxDiscount':
+            _discountType == 'PERCENT' ? int.parse(_maximumDiscount.text) : 0,
+        'usageLimit': int.parse(_usageLimit.text),
+        'usedCount': widget.voucher?.data()['usedCount'] ?? 0,
+        'startsAt': Timestamp.fromDate(_startsAt),
+        'endsAt': Timestamp.fromDate(_endsAt),
+        'isActive': _active,
+        'updatedAt': now,
+        if (widget.voucher == null) 'createdAt': now,
+      }, SetOptions(merge: true));
+      if (mounted) Navigator.pop(context);
     } on FirebaseException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -341,18 +293,6 @@ class _VoucherEditorState extends State<_VoucherEditor> {
                     title: const Text('Voucher aktif'),
                     value: _active,
                     onChanged: (value) => setState(() => _active = value),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Tampilkan di Inbox Notifikasi'),
-                    value: _showInInbox,
-                    onChanged: (value) => setState(() => _showInInbox = value == true),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Kirim Push FCM ke HP pengguna'),
-                    value: _sendPush,
-                    onChanged: (value) => setState(() => _sendPush = value == true),
                   ),
                 ],
               ),
