@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../config/app_tokens.dart';
 import '../services/game_progress_store.dart';
 import 'living_game_widgets.dart';
 
@@ -28,15 +29,14 @@ class DailyStreakStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFE3ECF7)),
-        boxShadow: const [
-          BoxShadow(color: Color(0x1410243D), blurRadius: 18, offset: Offset(0, 7)),
-        ],
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.radiusCard + 2),
+        border: Border.all(color: tokens.border.withValues(alpha: 0.7)),
+        boxShadow: tokens.shadowCard,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -46,7 +46,7 @@ class DailyStreakStrip extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFFFFE082), _amber]),
+                  gradient: tokens.goldAccentGradient,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(Icons.local_fire_department_rounded, color: _navy, size: 17),
@@ -56,15 +56,15 @@ class DailyStreakStrip extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'Check-in Beruntun 7 Hari',
-                      style: TextStyle(color: _navy, fontWeight: FontWeight.w900, fontSize: 13.5),
+                      style: TextStyle(color: tokens.textMain, fontWeight: FontWeight.w900, fontSize: 13.5),
                     ),
                     Text(
                       checkedInToday
                           ? 'Hari ke-$streakDay aktif! Kembali besok ya.'
                           : 'Klaim hari ke-$streakDay untuk lanjutkan streak!',
-                      style: const TextStyle(color: Colors.black54, fontSize: 11),
+                      style: TextStyle(color: tokens.textSub, fontSize: 11),
                     ),
                   ],
                 ),
@@ -76,11 +76,11 @@ class DailyStreakStrip extends StatelessWidget {
                   decoration: BoxDecoration(
                     gradient: checkedInToday
                         ? const LinearGradient(colors: [Color(0xFFE6F6EC), Color(0xFFD1F0DC)])
-                        : const LinearGradient(colors: [_amber, Color(0xFFFF6D00)]),
+                        : tokens.promoWarmGradient,
                     borderRadius: BorderRadius.circular(20),
                     boxShadow: checkedInToday
                         ? null
-                        : const [BoxShadow(color: Color(0x44FF6D00), blurRadius: 10, offset: Offset(0, 4))],
+                        : [BoxShadow(color: _amber.withValues(alpha: 0.34), blurRadius: 10, offset: const Offset(0, 4))],
                   ),
                   child: Text(
                     checkedInToday ? 'Selesai ✓' : 'Klaim',

@@ -45,49 +45,62 @@ class SaldoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
-    final gradient = LinearGradient(colors: [tokens.primary, tokens.primary.withValues(alpha: .86)], begin: Alignment.topLeft, end: Alignment.bottomRight);
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(tokens.radiusCard),
-        gradient: gradient,
-        boxShadow: tokens.shadowCard,
+        borderRadius: BorderRadius.circular(tokens.radiusCard + 2),
+        gradient: tokens.heroGradient,
+        border: Border.all(color: tokens.glassBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.primary.withValues(alpha: 0.24),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        borderRadius: BorderRadius.circular(tokens.radiusCard + 2),
         child: Stack(
           children: [
-            // =========================================================================
-            // 1. DEKORASI ORNAMEN LINGKARAN ABSTRAK (PREMIUM FINTECH GLOW AXIS)
-            // =========================================================================
             Positioned(
-              right: -30,
-              top: -30,
-              child: Container(
-                width: 140,
-                height: 140,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withOpacity(0.04),
+              left: -60,
+              top: -80,
+              child: Transform.rotate(
+                angle: -0.35,
+                child: Container(
+                  width: 220,
+                  height: 170,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Colors.white.withValues(alpha: 0.16),
+                        Colors.white.withValues(alpha: 0.0),
+                      ],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                    ),
+                  ),
                 ),
               ),
             ),
             Positioned(
-              left: -40,
-              bottom: -50,
+              right: -36,
+              top: -36,
               child: Container(
-                width: 120,
-                height: 120,
+                width: 150,
+                height: 150,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: tokens.secondary.withOpacity(0.08),
+                  gradient: RadialGradient(
+                    colors: [
+                      tokens.secondary.withValues(alpha: 0.30),
+                      tokens.secondary.withValues(alpha: 0.0),
+                    ],
+                  ),
                 ),
               ),
             ),
-
-            // =========================================================================
-            // 2. KONTEN UTAMA INFORMASI SALDO & PROTEKSI OVERFLOW TATA LETAK
-            // =========================================================================
             Padding(
               padding: const EdgeInsets.all(22),
               child: Column(
@@ -96,10 +109,14 @@ class SaldoCard extends StatelessWidget {
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(6),
+                        padding: const EdgeInsets.all(7),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.12),
-                          shape: BoxShape.circle,
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.26),
+                            width: 0.8,
+                          ),
                         ),
                         child: const Icon(
                           Icons.account_balance_wallet_rounded,
@@ -111,17 +128,15 @@ class SaldoCard extends StatelessWidget {
                       Text(
                         "Saldo DesaPay Anda",
                         style: TextStyle(
-                          color: Colors.white.withOpacity(0.85),
+                          color: Colors.white.withValues(alpha: 0.88),
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          letterSpacing: 0.3,
+                          letterSpacing: 0.2,
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  
-                  // Proteksi Total Nominal Besar agar tulisan mengecil secara otomatis & tidak pecah
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
@@ -129,18 +144,13 @@ class SaldoCard extends StatelessWidget {
                       _formatKeRupiah(saldo),
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 28,
+                        fontSize: 29,
                         fontWeight: FontWeight.w900,
-                        letterSpacing: 0.5,
+                        letterSpacing: -0.2,
                       ),
                     ),
                   ),
-                  
-                  const SizedBox(height: 22),
-
-                  // =========================================================================
-                  // 3. TOMBOL TOP UP DENGAN ANIMASI MEMANTUL PREMIUM (`CustomBounce`)
-                  // =========================================================================
+                  const SizedBox(height: 20),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
@@ -156,29 +166,31 @@ class SaldoCard extends StatelessWidget {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: Colors.white.withOpacity(0.15),
-                              width: 1,
-                            ),
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(100),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.14),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                Icons.add_circle_outline_rounded, 
-                                color: Colors.white, 
+                                Icons.add_circle_rounded,
+                                color: tokens.primary,
                                 size: 18,
                               ),
-                              SizedBox(width: 8),
+                              const SizedBox(width: 7),
                               Text(
                                 "Isi Saldo",
                                 style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
+                                  color: tokens.primary,
+                                  fontWeight: FontWeight.w800,
                                   fontSize: 13,
-                                  letterSpacing: 0.3,
                                 ),
                               ),
                             ],

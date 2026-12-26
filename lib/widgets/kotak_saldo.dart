@@ -81,49 +81,62 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
-    final gradient = LinearGradient(colors: [tokens.primary, tokens.primary.withValues(alpha: .86)], begin: Alignment.topLeft, end: Alignment.bottomRight);
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(tokens.radiusCard),
-        gradient: gradient,
-        boxShadow: tokens.shadowCard,
+        borderRadius: BorderRadius.circular(tokens.radiusCard + 2),
+        gradient: tokens.heroGradient,
+        border: Border.all(color: tokens.glassBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.primary.withValues(alpha: 0.24),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        borderRadius: BorderRadius.circular(tokens.radiusCard + 2),
         child: Stack(
           children: [
-            // =========================================================================
-            // 1. DEKORASI ORNAMEN LINGKARAN ABSTRAK (PREMIUM FINTECH GLOWING STYLE)
-            // =========================================================================
             Positioned(
-              right: -30,
-              top: -40,
+              left: -60,
+              top: -80,
+              child: Transform.rotate(
+                angle: -0.35,
+                child: Container(
+                  width: 220,
+                  height: 170,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Colors.white.withValues(alpha: 0.16),
+                        Colors.white.withValues(alpha: 0.0),
+                      ],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: -36,
+              top: -36,
               child: Container(
                 width: 150,
                 height: 150,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white.withOpacity(0.04),
+                  gradient: RadialGradient(
+                    colors: [
+                      tokens.secondary.withValues(alpha: 0.30),
+                      tokens.secondary.withValues(alpha: 0.0),
+                    ],
+                  ),
                 ),
               ),
             ),
-            Positioned(
-              left: -40,
-              bottom: -50,
-              child: Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: tokens.secondary.withOpacity(0.08),
-                ),
-              ),
-            ),
-
-            // =========================================================================
-            // 2. KONTEN DYNAMIC STREAM BUILDER (ANTI INFINITE REBUILD)
-            // =========================================================================
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
               child: Row(
@@ -137,14 +150,18 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
                         Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.all(6),
+                              padding: const EdgeInsets.all(7),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.12),
-                                shape: BoxShape.circle,
+                                color: Colors.white.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.26),
+                                  width: 0.8,
+                                ),
                               ),
                               child: const Icon(
-                                Icons.account_balance_wallet_rounded, 
-                                color: Colors.white, 
+                                Icons.account_balance_wallet_rounded,
+                                color: Colors.white,
                                 size: 16,
                               ),
                             ),
@@ -152,10 +169,10 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
                             Text(
                               "Saldo DesaPay Anda",
                               style: TextStyle(
-                                color: Colors.white.withOpacity(0.85),
+                                color: Colors.white.withValues(alpha: 0.88),
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                letterSpacing: 0.3,
+                                letterSpacing: 0.2,
                               ),
                             ),
                           ],
@@ -166,7 +183,7 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
                           initialData: 0,
                           builder: (context, snapshot) {
                             final int saldoAktif = snapshot.data ?? 0;
-                            
+
                             return FittedBox(
                               fit: BoxFit.scaleDown,
                               alignment: Alignment.centerLeft,
@@ -174,9 +191,9 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
                                 _formatKeRupiah(saldoAktif),
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 26,
+                                  fontSize: 27,
                                   fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.5,
+                                  letterSpacing: -0.2,
                                 ),
                               ),
                             );
@@ -185,18 +202,13 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
                       ],
                     ),
                   ),
-
                   const SizedBox(width: 12),
-
-                  // =========================================================================
-                  // 3. REVOLVING REFRESH BUTTON (ANIMATED GENTLE SPLASH)
-                  // =========================================================================
                   Container(
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.12),
+                      color: Colors.white.withValues(alpha: 0.18),
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: Colors.white.withOpacity(0.15),
+                        color: Colors.white.withValues(alpha: 0.28),
                         width: 1,
                       ),
                     ),

@@ -86,17 +86,13 @@ class _BottomNavState extends State<BottomNav> {
                       height: 48,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFFFFD76A), Color(0xFFFF9F1C)],
-                        ),
+                        gradient: tokens.goldAccentGradient,
                         border: Border.all(color: Colors.white, width: 2.5),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFFFF9F1C).withOpacity(.30),
-                            blurRadius: 13,
-                            offset: const Offset(0, 5),
+                            color: const Color(0xFFF59E0B).withValues(alpha: .32),
+                            blurRadius: 14,
+                            offset: const Offset(0, 6),
                           ),
                         ],
                       ),
@@ -116,10 +112,11 @@ class _BottomNavState extends State<BottomNav> {
         decoration: BoxDecoration(
           color: tokens.surface,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          border: Border(top: BorderSide(color: tokens.border.withValues(alpha: 0.6), width: 0.8)),
           boxShadow: [
             BoxShadow(
-              color: tokens.shadow.withOpacity(.08),
-              blurRadius: 20,
+              color: tokens.shadow.withValues(alpha: .10),
+              blurRadius: 22,
               offset: const Offset(0, -6),
             ),
           ],
@@ -145,16 +142,12 @@ class _BottomNavState extends State<BottomNav> {
                           height: 58,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Color(0xFF43A5FF), Color(0xFF0752D5), Color(0xFF063B9E)],
-                            ),
+                            gradient: tokens.heroGradient,
                             border: Border.all(color: Colors.white, width: 3),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFF125BC3).withOpacity(.28),
-                                blurRadius: 16,
+                                color: tokens.primary.withValues(alpha: .32),
+                                blurRadius: 18,
                                 offset: const Offset(0, 7),
                               ),
                             ],
@@ -162,9 +155,9 @@ class _BottomNavState extends State<BottomNav> {
                           child: const Icon(Icons.auto_awesome, color: Colors.white, size: 29),
                         ),
                         const SizedBox(height: 3),
-                        const Text('Chat AI', style: TextStyle(
+                        Text('Chat AI', style: TextStyle(
                           fontSize: 10, fontWeight: FontWeight.w800,
-                          color: Color(0xFF125BC3),
+                          color: tokens.primary,
                         )),
                       ],
                     ),
