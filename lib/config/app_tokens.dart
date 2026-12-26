@@ -146,4 +146,43 @@ class AppTokens extends ThemeExtension<AppTokens> {
   }
 
   static double _lerp(double a, double b, double t) => a + (b - a) * t;
+
+  /// Multi-stop hero gradient inspired by modern super-apps (GoPay / ShopeePay / DANA).
+  LinearGradient get heroGradient => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color.lerp(primary, const Color(0xFF0A2463), 0.35) ?? primary,
+          primary,
+          secondary,
+        ],
+        stops: const [0.0, 0.58, 1.0],
+      );
+
+  /// Warm flash-promo gradient for cashback, voucher, and limited-time campaigns.
+  LinearGradient get promoWarmGradient => const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color(0xFFFF6B35),
+          Color(0xFFFF8E3C),
+          Color(0xFFFFB703),
+        ],
+        stops: [0.0, 0.55, 1.0],
+      );
+
+  /// Gold accent gradient for coins, VIP/level badges, and streak claims.
+  LinearGradient get goldAccentGradient => const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color(0xFFFFE58F),
+          Color(0xFFFFB703),
+          Color(0xFFF59E0B),
+        ],
+        stops: [0.0, 0.55, 1.0],
+      );
+
+  /// Subtle translucent border for glass pills and overlays on dark/gradient cards.
+  Color get glassBorder => Colors.white.withValues(alpha: 0.24);
 }

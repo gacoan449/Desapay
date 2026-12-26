@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../config/app_tokens.dart';
+
 const _ink = Color(0xFF10243D);
 const _gold = Color(0xFFFFD36B);
 const _amber = Color(0xFFFF9F2E);
@@ -33,7 +35,9 @@ class GameTopHud extends StatelessWidget {
   final bool muted;
 
   @override
-  Widget build(BuildContext context) => Row(children: [
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
+    return Row(children: [
         _GlassPill(
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Container(
@@ -42,11 +46,9 @@ class GameTopHud extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(color: Colors.white, width: 2),
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFFFE082), Color(0xFFE58B39)],
-                ),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x55E58B39), blurRadius: 8),
+                gradient: tokens.goldAccentGradient,
+                boxShadow: [
+                  BoxShadow(color: _amber.withValues(alpha: 0.35), blurRadius: 8),
                 ],
               ),
               child: const Icon(Icons.person_rounded, color: Colors.white, size: 19),
@@ -157,6 +159,7 @@ class GameTopHud extends StatelessWidget {
         const SizedBox(width: 4),
         _RoundGlassButton(icon: Icons.close_rounded, onTap: onBack),
       ]);
+  }
 }
 
 class _PulseOnTrigger extends StatefulWidget {
