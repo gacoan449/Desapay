@@ -336,7 +336,7 @@ function isImageGenerationRequest(input: string, history: Array<{ role: string; 
   return explicitRequest || (recentImageWasGenerated && imageRevisionRequest);
 }
 function isBannerImageRequest(input: string): boolean {
-  return /\\b(banner|spanduk|banner toko|banner warung|papan nama|signage|flyer|poster)\\b/i.test(input);
+  return /\b(banner|spanduk|banner toko|banner warung|papan nama|signage|flyer|poster)\b/i.test(input);
 }
 function bannerDimensions(input: string): { width: number; height: number } {
   return isBannerImageRequest(input)
@@ -679,7 +679,7 @@ Deno.serve(async (request) => {
             throw error;
           }
           if (error instanceof Error && error.message.includes("gemini_plugin_tool_http_")) {
-            lastModelStatus = Number(error.message.match(/http_(\\d+)/)?.[1] || 0);
+            lastModelStatus = Number(error.message.match(/http_(\d+)/)?.[1] || 0);
           }
         }
       }

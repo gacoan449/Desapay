@@ -323,7 +323,7 @@ Deno.serve(async(req:Request)=>{
     if(action==="execute_sql") {
       const raw=typeof body.query==="string"?body.query:"";
       // Permit one conventional trailing semicolon, but never multiple SQL statements.
-      const q=raw.trim().replace(/;\\s*$/,"").trim();
+      const q=raw.trim().replace(/;\s*$/,"").trim();
       if(!safeSelect(q)) return reply({error:"read_only_select_only"},403);
       const result=await queryDb(c.access_token,c.project_ref,"select * from ("+q+") as _desapay_user_query limit 200");
       return reply({ok:true,result});
@@ -343,7 +343,7 @@ Deno.serve(async(req:Request)=>{
       const q=typeof body.query==="string"?body.query:"";
       const check=classifyWrite(q);
       if(!check.ok) return reply({error:check.reason||"sql_not_allowed"},403);
-      const hash=await sha256(q.trim().replace(/;\\s*$/,""));
+      const hash=await sha256(q.trim().replace(/;\s*$/,""));
       const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
       if(grantError) throw grantError;
       const {data:pending,error}=await store.from("user_supabase_pending_writes").insert({
@@ -369,7 +369,7 @@ Deno.serve(async(req:Request)=>{
       const {data:pending,error}=await store.from("user_supabase_pending_writes").select("*").eq("id",approvalId).eq("firebase_uid",uid).eq("project_ref",c.project_ref).is("used_at",null).maybeSingle();
       if(error) throw error;
       if(!pending || new Date(pending.expires_at).getTime()<Date.now()) return reply({error:"approval_expired_or_invalid"},409);
-      const hash=await sha256(String(pending.query_text).trim().replace(/;\\s*$/,""));
+      const hash=await sha256(String(pending.query_text).trim().replace(/;\s*$/,""));
       if(hash!==pending.query_hash) return reply({error:"approval_query_mismatch"},409);
       if(pending.risk_level==="dangerous" && body.confirm_dangerous!==true) return reply({error:"dangerous_operation_confirmation_required",risk_level:"dangerous"},403);
       const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
