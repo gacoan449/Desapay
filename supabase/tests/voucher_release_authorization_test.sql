@@ -78,7 +78,39 @@ begin
   if coalesce(v_result->>'error_code', '') <> 'USER_VOUCHER_NOT_FOUND' then
     raise exception 'cross-account release was not rejected: %', v_result;
   end if;
+
+  insert into public.voucher_release_authorizations (
+    user_voucher_id, user_id, order_ref, failure_reference, failure_reason, authorized_by
+  ) values (
+    'b1000000-0000-4000-8000-000000000001',
+    'voucher-test-user',
+    'order-lock-test',
+    'provider-failure-test-0001',
+    'PROVIDER_FAILED',
+    'trusted-order-service'
+  );
+
+  v_result := public.release_voucher_atomic(
+    'voucher-test-user',
+    'b1000000-0000-4000-8000-000000000001',
+    'order-lock-test',
+    'verified-release-key-000001'
+  );
+  if coalesce(v_result->>'status', '') <> 'AVAILABLE' then
+    raise exception 'verified failure authorization did not release the lock: %', v_result;
+  end if;
+
+  v_result := public.release_voucher_atomic(
+    'voucher-test-user',
+    'b1000000-0000-4000-8000-000000000001',
+    'order-lock-test',
+    'verified-release-key-000001'
+  );
+  if v_result->>'idempotent' <> 'true' then
+    raise exception 'same verified release retry was not idempotent: %', v_result;
+  end if;
+
 end;
-$$;
+$;
 
 rollback;
