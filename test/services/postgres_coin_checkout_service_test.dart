@@ -1,11 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../lib/services/pin_service.dart';
 import '../../lib/services/postgres_coin_checkout_service.dart';
 
 void main() {
   group('PostgresCoinCheckoutService', () {
-    test('keeps the Supabase checkout feature disabled by default', () {
+    test('keeps PostgreSQL checkout and PIN migration disabled by default', () {
       expect(PostgresCoinCheckoutService.enabled, isFalse);
+      expect(PinService.supabasePinEnabled, isFalse);
     });
 
     test('uses a stable idempotency key for retries of the same order', () {
