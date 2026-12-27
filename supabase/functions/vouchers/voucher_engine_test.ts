@@ -1,5 +1,5 @@
 import { normalizeVoucherCode, validateVoucher } from "./voucher_engine.ts";
-import { isPublicVoucherModeAllowed, isPublicVoucherReleaseAllowed } from "./index.ts";
+import { isPublicVoucherModeAllowed, isPublicVoucherReleaseAllowed } from "./voucher_engine.ts";
 
 Deno.test("normalizeVoucherCode trims and uppercases valid codes", () => {
   if (normalizeVoucherCode("  dp2026  ") !== "DP2026") throw new Error("normalization mismatch");
