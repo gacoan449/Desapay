@@ -13,6 +13,19 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final List<BoxShadow> shadowCard;
   final List<BoxShadow> shadowElevated;
 
+  /// Branded gradients reused by the mini-game HUD and reward surfaces.
+  LinearGradient get goldAccentGradient => const LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFFFD36B), Color(0xFFFF9F1C)],
+  );
+
+  LinearGradient get promoWarmGradient => const LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFFF9F1C), Color(0xFFFF6D00)],
+  );
+
   const AppTokens({
     required this.primary,
     required this.secondary,
