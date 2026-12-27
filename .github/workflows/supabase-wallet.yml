@@ -11,6 +11,7 @@ on:
       - "supabase/tests/ai_chat_quotas_rls_test.sql"
       - "supabase/tests/coin_voucher_redemption_test.sql"
       - "supabase/tests/voucher_release_authorization_test.sql"
+      - "tests/postgres/test-voucher-lock-concurrency.sh"
       - "supabase/functions/_shared/scrypt_test.ts"
       - "supabase/functions/_shared/firebase_request_auth.ts"
       - "supabase/functions/_shared/firebase_request_auth_test.ts"
@@ -340,3 +341,4 @@ jobs:
           psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612270005_settle_voucher_from_verified_order.sql
           psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612270006_bind_voucher_settlement_to_order_state.sql
           psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 -f supabase/tests/voucher_release_authorization_test.sql
+          PGHOST=localhost PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres PGDATABASE=desapay_voucher_test bash tests/postgres/test-voucher-lock-concurrency.sh
