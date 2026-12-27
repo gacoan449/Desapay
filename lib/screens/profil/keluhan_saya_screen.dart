@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -243,7 +242,7 @@ class KeluhanDetailScreen extends StatelessWidget {
           ListTile(title: const Text('ID Transaksi'), subtitle: Text(data['transactionId'].toString())),
         if (data['attachmentPaths'] is List)
           for (final path in (data['attachmentPaths'] as List).whereType<String>())
-            Padding(padding: const EdgeInsets.only(bottom: 12), child: FutureBuilder(
+            Padding(padding: const EdgeInsets.only(bottom: 12), child: FutureBuilder<Uint8List?>(
               future: FirebaseStorage.instance.ref(path).getData(5 * 1024 * 1024),
               builder: (context, snapshot) {
                 if (snapshot.hasError) return const Text('Lampiran tidak dapat ditampilkan.');
