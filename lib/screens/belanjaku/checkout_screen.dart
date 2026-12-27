@@ -36,6 +36,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
     coinToIdrRate: _coinToIdrRate,
     maxCoinUsagePercent: _maxCoinUsagePercent,
   );
+  int get _selectedCoinAmount => _coinAmount.clamp(0, _maxSelectableCoins).toInt();
 
   @override
   void initState() {
@@ -140,7 +141,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
           'address': address,
           'phone': phone,
           'items': items,
-          if (PostgresCoinCheckoutService.enabled) 'coinAmount': _coinAmount,
+          if (PostgresCoinCheckoutService.enabled) 'coinAmount': _selectedCoinAmount,
           if (voucherCode.isNotEmpty) 'voucherCode': voucherCode,
         };
         final fingerprint = sha256.convert(utf8.encode(jsonEncode(fingerprintData))).toString();
@@ -170,7 +171,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
           ...checkoutPayload,
           'idempotency_key': idempotencyKey,
           'idempotencyKey': idempotencyKey,
-          'coinAmount': _coinAmount,
+          'coinAmount': _selectedCoinAmount,
         });
       } else {
         // Preserve the legacy Firebase request shape while the flag is off.
@@ -252,11 +253,11 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text('Gunakan koin', style: TextStyle(fontWeight: FontWeight.w700)),
-                    Text('$_coinAmount koin', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text('$_selectedCoinAmount koin', style: const TextStyle(fontWeight: FontWeight.w800)),
                   ],
                 ),
                 Slider(
-                  value: _coinAmount.clamp(0, _maxSelectableCoins).toDouble(),
+                  value: _selectedCoinAmount.toDouble(),
                   min: 0,
                   max: _maxSelectableCoins > 0 ? _maxSelectableCoins.toDouble() : 1,
                   divisions: _maxSelectableCoins > 0 ? _maxSelectableCoins : null,
@@ -265,7 +266,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
                       : null,
                 ),
                 Text(
-                  'Potongan perkiraan ${rp(_coinAmount * _coinToIdrRate)} • Maks. $_maxCoinUsagePercent% dari belanja',
+                  'Potongan perkiraan ${rp(_selectedCoinAmount * _coinToIdrRate)} • Maks. $_maxCoinUsagePercent% dari belanja',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 if (_maxSelectableCoins == 0)
