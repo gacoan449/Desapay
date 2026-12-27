@@ -404,10 +404,8 @@ async function checkAdmin(
     const role = authUser.customClaims && authUser.customClaims.adminRole;
     if (typeof role !== "string" || !allowedRoles.includes(role)) return false;
     if (token.adminRole !== role) return false;
-    if (role === "super_admin") {
-      const firebaseClaims = token.firebase || {};
-      if (firebaseClaims.sign_in_second_factor !== "totp") return false;
-    }
+    const firebaseClaims = token.firebase || {};
+    if (firebaseClaims.sign_in_second_factor !== "totp") return false;
     return true;
   } catch (error) {
     logger.warn("Admin custom claim verification failed", {uid, code: error.code || "unknown"});
@@ -1196,16 +1194,55 @@ exports.adminAdjustBalance =
         );
       }
 
+      const idempotencyKey = normalizeString(
+        data.idempotencyKey || data.idempotency_key || data.requestId || ""
+      );
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey)) {
+        throw new HttpsError(
+          "invalid-argument",
+          "Idempotency key wajib 16-128 karakter huruf, angka, _ atau -."
+        );
+      }
+
+      const requestHash = crypto
+        .createHash("sha256")
+        .update(JSON.stringify({uid, amount, alasan}), "utf8")
+        .digest("hex");
+      const adjustmentId = `adj-${crypto
+        .createHash("sha256")
+        .update(`${adminUid}:${idempotencyKey}`, "utf8")
+        .digest("hex")}`;
+
       const userRef =
         db
           .collection("users")
           .doc(uid);
-      const auditRef = db.collection("audit_logs").doc();
+      const ledgerRef = db.collection("balance_ledger").doc(adjustmentId);
+      const auditRef = db.collection("audit_logs").doc(adjustmentId);
 
       try {
         const result =
           await db.runTransaction(
             async (transaction) => {
+              const existingAuditSnap = await transaction.get(auditRef);
+              if (existingAuditSnap.exists) {
+                const existing = existingAuditSnap.data() || {};
+                if (existing.requestHash !== requestHash) {
+                  throw new HttpsError(
+                    "already-exists",
+                    "Idempotency key sudah dipakai untuk parameter penyesuaian yang berbeda."
+                  );
+                }
+                return {
+                  uid: existing.targetUid || uid,
+                  before: existing.before,
+                  after: existing.after,
+                  amount: existing.amount,
+                  mutasiId: existing.mutasiId || null,
+                  reused: true,
+                };
+              }
+
               const userSnap =
                 await transaction.get(
                   userRef
@@ -1270,13 +1307,6 @@ exports.adminAdjustBalance =
                 }
               );
 
-              const ledgerRef =
-                db
-                  .collection(
-                    "balance_ledger"
-                  )
-                  .doc();
-
               const mutasiRef =
                 db
                   .collection(
@@ -1310,6 +1340,8 @@ exports.adminAdjustBalance =
                     "ADMIN",
 
                   adminUid,
+
+                  idempotencyKey,
 
                   createdAt:
                     admin.firestore
@@ -1360,6 +1392,9 @@ exports.adminAdjustBalance =
                 actorRole: request.auth.token.adminRole,
                 targetUid: uid,
                 resourceId: ledgerRef.id,
+                mutasiId: mutasiRef.id,
+                idempotencyKey,
+                requestHash,
                 amount,
                 before,
                 after,
@@ -4740,15 +4775,23 @@ exports.requestWithdrawal = onCall(
       throw new HttpsError("invalid-argument", "Nominal penarikan tidak valid.");
     }
 
+    const pin = typeof data.pin === "string" ? data.pin.trim() : "";
+    if (!/^\d{6}$/.test(pin)) {
+      throw new HttpsError("invalid-argument", "PIN transaksi 6 digit wajib diisi untuk penarikan.");
+    }
+
     const destination = validateWithdrawalDestination(data);
     const withdrawalId = `wd-${crypto.createHash("sha256").update(`${uid}:${requestId}`, "utf8").digest("hex")}`;
     const withdrawalRef = db.collection("withdrawal_requests").doc(withdrawalId);
     const userRef = db.collection("users").doc(uid);
+    const securityRef = db.collection("user_security").doc(uid);
     const ledgerRef = db.collection("balance_ledger").doc();
     const mutasiRef = db.collection("mutasi_saldo").doc();
 
     try {
-      return await db.runTransaction(async (transaction) => {
+      let pinError = null;
+      const result = await db.runTransaction(async (transaction) => {
+        pinError = null;
         const existingSnap = await transaction.get(withdrawalRef);
         if (existingSnap.exists) {
           const existing = existingSnap.data() || {};
@@ -4771,11 +4814,51 @@ exports.requestWithdrawal = onCall(
           };
         }
 
-        const userSnap = await transaction.get(userRef);
+        const [userSnap, securitySnap] = await Promise.all([
+          transaction.get(userRef),
+          transaction.get(securityRef),
+        ]);
         if (!userSnap.exists) {
           throw new HttpsError("not-found", "Akun pengguna tidak ditemukan.");
         }
         const userData = userSnap.data() || {};
+        const accountStatus = normalizeString(userData.status).toUpperCase();
+        if (userData.disabled === true || userData.isActive === false ||
+            (accountStatus && !["AKTIF", "ACTIVE"].includes(accountStatus))) {
+          throw new HttpsError("permission-denied", "Akun pengguna tidak aktif.");
+        }
+        const kycStatus = normalizeString(userData.kycStatus).toUpperCase();
+        if (!["APPROVED", "TERVERIFIKASI"].includes(kycStatus)) {
+          throw new HttpsError("failed-precondition", "Verifikasi KYC diperlukan sebelum penarikan saldo.");
+        }
+        if (!securitySnap.exists || !(securitySnap.data() || {}).pinHash) {
+          throw new HttpsError("failed-precondition", "PIN transaksi belum dibuat.");
+        }
+        const secData = securitySnap.data() || {};
+        const nowMs = Date.now();
+        const lockedUntil = secData.lockedUntil && typeof secData.lockedUntil.toMillis === "function"
+          ? secData.lockedUntil.toMillis()
+          : 0;
+        if (lockedUntil > nowMs) {
+          pinError = "PIN terkunci sementara. Coba lagi nanti.";
+          return null;
+        }
+        const expectedHash = crypto.scryptSync(pin, secData.pinSalt || "", 64);
+        const actualHash = Buffer.from(String(secData.pinHash || ""), "hex");
+        if (expectedHash.length !== actualHash.length ||
+            !crypto.timingSafeEqual(expectedHash, actualHash)) {
+          const attempts = (Number.isSafeInteger(secData.failedAttempts) ? secData.failedAttempts : 0) + 1;
+          transaction.update(securityRef, {
+            failedAttempts: attempts >= 5 ? 0 : attempts,
+            lockedUntil: attempts >= 5 ? admin.firestore.Timestamp.fromMillis(nowMs + 15 * 60 * 1000) : null,
+          });
+          pinError = attempts >= 5
+            ? "PIN salah. PIN dikunci selama 15 menit."
+            : "PIN salah.";
+          return null;
+        }
+        transaction.update(securityRef, {failedAttempts: 0, lockedUntil: null});
+
         const balanceBefore = toSafeInteger(userData[BALANCE_FIELD]);
         if (balanceBefore === null || balanceBefore < 0) {
           throw new HttpsError("failed-precondition", "Saldo pengguna tidak valid.");
@@ -4837,6 +4920,10 @@ exports.requestWithdrawal = onCall(
           reused: false,
         };
       });
+      if (pinError) {
+        throw new HttpsError("permission-denied", pinError);
+      }
+      return result;
     } catch (error) {
       if (error instanceof HttpsError) throw error;
       logger.error("Permintaan penarikan gagal", error);
@@ -4859,10 +4946,22 @@ exports.adminReviewWithdrawal = onCall(
     const withdrawalId = normalizeString(data.request_id);
     const action = normalizeString(data.action).toUpperCase();
     const reason = normalizeString(data.reason).slice(0, 500);
+    const transferProofUrl = normalizeString(
+      data.transfer_proof_url || data.transferProofUrl || ""
+    ).slice(0, 500);
+    const transferReference = normalizeString(
+      data.transfer_reference || data.transferReference || ""
+    ).slice(0, 128);
 
     if (!withdrawalId || withdrawalId.length > 180 ||
         !["APPROVE", "REJECT"].includes(action)) {
       throw new HttpsError("invalid-argument", "ID permintaan atau tindakan admin tidak valid.");
+    }
+    if (action === "APPROVE" && !transferProofUrl && !transferReference) {
+      throw new HttpsError("invalid-argument", "Bukti transfer atau nomor referensi wajib diisi untuk menyetujui penarikan.");
+    }
+    if (transferProofUrl && !/^https:\/\/[^\s]+$/i.test(transferProofUrl)) {
+      throw new HttpsError("invalid-argument", "URL bukti transfer tidak valid.");
     }
 
     const withdrawalRef = db.collection("withdrawal_requests").doc(withdrawalId);
@@ -4899,6 +4998,8 @@ exports.adminReviewWithdrawal = onCall(
             reviewedBy: request.auth.uid,
             reviewedAt: now,
             reviewReason: reason,
+            transferProofUrl: transferProofUrl || null,
+            transferReference: transferReference || null,
             updatedAt: now,
           });
           transaction.create(auditRef, {
@@ -4908,7 +5009,11 @@ exports.adminReviewWithdrawal = onCall(
             targetUid: normalizeString(withdrawal.uid),
             resourceId: withdrawalId,
             before: {status: withdrawal.status},
-            after: {status: "APPROVED"},
+            after: {
+              status: "APPROVED",
+              transferProofUrl: transferProofUrl || null,
+              transferReference: transferReference || null,
+            },
             reason,
             createdAt: now,
           });
@@ -5214,13 +5319,31 @@ exports.belanjakuAdminProcessOrder = onCall({ region: REGION }, async (request) 
   if (action === "ASSIGN_AUTO") {
     const os = await orderRef.get();
     if (!os.exists || os.data().status !== "CONFIRMED") throw new HttpsError("failed-precondition", "Pesanan harus dikonfirmasi sebelum penugasan.");
-    const order = os.data() || {}, users = await db.collection("users").where("role", "==", "courier").get(), candidates = [];
+    const order = os.data() || {};
+    const [users, activeOrders] = await Promise.all([
+      db.collection("users").where("role", "==", "courier").get(),
+      db.collection("belanjaku_orders")
+        .where("status", "in", ["ASSIGNED", "ACCEPTED", "PICKED_UP", "ON_DELIVERY"])
+        .select("courierUid")
+        .get(),
+    ]);
+    const workloadByCourier = new Map();
+    for (const activeDoc of activeOrders.docs) {
+      const courierUid = (activeDoc.data() || {}).courierUid;
+      if (typeof courierUid === "string" && courierUid) {
+        workloadByCourier.set(courierUid, (workloadByCourier.get(courierUid) || 0) + 1);
+      }
+    }
+    const candidates = [];
     for (const doc of users.docs) {
       const u = doc.data() || {}, areas = Array.isArray(u.serviceAreaIds) ? u.serviceAreaIds : [];
       if ((u.status && !["Aktif", "active", "ACTIVE"].includes(u.status)) || u.isActive === false || u.disabled === true) continue;
       if (areas.length && !areas.includes(order.areaId)) continue;
-      const active = await db.collection("belanjaku_orders").where("courierUid", "==", doc.id).where("status", "in", ["ASSIGNED", "ACCEPTED", "PICKED_UP", "ON_DELIVERY"]).get();
-      candidates.push({ uid: doc.id, workload: active.size, areaMatch: areas.includes(order.areaId) ? 0 : 1 });
+      candidates.push({
+        uid: doc.id,
+        workload: workloadByCourier.get(doc.id) || 0,
+        areaMatch: areas.includes(order.areaId) ? 0 : 1,
+      });
     }
     candidates.sort((a, b) => a.areaMatch - b.areaMatch || a.workload - b.workload || a.uid.localeCompare(b.uid));
     if (!candidates.length) throw new HttpsError("failed-precondition", "Belum ada kurir aktif yang melayani wilayah ini.");

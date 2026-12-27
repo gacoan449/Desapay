@@ -666,7 +666,7 @@ class _AdminMenuServicesPageState extends State<AdminMenuServicesPage> {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _menus.orderBy('order').snapshots(),
+      stream: _menus.orderBy('order').limit(100).snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(child: Text('Menu layanan tidak dapat dimuat: ${snapshot.error}'));

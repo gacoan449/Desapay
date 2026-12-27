@@ -181,7 +181,7 @@ class _AdminBannerEditorPageState extends State<AdminBannerEditorPage> {
     if (_error != null) Text(_error!),
     if (_busy) const LinearProgressIndicator(),
     Expanded(child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _collection.orderBy('order').snapshots(),
+      stream: _collection.orderBy('order').limit(100).snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) return Center(child: Text('Gagal memuat banner: ${snapshot.error}'));
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());

@@ -336,61 +336,94 @@ class _EditProfilScreenState extends State<EditProfilScreen> {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: _kycStatus == "Terverifikasi" ? _tokens.success.withOpacity(0.1) : _tokens.warning.withOpacity(0.1),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          _kycStatus == "Terverifikasi" ? Icons.verified_user_rounded : Icons.pending_actions_rounded, 
-                          color: _kycStatus == "Terverifikasi" ? _tokens.success : _tokens.warning, 
-                          size: 20
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text("Verifikasi Identitas (KYC)", style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: _tokens.textMain)),
-                            Text("Status: $_kycStatus", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _kycStatus == "Terverifikasi" ? _tokens.success : _tokens.warning)),
-                          ],
-                        ),
+                      Builder(
+                        builder: (context) {
+                          final upper = _kycStatus.trim().toUpperCase();
+                          final isVerified = upper == "TERVERIFIKASI" || upper == "APPROVED";
+                          final isPending = upper == "PENDING";
+                          final isRejected = upper == "REJECTED" || upper == "DITOLAK";
+                          return Expanded(
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: isVerified ? _tokens.success.withOpacity(0.1) : _tokens.warning.withOpacity(0.1),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    isVerified ? Icons.verified_user_rounded : Icons.pending_actions_rounded,
+                                    color: isVerified ? _tokens.success : _tokens.warning,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text("Verifikasi Identitas (KYC)", style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: _tokens.textMain)),
+                                      Text(
+                                        "Status: ${isVerified ? 'Terverifikasi' : isPending ? 'Pending' : isRejected ? 'Ditolak' : 'Belum'}",
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isVerified ? _tokens.success : _tokens.warning),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  
-                  if (_kycStatus == "Belum" || _kycStatus == "Ditolak") ...[
-                    Text("Upload foto KTP dan Selfie memegang KTP agar Anda bisa menikmati limit saldo yang lebih besar.", style: TextStyle(fontSize: 12, color: _tokens.textSub)),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildUploadBox("Foto e-KTP", _imageKtpBaru, _fotoKtpUrl, () => _pilihGambar('ktp')),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _buildUploadBox("Selfie + KTP", _imageSelfieBaru, _fotoSelfieUrl, () => _pilihGambar('selfie')),
-                        ),
-                      ],
-                    ),
-                  ] else if (_kycStatus == "Pending") ...[
-                    Center(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 10),
-                        child: Text("Data dokumen Anda sedang diperiksa oleh Admin. Mohon tunggu.", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: _tokens.textSub)),
-                      ),
-                    )
-                  ] else if (_kycStatus == "Terverifikasi") ...[
-                    Center(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 10),
-                        child: Text("Akun Anda telah Terverifikasi. Identitas Anda aman terlindungi.", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _tokens.success)),
-                      ),
-                    )
-                  ]
+
+                  Builder(
+                    builder: (context) {
+                      final upper = _kycStatus.trim().toUpperCase();
+                      final isVerified = upper == "TERVERIFIKASI" || upper == "APPROVED";
+                      final isPending = upper == "PENDING";
+                      final isRejectedOrEmpty = upper.isEmpty || upper == "BELUM" || upper == "DITOLAK" || upper == "REJECTED";
+                      if (isRejectedOrEmpty) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text("Upload foto KTP dan Selfie memegang KTP agar Anda bisa menikmati limit saldo yang lebih besar.", style: TextStyle(fontSize: 12, color: _tokens.textSub)),
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildUploadBox("Foto e-KTP", _imageKtpBaru, _fotoKtpUrl, () => _pilihGambar('ktp')),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: _buildUploadBox("Selfie + KTP", _imageSelfieBaru, _fotoSelfieUrl, () => _pilihGambar('selfie')),
+                                ),
+                              ],
+                            ),
+                          ],
+                        );
+                      }
+                      if (isPending) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Text("Data dokumen Anda sedang diperiksa oleh Admin. Mohon tunggu.", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: _tokens.textSub)),
+                          ),
+                        );
+                      }
+                      if (isVerified) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Text("Akun Anda telah Terverifikasi. Identitas Anda aman terlindungi.", textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _tokens.success)),
+                          ),
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  ),
                 ],
               ),
             ),
