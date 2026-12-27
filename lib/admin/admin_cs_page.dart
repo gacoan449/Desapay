@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -336,7 +338,7 @@ class _AdminCsPageState extends State<AdminCsPage> {
           ]))),
         if (d['attachmentPaths'] is List)
           for (final path in (d['attachmentPaths'] as List).whereType<String>())
-            Card(child: Padding(padding: const EdgeInsets.all(8), child: FutureBuilder(
+            Card(child: Padding(padding: const EdgeInsets.all(8), child: FutureBuilder<Uint8List?>(
               future: FirebaseStorage.instance.ref(path).getData(5 * 1024 * 1024),
               builder: (context, snapshot) {
                 if (snapshot.hasError) return const Text('Lampiran tidak dapat ditampilkan.');

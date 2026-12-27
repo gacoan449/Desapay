@@ -29,7 +29,20 @@ import '../ppob/semua_layanan_screen.dart';
 
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    this.previewLayout,
+    this.previewMode = false,
+    this.previewIsNewUser,
+    this.previewIsKycPending,
+    this.previewMemberLevel,
+  });
+
+  final HomeLayout? previewLayout;
+  final bool previewMode;
+  final bool? previewIsNewUser;
+  final bool? previewIsKycPending;
+  final String? previewMemberLevel;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -70,7 +83,9 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _homeMenus = _homeMenuRepository.watchMenus();
     _homeBanners = _homeBannerRepository.watchBanners();
-    _homeLayout = _homeLayoutRepository.watchLayout().asBroadcastStream();
+    _homeLayout = widget.previewLayout == null
+        ? _homeLayoutRepository.watchLayout().asBroadcastStream()
+        : Stream<HomeLayout>.value(widget.previewLayout!);
   }
 
   @override
@@ -138,6 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // REFRESH
   // ============================================================
   Future<void> _onRefresh() async {
+    if (widget.previewMode) return;
     HapticFeedback.mediumImpact();
 
     try {
@@ -724,15 +740,18 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ? rawCreatedAt
                                 : null;
                         final now = DateTime.now();
-                        final isNewUser = createdAt != null &&
-                            !createdAt.isAfter(now) &&
-                            now.difference(createdAt) < const Duration(days: 7);
+                        final isNewUser = widget.previewIsNewUser ??
+                            (createdAt != null &&
+                                !createdAt.isAfter(now) &&
+                                now.difference(createdAt) < const Duration(days: 7));
                         final kycStatus =
                             (profile['kycStatus'] ?? '').toString().trim().toUpperCase();
-                        final isKycPending =
-                            kycStatus == 'PENDING' || kycStatus == 'MENUNGGU';
-                        final memberLevel =
-                            (profile['member'] ?? 'regular').toString().trim().toLowerCase();
+                        final isKycPending = widget.previewIsKycPending ??
+                            (kycStatus == 'PENDING' || kycStatus == 'MENUNGGU');
+                        final memberLevel = (widget.previewMemberLevel ??
+                                (profile['member'] ?? 'regular').toString())
+                            .trim()
+                            .toLowerCase();
 
                         return HomeLayoutView(
                           layout: _homeLayout,

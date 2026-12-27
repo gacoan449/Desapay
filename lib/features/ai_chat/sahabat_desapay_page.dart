@@ -86,10 +86,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   @override
   void initState() {
     super.initState();
-    _chatBanners = _bannerRepository.watchBanners(
-      includeDefaults: false,
-      placement: 'chat_ai',
-    );
+    _chatBanners = _bannerRepository.watchBanners();
     _loadLocal();
     _refresh();
   }
