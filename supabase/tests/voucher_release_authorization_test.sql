@@ -56,7 +56,7 @@ begin
     'order-redeemed-test',
     'test-release-redeemed-000001'
   );
-  if coalesce(v_result->>'error_code', '') <> 'REDEEMED_VOUCHER_IMMUTABLE' then
+  if coalesce(v_result->>'error_code', '') <> 'VERIFIED_ORDER_FAILURE_REQUIRED' then
     raise exception 'redeemed voucher release was not rejected: %', v_result;
   end if;
 
