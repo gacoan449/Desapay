@@ -335,4 +335,5 @@ jobs:
         run: |
           psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612270002_corporate_voucher_system.sql
           psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612270003_harden_voucher_release_authorization.sql
+          psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612270004_lock_only_voucher_reservations.sql
           psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 -f supabase/tests/voucher_release_authorization_test.sql
