@@ -310,12 +310,25 @@ async function firestoreAggregate(collection:string,filters:Array<{field:string;
     body:JSON.stringify({structuredAggregationQuery:{structuredQuery,aggregations}}),
   });
   if(!response.ok){
-    const failure=await response.json().catch(()=>({}));
-    const providerError=(failure as Json).error;
-    const errorObject=providerError && typeof providerError==="object" ? providerError as Json : {};
-    const providerStatus=cleanText(errorObject.status,48).replace(/[^A-Z0-9_]/g,"");
-    const providerMessage=cleanText(errorObject.message,220).replace(/[\r\n\t]+/g," ").replace(/[^a-zA-Z0-9 _.,:;()\[\]{}'\-]/g,"");
-    console.error("firestore_aggregation_rejected",{collection,httpStatus:response.status,providerStatus:providerStatus||"unknown",providerMessage:providerMessage||"no_message"});
+    const responseText=await response.text().catch(()=>"");
+    let providerStatus="unknown";
+    let providerMessage=responseText;
+    try{
+      const failure=JSON.parse(responseText) as Json;
+      const providerError=failure.error;
+      if(providerError&&typeof providerError==="object"){
+        const errorObject=providerError as Json;
+        providerStatus=cleanText(errorObject.status,48)||"unknown";
+        providerMessage=cleanText(errorObject.message,300);
+      }else if(typeof providerError==="string"){
+        providerMessage=providerError;
+      }
+    }catch{
+      // Keep the raw non-JSON response only in sanitized server logs.
+    }
+    providerStatus=providerStatus.replace(/[^A-Z0-9_]/g,"");
+    providerMessage=providerMessage.replace(/[\r\n\t]+/g," ").replace(/[^a-zA-Z0-9 _.,:;()\[\]{}'\-]/g,"").slice(0,300);
+    console.error("firestore_aggregation_rejected",{collection,httpStatus:response.status,providerStatus:providerStatus||"unknown",providerMessage:providerMessage||"empty_response"});
     throw new Error(`firestore_aggregation_${collection}_${response.status}_${providerStatus||"failed"}`);
   }
   const payload=await response.json();
