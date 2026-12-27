@@ -343,7 +343,7 @@ class _AdminBelanjakuLayoutPageState extends State<AdminBelanjakuLayoutPage> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(23),
                   child: IgnorePointer(
-                    child: const BelanjakuHomeScreen(),
+                    child: BelanjakuHomeScreen(previewLayout: config),
                   ),
                 ),
               ),
