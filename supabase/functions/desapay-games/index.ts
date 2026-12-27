@@ -135,7 +135,7 @@ Deno.serve(async (request) => {
     const isCheckin = action === "checkin";
     const gameId = isCheckin ? "daily_checkin" : safeId(body.gameId);
     // Accept the new explicit key while retaining requestId compatibility for older APKs.
-    const idempotencyKey = safeRequestId(body.idempotency_key ?? body.requestId);
+    const idempotencyKey = safeRequestId(body.idempotency_key || body.requestId);
     let game: Record<string, unknown> = isCheckin ? {} : (BUILTIN_GAMES[gameId] || {});
     if (!isCheckin) {
       const remote = await getDocument(`desapay_games/${gameId}`);
