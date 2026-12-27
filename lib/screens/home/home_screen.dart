@@ -32,12 +32,14 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     this.previewLayout,
+    this.previewMode = false,
     this.previewIsNewUser,
     this.previewIsKycPending,
     this.previewMemberLevel,
   });
 
   final HomeLayout? previewLayout;
+  final bool previewMode;
   final bool? previewIsNewUser;
   final bool? previewIsKycPending;
   final String? previewMemberLevel;
@@ -151,6 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // REFRESH
   // ============================================================
   Future<void> _onRefresh() async {
+    if (widget.previewMode) return;
     HapticFeedback.mediumImpact();
 
     try {
