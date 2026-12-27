@@ -6,13 +6,15 @@ concurrency:
 
 on:
   push:
-    branches: ["main"]
+    branches:
+      - "main"
+      - "staging/desapay-staging-isolation-20261228"
   pull_request:
     branches: ["main"]
   workflow_dispatch:
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.head_ref != 'staging/desapay-staging-isolation-20261228')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -188,7 +190,7 @@ jobs:
           retention-days: 14
 
   build-staging-apk:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/staging/desapay-staging-isolation-20261228'
+    if: github.ref == 'refs/heads/staging/desapay-staging-isolation-20261228' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     environment: staging
     permissions:
