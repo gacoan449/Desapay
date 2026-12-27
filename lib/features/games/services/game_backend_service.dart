@@ -74,7 +74,17 @@ class GameBackendService {
     if (_uid.isEmpty) throw StateError('Silakan login untuk bermain.');
     final token = await FirebaseAuth.instance.currentUser!.getIdToken(true);
     final requestPayload = <String, dynamic>{...payload};
-    if (action == 'award' || action == 'checkin' || action == 'redeem' || action == 'cancel_redeem') {
+    if (action == 'award' || action == 'checkin') {
+      final explicitKey = requestPayload['idempotency_key']?.toString().trim();
+      final legacyKey = requestPayload['requestId']?.toString().trim();
+      final key = explicitKey != null && explicitKey.isNotEmpty
+          ? explicitKey
+          : legacyKey != null && legacyKey.isNotEmpty
+              ? legacyKey
+              : _newRequestId();
+      requestPayload['idempotency_key'] = key;
+      requestPayload.putIfAbsent('requestId', () => key);
+    } else if (action == 'redeem' || action == 'cancel_redeem') {
       requestPayload.putIfAbsent('requestId', _newRequestId);
     }
     late final dynamic response;
