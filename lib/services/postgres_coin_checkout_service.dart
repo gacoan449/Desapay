@@ -64,9 +64,6 @@ class PostgresCoinCheckoutService {
       } else if (details is String && details.trim().isNotEmpty) {
         return details.trim();
       }
-      if (error.reason != null && error.reason.toString().trim().isNotEmpty) {
-        return error.reason.toString();
-      }
       return 'Supabase menolak permintaan (HTTP ${error.status}).';
     }
     if (error is StateError) return error.message;
