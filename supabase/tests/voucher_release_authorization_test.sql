@@ -61,6 +61,14 @@ begin
   end if;
 
   v_result := public.redeem_voucher_atomic(
+    'other-user', 'ALL', 5000, 'cross-account-order-test',
+    'test-manual-code-cross-account-01', null, 'TSTLOCK2', 'LOCK'
+  );
+  if coalesce(v_result->>'error_code', '') <> 'USER_VOUCHER_NOT_FOUND' then
+    raise exception 'manual voucher code crossed account ownership: %', v_result;
+  end if;
+
+  v_result := public.redeem_voucher_atomic(
     'voucher-test-user', 'ALL', 5000, 'order-lock-only-test',
     'test-public-finalize-redeem-0001', 'b1000000-0000-4000-8000-000000000003',
     null, 'REDEEM'
