@@ -6,7 +6,7 @@ import { attachCors, corsPreflightResponse, withCorsJson } from "../_shared/cors
 
 const { scrypt } = scryptJs;
 
-const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-staging";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const N = 16_384, R = 8, P = 1, KEY_BYTES = 64;
