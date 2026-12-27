@@ -1,4 +1,4 @@
-const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-staging";
 const RESOURCE_ROOT = `projects/${PROJECT_ID}/databases/(default)/documents`;
 const ROOT = `https://firestore.googleapis.com/v1/${RESOURCE_ROOT}`;
 
