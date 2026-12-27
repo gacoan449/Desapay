@@ -120,6 +120,19 @@ Deno.serve(async (request) => {
     if (ppobRpcError) {
       return Response.json({ error: "callback_persist_failed" }, { status: 500 });
     }
+    // Aman diulang: fungsi SQL hanya bertindak bila status order sudah final.
+    // Gagal = 500 supaya Digiflazz mengirim ulang callback.
+    const { data: settled, error: settleError } = await supabase.rpc("settle_voucher_for_order", {
+      p_category: "PPOB",
+      p_order_ref: providerRef,
+      p_idempotency_key: `ppob-settle:${providerRef}`,
+      p_user_id: ppobTx.user_id,
+      p_allow_missing: false,
+    });
+    if (settleError || settled?.ok !== true) {
+      console.error("Voucher settlement failed", settleError?.code ?? settled?.error_code);
+      return Response.json({ error: "voucher_settlement_failed" }, { status: 500 });
+    }
     if (ppobResult?.duplicate || ppobResult?.ignoredTerminal) {
       return Response.json({
         success: true,

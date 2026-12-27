@@ -64,6 +64,40 @@ async function notifyLegacy(uid: string, refId: string, product: string, status:
     }),
   });
 }
+// Menyapu voucher PPOB yang masih terkunci, termasuk yang tersangkut sebelumnya.
+async function settleLockedVouchers() {
+  const query = new URLSearchParams({
+    select: "user_id,order_ref",
+    status: "eq.LOCKED",
+    order_ref: "like.dp-*",
+    order: "updated_at.asc",
+    limit: "100",
+  });
+  const rows = await rest("user_vouchers?" + query.toString()) as Json[];
+  let settled = 0, errors = 0;
+  for (const row of rows || []) {
+    const ref = text(row.order_ref, 180);
+    try {
+      const result = await rest("rpc/settle_voucher_for_order", {
+        method: "POST",
+        body: JSON.stringify({
+          p_category: "PPOB",
+          p_order_ref: ref,
+          p_idempotency_key: "ppob-settle:" + ref,
+          p_user_id: row.user_id,
+          p_allow_missing: false,
+        }),
+      });
+      if (result?.ok !== true) errors++;
+      else if (result.settled) settled++;
+    } catch (error) {
+      errors++;
+      console.error("voucher settlement failed", error instanceof Error ? error.message : "unknown");
+    }
+  }
+  return { settled, errors };
+}
+
 async function reconcileLegacy(batchSize: number) {
   if (batchSize <= 0) return { processed: 0, success: 0, failed: 0, skipped: 0 };
   const docs = await queryDocuments("transaction_requests", [
@@ -163,8 +197,11 @@ Deno.serve(async (request) => {
 
     // Keep the total selected work bounded across new-ledger and legacy rows.
     const legacy = await reconcileLegacy(Math.max(0, batchSize - (rows?.length ?? 0)));
+    const vouchers = await settleLockedVouchers();
     return json({
       success: true,
+      vouchersSettled: vouchers.settled,
+      voucherErrors: vouchers.errors,
       batchSize,
       released: typeof released === "number" ? released : 0,
       processed: processed + legacy.processed,
