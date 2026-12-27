@@ -1,13 +1,13 @@
-import { writeAdminAudit } from "../_shared/admin_audit.ts";
+import { writeAdminAudit } from "./_shared/admin_audit.ts";
 import { createHash } from "node:crypto";
-import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
-import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { firebaseAuthGate } from "./_shared/firebase_request_auth.ts";
+import { verifyFirebaseIdToken } from "./_shared/firebase_jwt.ts";
 import {
   commitWrites, createWrite, decodeDocument, documentId, getDocument,
   queryDocuments, updateWrite,
-} from "../_shared/firestore_rest.ts";
+} from "./_shared/firestore_rest.ts";
 
-import { attachCors, corsPreflightResponse, withCorsJson } from "../_shared/cors.ts";
+import { attachCors, corsPreflightResponse, withCorsJson } from "./_shared/cors.ts";
 
 const PROJECT_ID=Deno.env.get("FIREBASE_PROJECT_ID")||"desapay-staging";
 const SUPABASE_URL=Deno.env.get("SUPABASE_URL")||"";
