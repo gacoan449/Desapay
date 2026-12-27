@@ -85,19 +85,19 @@ Deno.serve(async(request)=>{
           p_coin_amount:coinAmount,p_idempotency_key:checkoutKey,
         });
         if(lockedUserVoucher){
-          await rpc("redeem_voucher_atomic",{
-            p_user_id:uid,p_category:"BELANJAKU",p_subtotal:Number(result?.subtotal??0),
-            p_order_ref:orderId,p_idempotency_key:`belanjaku-redeem:${orderId}`,
-            p_user_voucher_id:String(lockedUserVoucher.user_voucher_id),p_voucher_code:voucherCode||null,p_mode:"REDEEM",
-          }).catch(()=>undefined);
+          const settlement=await rpc("settle_voucher_for_order",{
+            p_category:"BELANJAKU",p_order_ref:orderId,p_idempotency_key:`belanjaku-settle:${orderId}`,
+            p_user_id:uid,p_allow_missing:false,
+          });
+          if(settlement?.ok!==true) throw new Error("belanjaku_voucher_settlement_failed");
           return json({...result,voucherDiscountServer:Number(lockedUserVoucher.discount_amount??result?.discount??0),userVoucherId:lockedUserVoucher.user_voucher_id});
         }
         return json(result);
       }catch(orderError){
         if(lockedUserVoucher?.user_voucher_id){
-          await rpc("release_voucher_atomic",{
-            p_user_id:uid,p_user_voucher_id:String(lockedUserVoucher.user_voucher_id),
-            p_order_ref:orderId,p_idempotency_key:`belanjaku-release:${orderId}`,
+          await rpc("settle_voucher_for_order",{
+            p_category:"BELANJAKU",p_order_ref:orderId,p_idempotency_key:`belanjaku-failure:${orderId}`,
+            p_user_id:uid,p_allow_missing:true,
           }).catch(()=>undefined);
         }
         throw orderError;
@@ -110,6 +110,12 @@ Deno.serve(async(request)=>{
       if(decision==="ASSIGN_AUTO")await syncCouriers();
       const key=text(data.idempotencyKey||data.idempotency_key,128)||`belanjaku-${sha(actor.uid+":"+orderId+":"+decision+":"+reason).slice(0,48)}`;
       const result=await rpc("belanjaku_admin_process_order",{p_order_id:orderId,p_action:decision,p_actor_uid:actor.uid,p_actor_role:actor.role,p_idempotency_key:key,p_reason:reason});
+      if(decision==="CANCEL" && result?.status==="CANCELLED"){
+        await rpc("settle_voucher_for_order",{
+          p_category:"BELANJAKU",p_order_ref:orderId,p_idempotency_key:`belanjaku-admin-cancel:${orderId}`,
+          p_user_id:null,p_allow_missing:false,
+        });
+      }
       return json(result);
     }
     if(action==="courier_update_order"){
