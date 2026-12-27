@@ -74,6 +74,11 @@ begin
   if coins_after<>100 or (select status from public.coin_cod_redemptions where tx_ref=oid_cod_coin)<>'REFUNDED' then
     raise exception 'COD coin refund failed: coins %',coins_after;
   end if;
+  perform public.coin_refund_cod_purchase(oid_cod_coin,'belanjaku-cod-refund-retry:'||oid_cod_coin);
+  select balance into coins_after from public.coin_accounts where user_id='matrix-cod-coin';
+  if coins_after<>100 then
+    raise exception 'COD coin retry refund duplicated: coins %',coins_after;
+  end if;
 
   -- BALANCE without coins: Rupiah wallet pays the full total.
   insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
