@@ -306,9 +306,13 @@ function aggregateNumber(value:unknown):number{
   return Number.isFinite(n)?n:0;
 }
 async function dailyKpis(input:Json,role:string):Promise<Json>{
-  const startMs=Number(input.startAtMs),endMs=Number(input.endAtMs),now=Date.now();
-  if(!Number.isFinite(startMs)||!Number.isFinite(endMs)||endMs<=startMs||
-    endMs-startMs>26*60*60*1000||endMs>now+5*60*1000)throw new Error("invalid_kpi_range");
+  const startMs=Number(input.startAtMs),requestedEndMs=Number(input.endAtMs),now=Date.now();
+  if(!Number.isFinite(startMs)||!Number.isFinite(requestedEndMs)||requestedEndMs<=startMs||
+    requestedEndMs-startMs>26*60*60*1000||startMs>now+5*60*1000)throw new Error("invalid_kpi_range");
+  // The dashboard requests the full local calendar day (midnight to next midnight).
+  // Future end boundaries are valid; cap the query at the current server time.
+  const endMs=Math.min(requestedEndMs,now);
+  if(endMs<=startMs)throw new Error("empty_kpi_range");
   const start=new Date(startMs).toISOString(),end=new Date(endMs).toISOString();
   const result:Json={role};
   const financeAccess=role==="finance"||role==="super_admin";
