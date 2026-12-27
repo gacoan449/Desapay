@@ -78,3 +78,8 @@ export function canReserveBudget(budget: unknown, spent: unknown, reserved: unkn
   const total = used + pending;
   return Number.isSafeInteger(total) && (limit === 0 || total <= limit);
 }
+
+export function isPublicVoucherModeAllowed(mode: unknown): boolean {
+  return typeof mode === "string" && mode.trim().toUpperCase() === "LOCK";
+}
+export function isPublicVoucherReleaseAllowed(): boolean { return false; }

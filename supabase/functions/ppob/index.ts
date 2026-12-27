@@ -187,41 +187,97 @@ Deno.serve(async (request) => {
       const requestId = text(data.idempotency_key || data.idempotencyKey || data.request_id, 128);
       const pinAuthorizationId = text(data.pin_authorization_id, 64).toLowerCase();
       const coinAmount = safeInteger(data.coin_amount ?? data.coinAmount) ?? 0;
+      const userVoucherId = text(data.user_voucher_id ?? data.userVoucherId, 64);
+      const voucherCode = text(data.voucher_code ?? data.voucherCode, 24).toUpperCase();
       if (!sku || !customerNo || coinAmount < 0 || !/^[A-Za-z0-9_-]{1,128}$/.test(requestId)) return json({ error: "invalid_transaction_input" }, 400);
       if (!/^[a-f0-9]{64}$/.test(pinAuthorizationId)) return json({ error: "pin_authorization_required" }, 412);
       stage = "product_lookup";
       const { price, product } = await trustedProduct(sku);
       const refId = `dp-${uid.slice(0, 8)}-${requestId}`;
       if (refId.length > 180) return json({ error: "invalid_reference" }, 400);
-      const requestHash = await sha256(JSON.stringify({ uid, requestId, sku, customerNo, price, coinAmount }));
-      stage = "wallet_bootstrap";
-      await bootstrapLegacyWalletAccount(uid);
-      stage = "wallet_reservation";
-      const reserved = await rpc("reserve_ppob_purchase", {
-        p_user_id: uid, p_idempotency_key: requestId, p_request_hash: requestHash,
-        p_ref_id: refId, p_sku: sku, p_customer_no: customerNo,
-        p_product_name: text(product.product_name || product.productName || product.name || sku, 200),
-        p_amount: price, p_authorization_hash: await sha256(pinAuthorizationId),
-        p_coin_amount: coinAmount,
-      });
-      if (reserved.reused === true) {
-        const existing = await selectTransaction(refId);
-        if (!existing) return json({ error: "transaction_lookup_failed" }, 503);
-        return json(responseFromTransaction(existing, { reused: true, saldoAkhir: reserved.saldoAkhir ?? null }));
+      let lockedVoucher: Json | null = null;
+      let serverDiscount = 0;
+      if (userVoucherId || voucherCode) {
+        stage = "voucher_lock";
+        const lockRes = await rpc("redeem_voucher_atomic", {
+          p_user_id: uid,
+          p_category: "PPOB",
+          p_subtotal: price,
+          p_order_ref: refId,
+          p_idempotency_key: `ppob-lock:${refId}`,
+          p_user_voucher_id: userVoucherId || null,
+          p_voucher_code: voucherCode || null,
+          p_mode: "LOCK",
+        });
+        if (lockRes?.ok !== true) {
+          return json({
+            error: lockRes?.error_code || "VOUCHER_REDEEM_FAILED",
+            message: lockRes?.message || "Voucher tidak dapat digunakan untuk transaksi ini.",
+          }, Number(lockRes?.http_status) || 409);
+        }
+        lockedVoucher = lockRes;
+        serverDiscount = Math.max(0, Math.min(price, Number(lockRes.discount_amount ?? 0)));
       }
-      stage = "provider_submission";
-      await rpc("mark_ppob_submitting", { p_transaction_id: reserved.id });
-      const result = await submitDigiflazzTransaction(providerCredentials(), {
-        buyerSkuCode: sku, customerNo, refId,
-      });
-      const persisted = await applyProviderResult(String(reserved.id), result, `submit:${reserved.id}`);
-      const latest = await selectTransaction(refId);
-      if (!latest) return json({ error: "transaction_persisted_lookup_failed", status: "UNKNOWN", ref_id: refId }, 503);
-      return json(responseFromTransaction(latest, {
-        reused: false,
-        saldoAkhir: persisted?.saldoAkhir ?? reserved.saldoAkhir ?? null,
-        providerMessage: result.message,
-      }));
+      const effectiveAmount = Math.max(0, price - serverDiscount);
+      const requestHash = await sha256(JSON.stringify({ uid, requestId, sku, customerNo, price: effectiveAmount, coinAmount, voucherCode }));
+      try {
+        stage = "wallet_bootstrap";
+        await bootstrapLegacyWalletAccount(uid);
+        stage = "wallet_reservation";
+        const reserved = await rpc("reserve_ppob_purchase", {
+          p_user_id: uid, p_idempotency_key: requestId, p_request_hash: requestHash,
+          p_ref_id: refId, p_sku: sku, p_customer_no: customerNo,
+          p_product_name: text(product.product_name || product.productName || product.name || sku, 200),
+          p_amount: effectiveAmount, p_authorization_hash: await sha256(pinAuthorizationId),
+          p_coin_amount: coinAmount,
+        });
+        if (reserved.reused === true) {
+          const existing = await selectTransaction(refId);
+          if (!existing) return json({ error: "transaction_lookup_failed" }, 503);
+          if (lockedVoucher?.user_voucher_id) {
+            await rpc("settle_voucher_for_order", {
+              p_category: "PPOB", p_order_ref: refId, p_idempotency_key: `ppob-settle:${refId}`,
+              p_user_id: uid, p_allow_missing: false,
+            });
+          }
+          return json(responseFromTransaction(existing, { reused: true, saldoAkhir: reserved.saldoAkhir ?? null, voucherDiscount: serverDiscount }));
+        }
+        stage = "provider_submission";
+        await rpc("mark_ppob_submitting", { p_transaction_id: reserved.id });
+        const result = await submitDigiflazzTransaction(providerCredentials(), {
+          buyerSkuCode: sku, customerNo, refId,
+        });
+        const persisted = await applyProviderResult(String(reserved.id), result, `submit:${reserved.id}`);
+        const latest = await selectTransaction(refId);
+        if (!latest) return json({ error: "transaction_persisted_lookup_failed", status: "UNKNOWN", ref_id: refId }, 503);
+        if (lockedVoucher?.user_voucher_id) {
+          await rpc("settle_voucher_for_order", {
+            p_category: "PPOB",
+            p_order_ref: refId,
+            p_idempotency_key: `ppob-settle:${refId}`,
+            p_user_id: uid,
+            p_allow_missing: false,
+          });
+        }
+        return json(responseFromTransaction(latest, {
+          reused: false,
+          saldoAkhir: persisted?.saldoAkhir ?? reserved.saldoAkhir ?? null,
+          providerMessage: result.message,
+          voucherDiscount: serverDiscount,
+          userVoucherId: lockedVoucher?.user_voucher_id ?? null,
+        }));
+      } catch (ppobError) {
+        if (lockedVoucher?.user_voucher_id) {
+          await rpc("settle_voucher_for_order", {
+            p_category: "PPOB",
+            p_order_ref: refId,
+            p_idempotency_key: `ppob-failure:${refId}`,
+            p_user_id: uid,
+            p_allow_missing: true,
+          }).catch(() => undefined);
+        }
+        throw ppobError;
+      }
     }
 
     if (action === "check_status") {
@@ -232,6 +288,10 @@ Deno.serve(async (request) => {
       const admin = await canViewOtherTransactions(request, auth.claims).catch(() => false);
       if (tx.user_id !== uid && !admin) return json({ error: "forbidden" }, 403);
       if (["SUCCEEDED", "FAILED", "REVERSED"].includes(text(tx.status, 40))) {
+        await rpc("settle_voucher_for_order", {
+          p_category: "PPOB", p_order_ref: refId, p_idempotency_key: `ppob-settle:${refId}`,
+          p_user_id: uid, p_allow_missing: false,
+        });
         return json(responseFromTransaction(tx, { reused: true }));
       }
       const result = await lookupDigiflazzTransaction(providerCredentials(), {
@@ -241,6 +301,12 @@ Deno.serve(async (request) => {
       const persisted = await applyProviderResult(String(tx.id), result, eventId);
       const latest = await selectTransaction(refId);
       if (!latest) return json({ error: "transaction_lookup_failed" }, 503);
+      if (["SUCCEEDED", "FAILED", "REVERSED"].includes(text(latest.status, 40).toUpperCase())) {
+        await rpc("settle_voucher_for_order", {
+          p_category: "PPOB", p_order_ref: refId, p_idempotency_key: `ppob-settle:${refId}`,
+          p_user_id: uid, p_allow_missing: false,
+        });
+      }
       return json(responseFromTransaction(latest, { reused: true, saldoAkhir: persisted?.saldoAkhir ?? null }));
     }
 

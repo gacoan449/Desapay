@@ -13,7 +13,7 @@ import {
   rollbackTransaction,
   updateWrite,
 } from "../_shared/firestore_rest.ts";
-import { validateVoucher } from "./voucher_engine.ts";
+import { isPublicVoucherModeAllowed, isPublicVoucherReleaseAllowed, validateVoucher } from "./voucher_engine.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const corsHeaders = {
@@ -439,6 +439,47 @@ async function matchesLifecycleSecret(request: Request): Promise<boolean> {
   return diff === 0;
 }
 
+async function callVoucherRpc(name: string, args: Json): Promise<Json> {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!supabaseUrl || !serviceKey) throw new Error("voucher_db_not_configured");
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: {
+      apikey: serviceKey,
+      authorization: `Bearer ${serviceKey}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(args),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(safeText((payload as Json | null)?.message || `rpc_${response.status}`, 180));
+  }
+  return (payload && typeof payload === "object" ? payload : {}) as Json;
+}
+
+async function fetchVoucherCatalog(uid: string): Promise<Json> {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!supabaseUrl || !serviceKey) throw new Error("voucher_db_not_configured");
+  const headers = {
+    apikey: serviceKey,
+    authorization: `Bearer ${serviceKey}`,
+    "content-type": "application/json",
+  };
+  const [vouchersRes, mineRes] = await Promise.all([
+    fetch(`${supabaseUrl}/rest/v1/vouchers?select=*&status=in.(ACTIVE,EXHAUSTED,EXPIRED)&order=created_at.desc&limit=100`, { headers }),
+    fetch(`${supabaseUrl}/rest/v1/user_vouchers?select=*,voucher:vouchers(*)&user_id=eq.${encodeURIComponent(uid)}&order=claimed_at.desc&limit=200`, { headers }),
+  ]);
+  const vouchers = vouchersRes.ok ? await vouchersRes.json().catch(() => []) : [];
+  const mine = mineRes.ok ? await mineRes.json().catch(() => []) : [];
+  return {
+    catalog: Array.isArray(vouchers) ? vouchers : [],
+    userVouchers: Array.isArray(mine) ? mine : [],
+  };
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -454,6 +495,78 @@ Deno.serve(async (request) => {
   const auth = await firebaseAuthGate(request, PROJECT_ID);
   if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
   const claims = auth.claims as Claims;
+  if (action === "list_catalog") {
+    try { return json(await fetchVoucherCatalog(claims.sub)); }
+    catch (error) {
+      const msg = error instanceof Error ? error.message : "voucher_catalog_failed";
+      return json({ error: msg, message: "Katalog voucher belum dapat dimuat." }, msg === "voucher_db_not_configured" ? 503 : 500);
+    }
+  }
+  if (action === "atomic_claim") {
+    try {
+      const result = await callVoucherRpc("claim_voucher_atomic", {
+        p_user_id: claims.sub,
+        p_code: safeText(input.code, 24).toUpperCase() || null,
+        p_voucher_id: safeText(input.voucherId ?? input.voucher_id, 64) || null,
+        p_device_hash: safeText(input.deviceKey ?? input.device_hash, 64).toLowerCase() || null,
+      });
+      if (result.ok !== true) {
+        return json({
+          error: result.error_code || "VOUCHER_CLAIM_FAILED",
+          error_code: result.error_code || "VOUCHER_CLAIM_FAILED",
+          message: result.message || "Permintaan klaim voucher gagal.",
+        }, Number(result.http_status) || 409);
+      }
+      return json(result, 200);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "voucher_claim_failed";
+      return json({ error: msg, message: "Permintaan klaim voucher belum dapat diproses." }, msg === "voucher_db_not_configured" ? 503 : 500);
+    }
+  }
+  if (action === "atomic_redeem") {
+    // Public callers may reserve a voucher, never finalize a redemption.
+    if (!isPublicVoucherModeAllowed(input.mode)) {
+      return json({ error: "FORBIDDEN_REDEEM_MODE", error_code: "FORBIDDEN_REDEEM_MODE",
+        message: "Voucher hanya dapat dikunci saat checkout; penyelesaian dilakukan server." }, 403);
+    }
+    try {
+      const subtotal = Number(input.subtotal);
+      if (!Number.isSafeInteger(subtotal) || subtotal < 0) {
+        return json({ error: "INVALID_SUBTOTAL", message: "Nominal transaksi tidak valid." }, 400);
+      }
+      const result = await callVoucherRpc("redeem_voucher_atomic", {
+        p_user_id: claims.sub,
+        p_category: safeText(input.category, 30).toUpperCase() || "ALL",
+        p_subtotal: subtotal,
+        p_order_ref: safeText(input.orderRef ?? input.order_ref, 128),
+        p_idempotency_key: safeText(input.idempotencyKey ?? input.idempotency_key, 128),
+        p_user_voucher_id: safeText(input.userVoucherId ?? input.user_voucher_id, 64) || null,
+        p_voucher_code: safeText(input.voucherCode ?? input.voucher_code, 24).toUpperCase() || null,
+        p_mode: "LOCK",
+      });
+      if (result.ok !== true) {
+        return json({
+          error: result.error_code || "VOUCHER_REDEEM_FAILED",
+          error_code: result.error_code || "VOUCHER_REDEEM_FAILED",
+          message: result.message || "Voucher tidak dapat digunakan.",
+        }, Number(result.http_status) || 409);
+      }
+      return json(result, 200);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "voucher_redeem_failed";
+      return json({ error: msg, message: "Penukaran voucher belum dapat diproses." }, msg === "voucher_db_not_configured" ? 503 : 500);
+    }
+  }
+  if (action === "atomic_release") {
+    if (isPublicVoucherReleaseAllowed()) throw new Error("release_policy_must_remain_closed");
+    // Never proxy user-controlled release requests to a service-role RPC.
+    // Trusted order processors must write a one-time SQL authorization first.
+    return json({
+      error: "VERIFIED_ORDER_FAILURE_REQUIRED",
+      error_code: "VERIFIED_ORDER_FAILURE_REQUIRED",
+      message: "Pengembalian voucher hanya diproses setelah server memverifikasi kegagalan pesanan.",
+    }, 403);
+  }
   if (claims.email_verified !== true) {
     return json({ error: "email_not_verified", message: "Verifikasi email Anda terlebih dahulu sebelum mengklaim voucher." }, 403);
   }
