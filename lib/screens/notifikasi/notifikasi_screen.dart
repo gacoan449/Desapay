@@ -55,7 +55,9 @@ class _CustomBounceState extends State<CustomBounce> with SingleTickerProviderSt
 }
 
 class NotifikasiScreen extends StatefulWidget {
-  const NotifikasiScreen({super.key});
+  const NotifikasiScreen({super.key, this.initialTab = 0});
+
+  final int initialTab;
 
   @override
   State<NotifikasiScreen> createState() => _NotifikasiScreenState();
@@ -68,7 +70,11 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 1),
+    );
   }
 
   @override
