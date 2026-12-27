@@ -26,5 +26,35 @@ void main() {
         isNot(PostgresCoinCheckoutService.idempotencyKey('request-order-b-0001')),
       );
     });
+
+    test('caps selected coins by balance and configured purchase percentage', () {
+      expect(
+        PostgresCoinCheckoutService.maxUsableCoins(
+          balance: 500,
+          grossIdr: 100000,
+          coinToIdrRate: 10,
+          maxCoinUsagePercent: 20,
+        ),
+        500,
+      );
+      expect(
+        PostgresCoinCheckoutService.maxUsableCoins(
+          balance: 5000,
+          grossIdr: 100000,
+          coinToIdrRate: 10,
+          maxCoinUsagePercent: 20,
+        ),
+        2000,
+      );
+      expect(
+        PostgresCoinCheckoutService.maxUsableCoins(
+          balance: 500,
+          grossIdr: 100000,
+          coinToIdrRate: 0,
+          maxCoinUsagePercent: 20,
+        ),
+        0,
+      );
+    });
   });
 }
