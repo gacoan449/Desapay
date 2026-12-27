@@ -13,7 +13,7 @@ import {
   rollbackTransaction,
   updateWrite,
 } from "../_shared/firestore_rest.ts";
-import { validateVoucher } from "./voucher_engine.ts";
+import { isPublicVoucherModeAllowed, isPublicVoucherReleaseAllowed, validateVoucher } from "./voucher_engine.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const corsHeaders = {
@@ -28,10 +28,6 @@ type Json = Record<string, any>;
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { ...corsHeaders, "cache-control": "no-store" } });
 }
-export function isPublicVoucherModeAllowed(mode: unknown): boolean {
-  return typeof mode === "string" && mode.trim().toUpperCase() === "LOCK";
-}
-export function isPublicVoucherReleaseAllowed(): boolean { return false; }
 function safeText(value: unknown, max = 120): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
@@ -562,6 +558,7 @@ Deno.serve(async (request) => {
     }
   }
   if (action === "atomic_release") {
+    if (isPublicVoucherReleaseAllowed()) throw new Error("release_policy_must_remain_closed");
     // Never proxy user-controlled release requests to a service-role RPC.
     // Trusted order processors must write a one-time SQL authorization first.
     return json({
