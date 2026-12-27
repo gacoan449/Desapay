@@ -42,8 +42,16 @@ async function googleAccessToken(): Promise<string> {
   const raw = Deno.env.get("FIREBASE_AUTH_ADMIN_SERVICE_ACCOUNT_JSON") ||
     Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
   if (!raw) throw new Error("firebase_service_account_not_configured");
-  const account = JSON.parse(raw);
+  let account: { client_email?: string; private_key?: string; project_id?: string };
+  try {
+    account = JSON.parse(raw);
+  } catch {
+    throw new Error("firebase_service_account_json_invalid");
+  }
   if (!account.client_email || !account.private_key) throw new Error("invalid_service_account");
+  if (account.project_id && account.project_id !== PROJECT_ID) {
+    throw new Error("firebase_service_account_project_mismatch");
+  }
   const now = Math.floor(Date.now() / 1000);
   const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const body = b64url(JSON.stringify({
@@ -69,9 +77,16 @@ async function googleAccessToken(): Promise<string> {
       assertion: `${unsigned}.${b64url(signature)}`,
     }),
   });
-  if (!response.ok) throw new Error("google_oauth_failed");
+  if (!response.ok) {
+    const failure = await response.json().catch(() => ({}));
+    const providerCode = cleanText((failure as Json).error, 64).replace(/[^a-zA-Z0-9_-]/g, "");
+    throw new Error(`google_oauth_${response.status}_${providerCode || "rejected"}`);
+  }
   const token = await response.json();
-  cachedAccessToken = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
+  if (typeof token.access_token !== "string" || !token.access_token || !Number.isFinite(Number(token.expires_in))) {
+    throw new Error("google_oauth_response_invalid");
+  }
+  cachedAccessToken = { value: token.access_token, expiresAt: Date.now() + Number(token.expires_in) * 1000 };
   return token.access_token;
 }
 
@@ -294,7 +309,28 @@ async function firestoreAggregate(collection:string,filters:Array<{field:string;
     method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},
     body:JSON.stringify({structuredAggregationQuery:{structuredQuery,aggregations}}),
   });
-  if(!response.ok)throw new Error(`firestore_aggregation_http_${response.status}`);
+  if(!response.ok){
+    const responseText=await response.text().catch(()=>"");
+    let providerStatus="unknown";
+    let providerMessage=responseText;
+    try{
+      const failure=JSON.parse(responseText) as Json;
+      const providerError=failure.error;
+      if(providerError&&typeof providerError==="object"){
+        const errorObject=providerError as Json;
+        providerStatus=cleanText(errorObject.status,48)||"unknown";
+        providerMessage=cleanText(errorObject.message,300);
+      }else if(typeof providerError==="string"){
+        providerMessage=providerError;
+      }
+    }catch{
+      // Keep the raw non-JSON response only in sanitized server logs.
+    }
+    providerStatus=providerStatus.replace(/[^A-Z0-9_]/g,"");
+    providerMessage=providerMessage.replace(/[\r\n\t]+/g," ").replace(/[^a-zA-Z0-9 _.,:;()\[\]{}'\-]/g,"").slice(0,300);
+    console.error("firestore_aggregation_rejected",{collection,httpStatus:response.status,providerStatus:providerStatus||"unknown",providerMessage:providerMessage||"empty_response"});
+    throw new Error(`firestore_aggregation_${collection}_${response.status}_${providerStatus||"failed"}`);
+  }
   const payload=await response.json();
   const row=Array.isArray(payload)?payload.find((item)=>item.result):payload;
   return (row?.result?.aggregateFields||{}) as Json;
@@ -306,9 +342,13 @@ function aggregateNumber(value:unknown):number{
   return Number.isFinite(n)?n:0;
 }
 async function dailyKpis(input:Json,role:string):Promise<Json>{
-  const startMs=Number(input.startAtMs),endMs=Number(input.endAtMs),now=Date.now();
-  if(!Number.isFinite(startMs)||!Number.isFinite(endMs)||endMs<=startMs||
-    endMs-startMs>26*60*60*1000||endMs>now+5*60*1000)throw new Error("invalid_kpi_range");
+  const startMs=Number(input.startAtMs),requestedEndMs=Number(input.endAtMs),now=Date.now();
+  if(!Number.isFinite(startMs)||!Number.isFinite(requestedEndMs)||requestedEndMs<=startMs||
+    requestedEndMs-startMs>26*60*60*1000||startMs>now+5*60*1000)throw new Error("invalid_kpi_range");
+  // The dashboard requests the full local calendar day (midnight to next midnight).
+  // Future end boundaries are valid; cap the query at the current server time.
+  const endMs=Math.min(requestedEndMs,now);
+  if(endMs<=startMs)throw new Error("empty_kpi_range");
   const start=new Date(startMs).toISOString(),end=new Date(endMs).toISOString();
   const result:Json={role};
   const financeAccess=role==="finance"||role==="super_admin";
@@ -388,7 +428,12 @@ Deno.serve(async (request) => {
     if (action === "set_belanjaku_release") return json(await setBelanjakuRelease(input, actor));
     if (action === "daily_kpis") return json(await dailyKpis(input, actor.role));
     return json({ error: "unknown_action" }, 400);
-  } catch {
+  } catch (error) {
+    // Keep upstream diagnostics in server logs only; never return provider messages or credentials to the browser.
+    const errorCode = error instanceof Error
+      ? error.message.replace(/[^a-zA-Z0-9_.:-]/g, "_").slice(0, 180)
+      : "unknown_error";
+    console.error("admin_operations_request_failed", { action, errorCode });
     return json({ error: "admin_operation_failed" }, 503);
   }
 });
