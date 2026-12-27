@@ -234,6 +234,12 @@ Deno.serve(async (request) => {
         if (reserved.reused === true) {
           const existing = await selectTransaction(refId);
           if (!existing) return json({ error: "transaction_lookup_failed" }, 503);
+          if (lockedVoucher?.user_voucher_id) {
+            await rpc("settle_voucher_for_order", {
+              p_category: "PPOB", p_order_ref: refId, p_idempotency_key: `ppob-settle:${refId}`,
+              p_user_id: uid, p_allow_missing: false,
+            });
+          }
           return json(responseFromTransaction(existing, { reused: true, saldoAkhir: reserved.saldoAkhir ?? null, voucherDiscount: serverDiscount }));
         }
         stage = "provider_submission";
@@ -245,26 +251,13 @@ Deno.serve(async (request) => {
         const latest = await selectTransaction(refId);
         if (!latest) return json({ error: "transaction_persisted_lookup_failed", status: "UNKNOWN", ref_id: refId }, 503);
         if (lockedVoucher?.user_voucher_id) {
-          const finalStatus = text(latest.status, 40).toUpperCase();
-          if (finalStatus === "FAILED" || finalStatus === "REVERSED") {
-            await rpc("release_voucher_atomic", {
-              p_user_id: uid,
-              p_user_voucher_id: String(lockedVoucher.user_voucher_id),
-              p_order_ref: refId,
-              p_idempotency_key: `ppob-release:${refId}`,
-            }).catch(() => undefined);
-          } else {
-            await rpc("redeem_voucher_atomic", {
-              p_user_id: uid,
-              p_category: "PPOB",
-              p_subtotal: price,
-              p_order_ref: refId,
-              p_idempotency_key: `ppob-redeem:${refId}`,
-              p_user_voucher_id: String(lockedVoucher.user_voucher_id),
-              p_voucher_code: voucherCode || null,
-              p_mode: "REDEEM",
-            }).catch(() => undefined);
-          }
+          await rpc("settle_voucher_for_order", {
+            p_category: "PPOB",
+            p_order_ref: refId,
+            p_idempotency_key: `ppob-settle:${refId}`,
+            p_user_id: uid,
+            p_allow_missing: false,
+          });
         }
         return json(responseFromTransaction(latest, {
           reused: false,
@@ -275,11 +268,12 @@ Deno.serve(async (request) => {
         }));
       } catch (ppobError) {
         if (lockedVoucher?.user_voucher_id) {
-          await rpc("release_voucher_atomic", {
-            p_user_id: uid,
-            p_user_voucher_id: String(lockedVoucher.user_voucher_id),
+          await rpc("settle_voucher_for_order", {
+            p_category: "PPOB",
             p_order_ref: refId,
-            p_idempotency_key: `ppob-release:${refId}`,
+            p_idempotency_key: `ppob-failure:${refId}`,
+            p_user_id: uid,
+            p_allow_missing: true,
           }).catch(() => undefined);
         }
         throw ppobError;
@@ -303,6 +297,12 @@ Deno.serve(async (request) => {
       const persisted = await applyProviderResult(String(tx.id), result, eventId);
       const latest = await selectTransaction(refId);
       if (!latest) return json({ error: "transaction_lookup_failed" }, 503);
+      if (["SUCCEEDED", "FAILED", "REVERSED"].includes(text(latest.status, 40).toUpperCase())) {
+        await rpc("settle_voucher_for_order", {
+          p_category: "PPOB", p_order_ref: refId, p_idempotency_key: `ppob-settle:${refId}`,
+          p_user_id: uid, p_allow_missing: false,
+        });
+      }
       return json(responseFromTransaction(latest, { reused: true, saldoAkhir: persisted?.saldoAkhir ?? null }));
     }
 
