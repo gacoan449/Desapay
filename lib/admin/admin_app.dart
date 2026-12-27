@@ -13,6 +13,7 @@ import '../screens/admin/admin_main_dashboard_screen.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
 import 'widgets/admin_cursor_table.dart';
 import 'admin_pricing_page.dart';
+import '../services/admin_operations_backend_service.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -890,13 +891,10 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day);
     final end = start.add(const Duration(days: 1));
-    final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-        .httpsCallable('adminGetDailyKpis');
-    final response = await callable.call({
+    final raw = await AdminOperationsBackendService.invoke('daily_kpis', {
       'startAtMs': start.millisecondsSinceEpoch,
       'endAtMs': end.millisecondsSinceEpoch,
     });
-    final raw = response.data;
     final metrics = <String, int>{};
     if (raw is Map) {
       for (final entry in raw.entries) {
@@ -1315,10 +1313,9 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminListAuditLogs')
-          .call({'cursor': _cursorStack.last});
-      final data = response.data;
+      final data = await AdminOperationsBackendService.invoke('audit_logs', {
+        'cursor': _cursorStack.last,
+      });
       if (data is! Map) throw StateError('Format audit log tidak valid.');
       final rawItems = data['items'];
       final items = rawItems is List
