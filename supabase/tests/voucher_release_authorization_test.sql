@@ -36,7 +36,7 @@ insert into public.belanjaku_orders(id,user_id,status) values
 insert into public.wallet_provider_transactions(ref_id,user_id,status) values
   ('order-ppob-settle','voucher-test-user','FAILED') on conflict(ref_id) do nothing;
 
-do $
+do $$
 declare
   v_result jsonb;
 begin
@@ -140,6 +140,6 @@ begin
   if coalesce(v_result->>'status','') <> 'AVAILABLE' then raise exception 'non-committed order did not release voucher: %', v_result; end if;
 
 end;
-$;
+$$;
 
 rollback;
