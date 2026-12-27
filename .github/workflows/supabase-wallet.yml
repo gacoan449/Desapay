@@ -302,3 +302,37 @@ jobs:
           PGPASSWORD: postgres
           PGDATABASE: desapay_coin_redemption_test
         run: bash tests/postgres/test-coin-voucher-concurrency.sh
+
+  postgres-voucher-release:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: desapay_voucher_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d desapay_voucher_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated Supabase roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          SQL
+      - name: Apply voucher schema and test release abuse protections
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612270002_corporate_voucher_system.sql
+          psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612270003_harden_voucher_release_authorization.sql
+          psql -h localhost -U postgres -d desapay_voucher_test -v ON_ERROR_STOP=1 -f supabase/tests/voucher_release_authorization_test.sql
