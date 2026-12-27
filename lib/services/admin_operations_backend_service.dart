@@ -31,7 +31,7 @@ class AdminOperationsBackendService {
     if (!isConfigured || !Supabase.instance.isInitialized) {
       throw StateError('Backend administrasi belum dikonfigurasi.');
     }
-    final response = await HybridBackendService.client.functions.invoke(
+    final response = await Supabase.instance.client.functions.invoke(
       'admin-operations',
       body: {'action': action, ...arguments},
     );
