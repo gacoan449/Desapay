@@ -8,9 +8,9 @@ declare
   balance_coin jsonb;
   balance_after bigint;
   coins_after bigint;
-  oid_cod_coin text:=repeat('a',64);
-  oid_cod_plain text:=repeat('b',64);
-  oid_balance_plain text:=repeat('c',64);
+  oid_cod_coin text:=repeat('d',64);
+  oid_cod_plain text:=repeat('e',64);
+  oid_balance_plain text:=repeat('f',64);
 begin
   update public.coin_economy_settings
     set coin_to_idr_rate=10,max_coin_usage_percent=20,coin_expiry_days=30
@@ -34,7 +34,7 @@ begin
     values('matrix-cod-plain',20000,0,'active')
     on conflict(user_id) do update set ledger_balance=excluded.ledger_balance,reserved_balance=0,account_status='active';
   cod_plain:=public.belanjaku_create_order(
-    'matrix-cod-plain','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',repeat('1',64),oid_cod_plain,
+    'matrix-cod-plain','eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',repeat('1',64),oid_cod_plain,
     'COD','tender-matrix-area','Jalan Matrix Nomor 1','081234567890',null,
     '[{"productId":"tender-cod-plain","quantity":1}]'::jsonb,null,'COD Plain',0,'belanjaku:matrix-cod-plain-0001'
   );
@@ -57,7 +57,7 @@ begin
     values('matrix-cod-coin',100,'ADJUSTMENT','test','matrix-cod-seed','matrix-cod-seed-000001','{}'::jsonb)
     on conflict(idempotency_key) do nothing;
   cod_coin:=public.belanjaku_create_order(
-    'matrix-cod-coin','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',repeat('2',64),oid_cod_coin,
+    'matrix-cod-coin','dddddddddddddddddddddddddddddddd',repeat('2',64),oid_cod_coin,
     'COD','tender-matrix-area','Jalan Matrix Nomor 2','081234567890',null,
     '[{"productId":"tender-cod-coin","quantity":1}]'::jsonb,null,'COD Coin',50,'belanjaku:matrix-cod-coin-0001'
   );
@@ -80,7 +80,7 @@ begin
     values('matrix-balance-plain',20000,0,'active')
     on conflict(user_id) do update set ledger_balance=excluded.ledger_balance,reserved_balance=0,account_status='active';
   insert into public.purchase_pin_authorizations(token_hash,user_id,purpose,request_id,sku,customer_no,expires_at)
-    values(repeat('3',64),'matrix-balance-plain','belanjaku','cccccccccccccccccccccccccccccccc',
+    values(repeat('3',64),'matrix-balance-plain','belanjaku','ffffffffffffffffffffffffffffffff',
       'BELANJAKU_BALANCE',repeat('4',64),now()+interval '2 minutes');
   balance_plain:=public.belanjaku_create_order(
     'matrix-balance-plain','cccccccccccccccccccccccccccccccc',repeat('4',64),oid_balance_plain,
