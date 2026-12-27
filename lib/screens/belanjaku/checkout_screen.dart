@@ -6,6 +6,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import '../../services/belanjaku/cart_service.dart';
 import '../../services/pin_service.dart';
+import '../../services/postgres_coin_checkout_service.dart';
 import 'delivery_area_screen.dart';
 
 class BelanjakuCheckoutScreen extends StatefulWidget {
@@ -23,6 +24,27 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
   String payment = 'COD';
   bool submitting = false;
   String? _requestId;
+  int? _postgresCoinBalance;
+  bool _coinBalanceLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (PostgresCoinCheckoutService.enabled) _loadPostgresCoinBalance();
+  }
+
+  Future<void> _loadPostgresCoinBalance() async {
+    if (!PostgresCoinCheckoutService.enabled) return;
+    setState(() => _coinBalanceLoading = true);
+    try {
+      final balance = await PostgresCoinCheckoutService.walletBalance();
+      if (mounted) setState(() => _postgresCoinBalance = balance);
+    } catch (error) {
+      debugPrint('PostgreSQL coin wallet read failed: $error');
+    } finally {
+      if (mounted) setState(() => _coinBalanceLoading = false);
+    }
+  }
 
   String _newRequestId() {
     final random = Random.secure();
@@ -105,9 +127,12 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
           pin: pin, requestId: _requestId!, fingerprint: fingerprint,
         );
       }
-      final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2').httpsCallable('belanjakuCreateOrder');
-      final result = await callable.call(<String, dynamic>{
+      final idempotencyKey = PostgresCoinCheckoutService.idempotencyKey(_requestId!);
+      final checkoutPayload = <String, dynamic>{
         'requestId': _requestId,
+        'idempotency_key': idempotencyKey,
+        'idempotencyKey': idempotencyKey,
+        'coinAmount': 0,
         'paymentMethod': payment,
         'areaId': areaId,
         'address': address,
@@ -115,8 +140,18 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
         'items': items,
         'voucherCode': voucherCode,
         if (pinAuthorizationId != null) 'pinAuthorizationId': pinAuthorizationId,
-      });
-      final data = Map<String, dynamic>.from(result.data as Map);
+      };
+
+      final Map<String, dynamic> data;
+      if (PostgresCoinCheckoutService.enabled) {
+        data = await PostgresCoinCheckoutService.createBelanjakuOrder(checkoutPayload);
+      } else {
+        // Compatibility path: existing Firebase checkout remains the default.
+        final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
+            .httpsCallable('belanjakuCreateOrder');
+        final result = await callable.call(checkoutPayload);
+        data = Map<String, dynamic>.from(result.data as Map);
+      }
       cart.clear();
       _requestId = null;
       if (!mounted) return;
@@ -158,6 +193,17 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       const SizedBox(height: 12),
       TextField(controller: phoneController, keyboardType: TextInputType.phone, decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Nomor HP penerima')),
       const SizedBox(height: 20),
+      if (PostgresCoinCheckoutService.enabled)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.monetization_on_outlined, color: Color(0xFFB7791F)),
+            title: const Text('Saldo Koin PostgreSQL'),
+            subtitle: const Text('Saldo dibaca langsung dari dompet koin DesaPay.'),
+            trailing: _coinBalanceLoading
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : Text('${_postgresCoinBalance ?? 0} koin', style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+        ),
       const Text('Voucher Belanja', style: TextStyle(fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
       Row(children: [
