@@ -46,6 +46,7 @@ Deno.serve(async(request)=>{
       if(profile.role!=="user"||accountDisabled(profile)) return json({error:"account_not_allowed"},403);
       const paymentMethod=text(data.paymentMethod,20).toUpperCase(),areaId=text(data.areaId,128);
       const address=text(data.address,1000),phone=text(data.phone,40),voucherCode=text(data.voucherCode,24).toUpperCase();
+      const userVoucherId=text(data.userVoucherId??data.user_voucher_id,64);
       const requestId=text(data.requestId,32);
       const coinAmount=integer(data.coinAmount??data.coin_amount)??0;
       const checkoutKey=text(data.idempotencyKey||data.idempotency_key,128)||`belanjaku:${sha(uid+":"+requestId)}`;
@@ -55,21 +56,52 @@ Deno.serve(async(request)=>{
       for(const item of rawItems){const productId=text((item as Json)?.productId,128);const quantity=integer((item as Json)?.quantity);if(!productId||seen.has(productId)||quantity===null||quantity<1||quantity>100)return json({error:"invalid_order_item"},400);seen.add(productId);items.push({productId,quantity});}
       for(const item of items)await syncProduct(item.productId);
       await syncArea(areaId);
-      if(voucherCode){if(!/^[A-Z0-9-]{3,24}$/.test(voucherCode))return json({error:"invalid_voucher_code"},400);await syncVoucher(voucherCode);}
-      const fingerprintData:Json={paymentMethod,areaId,address,phone,items};if(voucherCode)fingerprintData.voucherCode=voucherCode;
+      if(voucherCode){if(!/^[A-Z0-9-]{3,24}$/.test(voucherCode))return json({error:"invalid_voucher_code"},400);await syncVoucher(voucherCode).catch(()=>undefined);}
+      const fingerprintData:Json={paymentMethod,areaId,address,phone,items};if(voucherCode)fingerprintData.voucherCode=voucherCode;if(userVoucherId)fingerprintData.userVoucherId=userVoucherId;
       const requestFingerprint=sha(JSON.stringify(fingerprintData));
       const orderId=sha(uid+":"+requestId);
       const pinAuthorizationId=text(data.pinAuthorizationId,64).toLowerCase();
       if(paymentMethod==="BALANCE"&&!/^[a-f0-9]{64}$/.test(pinAuthorizationId))return json({error:"pin_authorization_required"},412);
-      const result=await rpc("belanjaku_create_order",{
-        p_user_id:uid,p_request_id:requestId,p_request_fingerprint:requestFingerprint,p_order_id:orderId,
-        p_payment_method:paymentMethod,p_area_id:areaId,p_address:address,p_phone:phone,
-        p_voucher_code:voucherCode||null,p_items:items,
-        p_authorization_hash:paymentMethod==="BALANCE"?sha(pinAuthorizationId):null,
-        p_customer_name:text(profile.nama||profile.name||profile.displayName,150),
-        p_coin_amount:coinAmount,p_idempotency_key:checkoutKey,
-      });
-      return json(result);
+      // Lock user_voucher atomically when supplied (anti double-redeem); discount is calculated strictly server-side.
+      let lockedUserVoucher:Json|null=null;
+      if(userVoucherId){
+        const lockRes=await rpc("redeem_voucher_atomic",{
+          p_user_id:uid,p_category:"BELANJAKU",p_subtotal:Math.max(0,integer(data.estimatedSubtotal??0)??0),
+          p_order_ref:orderId,p_idempotency_key:`belanjaku-lock:${orderId}`,
+          p_user_voucher_id:userVoucherId,p_voucher_code:voucherCode||null,p_mode:"LOCK",
+        });
+        if(lockRes?.ok!==true){
+          return json({error:lockRes?.error_code||"VOUCHER_REDEEM_FAILED",message:lockRes?.message||"Voucher tidak dapat digunakan."},Number(lockRes?.http_status)||409);
+        }
+        lockedUserVoucher=lockRes;
+      }
+      try{
+        const result=await rpc("belanjaku_create_order",{
+          p_user_id:uid,p_request_id:requestId,p_request_fingerprint:requestFingerprint,p_order_id:orderId,
+          p_payment_method:paymentMethod,p_area_id:areaId,p_address:address,p_phone:phone,
+          p_voucher_code:voucherCode||null,p_items:items,
+          p_authorization_hash:paymentMethod==="BALANCE"?sha(pinAuthorizationId):null,
+          p_customer_name:text(profile.nama||profile.name||profile.displayName,150),
+          p_coin_amount:coinAmount,p_idempotency_key:checkoutKey,
+        });
+        if(lockedUserVoucher){
+          await rpc("redeem_voucher_atomic",{
+            p_user_id:uid,p_category:"BELANJAKU",p_subtotal:Number(result?.subtotal??0),
+            p_order_ref:orderId,p_idempotency_key:`belanjaku-redeem:${orderId}`,
+            p_user_voucher_id:String(lockedUserVoucher.user_voucher_id),p_voucher_code:voucherCode||null,p_mode:"REDEEM",
+          }).catch(()=>undefined);
+          return json({...result,voucherDiscountServer:Number(lockedUserVoucher.discount_amount??result?.discount??0),userVoucherId:lockedUserVoucher.user_voucher_id});
+        }
+        return json(result);
+      }catch(orderError){
+        if(lockedUserVoucher?.user_voucher_id){
+          await rpc("release_voucher_atomic",{
+            p_user_id:uid,p_user_voucher_id:String(lockedUserVoucher.user_voucher_id),
+            p_order_ref:orderId,p_idempotency_key:`belanjaku-release:${orderId}`,
+          }).catch(()=>undefined);
+        }
+        throw orderError;
+      }
     }
     if(action==="admin_process_order"){
       const actor=await adminActor(request,["ops","super_admin"]);if(!actor)return json({error:"forbidden"},403);await writeAdminAudit({actorUid:actor.uid,actorRole:actor.role,action,resourceType:"belanjaku",metadata:data,request});

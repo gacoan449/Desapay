@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../config/app_tokens.dart';
+import '../../screens/voucher/my_vouchers_screen.dart';
+import '../../services/voucher_backend_service.dart';
 
 /// Format angka Rupiah dengan pemisah titik sederhana (mis. 50000 -> Rp50.000).
 String formatRupiahCorporate(int amount) {
@@ -33,6 +35,10 @@ class CorporateCheckoutSheet extends StatefulWidget {
     this.paymentMethodLabel = 'Saldo DesaPay',
     this.paymentMethodBalance,
     this.onChangePaymentMethod,
+    this.voucherCategory = 'ALL',
+    this.onTapVoucher,
+    this.appliedVoucherCode,
+    this.appliedUserVoucherId,
   });
 
   final String title;
@@ -45,6 +51,10 @@ class CorporateCheckoutSheet extends StatefulWidget {
   final String paymentMethodLabel;
   final int? paymentMethodBalance;
   final VoidCallback? onChangePaymentMethod;
+  final String voucherCategory;
+  final VoidCallback? onTapVoucher;
+  final String? appliedVoucherCode;
+  final String? appliedUserVoucherId;
   final Future<void> Function({
     required int totalPay,
     required int coinsUsed,
@@ -66,6 +76,10 @@ class CorporateCheckoutSheet extends StatefulWidget {
     String paymentMethodLabel = 'Saldo DesaPay',
     int? paymentMethodBalance,
     VoidCallback? onChangePaymentMethod,
+    String voucherCategory = 'ALL',
+    VoidCallback? onTapVoucher,
+    String? appliedVoucherCode,
+    String? appliedUserVoucherId,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -82,6 +96,10 @@ class CorporateCheckoutSheet extends StatefulWidget {
         paymentMethodLabel: paymentMethodLabel,
         paymentMethodBalance: paymentMethodBalance,
         onChangePaymentMethod: onChangePaymentMethod,
+        voucherCategory: voucherCategory,
+        onTapVoucher: onTapVoucher,
+        appliedVoucherCode: appliedVoucherCode,
+        appliedUserVoucherId: appliedUserVoucherId,
         onPay: onPay,
       ),
     );
@@ -94,9 +112,20 @@ class CorporateCheckoutSheet extends StatefulWidget {
 class _CorporateCheckoutSheetState extends State<CorporateCheckoutSheet> {
   bool _useCoins = false;
   bool _loading = false;
+  String? _selectedVoucherCode;
+  int _selectedVoucherDiscount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedVoucherCode = widget.appliedVoucherCode;
+  }
+
+  int get _effectiveDiscount =>
+      _selectedVoucherDiscount > 0 ? _selectedVoucherDiscount : widget.discount;
 
   int get _beforeCoins =>
-      (widget.subtotal + widget.adminFee - widget.discount).clamp(0, 1 << 30);
+      (widget.subtotal + widget.adminFee - _effectiveDiscount).clamp(0, 1 << 30);
 
   int get _coinsUsed => _useCoins
       ? widget.availableCoins.clamp(0, _beforeCoins)
@@ -288,6 +317,86 @@ class _CorporateCheckoutSheetState extends State<CorporateCheckoutSheet> {
                   ],
                 ),
               ),
+            // Voucher selector row ("Makin hemat pakai voucher")
+            InkWell(
+              onTap: _loading
+                  ? null
+                  : () async {
+                      if (widget.onTapVoucher != null) {
+                        widget.onTapVoucher!();
+                        return;
+                      }
+                      final picked = await Navigator.push<Map<String, dynamic>>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MyVouchersScreen(
+                            selectionMode: true,
+                            initialCategory: widget.voucherCategory,
+                            appliedUserVoucherId: widget.appliedUserVoucherId,
+                            subtotalForCheck: widget.subtotal,
+                          ),
+                        ),
+                      );
+                      if (picked != null && mounted) {
+                        final preview = VoucherBackendService.calculatePreviewDiscount(
+                          discountType: (picked['discountType'] ?? 'FIXED').toString(),
+                          discountValue: (picked['discountValue'] as num?)?.toInt() ?? 0,
+                          maxDiscount: (picked['maxDiscount'] as num?)?.toInt(),
+                          subtotal: widget.subtotal,
+                        );
+                        setState(() {
+                          _selectedVoucherCode = picked['voucherCode']?.toString();
+                          _selectedVoucherDiscount = preview;
+                        });
+                      }
+                    },
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: _selectedVoucherCode != null ? const Color(0xFF1565C0) : border,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.confirmation_num_rounded,
+                      color: Color(0xFF1565C0),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _selectedVoucherCode != null
+                            ? 'Voucher $_selectedVoucherCode terpasang'
+                            : 'Makin hemat pakai voucher',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: _selectedVoucherCode != null ? const Color(0xFF1565C0) : ink,
+                        ),
+                      ),
+                    ),
+                    if (_effectiveDiscount > 0)
+                      Text(
+                        '-${formatRupiahCorporate(_effectiveDiscount)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: success,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: muted),
+                  ],
+                ),
+              ),
+            ),
             // Pricing summary card
             Container(
               padding: const EdgeInsets.all(14),
@@ -341,11 +450,13 @@ class _CorporateCheckoutSheetState extends State<CorporateCheckoutSheet> {
                         ),
                     ],
                   ),
-                  if (widget.discount > 0) ...[
+                  if (_effectiveDiscount > 0) ...[
                     const SizedBox(height: 8),
                     _row(
-                      'Diskon Promo',
-                      '-${formatRupiahCorporate(widget.discount)}',
+                      _selectedVoucherCode != null
+                          ? 'Diskon Voucher ($_selectedVoucherCode)'
+                          : 'Diskon Promo',
+                      '-${formatRupiahCorporate(_effectiveDiscount)}',
                       success,
                       muted,
                     ),

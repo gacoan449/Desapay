@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../voucher/my_vouchers_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
@@ -219,7 +220,20 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
               title: title,
               subtitle: subtitle,
               time: time,
-              onTap: () {},
+              onTap: () {
+                if (kategori == 'promo') {
+                  final voucherCode = (data['voucherCode'] ?? data['code'] ?? '').toString().trim();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => MyVouchersScreen(
+                        initialCategory: (data['voucherCategory'] ?? 'ALL').toString(),
+                        highlightCode: voucherCode.isNotEmpty ? voucherCode : null,
+                      ),
+                    ),
+                  );
+                }
+              },
             );
           },
         );
