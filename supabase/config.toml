@@ -1,8 +1,8 @@
-project_id = "sukqrxsolvukqunrurfw"
+project_id = "nvzfomcqjtfbuvdpfykg"
 
 [auth.third_party.firebase]
 enabled = true
-project_id = "desapay-9918f"
+project_id = "desapay-staging"
 
 [functions.payment-webhook]
 verify_jwt = false
