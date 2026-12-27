@@ -295,8 +295,10 @@ jobs:
           psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612230005_atomic_coin_allocations_and_refunds.sql
           psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612230006_integrate_coin_into_ppob_and_belanjaku.sql
           psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223150000_coin_voucher_redemption_queue.sql
+          psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612270008_belanjaku_cod_coin_tender.sql
           psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/tests/coin_voucher_redemption_test.sql
           psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/tests/coin_purchase_tender_test.sql
+          psql -h localhost -U postgres -d desapay_coin_redemption_test -v ON_ERROR_STOP=1 -f supabase/tests/belanjaku_coin_tender_matrix_test.sql
       - name: Verify concurrent voucher debit serialization
         env:
           PGHOST: localhost

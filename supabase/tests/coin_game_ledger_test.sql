@@ -1,3 +1,5 @@
+\ir ../migrations/202612270007_coin_game_explicit_idempotency_key.sql
+
 begin;
 
 do $$
@@ -9,11 +11,11 @@ declare
   lots_balance bigint;
   ledger_balance bigint;
 begin
-  first_result := public.coin_game_award(
-    'synthetic-game-user','desamart','GAME','synthetic-request-000001',1,1,null
+  first_result := public.coin_game_award_idempotent(
+    'synthetic-game-user','desamart','GAME','synthetic-game-idem-000001',1,1,null
   );
-  retry_result := public.coin_game_award(
-    'synthetic-game-user','desamart','GAME','synthetic-request-000001',1,1,null
+  retry_result := public.coin_game_award_idempotent(
+    'synthetic-game-user','desamart','GAME','synthetic-game-idem-000001',1,1,null
   );
 
   if coalesce((first_result->>'awarded')::integer,-1) not between 0 and 5 then
@@ -56,6 +58,14 @@ begin
   if (select count(*) from public.coin_game_action_requests
       where user_id='synthetic-game-user')<>2 then
     raise exception 'game_action_idempotency_rows_mismatch';
+  end if;
+  if has_function_privilege('anon',
+       'public.coin_game_award_idempotent(text,text,text,text,integer,numeric,text)','EXECUTE')
+    or has_function_privilege('authenticated',
+       'public.coin_game_award_idempotent(text,text,text,text,integer,numeric,text)','EXECUTE')
+    or not has_function_privilege('service_role',
+       'public.coin_game_award_idempotent(text,text,text,text,integer,numeric,text)','EXECUTE') then
+    raise exception 'game_award_idempotency_rpc_privileges_invalid';
   end if;
 end;
 $$;

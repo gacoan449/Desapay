@@ -57,7 +57,7 @@ Deno.serve(async(request)=>{
       for(const item of items)await syncProduct(item.productId);
       await syncArea(areaId);
       if(voucherCode){if(!/^[A-Z0-9-]{3,24}$/.test(voucherCode))return json({error:"invalid_voucher_code"},400);await syncVoucher(voucherCode).catch(()=>undefined);}
-      const fingerprintData:Json={paymentMethod,areaId,address,phone,items};if(voucherCode)fingerprintData.voucherCode=voucherCode;if(userVoucherId)fingerprintData.userVoucherId=userVoucherId;
+      const fingerprintData:Json={paymentMethod,areaId,address,phone,items,coinAmount};if(voucherCode)fingerprintData.voucherCode=voucherCode;if(userVoucherId)fingerprintData.userVoucherId=userVoucherId;
       const requestFingerprint=sha(JSON.stringify(fingerprintData));
       const orderId=sha(uid+":"+requestId);
       const pinAuthorizationId=text(data.pinAuthorizationId,64).toLowerCase();

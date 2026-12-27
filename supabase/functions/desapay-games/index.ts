@@ -5,6 +5,17 @@ const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 
+// PostgreSQL is the only coin-balance authority. No Firestore balance writer exists.
+// Default false; if the legacy mirror flag is ever enabled accidentally, fail closed.
+const FIRESTORE_COIN_BALANCE_WRITES_ENABLED =
+  Deno.env.get("FIRESTORE_COIN_BALANCE_WRITES_ENABLED") === "true";
+
+function assertFirestoreCoinBalanceWritesDisabled(): void {
+  if (FIRESTORE_COIN_BALANCE_WRITES_ENABLED) {
+    throw new Error("firestore_coin_balance_writes_disabled_postgres_is_authoritative");
+  }
+}
+
 async function coinRpc(name: string, args: Record<string, unknown>) {
   if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("coin_backend_not_configured");
   const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
@@ -123,7 +134,8 @@ Deno.serve(async (request) => {
 
     const isCheckin = action === "checkin";
     const gameId = isCheckin ? "daily_checkin" : safeId(body.gameId);
-    const requestId = safeRequestId(body.requestId);
+    // Accept the new explicit key while retaining requestId compatibility for older APKs.
+    const idempotencyKey = safeRequestId(body.idempotency_key || body.requestId);
     let game: Record<string, unknown> = isCheckin ? {} : (BUILTIN_GAMES[gameId] || {});
     if (!isCheckin) {
       const remote = await getDocument(`desapay_games/${gameId}`);
@@ -145,11 +157,13 @@ Deno.serve(async (request) => {
       multiplier = caught.multiplier;
     }
 
-    const result = await coinRpc("coin_game_award", {
+    // Deliberately reject any attempt to enable a legacy Firestore coin mirror.
+    assertFirestoreCoinBalanceWritesDisabled();
+    const result = await coinRpc("coin_game_award_idempotent", {
       p_user_id: uid,
       p_game_id: gameId,
       p_source: isCheckin ? "CHECKIN" : "GAME",
-      p_request_id: requestId,
+      p_idempotency_key: idempotencyKey,
       p_daily_limit: dailyLimit,
       p_multiplier: multiplier,
       p_fish: fish,
@@ -175,7 +189,8 @@ Deno.serve(async (request) => {
     const status = message === "unauthorized" ? 401
       : message === "daily_limit_reached" ? 429
       : message === "game_unavailable" ? 409
-      : message === "coin_backend_not_configured" ? 503
+      : message === "coin_backend_not_configured"
+        || message === "firestore_coin_balance_writes_disabled_postgres_is_authoritative" ? 503
       : 400;
     return json({ ok: false, error: message }, status);
   }
