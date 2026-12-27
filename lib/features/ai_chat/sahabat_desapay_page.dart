@@ -262,7 +262,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       final history = _messages.length > 2
           ? _messages
               .sublist(0, _messages.length - 2)
-              .take(_context)
+              .skip(math.max(0, _messages.length - 2 - _context))
               .map((m) => {
                     'role': m['role'] == 'ai' ? 'model' : 'user',
                     'text': m['text'],

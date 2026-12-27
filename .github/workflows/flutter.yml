@@ -73,6 +73,20 @@ jobs:
           # flutter create generates a default widget_test.dart when creating the platform.
           # DesaPay does not use that template test, and its MyApp reference does not match the app root.
           rm -f test/widget_test.dart
+      - name: Configure Android release
+        env:
+          ANDROID_APPLICATION_ID: ${{ vars.ANDROID_APPLICATION_ID }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_PATH=$ANDROID_KEYSTORE_PATH" >> "$GITHUB_ENV"
+          fi
+          python3 scripts/configure_android_release.py
       - name: Generate Launcher Icons
         run: dart run flutter_launcher_icons || echo "Launcher icons dilewati"
       - name: Clean Flutter
@@ -145,6 +159,10 @@ jobs:
         with:
           path: build/web/
       - name: Build APK Release
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           flutter build apk --release --no-tree-shake-icons \
             --dart-define=FIREBASE_API_KEY="${{ secrets.FIREBASE_API_KEY }}" \

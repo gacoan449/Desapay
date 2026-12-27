@@ -27,3 +27,7 @@ verify_jwt = false
 
 [functions.sahabat-desapay]
 verify_jwt = true
+
+# Dipanggil oleh cron tanpa JWT; dilindungi header x-reconcile-secret.
+[functions.ppob-reconcile]
+verify_jwt = false

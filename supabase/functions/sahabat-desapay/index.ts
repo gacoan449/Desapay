@@ -9,7 +9,13 @@ const CORS_HEADERS = {
 
 const PRIMARY_MODEL = "gemini-2.5-flash-lite";
 const FALLBACK_MODEL = "gemini-2.5-flash";
-const MAX_SINGLE_MESSAGE_CHARS = 600;
+const MAX_SINGLE_MESSAGE_CHARS = 4000;
+const DEFAULT_OUTPUT_TOKENS = 1024;
+const MAX_OUTPUT_TOKENS_CAP = 8192;
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_BASE64 = 4_200_000;
+const MAX_TEXT_ATTACHMENT_CHARS = 120_000;
+const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain", "text/markdown", "text/csv"]);
 const MAX_HISTORY_HARD_CAP = 12;
 
 const TONE_ADDONS: Record<string, string> = {
@@ -20,7 +26,7 @@ const TONE_ADDONS: Record<string, string> = {
 
 const BASE_SYSTEM_INSTRUCTION =
   "Kamu adalah 'Sahabat DesaPay', teman ngobrol, curhat, dan asisten harian yang ramah, hangat, empatik, dan asik di aplikasi DesaPay. " +
-  "Gunakan bahasa Indonesia santai yang sopan. Jawab ringkas, padat, dan nyaman dibaca di layar HP (maksimal 2-3 kalimat per balasan). " +
+  "Gunakan bahasa Indonesia santai yang sopan. Jawab inti pertanyaan lebih dulu dan nyaman dibaca di layar HP. Sesuaikan panjang jawaban dengan kebutuhan: singkat untuk obrolan, lengkap untuk pertanyaan yang butuh penjelasan. " +
   "Jika pengguna bertanya tentang cara isi saldo, transaksi PPOB (pulsa, data, token PLN, PDAM, BPJS, e-wallet), " +
   "atau belanja sayur/sembako di Belanjaku, bantu arahkan dengan ramah ke menu terkait. " +
   "Jangan pernah meminta PIN, OTP, password, atau data kartu pribadi pengguna.";
@@ -67,72 +73,175 @@ function sanitizeHistory(raw: unknown, maxMessages: number): ClientHistoryItem[]
     if (!item || typeof item !== "object") continue;
     const rec = item as Record<string, unknown>;
     const role = rec.role === "assistant" || rec.role === "model" ? "assistant" : "user";
-    const content = typeof rec.content === "string"
-      ? rec.content.trim().slice(0, MAX_SINGLE_MESSAGE_CHARS)
-      : "";
+    const raw_ = rec.content ?? rec.text;
+    const content = typeof raw_ === "string" ? raw_.trim().slice(0, MAX_SINGLE_MESSAGE_CHARS) : "";
     if (!content) continue;
     cleaned.push({ role, content });
   }
   return cleaned.slice(-cap);
 }
 
-async function callGeminiModel(opts: {
+type GeminiPart =
+  | { text: string }
+  | { inline_data: { mime_type: string; data: string } };
+
+function parseAttachmentParts(raw: unknown): GeminiPart[] | null {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_ATTACHMENTS) return null;
+  const parts: GeminiPart[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") return null;
+    const rec = item as Record<string, unknown>;
+    const mimeType = typeof rec.mimeType === "string" ? rec.mimeType : "";
+    const dataBase64 = typeof rec.dataBase64 === "string" ? rec.dataBase64 : "";
+    if (!ALLOWED_MIME.has(mimeType) || !dataBase64 || dataBase64.length > MAX_ATTACHMENT_BASE64) return null;
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64) || dataBase64.length % 4 !== 0) return null;
+    if (mimeType.startsWith("text/")) {
+      try {
+        const decoded = new TextDecoder("utf-8", { fatal: true }).decode(
+          Uint8Array.from(atob(dataBase64), (char) => char.charCodeAt(0)),
+        );
+        if (!decoded.trim() || decoded.length > MAX_TEXT_ATTACHMENT_CHARS) return null;
+        const name = typeof rec.name === "string" ? rec.name.slice(0, 120) : "lampiran";
+        parts.push({ text: "[Isi lampiran " + name + "]\n" + decoded });
+      } catch {
+        return null;
+      }
+    } else {
+      parts.push({ inline_data: { mime_type: mimeType, data: dataBase64 } });
+    }
+  }
+  return parts;
+}
+
+interface GeminiStreamResult {
+  ok: boolean;
+  status: number;
+  detail?: string;
+  text: string;
+}
+
+async function requestGeminiStream(opts: {
   apiKey: string;
   model: string;
   systemInstruction: string;
   history: ClientHistoryItem[];
   message: string;
+  attachments: GeminiPart[];
   maxOutputTokens: number;
-}): Promise<{ ok: true; text: string } | { ok: false; status: number; detail: string }> {
+  signal: AbortSignal;
+}): Promise<Response> {
   const contents = [
     ...opts.history.map((m) => ({
       role: m.role === "assistant" ? "model" : "user",
       parts: [{ text: m.content }],
     })),
-    { role: "user", parts: [{ text: opts.message }] },
+    { role: "user", parts: [{ text: opts.message }, ...opts.attachments] },
   ];
-
-  const endpoint =
-    `https://generativelanguage.googleapis.com/v1beta/models/${opts.model}:generateContent`;
-
-  const response = await fetch(endpoint, {
+  const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" +
+    encodeURIComponent(opts.model) + ":streamGenerateContent?alt=sse";
+  return await fetch(endpoint, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": opts.apiKey,
-    },
+    headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
     body: JSON.stringify({
       system_instruction: { parts: [{ text: opts.systemInstruction }] },
       contents,
-      generationConfig: {
-        maxOutputTokens: opts.maxOutputTokens,
-        temperature: 0.8,
-        topP: 0.9,
-      },
+      generationConfig: { maxOutputTokens: opts.maxOutputTokens, temperature: 0.8, topP: 0.9 },
     }),
+    signal: opts.signal,
   });
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    return { ok: false, status: response.status, detail: detail.slice(0, 240) };
-  }
-
-  const data = await response.json() as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  };
-  const reply = data.candidates?.[0]?.content?.parts
-    ?.map((p) => p.text || "")
-    .join("")
-    .trim();
-
-  if (!reply) {
-    return { ok: false, status: 502, detail: "empty_model_response" };
-  }
-  return { ok: true, text: reply };
 }
 
+async function readGeminiSse(
+  response: Response,
+  onText: (delta: string) => void,
+): Promise<GeminiStreamResult> {
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    return { ok: false, status: response.status, detail: detail.slice(0, 240), text: "" };
+  }
+  if (!response.body) return { ok: false, status: 502, detail: "empty_stream_body", text: "" };
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let fullText = "";
+  const consumeEvent = (event: string) => {
+    const data = event.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n");
+    if (!data || data === "[DONE]") return;
+    let parsed: any;
+    try { parsed = JSON.parse(data); } catch { return; }
+    const parts = parsed?.candidates?.[0]?.content?.parts;
+    if (!Array.isArray(parts)) return;
+    for (const part of parts) {
+      if (part?.thought === true || typeof part?.text !== "string" || !part.text) continue;
+      fullText += part.text;
+      onText(part.text);
+    }
+  };
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        consumeEvent(buffer.slice(0, boundary));
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) consumeEvent(buffer);
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error;
+    return { ok: false, status: 502, detail: "stream_read_failed", text: fullText };
+  } finally {
+    reader.releaseLock();
+  }
+  if (!fullText.trim()) return { ok: false, status: 502, detail: "empty_model_response", text: "" };
+  return { ok: true, status: 200, text: fullText.trim() };
+}
+
+async function generateWithFallback(opts: {
+  apiKey: string;
+  systemInstruction: string;
+  history: ClientHistoryItem[];
+  message: string;
+  attachments: GeminiPart[];
+  maxOutputTokens: number;
+  signal: AbortSignal;
+  onText: (delta: string) => void;
+}): Promise<{ ok: true; text: string; model: string } | { ok: false; status: number; detail: string; text: string }> {
+  for (const model of [PRIMARY_MODEL, FALLBACK_MODEL]) {
+    if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
+    const attemptController = new AbortController();
+    const relayAbort = () => attemptController.abort();
+    opts.signal.addEventListener("abort", relayAbort, { once: true });
+    const timeout = setTimeout(() => attemptController.abort(), 60_000);
+    try {
+      const response = await requestGeminiStream({
+        apiKey: opts.apiKey, model, systemInstruction: opts.systemInstruction,
+        history: opts.history, message: opts.message, attachments: opts.attachments,
+        maxOutputTokens: opts.maxOutputTokens, signal: attemptController.signal,
+      });
+      const result = await readGeminiSse(response, opts.onText);
+      if (result.ok) return { ok: true, text: result.text, model };
+      if (result.text || !(result.status === 429 || result.status >= 500 || result.status === 404)) {
+        return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: result.text };
+      }
+      if (model === FALLBACK_MODEL) return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: "" };
+    } catch (error) {
+      if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
+      if (model === FALLBACK_MODEL) {
+        return { ok: false, status: 502, detail: error instanceof Error ? error.message.slice(0, 160) : "upstream_error", text: "" };
+      }
+    } finally {
+      clearTimeout(timeout);
+      opts.signal.removeEventListener("abort", relayAbort);
+    }
+  }
+  return { ok: false, status: 502, detail: "upstream_error", text: "" };
+}
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: CORS_HEADERS });
@@ -152,7 +261,7 @@ Deno.serve(async (request) => {
 
   const { data: configRow } = await supabase
     .from("ai_chat_config")
-    .select("enabled, daily_limit, max_context_messages, max_output_tokens, default_tone, maintenance_message")
+    .select("enabled, daily_limit, max_context_messages, max_output_tokens, free_max_output_tokens, default_tone, maintenance_message")
     .eq("id", "global")
     .maybeSingle();
 
@@ -160,7 +269,7 @@ Deno.serve(async (request) => {
     enabled: configRow?.enabled ?? true,
     dailyLimit: Number(configRow?.daily_limit ?? 20),
     maxContextMessages: Math.min(Number(configRow?.max_context_messages ?? 6), MAX_HISTORY_HARD_CAP),
-    maxOutputTokens: Math.min(Math.max(Number(configRow?.max_output_tokens ?? 180), 64), 400),
+    maxOutputTokens: Math.min(Math.max(Number(configRow?.free_max_output_tokens ?? DEFAULT_OUTPUT_TOKENS), 64), MAX_OUTPUT_TOKENS_CAP),
     defaultTone: String(configRow?.default_tone ?? "santai"),
     maintenanceMessage: String(
       configRow?.maintenance_message ??
@@ -223,8 +332,12 @@ Deno.serve(async (request) => {
     return Response.json({ error: "empty_message" }, { status: 400, headers: CORS_HEADERS });
   }
 
-  const requestedContext = typeof body.maxContext === "number"
-    ? Math.floor(body.maxContext)
+  const attachmentParts = parseAttachmentParts(body.attachments);
+  if (!attachmentParts) {
+    return Response.json({ error: "invalid_attachment" }, { status: 400, headers: CORS_HEADERS });
+  }
+  const requestedContext = typeof body.contextLimit === "number"
+    ? Math.floor(body.contextLimit)
     : config.maxContextMessages;
   const effectiveContext = Math.min(Math.max(requestedContext, 2), config.maxContextMessages);
   const history = sanitizeHistory(body.history, effectiveContext);
@@ -237,7 +350,8 @@ Deno.serve(async (request) => {
   const inTokenEstimate =
     estimateTokens(systemInstruction) +
     history.reduce((sum, item) => sum + estimateTokens(item.content), 0) +
-    estimateTokens(message);
+    estimateTokens(message) +
+    attachmentParts.reduce((sum, part) => sum + estimateTokens("text" in part ? part.text : part.inline_data.data), 0);
 
   // Atomic daily quota check & increment before hitting Gemini.
   const { data: quotaResult, error: quotaError } = await supabase.rpc("consume_ai_chat_quota", {
@@ -262,46 +376,83 @@ Deno.serve(async (request) => {
     }, { status: 429, headers: CORS_HEADERS });
   }
 
-  let result = await callGeminiModel({
-    apiKey: geminiApiKey,
-    model: PRIMARY_MODEL,
-    systemInstruction,
-    history,
-    message,
-    maxOutputTokens: config.maxOutputTokens,
-  });
-
-  let usedModel = PRIMARY_MODEL;
-  if (!result.ok && (result.status === 429 || result.status >= 500 || result.status === 404)) {
-    usedModel = FALLBACK_MODEL;
-    result = await callGeminiModel({
-      apiKey: geminiApiKey,
-      model: FALLBACK_MODEL,
-      systemInstruction,
-      history,
-      message,
-      maxOutputTokens: config.maxOutputTokens,
+  const quotaDate = (quotaResult[0] as { quota_date?: string }).quota_date;
+  if (!quotaDate) {
+    return Response.json({ error: "quota_date_missing" }, { status: 500, headers: CORS_HEADERS });
+  }
+  const refundQuota = async () => {
+    const { error: refundError } = await supabase.rpc("refund_ai_chat_quota", {
+      p_user_id: uid, p_quota_date: quotaDate,
     });
-  }
-
-  if (!result.ok) {
+    if (refundError) console.error("AI quota refund failed", refundError.code);
+  };
+  const wantsStream = body.stream === true;
+  const abortController = new AbortController();
+  let clientCancelled = false;
+  const generate = (onText: (delta: string) => void) => generateWithFallback({
+    apiKey: geminiApiKey, systemInstruction, history, message,
+    attachments: attachmentParts, maxOutputTokens: config.maxOutputTokens,
+    signal: abortController.signal, onText,
+  });
+  const failurePayload = {
+    error: "upstream_ai_error",
+    message: "Maaf, Sahabat DesaPay lagi sibuk sebentar. Coba kirim ulang ya!",
+    dailyLimit: config.dailyLimit, usedCount: quota.used_count, remaining: quota.remaining,
+  };
+  if (!wantsStream) {
+    const result = await generate(() => {});
+    if (!result.ok) {
+      if (result.status !== 499) await refundQuota();
+      return Response.json({ ...failurePayload, status: result.status }, { status: 502, headers: CORS_HEADERS });
+    }
     return Response.json({
-      error: "upstream_ai_error",
-      message: "Maaf, Sahabat DesaPay lagi sibuk sebentar. Coba kirim ulang ya!",
-      status: result.status,
-      dailyLimit: config.dailyLimit,
-      usedCount: quota.used_count,
-      remaining: quota.remaining,
-    }, { status: 502, headers: CORS_HEADERS });
+      reply: result.text, model: result.model, dailyLimit: config.dailyLimit,
+      usedCount: quota.used_count, remaining: quota.remaining,
+      action: detectActionSuggestion(message + " " + result.text) ?? null,
+      contextUsed: history.length,
+    }, { headers: CORS_HEADERS });
   }
 
-  return Response.json({
-    reply: result.text,
-    model: usedModel,
-    dailyLimit: config.dailyLimit,
-    usedCount: quota.used_count,
-    remaining: quota.remaining,
-    action: detectActionSuggestion(`${message} ${result.text}`) ?? null,
-    contextUsed: history.length,
-  }, { headers: CORS_HEADERS });
+  const encoder = new TextEncoder();
+  const encodeEvent = (event: string, payload: unknown) =>
+    encoder.encode("event: " + event + "\ndata: " + JSON.stringify(payload) + "\n\n");
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      void (async () => {
+        const result = await generate((delta) => {
+          if (clientCancelled) return;
+          try { controller.enqueue(encodeEvent("delta", { text: delta })); } catch { /* client disconnected */ }
+        });
+        if (clientCancelled) return;
+        if (!result.ok) {
+          if (result.status !== 499) await refundQuota();
+          try { controller.enqueue(encodeEvent("error", failurePayload)); controller.close(); } catch { /* already closed */ }
+          return;
+        }
+        try {
+          controller.enqueue(encodeEvent("done", {
+            model: result.model, dailyLimit: config.dailyLimit, usedCount: quota.used_count,
+            remaining: quota.remaining, action: detectActionSuggestion(message + " " + result.text) ?? null,
+            contextUsed: history.length,
+          }));
+          controller.close();
+        } catch { /* client disconnected */ }
+      })().catch(async (error) => {
+        if (!clientCancelled) {
+          await refundQuota();
+          try { controller.enqueue(encodeEvent("error", failurePayload)); controller.close(); } catch { /* already closed */ }
+        }
+        console.error("Sahabat DesaPay stream failed", error instanceof Error ? error.message : "unknown");
+      });
+    },
+    cancel() {
+      clientCancelled = true;
+      abortController.abort();
+    },
+  });
+  return new Response(stream, {
+    headers: { ...CORS_HEADERS, "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform", Connection: "keep-alive",
+      "X-Accel-Buffering": "no" },
+  });
 });

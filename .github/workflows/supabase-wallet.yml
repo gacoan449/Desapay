@@ -40,6 +40,7 @@ jobs:
       - name: Type check
         run: |
           deno check supabase/functions/belanjaku/index.ts
+          deno check supabase/functions/sahabat-desapay/index.ts
           deno check supabase/functions/desapay-games/index.ts
           deno check supabase/functions/coin-voucher-admin/index.ts
           deno check supabase/functions/admin-wallet-operations/index.ts
