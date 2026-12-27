@@ -53,22 +53,39 @@ class PostgresCoinCheckoutService {
     return Map<String, dynamic>.from(value);
   }
 
+  static String _friendlyCode(String code) {
+    switch (code.trim()) {
+      case 'pin_not_set':
+        return 'PIN lama Anda hanya tersimpan di Firebase. Buat PIN baru melalui Pengaturan Keamanan sebelum checkout dengan koin.';
+      case 'pin_locked':
+        return 'PIN dikunci sementara karena terlalu banyak percobaan. Coba lagi nanti.';
+      case 'invalid_pin':
+        return 'PIN yang dimasukkan salah.';
+      case 'unauthorized':
+        return 'Sesi login tidak valid. Silakan login kembali.';
+      default:
+        return code.trim().isEmpty ? 'Permintaan Supabase gagal.' : code.trim();
+    }
+  }
+
   static String readableError(Object error) {
     if (error is FunctionException) {
       final details = error.details;
       if (details is Map) {
         for (final key in ['message', 'error', 'details', 'hint']) {
           final value = details[key];
-          if (value is String && value.trim().isNotEmpty) return value.trim();
+          if (value is String && value.trim().isNotEmpty) {
+            return _friendlyCode(value);
+          }
         }
       } else if (details is String && details.trim().isNotEmpty) {
-        return details.trim();
+        return _friendlyCode(details);
       }
       return 'Supabase menolak permintaan (HTTP ${error.status}).';
     }
-    if (error is StateError) return error.message;
+    if (error is StateError) return _friendlyCode(error.message);
     final text = error.toString().replaceFirst('Exception: ', '').trim();
-    return text.isEmpty ? 'Permintaan gagal. Silakan coba lagi.' : text;
+    return text.isEmpty ? 'Permintaan gagal. Silakan coba lagi.' : _friendlyCode(text);
   }
 
   static Future<CoinWalletSnapshot> walletSnapshot() async {
@@ -123,7 +140,9 @@ class PostgresCoinCheckoutService {
     final authorizationId = data['authorizationId'];
     if (response.status < 200 || response.status >= 300 ||
         authorizationId is! String || authorizationId.length != 64) {
-      throw StateError((data['error'] ?? 'Otorisasi PIN Supabase gagal.').toString());
+      throw StateError(_friendlyCode(
+        (data['error'] ?? 'Otorisasi PIN Supabase gagal.').toString(),
+      ));
     }
     return authorizationId;
   }
