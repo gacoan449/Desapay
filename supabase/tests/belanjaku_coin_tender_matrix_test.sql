@@ -85,7 +85,7 @@ begin
     values('matrix-balance-plain',20000,0,'active')
     on conflict(user_id) do update set ledger_balance=excluded.ledger_balance,reserved_balance=0,account_status='active';
   insert into public.purchase_pin_authorizations(token_hash,user_id,purpose,request_id,sku,customer_no,expires_at)
-    values(repeat('3',64),'matrix-balance-plain','belanjaku','ffffffffffffffffffffffffffffffff',
+    values(repeat('3',64),'matrix-balance-plain','belanjaku','cccccccccccccccccccccccccccccccc',
       'BELANJAKU_BALANCE',repeat('4',64),now()+interval '2 minutes');
   balance_plain:=public.belanjaku_create_order(
     'matrix-balance-plain','cccccccccccccccccccccccccccccccc',repeat('4',64),oid_balance_plain,
