@@ -524,6 +524,11 @@ Deno.serve(async (request) => {
     }
   }
   if (action === "atomic_redeem") {
+    // Public callers may reserve a voucher, never finalize a redemption.
+    if (safeText(input.mode, 20).toUpperCase() !== "LOCK") {
+      return json({ error: "FORBIDDEN_REDEEM_MODE", error_code: "FORBIDDEN_REDEEM_MODE",
+        message: "Voucher hanya dapat dikunci saat checkout; penyelesaian dilakukan server." }, 403);
+    }
     try {
       const subtotal = Number(input.subtotal);
       if (!Number.isSafeInteger(subtotal) || subtotal < 0) {
@@ -537,7 +542,7 @@ Deno.serve(async (request) => {
         p_idempotency_key: safeText(input.idempotencyKey ?? input.idempotency_key, 128),
         p_user_voucher_id: safeText(input.userVoucherId ?? input.user_voucher_id, 64) || null,
         p_voucher_code: safeText(input.voucherCode ?? input.voucher_code, 24).toUpperCase() || null,
-        p_mode: safeText(input.mode, 20).toUpperCase() === "LOCK" ? "LOCK" : "REDEEM",
+        p_mode: "LOCK",
       });
       if (result.ok !== true) {
         return json({
@@ -553,25 +558,13 @@ Deno.serve(async (request) => {
     }
   }
   if (action === "atomic_release") {
-    try {
-      const result = await callVoucherRpc("release_voucher_atomic", {
-        p_user_id: claims.sub,
-        p_user_voucher_id: safeText(input.userVoucherId ?? input.user_voucher_id, 64),
-        p_order_ref: safeText(input.orderRef ?? input.order_ref, 128),
-        p_idempotency_key: safeText(input.idempotencyKey ?? input.idempotency_key, 128),
-      });
-      if (result.ok !== true) {
-        return json({
-          error: result.error_code || "VOUCHER_RELEASE_FAILED",
-          error_code: result.error_code || "VOUCHER_RELEASE_FAILED",
-          message: result.message || "Voucher belum dapat dikembalikan.",
-        }, Number(result.http_status) || 409);
-      }
-      return json(result, 200);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : "voucher_release_failed";
-      return json({ error: msg, message: "Pengembalian voucher belum dapat diproses." }, msg === "voucher_db_not_configured" ? 503 : 500);
-    }
+    // Never proxy user-controlled release requests to a service-role RPC.
+    // Trusted order processors must write a one-time SQL authorization first.
+    return json({
+      error: "VERIFIED_ORDER_FAILURE_REQUIRED",
+      error_code: "VERIFIED_ORDER_FAILURE_REQUIRED",
+      message: "Pengembalian voucher hanya diproses setelah server memverifikasi kegagalan pesanan.",
+    }, 403);
   }
   if (claims.email_verified !== true) {
     return json({ error: "email_not_verified", message: "Verifikasi email Anda terlebih dahulu sebelum mengklaim voucher." }, 403);
