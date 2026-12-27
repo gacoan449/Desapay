@@ -28,6 +28,10 @@ type Json = Record<string, any>;
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { ...corsHeaders, "cache-control": "no-store" } });
 }
+export function isPublicVoucherModeAllowed(mode: unknown): boolean {
+  return typeof mode === "string" && mode.trim().toUpperCase() === "LOCK";
+}
+export function isPublicVoucherReleaseAllowed(): boolean { return false; }
 function safeText(value: unknown, max = 120): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
@@ -525,7 +529,7 @@ Deno.serve(async (request) => {
   }
   if (action === "atomic_redeem") {
     // Public callers may reserve a voucher, never finalize a redemption.
-    if (safeText(input.mode, 20).toUpperCase() !== "LOCK") {
+    if (!isPublicVoucherModeAllowed(input.mode)) {
       return json({ error: "FORBIDDEN_REDEEM_MODE", error_code: "FORBIDDEN_REDEEM_MODE",
         message: "Voucher hanya dapat dikunci saat checkout; penyelesaian dilakukan server." }, 403);
     }
