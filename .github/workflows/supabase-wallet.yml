@@ -10,6 +10,7 @@ on:
       - "supabase/tests/app_notifications_rls_test.sql"
       - "supabase/tests/ai_chat_quotas_rls_test.sql"
       - "supabase/tests/coin_voucher_redemption_test.sql"
+      - "supabase/tests/voucher_release_authorization_test.sql"
       - "supabase/functions/_shared/scrypt_test.ts"
       - "supabase/functions/_shared/firebase_request_auth.ts"
       - "supabase/functions/_shared/firebase_request_auth_test.ts"
