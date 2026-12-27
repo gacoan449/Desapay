@@ -193,9 +193,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Pesanan gagal diproses.')));
     } catch (error) {
       if (mounted) {
-        final message = PostgresCoinCheckoutService.enabled
-            ? PostgresCoinCheckoutService.readableError(error)
-            : PostgresCoinCheckoutService.readableError(error);
+        final message = PostgresCoinCheckoutService.readableError(error);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(message),
           duration: const Duration(seconds: 5),
