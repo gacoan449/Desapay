@@ -50,6 +50,7 @@ export async function writeAdminAudit(input: {
 
 export async function listAdminAuditLogs(input: {
   cursorCreatedAtMs?: number | null;
+  cursorId?: string | null;
   limit?: number;
 } = {}): Promise<Json> {
   const supabase = createAdminClient();
@@ -60,7 +61,12 @@ export async function listAdminAuditLogs(input: {
     .order("id", { ascending: false })
     .limit(limit + 1);
   if (typeof input.cursorCreatedAtMs === "number" && Number.isFinite(input.cursorCreatedAtMs)) {
-    query = query.lt("created_at", new Date(input.cursorCreatedAtMs).toISOString());
+    const timestamp = new Date(input.cursorCreatedAtMs).toISOString();
+    const cursorId = input.cursorId && /^[0-9a-f-]{36}$/i.test(input.cursorId)
+      ? input.cursorId : null;
+    query = cursorId
+      ? query.or(`created_at.lt.${timestamp},and(created_at.eq.${timestamp},id.lt.${cursorId})`)
+      : query.lt("created_at", timestamp);
   }
   const { data, error } = await query;
   if (error) throw new Error("admin_audit_read_failed");

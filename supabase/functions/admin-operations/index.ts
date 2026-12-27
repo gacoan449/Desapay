@@ -151,9 +151,12 @@ async function courierCandidates(): Promise<Json> {
 }
 async function listAuditLogs(input: Json): Promise<Json> {
   const cursor = input.cursor && typeof input.cursor === "object"
-    ? Number((input.cursor as Json).createdAtMs) : NaN;
+    ? input.cursor as Json : {};
+  const cursorCreatedAtMs = Number(cursor.createdAtMs);
+  const cursorId = cleanText(cursor.id, 36);
   return await listAdminAuditLogs({
-    cursorCreatedAtMs: Number.isFinite(cursor) ? cursor : null,
+    cursorCreatedAtMs: Number.isFinite(cursorCreatedAtMs) ? cursorCreatedAtMs : null,
+    cursorId: /^[0-9a-f-]{36}$/i.test(cursorId) ? cursorId : null,
     limit: 25,
   });
 }
