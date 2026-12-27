@@ -1,9 +1,8 @@
 const DEFAULT_ALLOWED_ORIGINS = [
-  "https://desapay-9918f.web.app",
-  "https://desapay-9918f.firebaseapp.com",
-  "https://desapay.web.app",
-  "https://desapay.firebaseapp.com",
-  "https://gacoan449.github.io",
+  "https://desapay-staging.web.app",
+  "https://desapay-staging.firebaseapp.com",
+  "http://localhost:3000",
+  "http://localhost:5173",
 ].join(",");
 
 function allowedOrigins(): Set<string> {
