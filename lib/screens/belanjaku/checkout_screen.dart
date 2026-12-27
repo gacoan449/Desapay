@@ -32,7 +32,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
 
   int get _maxSelectableCoins => PostgresCoinCheckoutService.maxUsableCoins(
     balance: _postgresCoinBalance ?? 0,
-    grossIdr: (cart.total - voucherDiscount).clamp(0, 9000000000000000),
+    grossIdr: (cart.total - voucherDiscount).clamp(0, 9000000000000000).toInt(),
     coinToIdrRate: _coinToIdrRate,
     maxCoinUsagePercent: _maxCoinUsagePercent,
   );
@@ -52,7 +52,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
         _postgresCoinBalance = wallet.balance;
         _coinToIdrRate = wallet.coinToIdrRate;
         _maxCoinUsagePercent = wallet.maxCoinUsagePercent;
-        _coinAmount = _coinAmount.clamp(0, _maxSelectableCoins);
+        _coinAmount = _coinAmount.clamp(0, _maxSelectableCoins).toInt();
       });
     } catch (error) {
       debugPrint('PostgreSQL coin wallet read failed: $error');
