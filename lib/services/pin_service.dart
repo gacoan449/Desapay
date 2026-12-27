@@ -24,7 +24,7 @@ class PinService {
 
   String _friendlyPinError(Object error) {
     var code = error.toString();
-    if (error is StateError) code = error.message;
+    if (error is StateError) code = error.message.toString();
     if (error is FunctionException) {
       final details = error.details;
       if (details is Map) {
