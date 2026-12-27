@@ -222,20 +222,68 @@ jobs:
           python3 scripts/configure_android_release.py
       - name: Remove generated Flutter template test
         run: rm -f test/widget_test.dart
+      - name: Normalize staging Firebase configuration
+        id: staging-firebase
+        env:
+          FIREBASE_API_KEY_INPUT: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_APP_ID_INPUT: ${{ secrets.FIREBASE_APP_ID_ANDROID }}
+          FIREBASE_SENDER_ID_INPUT: ${{ secrets.FIREBASE_SENDER_ID }}
+          FIREBASE_PROJECT_ID_INPUT: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_STORAGE_BUCKET_INPUT: ${{ secrets.STORAGE_BUCKET }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+
+          api = os.environ.get('FIREBASE_API_KEY_INPUT', '').strip()
+          app = os.environ.get('FIREBASE_APP_ID_INPUT', '').strip()
+          sender = os.environ.get('FIREBASE_SENDER_ID_INPUT', '').strip()
+          project = os.environ.get('FIREBASE_PROJECT_ID_INPUT', '').strip()
+          bucket = os.environ.get('FIREBASE_STORAGE_BUCKET_INPUT', '').strip()
+          if api.startswith('{'):
+              config = json.loads(api)
+              info = config.get('project_info', {})
+              clients = config.get('client', [])
+              if not clients:
+                  raise SystemExit('google-services.json tidak memiliki client Android')
+              client = clients[0]
+              app_info = client.get('client_info', {})
+              api_keys = client.get('api_key', [])
+              if not api_keys:
+                  raise SystemExit('google-services.json tidak memiliki current_key')
+              api = api_keys[0].get('current_key', '').strip()
+              app = app or app_info.get('mobilesdk_app_id', '').strip()
+              sender = sender or str(info.get('project_number', '')).strip()
+              project = project or info.get('project_id', '').strip()
+              bucket = bucket or info.get('storage_bucket', '').strip()
+          values = {'api_key': api, 'app_id': app, 'sender_id': sender, 'project_id': project, 'storage_bucket': bucket}
+          for name, value in values.items():
+              if not value or '\n' in value or '\r' in value:
+                  raise SystemExit(f'Konfigurasi Firebase staging tidak valid: {name}')
+          if not re.fullmatch(r'1:[0-9]+:android:[0-9a-f]+', app):
+              raise SystemExit('FIREBASE_APP_ID_ANDROID bukan Android app ID')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              for name, value in values.items():
+                  output.write(f'{name}={value}\n')
+          PY
       - name: Run Flutter tests
         run: flutter test
       - name: Analyze Flutter
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Build staging APK (PostgreSQL coin checkout enabled)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           flutter build apk --release --no-tree-shake-icons \
-            --dart-define=FIREBASE_API_KEY="${{ secrets.FIREBASE_API_KEY }}" \
-            --dart-define=FIREBASE_APP_ID_ANDROID="${{ secrets.FIREBASE_APP_ID_ANDROID }}" \
-            --dart-define=FIREBASE_SENDER_ID="${{ secrets.FIREBASE_SENDER_ID }}" \
-            --dart-define=FIREBASE_PROJECT_ID="${{ secrets.FIREBASE_PROJECT_ID }}" \
-            --dart-define=FIREBASE_STORAGE_BUCKET="${{ secrets.STORAGE_BUCKET }}" \
-            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}" \
+            --dart-define=FIREBASE_API_KEY="${{ steps.staging-firebase.outputs.api_key }}" \
+            --dart-define=FIREBASE_APP_ID_ANDROID="${{ steps.staging-firebase.outputs.app_id }}" \
+            --dart-define=FIREBASE_SENDER_ID="${{ steps.staging-firebase.outputs.sender_id }}" \
+            --dart-define=FIREBASE_PROJECT_ID="${{ steps.staging-firebase.outputs.project_id }}" \
+            --dart-define=FIREBASE_STORAGE_BUCKET="${{ steps.staging-firebase.outputs.storage_bucket }}" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY" \
             --dart-define=DESAPAY_POSTGRES_COIN_CHECKOUT=true
       - name: Verify staging package
         run: |
