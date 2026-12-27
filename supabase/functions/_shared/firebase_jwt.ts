@@ -69,7 +69,7 @@ export async function verifyFirebaseIdToken(
   token: string,
   options: VerifyOptions = {},
 ): Promise<FirebaseJwtClaims | null> {
-  const projectId = options.projectId || Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+  const projectId = options.projectId || Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-staging";
   const fetcher = options.fetcher || fetch;
   const now = options.nowSeconds ?? Math.floor(Date.now() / 1000);
   if (!projectId || typeof token !== "string" || token.length > MAX_TOKEN_LENGTH) return null;
