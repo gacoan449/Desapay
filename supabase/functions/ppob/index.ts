@@ -13,6 +13,8 @@ import { attachCors, corsPreflightResponse, withCorsJson } from "../_shared/cors
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-staging";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+// Staging safety: external Digiflazz calls are disabled unless explicitly opted in.
+const DIGIFLAZZ_SIMULATION_MODE = Deno.env.get("DIGIFLAZZ_SIMULATION_MODE") !== "false";
 const encoder = new TextEncoder();
 type Json = Record<string, unknown>;
 function text(value: unknown, max = 200): string {
@@ -244,9 +246,11 @@ Deno.serve(async (request) => {
         }
         stage = "provider_submission";
         await rpc("mark_ppob_submitting", { p_transaction_id: reserved.id });
-        const result = await submitDigiflazzTransaction(providerCredentials(), {
-          buyerSkuCode: sku, customerNo, refId,
-        });
+        const result = DIGIFLAZZ_SIMULATION_MODE
+          ? { outcome: "FAILED" as const, providerStatus: "SIMULATED_FAILED", providerReference: `SIM-${refId}`, serialNumber: null, message: "staging_simulation_no_external_provider_call", raw: { simulated: true } }
+          : await submitDigiflazzTransaction(providerCredentials(), {
+            buyerSkuCode: sku, customerNo, refId,
+          });
         const persisted = await applyProviderResult(String(reserved.id), result, `submit:${reserved.id}`);
         const latest = await selectTransaction(refId);
         if (!latest) return json({ error: "transaction_persisted_lookup_failed", status: "UNKNOWN", ref_id: refId }, 503);
