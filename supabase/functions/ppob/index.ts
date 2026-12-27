@@ -288,6 +288,10 @@ Deno.serve(async (request) => {
       const admin = await canViewOtherTransactions(request, auth.claims).catch(() => false);
       if (tx.user_id !== uid && !admin) return json({ error: "forbidden" }, 403);
       if (["SUCCEEDED", "FAILED", "REVERSED"].includes(text(tx.status, 40))) {
+        await rpc("settle_voucher_for_order", {
+          p_category: "PPOB", p_order_ref: refId, p_idempotency_key: `ppob-settle:${refId}`,
+          p_user_id: uid, p_allow_missing: false,
+        });
         return json(responseFromTransaction(tx, { reused: true }));
       }
       const result = await lookupDigiflazzTransaction(providerCredentials(), {
