@@ -25,7 +25,17 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
   bool submitting = false;
   String? _requestId;
   int? _postgresCoinBalance;
+  int _coinToIdrRate = 10;
+  int _maxCoinUsagePercent = 20;
+  int _coinAmount = 0;
   bool _coinBalanceLoading = false;
+
+  int get _maxSelectableCoins => PostgresCoinCheckoutService.maxUsableCoins(
+    balance: _postgresCoinBalance ?? 0,
+    grossIdr: (cart.total - voucherDiscount).clamp(0, 9000000000000000),
+    coinToIdrRate: _coinToIdrRate,
+    maxCoinUsagePercent: _maxCoinUsagePercent,
+  );
 
   @override
   void initState() {
@@ -37,8 +47,13 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
     if (!PostgresCoinCheckoutService.enabled) return;
     setState(() => _coinBalanceLoading = true);
     try {
-      final balance = await PostgresCoinCheckoutService.walletBalance();
-      if (mounted) setState(() => _postgresCoinBalance = balance);
+      final wallet = await PostgresCoinCheckoutService.walletSnapshot();
+      if (mounted) setState(() {
+        _postgresCoinBalance = wallet.balance;
+        _coinToIdrRate = wallet.coinToIdrRate;
+        _maxCoinUsagePercent = wallet.maxCoinUsagePercent;
+        _coinAmount = _coinAmount.clamp(0, _maxSelectableCoins);
+      });
     } catch (error) {
       debugPrint('PostgreSQL coin wallet read failed: $error');
     } finally {
@@ -119,13 +134,23 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       if (payment == 'BALANCE') {
         final pin = await _askPaymentPin();
         if (pin == null) return;
-        final fingerprint = sha256.convert(utf8.encode(jsonEncode(<String, dynamic>{
-          'paymentMethod': payment, 'areaId': areaId, 'address': address, 'phone': phone, 'items': items,
+        final fingerprintData = <String, dynamic>{
+          'paymentMethod': payment,
+          'areaId': areaId,
+          'address': address,
+          'phone': phone,
+          'items': items,
+          'coinAmount': PostgresCoinCheckoutService.enabled ? _coinAmount : 0,
           if (voucherCode.isNotEmpty) 'voucherCode': voucherCode,
-        }))).toString();
-        pinAuthorizationId = await PinService().authorizeBelanjaku(
-          pin: pin, requestId: _requestId!, fingerprint: fingerprint,
-        );
+        };
+        final fingerprint = sha256.convert(utf8.encode(jsonEncode(fingerprintData))).toString();
+        pinAuthorizationId = PostgresCoinCheckoutService.enabled
+            ? await PostgresCoinCheckoutService.authorizeBelanjaku(
+                pin: pin, requestId: _requestId!, fingerprint: fingerprint,
+              )
+            : await PinService().authorizeBelanjaku(
+                pin: pin, requestId: _requestId!, fingerprint: fingerprint,
+              );
       }
       final checkoutPayload = <String, dynamic>{
         'requestId': _requestId,
@@ -145,7 +170,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
           ...checkoutPayload,
           'idempotency_key': idempotencyKey,
           'idempotencyKey': idempotencyKey,
-          'coinAmount': 0,
+          'coinAmount': _coinAmount,
         });
       } else {
         // Preserve the legacy Firebase request shape while the flag is off.
@@ -165,8 +190,16 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       if (mounted) Navigator.pop(context, true);
     } on FirebaseFunctionsException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Pesanan gagal diproses.')));
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pesanan gagal diproses. Coba lagi.')));
+    } catch (error) {
+      if (mounted) {
+        final message = PostgresCoinCheckoutService.enabled
+            ? PostgresCoinCheckoutService.readableError(error)
+            : PostgresCoinCheckoutService.readableError(error);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 5),
+        ));
+      }
     } finally { if (mounted) setState(() => submitting = false); }
   }
 
@@ -197,16 +230,48 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       const SizedBox(height: 20),
       if (PostgresCoinCheckoutService.enabled)
         Card(
-          child: ListTile(
-            leading: const Icon(Icons.monetization_on_outlined, color: Color(0xFFB7791F)),
-            title: const Text('Saldo Koin PostgreSQL'),
-            subtitle: const Text('Saldo dibaca langsung dari dompet koin DesaPay.'),
-            trailing: _coinBalanceLoading
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : Text(
-                    _postgresCoinBalance == null ? 'Tidak tersedia' : '${_postgresCoinBalance!} koin',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.monetization_on_outlined, color: Color(0xFFB7791F)),
+                  title: const Text('Saldo Koin PostgreSQL'),
+                  subtitle: const Text('Koin dapat dipakai sebagai potongan COD maupun Saldo.'),
+                  trailing: _coinBalanceLoading
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Text(
+                          _postgresCoinBalance == null ? 'Tidak tersedia' : '${_postgresCoinBalance!} koin',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                ),
+                const Divider(),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Gunakan koin', style: TextStyle(fontWeight: FontWeight.w700)),
+                    Text('$_coinAmount koin', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ],
+                ),
+                Slider(
+                  value: _coinAmount.clamp(0, _maxSelectableCoins).toDouble(),
+                  min: 0,
+                  max: _maxSelectableCoins > 0 ? _maxSelectableCoins.toDouble() : 1,
+                  divisions: _maxSelectableCoins > 0 ? _maxSelectableCoins : null,
+                  onChanged: _maxSelectableCoins > 0 && !_coinBalanceLoading
+                      ? (value) => setState(() => _coinAmount = value.round())
+                      : null,
+                ),
+                Text(
+                  'Potongan perkiraan ${rp(_coinAmount * _coinToIdrRate)} • Maks. $_maxCoinUsagePercent% dari belanja',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (_maxSelectableCoins == 0)
+                  const Text('Belum ada koin yang dapat digunakan untuk pesanan ini.'),
+              ],
+            ),
           ),
         ),
       const Text('Voucher Belanja', style: TextStyle(fontWeight: FontWeight.w800)),
