@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
 jobs:
   build:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -182,6 +183,64 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: flutter-app-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  build-staging-apk:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/staging/desapay-staging-isolation-20261228'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout staging branch
+        uses: actions/checkout@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install Flutter dependencies
+        run: flutter pub get
+      - name: Generate Android platform and configure staging package
+        env:
+          ANDROID_APPLICATION_ID: ${{ vars.ANDROID_APPLICATION_ID }}
+        run: |
+          if [ -z "$ANDROID_APPLICATION_ID" ]; then
+            echo "::error::Set the staging environment variable ANDROID_APPLICATION_ID."
+            exit 1
+          fi
+          if [ ! -d android ]; then flutter create . --platforms=android; fi
+          python3 scripts/configure_android_release.py
+      - name: Run Flutter tests
+        run: flutter test
+      - name: Analyze Flutter
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Build staging APK (PostgreSQL coin checkout enabled)
+        run: |
+          flutter build apk --release --no-tree-shake-icons \
+            --dart-define=FIREBASE_API_KEY="${{ secrets.FIREBASE_API_KEY }}" \
+            --dart-define=FIREBASE_APP_ID_ANDROID="${{ secrets.FIREBASE_APP_ID_ANDROID }}" \
+            --dart-define=FIREBASE_SENDER_ID="${{ secrets.FIREBASE_SENDER_ID }}" \
+            --dart-define=FIREBASE_PROJECT_ID="${{ secrets.FIREBASE_PROJECT_ID }}" \
+            --dart-define=FIREBASE_STORAGE_BUCKET="${{ secrets.STORAGE_BUCKET }}" \
+            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}" \
+            --dart-define=DESAPAY_POSTGRES_COIN_CHECKOUT=true
+      - name: Verify staging package
+        run: |
+          test -f build/app/outputs/flutter-apk/app-release.apk
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
+      - name: Upload staging APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: desapay-staging-android
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14

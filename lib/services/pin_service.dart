@@ -11,10 +11,11 @@ class PinService {
 
   /// When enabled, every PIN operation is handled by the Supabase Edge
   /// Function "pin". Firebase remains the identity provider only.
-  static const bool supabasePinEnabled = bool.fromEnvironment(
-    'DESAPAY_POSTGRES_COIN_CHECKOUT',
-    defaultValue: false,
-  );
+  static const bool supabasePinEnabled =
+      bool.fromEnvironment('DESAPAY_POSTGRES_COIN_CHECKOUT', defaultValue: false) &&
+      String.fromEnvironment('FIREBASE_PROJECT_ID') == 'desapay-staging' &&
+      String.fromEnvironment('SUPABASE_URL') ==
+          'https://nvzfomcqjtfbuvdpfykg.supabase.co';
 
   bool _validPin(String pin) => RegExp(r'^\d{6}$').hasMatch(pin);
   bool _weakPin(String pin) =>

@@ -17,10 +17,11 @@ class CoinWalletSnapshot {
 class PostgresCoinCheckoutService {
   PostgresCoinCheckoutService._();
 
-  static const bool enabled = bool.fromEnvironment(
-    'DESAPAY_POSTGRES_COIN_CHECKOUT',
-    defaultValue: false,
-  );
+  static const bool enabled =
+      bool.fromEnvironment('DESAPAY_POSTGRES_COIN_CHECKOUT', defaultValue: false) &&
+      String.fromEnvironment('FIREBASE_PROJECT_ID') == 'desapay-staging' &&
+      String.fromEnvironment('SUPABASE_URL') ==
+          'https://nvzfomcqjtfbuvdpfykg.supabase.co';
 
   static String idempotencyKey(String requestId) => 'belanjaku:$requestId';
 
