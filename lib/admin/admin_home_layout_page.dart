@@ -427,7 +427,13 @@ class _AdminHomeLayoutPageState extends State<AdminHomeLayoutPage> {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(23),
               child: IgnorePointer(
-                child: const HomeScreen(),
+                child: HomeScreen(
+                  previewMode: true,
+                  previewLayout: _layout,
+                  previewIsNewUser: _audience == 'new_user',
+                  previewIsKycPending: _audience == 'kyc_pending',
+                  previewMemberLevel: _audience == 'member_level' ? _memberLevel : 'regular',
+                ),
               ),
             ),
           ),
