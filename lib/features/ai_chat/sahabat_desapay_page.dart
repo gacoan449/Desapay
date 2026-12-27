@@ -213,8 +213,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
             ? 'Tolong baca dan jelaskan isi lampiran ini.'
             : '');
     if (message.isEmpty || _sending || (!_isPaidMode && _remaining <= 0) || !_enabled) return;
-    if (message.length > (_isPaidMode ? 4000 : 600)) {
-      _snack(_isPaidMode ? 'Maksimal 4.000 karakter ya.' : 'Maksimal 600 karakter ya.');
+    if (message.length > 4000) {
+      _snack('Maksimal 4.000 karakter ya.');
       return;
     }
 
@@ -1830,7 +1830,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              '${_tone[0].toUpperCase()}${_tone.substring(1)} · $_context konteks · ${_input.text.length}/600',
+                              '${_tone[0].toUpperCase()}${_tone.substring(1)} · $_context konteks · ${_input.text.length}/4000',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: muted, fontSize: 11),
@@ -1882,7 +1882,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                         Expanded(
                           child: TextField(
                             controller: _input,
-                            maxLength: _isPaidMode ? 4000 : 600,
+                            maxLength: 4000,
                             minLines: 1,
                             maxLines: 4,
                             enabled: _enabled && (_isPaidMode || _remaining > 0) && !_sending,

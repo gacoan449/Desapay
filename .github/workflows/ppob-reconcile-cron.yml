@@ -2,7 +2,8 @@ name: PPOB Reconcile (cron)
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    # Offset from :00 to reduce contention in GitHub's scheduled queue.
+    - cron: "3,13,23,33,43,53 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -21,11 +22,32 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           RECONCILE_CRON_SECRET: ${{ secrets.RECONCILE_CRON_SECRET }}
         run: |
-          if [ -z "$SUPABASE_URL" ] || [ -z "$RECONCILE_CRON_SECRET" ]; then
-            echo "::error::Secret SUPABASE_URL / RECONCILE_CRON_SECRET belum diisi"
+          set -Eeuo pipefail
+
+          if [[ -z "${SUPABASE_URL:-}" || -z "${RECONCILE_CRON_SECRET:-}" ]]; then
+            echo "::error::Secret SUPABASE_URL / RECONCILE_CRON_SECRET belum diisi di GitHub Actions."
             exit 1
           fi
-          curl --fail-with-body -sS -X POST "$SUPABASE_URL/functions/v1/ppob-reconcile" \
+
+          case "$SUPABASE_URL" in
+            https://*) ;;
+            *)
+              echo "::error::SUPABASE_URL harus menggunakan HTTPS."
+              exit 1
+              ;;
+          esac
+
+          endpoint="${SUPABASE_URL%/}/functions/v1/ppob-reconcile"
+          response="$(curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-all-errors --retry-delay 5 \
+            --connect-timeout 10 --max-time 45 \
+            -X POST "$endpoint" \
             -H "x-reconcile-secret: $RECONCILE_CRON_SECRET" \
             -H "content-type: application/json" \
-            -d '{"batch_size":20}'
+            -d '{"batch_size":20}')"
+
+          printf '%s\n' "$response"
+          if ! jq -e 'type == "object" and .success == true' <<<"$response" >/dev/null; then
+            echo "::error::ppob-reconcile tidak mengembalikan success=true."
+            exit 1
+          fi
