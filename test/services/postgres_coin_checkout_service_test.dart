@@ -10,6 +10,17 @@ void main() {
       expect(PinService.supabasePinEnabled, isFalse);
     });
 
+    test('routes PIN through the same opt-in feature flag as coin checkout', () {
+      expect(PinService.supabasePinEnabled, PostgresCoinCheckoutService.enabled);
+    });
+
+    test('explains how legacy Firebase-only PIN users should recover', () {
+      expect(
+        PostgresCoinCheckoutService.readableError(StateError('pin_not_set')),
+        contains('Buat PIN baru'),
+      );
+    });
+
     test('uses a stable idempotency key for retries of the same order', () {
       const requestId = '0123456789abcdef0123456789abcdef';
       expect(
