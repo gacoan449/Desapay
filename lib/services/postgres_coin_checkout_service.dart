@@ -1,8 +1,19 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Supabase coin checkout remains opt-in until the staged Edge Functions and
-/// database migrations have been validated together.
+class CoinWalletSnapshot {
+  const CoinWalletSnapshot({
+    required this.balance,
+    required this.coinToIdrRate,
+    required this.maxCoinUsagePercent,
+  });
+
+  final int balance;
+  final int coinToIdrRate;
+  final int maxCoinUsagePercent;
+}
+
+/// Supabase coin checkout remains opt-in until staging verification is complete.
 class PostgresCoinCheckoutService {
   PostgresCoinCheckoutService._();
 
@@ -11,8 +22,21 @@ class PostgresCoinCheckoutService {
     defaultValue: false,
   );
 
-  /// Stable for retries of one order, distinct for each newly-created requestId.
   static String idempotencyKey(String requestId) => 'belanjaku:$requestId';
+
+  static int maxUsableCoins({
+    required int balance,
+    required int grossIdr,
+    required int coinToIdrRate,
+    required int maxCoinUsagePercent,
+  }) {
+    if (balance <= 0 || grossIdr <= 0 || coinToIdrRate <= 0 ||
+        maxCoinUsagePercent <= 0) return 0;
+    final maxDiscount = grossIdr * maxCoinUsagePercent ~/ 100;
+    return balance < maxDiscount ~/ coinToIdrRate
+        ? balance
+        : maxDiscount ~/ coinToIdrRate;
+  }
 
   static Future<String> _firebaseToken() async {
     final user = FirebaseAuth.instance.currentUser;
@@ -29,7 +53,28 @@ class PostgresCoinCheckoutService {
     return Map<String, dynamic>.from(value);
   }
 
-  static Future<int> walletBalance() async {
+  static String readableError(Object error) {
+    if (error is FunctionException) {
+      final details = error.details;
+      if (details is Map) {
+        for (final key in ['message', 'error', 'details', 'hint']) {
+          final value = details[key];
+          if (value is String && value.trim().isNotEmpty) return value.trim();
+        }
+      } else if (details is String && details.trim().isNotEmpty) {
+        return details.trim();
+      }
+      if (error.reason != null && error.reason.toString().trim().isNotEmpty) {
+        return error.reason.toString();
+      }
+      return 'Supabase menolak permintaan (HTTP ${error.status}).';
+    }
+    if (error is StateError) return error.message;
+    final text = error.toString().replaceFirst('Exception: ', '').trim();
+    return text.isEmpty ? 'Permintaan gagal. Silakan coba lagi.' : text;
+  }
+
+  static Future<CoinWalletSnapshot> walletSnapshot() async {
     if (!enabled) throw StateError('Checkout koin PostgreSQL belum diaktifkan.');
     final token = await _firebaseToken();
     final response = await Supabase.instance.client.functions.invoke(
@@ -42,10 +87,48 @@ class PostgresCoinCheckoutService {
       throw StateError((data['error'] ?? 'Saldo koin tidak dapat dibaca.').toString());
     }
     final balance = data['coinBalance'];
-    if (balance is! num || !balance.isFinite || balance < 0) {
-      throw StateError('Format saldo koin dari PostgreSQL tidak valid.');
+    final rate = data['coinToIdrRate'];
+    final maxPercent = data['maxCoinUsagePercent'];
+    if (balance is! num || !balance.isFinite || balance < 0 ||
+        rate is! num || !rate.isFinite || rate < 1 ||
+        maxPercent is! num || !maxPercent.isFinite || maxPercent < 0) {
+      throw StateError('Pengaturan dompet koin PostgreSQL tidak valid.');
     }
-    return balance.toInt();
+    return CoinWalletSnapshot(
+      balance: balance.toInt(),
+      coinToIdrRate: rate.toInt(),
+      maxCoinUsagePercent: maxPercent.toInt(),
+    );
+  }
+
+  static Future<int> walletBalance() async => (await walletSnapshot()).balance;
+
+  /// PIN is verified by the Supabase Edge Function "pin", never by the
+  /// legacy Firebase callable while the PostgreSQL checkout flag is enabled.
+  static Future<String> authorizeBelanjaku({
+    required String pin,
+    required String requestId,
+    required String fingerprint,
+  }) async {
+    if (!enabled) throw StateError('Otorisasi PIN Supabase belum diaktifkan.');
+    final token = await _firebaseToken();
+    final response = await Supabase.instance.client.functions.invoke(
+      'pin',
+      headers: {'Authorization': 'Bearer $token'},
+      body: {
+        'action': 'authorize_belanjaku',
+        'pin': pin,
+        'requestId': requestId,
+        'fingerprint': fingerprint,
+      },
+    );
+    final data = _mapResponse(response.data, 'Respons otorisasi PIN tidak valid.');
+    final authorizationId = data['authorizationId'];
+    if (response.status < 200 || response.status >= 300 ||
+        authorizationId is! String || authorizationId.length != 64) {
+      throw StateError((data['error'] ?? 'Otorisasi PIN Supabase gagal.').toString());
+    }
+    return authorizationId;
   }
 
   static Future<Map<String, dynamic>> createBelanjakuOrder(
