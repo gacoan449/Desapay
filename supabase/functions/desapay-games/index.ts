@@ -1,7 +1,7 @@
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { decodeDocument, getDocument } from "../_shared/firestore_rest.ts";
 
-const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-staging";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 
@@ -32,7 +32,7 @@ async function coinRpc(name: string, args: Record<string, unknown>) {
 }
 
 const cors = {
-  "access-control-allow-origin": "*",
+  "access-control-allow-origin": "https://desapay-staging.web.app",
   "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
   "access-control-allow-methods": "POST, OPTIONS",
   "cache-control": "no-store",
