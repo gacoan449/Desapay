@@ -1,5 +1,5 @@
-import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
-import { decodeDocument, getDocument } from "../_shared/firestore_rest.ts";
+import { firebaseAuthGate } from "./_shared/firebase_request_auth.ts";
+import { decodeDocument, getDocument } from "./_shared/firestore_rest.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-staging";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
