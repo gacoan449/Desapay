@@ -1,4 +1,6 @@
-\\ir ../migrations/202612270007_coin_game_explicit_idempotency_key.sql\n\nbegin;
+\ir ../migrations/202612270007_coin_game_explicit_idempotency_key.sql
+
+begin;
 
 do $$
 declare
@@ -66,6 +68,6 @@ begin
     raise exception 'game_award_idempotency_rpc_privileges_invalid';
   end if;
 end;
-$;
+$$;
 
 rollback;
