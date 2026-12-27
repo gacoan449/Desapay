@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,20 +30,57 @@ class ThemeController extends ChangeNotifier {
 
   Color _primary = WarnaDesaPay.primary;
   Color _secondary = WarnaDesaPay.secondary;
+  Color _success = WarnaDesaPay.success;
+  Color _warning = WarnaDesaPay.warning;
+  Color _danger = WarnaDesaPay.danger;
   bool _started = false;
   bool _disposed = false;
   StreamSubscription<User?>? _authSubscription;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _themeSubscription;
   int _authGeneration = 0;
 
+  @visibleForTesting
+  static ThemeController withConfiguredTokensForTest(Map<String, dynamic> configured) {
+    final controller = ThemeController();
+    Color configuredAccent(String key, Color fallback) {
+      final candidate = ThemePalette.parseColor(configured[key]);
+      if (candidate == null) return fallback;
+      final foreground = candidate.computeLuminance();
+      final background = AppTokens.dark.background.computeLuminance();
+      final lighter = foreground > background ? foreground : background;
+      final darker = foreground > background ? background : foreground;
+      return (lighter + 0.05) / (darker + 0.05) >= 3 ? candidate : fallback;
+    }
+
+    controller
+      .._primary = configuredAccent('primary', AppTokens.dark.primary)
+      .._secondary = configuredAccent('secondary', AppTokens.dark.secondary)
+      .._success = configuredAccent('success', AppTokens.dark.success)
+      .._warning = configuredAccent('warning', AppTokens.dark.warning)
+      .._danger = configuredAccent('danger', AppTokens.dark.danger);
+    return controller;
+  }
+
   ThemeData get lightTheme => TemaDesaPay.buildTheme(
     brightness: Brightness.light,
-    tokens: AppTokens.light.copyWith(primary: _primary, secondary: _secondary),
+    tokens: AppTokens.light.copyWith(
+      primary: _primary,
+      secondary: _secondary,
+      success: _success,
+      warning: _warning,
+      danger: _danger,
+    ),
   );
 
   ThemeData get darkTheme => TemaDesaPay.buildTheme(
     brightness: Brightness.dark,
-    tokens: AppTokens.dark.copyWith(primary: _primary, secondary: _secondary),
+    tokens: AppTokens.dark.copyWith(
+      primary: _primary,
+      secondary: _secondary,
+      success: _success,
+      warning: _warning,
+      danger: _danger,
+    ),
   );
 
   Future<void> start() async {

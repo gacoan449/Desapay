@@ -124,8 +124,12 @@ service firebase.storage {
 
     match /profiles/{uid}/{fileName} {
 
-      // Profile dapat dibaca user yang sudah login.
-      allow read: if signedIn();
+      // Hanya pemilik akun atau admin MFA yang boleh membaca foto profil.
+      allow read: if signedIn()
+        && (
+          request.auth.uid == uid
+          || isAdmin()
+        );
 
 
       // User hanya boleh upload ke folder miliknya.

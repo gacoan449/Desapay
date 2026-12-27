@@ -33,12 +33,9 @@ async function requireAdminRole(request, allowedRoles) {
   if (!allowedRoles.includes(role)) {
     throw new HttpsError("permission-denied", "Role tidak memiliki akses.");
   }
-  if (role === "super_admin") {
-    const firebase = token.firebase || {};
-    if (typeof firebase.sign_in_second_factor !== "string" ||
-        !firebase.sign_in_second_factor) {
-      throw new HttpsError("permission-denied", "Super Admin wajib menggunakan MFA.");
-    }
+  const firebase = token.firebase || {};
+  if (firebase.sign_in_second_factor !== "totp") {
+    throw new HttpsError("permission-denied", "Aksi admin wajib menggunakan MFA TOTP.");
   }
 }
 
@@ -240,18 +237,31 @@ function sanitizeAuditValue(value, depth = 0) {
   return String(value);
 }
 
+const AUDIT_ACTOR_CACHE_TTL_MS = 60 * 1000;
+const auditActorRoleCache = new Map();
+
+async function resolveAuditActorRole(actorUid) {
+  const now = Date.now();
+  const cached = auditActorRoleCache.get(actorUid);
+  if (cached && cached.expiresAt > now) return cached.role;
+  try {
+    const actor = await admin.auth().getUser(actorUid);
+    const role = (actor.customClaims && actor.customClaims.adminRole) || null;
+    if (auditActorRoleCache.size > 500) auditActorRoleCache.clear();
+    auditActorRoleCache.set(actorUid, {role, expiresAt: now + AUDIT_ACTOR_CACHE_TTL_MS});
+    return role;
+  } catch (_) {
+    // Ignore service accounts, API keys, and identities that are not Firebase users.
+    auditActorRoleCache.set(actorUid, {role: null, expiresAt: now + AUDIT_ACTOR_CACHE_TTL_MS});
+    return null;
+  }
+}
+
 async function auditAdminFirestoreWrite(event) {
   const actorUid = event.authId;
   if (!actorUid) return;
 
-  let actor;
-  try {
-    actor = await admin.auth().getUser(actorUid);
-  } catch (_) {
-    // Ignore service accounts, API keys, and identities that are not Firebase users.
-    return;
-  }
-  const actorRole = actor.customClaims && actor.customClaims.adminRole;
+  const actorRole = await resolveAuditActorRole(actorUid);
   if (!["super_admin", "finance", "cs", "marketing", "ops"].includes(actorRole)) return;
 
   const change = event.data;

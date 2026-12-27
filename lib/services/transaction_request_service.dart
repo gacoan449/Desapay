@@ -31,6 +31,7 @@ class TransactionRequestService {
     required String customerNo,
     required int expectedPrice,
     required String source,
+    String? requestId,
   }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) throw StateError('Sesi login berakhir. Silakan login kembali.');
@@ -68,7 +69,12 @@ class TransactionRequestService {
     pinController.dispose();
     if (pin == null) return null;
 
-    final requestRef = FirebaseFirestore.instance.collection('transaction_requests').doc();
+    final stableId = (requestId != null && requestId.trim().isNotEmpty)
+        ? requestId.trim()
+        : null;
+    final requestRef = stableId != null
+        ? FirebaseFirestore.instance.collection('transaction_requests').doc(stableId)
+        : FirebaseFirestore.instance.collection('transaction_requests').doc();
     final authorizationId = await authorizePurchase(
       pin: pin,
       requestId: requestRef.id,
@@ -114,7 +120,7 @@ class TransactionRequestService {
     var priceChanged = false;
     await showDialog<void>(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: true,
       builder: (dialogContext) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance.collection('transaction_requests').doc(requestId).snapshots(),
         builder: (context, snapshot) {
@@ -154,9 +160,15 @@ class TransactionRequestService {
               children: [
                 CircularProgressIndicator(),
                 SizedBox(height: 14),
-                Text('Permintaan sedang diverifikasi. Mohon tunggu.', textAlign: TextAlign.center),
+                Text('Permintaan sedang diverifikasi. Anda dapat menutup dialog ini dan memantau status di Riwayat.', textAlign: TextAlign.center),
               ],
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Tutup & Pantau'),
+              ),
+            ],
           );
         },
       ),

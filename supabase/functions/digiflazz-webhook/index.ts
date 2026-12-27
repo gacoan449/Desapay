@@ -64,7 +64,8 @@ Deno.serve(async (request) => {
 
   const providerRef = String(data.ref_id || "").trim();
   const status = normalizeDigiflazzStatus(data.status);
-  const price = Number(data.price);
+  const supplierPrice = Number(data.price);
+  const sellingPrice = Number(data.selling_price);
   const message = String(data.message || "").slice(0, 500);
   const sn = String(data.sn || "").slice(0, 180);
 
@@ -85,6 +86,52 @@ Deno.serve(async (request) => {
     return Response.json({ error: "service_unavailable" }, { status: 503 });
   }
 
+  // Prefer the authoritative PPOB ledger path (wallet_provider_transactions) so
+  // Digiflazz callbacks settle the reserved PPOB purchase instead of hitting
+  // the legacy TriPay top-up RPC (record_payment_callback).
+  const { data: ppobTx, error: ppobLookupError } = await supabase
+    .from("wallet_provider_transactions")
+    .select("id, user_id, ref_id, status")
+    .eq("ref_id", providerRef)
+    .maybeSingle();
+
+  if (ppobLookupError) {
+    return Response.json({ error: "lookup_failed" }, { status: 500 });
+  }
+
+  if (ppobTx) {
+    const payloadHash = toHex(new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawBody)),
+    ));
+    const outcome = status === "PROCESSING" ? "PENDING" : status;
+    const { data: ppobResult, error: ppobRpcError } = await supabase.rpc(
+      "record_ppob_provider_result",
+      {
+        p_transaction_id: ppobTx.id,
+        p_event_id: eventId,
+        p_payload_hash: payloadHash,
+        p_outcome: outcome,
+        p_provider_status: String(data.status || "").slice(0, 80),
+        p_provider_reference: sn || providerRef,
+        p_message: message,
+        p_response: data,
+      },
+    );
+    if (ppobRpcError) {
+      return Response.json({ error: "callback_persist_failed" }, { status: 500 });
+    }
+    if (ppobResult?.duplicate || ppobResult?.ignoredTerminal) {
+      return Response.json({
+        success: true,
+        duplicate: Boolean(ppobResult?.duplicate),
+        ignoredTerminal: Boolean(ppobResult?.ignoredTerminal),
+        status: ppobResult?.status ?? ppobTx.status,
+      });
+    }
+    return Response.json({ success: true, status: ppobResult?.status ?? outcome });
+  }
+
+  // Legacy public.transactions fallback (kept only for historical rows).
   const { data: txRow, error: lookupError } = await supabase
     .from("transactions")
     .select("id, user_id, amount, status")
@@ -98,7 +145,20 @@ Deno.serve(async (request) => {
     return Response.json({ error: "transaction_not_found" }, { status: 404 });
   }
 
-  const callbackAmount = Number.isSafeInteger(price) && price > 0 ? price : Number(txRow.amount);
+  // Digiflazz `data.price` is the supplier deposit cost, whereas `data.selling_price`
+  // is the customer-facing price. Only validate against `txRow.amount` using
+  // `selling_price` when provided; otherwise log anomalies where supplier cost
+  // exceeds customer amount and fall back to the stored transaction amount.
+  if (Number.isSafeInteger(supplierPrice) && supplierPrice > Number(txRow.amount)) {
+    console.warn("Digiflazz supplier price exceeds stored transaction amount", {
+      providerRef,
+      supplierPrice,
+      expectedAmount: Number(txRow.amount),
+    });
+  }
+  const callbackAmount = Number.isSafeInteger(sellingPrice) && sellingPrice > 0
+    ? sellingPrice
+    : Number(txRow.amount);
   const { data: rpcResult, error: rpcError } = await supabase.rpc("record_payment_callback", {
     p_provider_ref: providerRef,
     p_event_id: eventId,
@@ -111,8 +171,21 @@ Deno.serve(async (request) => {
   if (rpcError) {
     return Response.json({ error: "callback_persist_failed" }, { status: 500 });
   }
-  if (!rpcResult?.changed) {
-    return Response.json({ success: true, duplicate: Boolean(rpcResult?.duplicate) });
+  if (!rpcResult?.found) {
+    return Response.json({ error: "transaction_not_found" }, { status: 404 });
+  }
+  if (rpcResult.amountMismatch) {
+    return Response.json({ error: "callback_amount_mismatch" }, { status: 409 });
+  }
+  if (rpcResult.eventCollision) {
+    return Response.json({ error: "event_id_collision" }, { status: 409 });
+  }
+  if (!rpcResult.changed) {
+    return Response.json({
+      success: true,
+      duplicate: Boolean(rpcResult.duplicate),
+      ignoredTerminal: Boolean(rpcResult.ignoredTerminal),
+    });
   }
 
   const title = status === "SUCCESS"

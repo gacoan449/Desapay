@@ -31,6 +31,40 @@ class _PenarikanSaldoScreenState extends State<PenarikanSaldoScreen> {
     final user = FirebaseAuth.instance.currentUser;
     final amount = int.tryParse(_amount.text.trim());
     if (user == null || amount == null) return;
+    final pinController = TextEditingController();
+    final pin = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Verifikasi PIN Transaksi'),
+        content: TextField(
+          controller: pinController,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 6,
+          decoration: const InputDecoration(
+            labelText: 'PIN transaksi 6 digit',
+            counterText: '',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (RegExp(r'^\d{6}$').hasMatch(pinController.text.trim())) {
+                Navigator.pop(dialogContext, pinController.text.trim());
+              }
+            },
+            child: const Text('Konfirmasi'),
+          ),
+        ],
+      ),
+    );
+    pinController.dispose();
+    if (pin == null || !mounted) return;
     setState(() => _busy = true);
     try {
       final id = _requestId ??= '${DateTime.now().microsecondsSinceEpoch}_${user.uid.substring(0, user.uid.length > 8 ? 8 : user.uid.length)}';
@@ -41,6 +75,7 @@ class _PenarikanSaldoScreenState extends State<PenarikanSaldoScreen> {
         destinationName: _provider.text.trim(),
         destinationAccount: _account.text.trim(),
         destinationAccountName: _accountName.text.trim(),
+        pin: pin,
       );
       if (!mounted) return;
       _requestId = null;

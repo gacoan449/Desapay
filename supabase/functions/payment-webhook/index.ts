@@ -52,9 +52,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") return jsonResponse(405, { error: "method_not_allowed" });
 
   const webhookSecret = Deno.env.get("PAYMENT_WEBHOOK_SECRET");
-  const firebaseServiceAccount = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON");
-  if (!webhookSecret || !firebaseServiceAccount) {
-    console.error("Webhook environment is incomplete");
+  if (!webhookSecret) {
+    console.error("Webhook secret is missing");
     return jsonResponse(503, { error: "service_unavailable" });
   }
 
@@ -113,6 +112,11 @@ Deno.serve(async (request) => {
     ignoredTerminal: Boolean(rpcResult.ignoredTerminal),
   });
 
+  const firebaseServiceAccount = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
+  if (!firebaseServiceAccount) {
+    return jsonResponse(200, { success: true, notificationSent: 0, notificationSkipped: true });
+  }
+
   const { data: devices, error: tokenError } = await supabase
     .from("push_tokens")
     .select("token")
@@ -120,7 +124,8 @@ Deno.serve(async (request) => {
     .limit(20);
   if (tokenError) {
     console.error("Push token lookup failed", tokenError.code);
-    return jsonResponse(500, { error: "notification_lookup_failed" });
+    // Callback is already durably stored; return 200 so provider does not retry unnecessarily.
+    return jsonResponse(200, { success: true, notificationSent: 0, notificationSkipped: true });
   }
 
   const title = status === "SUCCESS" ? "Transaksi berhasil" : status === "FAILED" ? "Transaksi gagal" : "Status transaksi diperbarui";

@@ -31,6 +31,24 @@ class HybridBackendService {
   static bool get isConfigured => _supabaseUrl.isNotEmpty && _supabasePublishableKey.isNotEmpty;
   static SupabaseClient get client => Supabase.instance.client;
 
+  @visibleForTesting
+  static String? validateFirebaseMessagingConfig({
+    required String projectId,
+    required String appId,
+    required String messagingSenderId,
+  }) {
+    if (projectId.trim().isEmpty) return 'missing_firebase_project_id';
+    if (messagingSenderId.trim().isEmpty) return 'missing_firebase_sender_id';
+    if (appId.trim().isEmpty) return 'missing_firebase_app_id';
+
+    final match = RegExp(r'^1:(\d+):android:[a-fA-F0-9]+$').firstMatch(appId.trim());
+    if (match == null) return 'invalid_firebase_app_id';
+    if (match.group(1) != messagingSenderId.trim()) {
+      return 'firebase_sender_id_mismatch';
+    }
+    return null;
+  }
+
   static Future<String> uploadStorageFile({
     required String bucket,
     required String path,

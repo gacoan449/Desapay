@@ -130,10 +130,11 @@ class FirestoreService {
   // =========================================================
 
   static Future<List<Map<String, dynamic>>>
-      ambilSemuaProduk() async {
+      ambilSemuaProduk({int limit = 200}) async {
+    final safeLimit = limit.clamp(1, 500);
     final memberLevel = await ambilLevelMember();
     final snap =
-        await db.collection('products').get();
+        await db.collection('products').limit(safeLimit).get();
 
     final result = snap.docs.map((doc) {
       final d =
@@ -168,7 +169,8 @@ class FirestoreService {
   }
 
   static Future<List<Map<String, dynamic>>>
-      ambilProdukAktif() async {
+      ambilProdukAktif({int limit = 200}) async {
+    final safeLimit = limit.clamp(1, 500);
     final memberLevel = await ambilLevelMember();
     final snap = await db
         .collection('products')
@@ -176,6 +178,7 @@ class FirestoreService {
           'active',
           isEqualTo: true,
         )
+        .limit(safeLimit)
         .get();
 
     final result = snap.docs.map((doc) {
@@ -344,8 +347,9 @@ class FirestoreService {
   static Future<void> ubahSaldoUser(
     String uid,
     num amount,
-    String alasan,
-  ) async {
+    String alasan, {
+    String? idempotencyKey,
+  }) async {
     final cleanUid = uid.trim();
     final cleanReason = alasan.trim();
 
@@ -375,6 +379,9 @@ class FirestoreService {
     }
 
     final nominal = amount.toInt();
+    final key = (idempotencyKey != null && idempotencyKey.trim().length >= 16)
+        ? idempotencyKey.trim()
+        : 'adj_${DateTime.now().microsecondsSinceEpoch}_${cleanUid.length}';
 
     try {
       final callable =
@@ -386,6 +393,7 @@ class FirestoreService {
         'uid': cleanUid,
         'amount': nominal,
         'reason': cleanReason,
+        'idempotencyKey': key,
       });
     } on FirebaseFunctionsException catch (e) {
       switch (e.code) {

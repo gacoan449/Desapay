@@ -19,6 +19,7 @@ class WithdrawalService {
     required String destinationName,
     required String destinationAccount,
     required String destinationAccountName,
+    required String pin,
   }) async {
     final HttpsCallableResult<dynamic> result =
         await _functions.httpsCallable('requestWithdrawal').call(
@@ -29,6 +30,7 @@ class WithdrawalService {
         'destination_name': destinationName,
         'destination_account': destinationAccount,
         'destination_account_name': destinationAccountName,
+        'pin': pin,
       },
     );
 
@@ -44,6 +46,8 @@ class WithdrawalService {
     required String requestId,
     required String action,
     String reason = '',
+    String transferProofUrl = '',
+    String transferReference = '',
   }) async {
     final String normalizedAction = action.trim().toUpperCase();
     if (normalizedAction != 'APPROVE' &&
@@ -54,6 +58,13 @@ class WithdrawalService {
         'Gunakan APPROVE atau REJECT.',
       );
     }
+    if (normalizedAction == 'APPROVE' &&
+        transferProofUrl.trim().isEmpty &&
+        transferReference.trim().isEmpty) {
+      throw ArgumentError(
+        'Bukti transfer atau nomor referensi wajib diisi untuk menyetujui penarikan.',
+      );
+    }
 
     final HttpsCallableResult<dynamic> result =
         await _functions.httpsCallable('adminReviewWithdrawal').call(
@@ -61,6 +72,10 @@ class WithdrawalService {
         'request_id': requestId,
         'action': normalizedAction,
         'reason': reason,
+        if (transferProofUrl.trim().isNotEmpty)
+          'transfer_proof_url': transferProofUrl.trim(),
+        if (transferReference.trim().isNotEmpty)
+          'transfer_reference': transferReference.trim(),
       },
     );
 

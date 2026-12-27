@@ -83,14 +83,23 @@ Deno.serve(async(request)=>{
       const decision=text(data.action,20).toUpperCase();
       const reason=text(data.reason,500);
       const key=text(data.idempotency_key??data.idempotencyKey,128);
+      const transferProofUrl=text(data.transfer_proof_url??data.transferProofUrl,500);
+      const transferReference=text(data.transfer_reference??data.transferReference,128);
       if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)||
         !["APPROVE","REJECT"].includes(decision)||!/^[A-Za-z0-9_-]{16,128}$/.test(key)) {
         return json({error:"invalid_withdrawal_review"},400);
       }
-      const requestHash=hash({requestId,decision,reason});
+      if(decision==="APPROVE"&&!transferProofUrl&&!transferReference){
+        return json({error:"transfer_proof_required"},400);
+      }
+      if(transferProofUrl&&!/^https:\/\/[^\s]+$/i.test(transferProofUrl)){
+        return json({error:"invalid_transfer_proof_url"},400);
+      }
+      const requestHash=hash({requestId,decision,reason,transferProofUrl,transferReference});
       const result=await rpc("review_wallet_withdrawal",{
         p_withdrawal_id:requestId,p_action:decision,p_actor_uid:actor.uid,p_actor_role:actor.role,
         p_idempotency_key:key,p_request_hash:requestHash,p_reason:reason,
+        p_transfer_proof_url:transferProofUrl||null,p_transfer_reference:transferReference||null,
       });
       return json(result);
     }

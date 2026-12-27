@@ -140,12 +140,14 @@ test("scheduled rule falls back before activation and becomes effective at start
   assert.equal(helpers.effectiveRule(scheduled, now + 1000).value, 5000);
 });
 
-test("finance access accepts finance and TOTP Super Admin only", () => {
-  assert.equal(helpers.validateFinanceToken({adminRole: "finance"}), "finance");
+test("finance access accepts TOTP finance and TOTP Super Admin only", () => {
+  assert.equal(helpers.validateFinanceToken({adminRole: "finance", firebase: {sign_in_second_factor: "totp"}}), "finance");
   assert.equal(helpers.validateFinanceToken({adminRole: "super_admin", firebase: {sign_in_second_factor: "totp"}}), "super_admin");
   for (const adminRole of ["cs", "marketing", "ops", "user", undefined]) {
-    assert.equal(helpers.validateFinanceToken({adminRole}), null);
+    assert.equal(helpers.validateFinanceToken({adminRole, firebase: {sign_in_second_factor: "totp"}}), null);
   }
+  assert.equal(helpers.validateFinanceToken({adminRole: "finance"}), null);
+  assert.equal(helpers.validateFinanceToken({adminRole: "finance", firebase: {sign_in_second_factor: "phone"}}), null);
   assert.equal(helpers.validateFinanceToken({adminRole: "super_admin"}), null);
   assert.equal(helpers.validateFinanceToken({adminRole: "super_admin", firebase: {sign_in_second_factor: "phone"}}), null);
 });

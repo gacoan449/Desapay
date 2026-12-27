@@ -38,7 +38,7 @@ async function primePricingRuleCache(): Promise<void> {
   if (pricingRuleCachePrimedUntil > now) return;
   const docs = await queryDocuments("pricing_rules", [], 5001);
   if (docs.length > 5000) throw new Error("pricing_rule_catalog_exceeds_safe_limit");
-  const expiresAt = now + 45_000;
+  const expiresAt = now + 5_000;
   for (const doc of docs) {
     pricingRuleCache.set(documentId(doc), { value: decodeDocument(doc) as Json, expiresAt });
   }
@@ -100,7 +100,7 @@ async function readRule(scope: string, key: string): Promise<Json | null> {
   if (pricingRuleCachePrimedUntil > now) return null;
   const doc = await getDocument(`pricing_rules/${id}`);
   const value = doc ? decodeDocument(doc) as Json : null;
-  pricingRuleCache.set(id, { value, expiresAt: now + 45_000 });
+  pricingRuleCache.set(id, { value, expiresAt: now + 5_000 });
   return value;
 }
 function providerProduct(row: Json): Json | null {
