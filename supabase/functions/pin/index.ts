@@ -1,8 +1,8 @@
 import scryptJs from "npm:scrypt-js@3.0.1";
-import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
-import { normalizePinRequest } from "../_shared/pin_request.ts";
+import { firebaseAuthGate } from "./_shared/firebase_request_auth.ts";
+import { normalizePinRequest } from "./_shared/pin_request.ts";
 
-import { attachCors, corsPreflightResponse, withCorsJson } from "../_shared/cors.ts";
+import { attachCors, corsPreflightResponse, withCorsJson } from "./_shared/cors.ts";
 
 const { scrypt } = scryptJs;
 
