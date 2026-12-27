@@ -113,7 +113,7 @@ class VoucherBackendService {
     required String idempotencyKey,
     String? userVoucherId,
     String? voucherCode,
-    String mode = 'REDEEM',
+    String mode = 'LOCK',
   }) =>
       _invoke('atomic_redeem', body: {
         'category': category.toUpperCase(),
