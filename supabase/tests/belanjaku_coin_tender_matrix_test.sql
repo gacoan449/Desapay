@@ -8,9 +8,9 @@ declare
   balance_coin jsonb;
   balance_after bigint;
   coins_after bigint;
-  oid_cod_coin text:=repeat('d',64);
-  oid_cod_plain text:=repeat('e',64);
-  oid_balance_plain text:=repeat('f',64);
+  oid_cod_coin text:=encode(public.digest('belanjaku-matrix-cod-coin','sha256'),'hex');
+  oid_cod_plain text:=encode(public.digest('belanjaku-matrix-cod-plain','sha256'),'hex');
+  oid_balance_plain text:=encode(public.digest('belanjaku-matrix-balance-plain','sha256'),'hex');
 begin
   update public.coin_economy_settings
     set coin_to_idr_rate=10,max_coin_usage_percent=20,coin_expiry_days=30
