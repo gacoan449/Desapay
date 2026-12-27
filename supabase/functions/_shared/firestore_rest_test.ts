@@ -1,7 +1,7 @@
 import { createWrite, deleteWrite, firestoreDocumentName, updateWrite } from "./firestore_rest.ts";
 
 Deno.test("Firestore REST document names use resource paths, not HTTPS URLs", () => {
-  const expected = "projects/desapay-9918f/databases/(default)/documents/game_daily/user_20261223_daily_checkin";
+  const expected = "projects/desapay-staging/databases/(default)/documents/game_daily/user_20261223_daily_checkin";
   if (firestoreDocumentName("game_daily", "user_20261223_daily_checkin") !== expected) {
     throw new Error("Firestore document name must be a resource path");
   }
