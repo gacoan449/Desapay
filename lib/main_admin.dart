@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'admin/admin_app.dart';
 import 'firebase_options.dart';
+import 'services/admin_operations_backend_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,6 +25,7 @@ Future<void> main() async {
       );
     }
     await Firebase.initializeApp(options: options);
+    await AdminOperationsBackendService.initialize();
     runApp(const AdminPortalApp());
   } catch (error) {
     runApp(_AdminConfigError(message: error.toString()));
