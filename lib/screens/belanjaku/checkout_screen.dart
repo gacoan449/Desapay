@@ -127,12 +127,8 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
           pin: pin, requestId: _requestId!, fingerprint: fingerprint,
         );
       }
-      final idempotencyKey = PostgresCoinCheckoutService.idempotencyKey(_requestId!);
       final checkoutPayload = <String, dynamic>{
         'requestId': _requestId,
-        'idempotency_key': idempotencyKey,
-        'idempotencyKey': idempotencyKey,
-        'coinAmount': 0,
         'paymentMethod': payment,
         'areaId': areaId,
         'address': address,
@@ -144,9 +140,15 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
 
       final Map<String, dynamic> data;
       if (PostgresCoinCheckoutService.enabled) {
-        data = await PostgresCoinCheckoutService.createBelanjakuOrder(checkoutPayload);
+        final idempotencyKey = PostgresCoinCheckoutService.idempotencyKey(_requestId!);
+        data = await PostgresCoinCheckoutService.createBelanjakuOrder({
+          ...checkoutPayload,
+          'idempotency_key': idempotencyKey,
+          'idempotencyKey': idempotencyKey,
+          'coinAmount': 0,
+        });
       } else {
-        // Compatibility path: existing Firebase checkout remains the default.
+        // Preserve the legacy Firebase request shape while the flag is off.
         final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
             .httpsCallable('belanjakuCreateOrder');
         final result = await callable.call(checkoutPayload);
@@ -201,7 +203,10 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
             subtitle: const Text('Saldo dibaca langsung dari dompet koin DesaPay.'),
             trailing: _coinBalanceLoading
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : Text('${_postgresCoinBalance ?? 0} koin', style: const TextStyle(fontWeight: FontWeight.w800)),
+                : Text(
+                    _postgresCoinBalance == null ? 'Tidak tersedia' : '${_postgresCoinBalance!} koin',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
           ),
         ),
       const Text('Voucher Belanja', style: TextStyle(fontWeight: FontWeight.w800)),
