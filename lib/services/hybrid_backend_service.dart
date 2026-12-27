@@ -41,7 +41,7 @@ class HybridBackendService {
     if (messagingSenderId.trim().isEmpty) return 'missing_firebase_sender_id';
     if (appId.trim().isEmpty) return 'missing_firebase_app_id';
 
-    final match = RegExp(r'^1:(\\d+):android:[a-fA-F0-9]+$').firstMatch(appId.trim());
+    final match = RegExp(r'^1:(\d+):android:[a-fA-F0-9]+$').firstMatch(appId.trim());
     if (match == null) return 'invalid_firebase_app_id';
     if (match.group(1) != messagingSenderId.trim()) {
       return 'firebase_sender_id_mismatch';
@@ -80,7 +80,7 @@ class HybridBackendService {
   /// Crash reporting is intentionally local-only: Firebase Crashlytics is
   /// excluded so its missing Android component cannot block Firebase startup.
   static void recordError(Object error, StackTrace stack, {String? reason}) {
-    debugPrint('[$reason] $error\\n$stack');
+    debugPrint('[$reason] $error\n$stack');
   }
 
   static Future<void> initialize() async {
