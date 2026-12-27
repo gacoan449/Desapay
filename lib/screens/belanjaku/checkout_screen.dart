@@ -140,7 +140,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
           'address': address,
           'phone': phone,
           'items': items,
-          'coinAmount': PostgresCoinCheckoutService.enabled ? _coinAmount : 0,
+          if (PostgresCoinCheckoutService.enabled) 'coinAmount': _coinAmount,
           if (voucherCode.isNotEmpty) 'voucherCode': voucherCode,
         };
         final fingerprint = sha256.convert(utf8.encode(jsonEncode(fingerprintData))).toString();
