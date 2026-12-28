@@ -407,6 +407,25 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     }
   }
 
+  Future<void> _cancelAgentRun(int messageIndex) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final runId = (_messages[messageIndex]['run_id'] ?? _activeRunId).toString();
+    if (runId.isEmpty) return;
+    try {
+      await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+        body: {'action': 'cancel_run', 'run_id': runId});
+      if (!mounted) return;
+      setState(() {
+        _messages[messageIndex]['runStatus'] = 'cancelled';
+        _messages[messageIndex]['agentApprovalStatus'] = 'cancelled';
+      });
+      await _saveThread();
+      _snack('Run dibatalkan. Approval yang masih tertunda ikut dicabut.');
+    } catch (error) {
+      if (mounted) _snack('Tidak dapat membatalkan run: $error');
+    }
+  }
+
   Future<void> _resumeAgentRun(int messageIndex) async {
     if (messageIndex < 0 || messageIndex >= _messages.length) return;
     final message = _messages[messageIndex];
@@ -2268,6 +2287,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                       },
                                       () => _handleAgentApproval(i, approve: true),
                                       () => _handleAgentApproval(i, approve: false),
+                                      () => _cancelAgentRun(i),
                                       surface, border, ink, muted, accent,
                                     ),
                                   if ((m['runStatus'] ?? '').toString() == 'cancelled')
@@ -2682,6 +2702,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     Map<String, dynamic> approval,
     VoidCallback approve,
     VoidCallback reject,
+    VoidCallback cancel,
     Color surface,
     Color border,
     Color ink,
@@ -2700,6 +2721,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     final statusLabel = switch (status) {
       'approved' => 'Disetujui',
       'rejected' => 'Ditolak',
+      'cancelled' => 'Dibatalkan',
       'expired' => 'Kedaluwarsa',
       _ when pending && !canDecide => 'Token tidak tersedia',
       _ => 'Menunggu persetujuan',
@@ -2746,6 +2768,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
           ]),
           const SizedBox(height: 5),
           Text('Persetujuan sekali pakai berlaku maksimal 10 menit.', style: TextStyle(color: muted, fontSize: 10.5)),
+          SizedBox(width: double.infinity, child: TextButton.icon(
+            onPressed: cancel,
+            icon: const Icon(Icons.stop_circle_outlined, size: 15),
+            label: const Text('Batalkan run'),
+          )),
         ],
       ]),
     );
