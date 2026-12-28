@@ -424,6 +424,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   _streamStatus = (payload['title'] ?? payload['summary'] ?? _streamStatus).toString();
                 });
               } else if (currentEvent == 'done') {
+                _flushStreamDelta();
                 finalPayload = payload;
                 applyPaidPayload(payload);
                 final fullReply = (payload['reply'] ?? '').toString();
@@ -550,6 +551,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                 _streamStatus = '';
               });
             } else if (currentEvent == 'done') {
+                _flushStreamDelta();
               setState(() {
                 _streamStatus = '';
                 _remaining = (payload['remaining'] as num?)?.toInt() ?? _remaining;
