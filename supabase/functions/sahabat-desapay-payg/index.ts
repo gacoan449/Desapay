@@ -1002,6 +1002,13 @@ if (import.meta.main) Deno.serve(async (request) => {
         }
         return response(request, { error: "approval_invalid_expired_or_used" }, 409);
       }
+      if (decision === "approve") {
+        const { data: runState, error: runStateError } = await db.from("agent_runs")
+          .select("status,cancel_requested").eq("id", String(approval.run_id)).eq("user_id", uid).maybeSingle();
+        if (runStateError || !runState || runState.cancel_requested === true || runState.status !== "needs_approval") {
+          return response(request, { error: "agent_run_cancelled_or_not_waiting" }, 409);
+        }
+      }
       if (decision === "reject") {
         await db.from("agent_approvals").update({ status: "rejected", token_hash: null, decided_at: new Date().toISOString() })
           .eq("id", approvalId).eq("user_id", uid).eq("status", "pending");
