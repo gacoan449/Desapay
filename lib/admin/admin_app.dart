@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../core/errors/user_facing_error.dart';
 import 'package:intl/intl.dart';
 
 import '../screens/admin/admin_main_dashboard_screen.dart';
@@ -91,7 +92,7 @@ class AdminAuthGate extends StatelessWidget {
         'Akun ini belum memiliki custom claim adminRole yang sah.',
       );
     }
-    if (role == AdminRole.superAdmin && !mfaVerified) {
+    if (!mfaVerified && const {AdminRole.superAdmin, AdminRole.finance, AdminRole.ops, AdminRole.marketing}.contains(role)) {
       return _AdminIdentity.mfaRequired(role);
     }
     return _AdminIdentity.allowed(role);
@@ -481,7 +482,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
       try {
         await _resolveTotpMfa(error.resolver);
       } catch (mfaError) {
-        setState(() => _error = mfaError.toString());
+        setState(() => _error = UserFacingError.message(mfaError, fallback: 'Verifikasi keamanan belum berhasil. Silakan coba lagi.'));
       }
     } on FirebaseAuthException {
       setState(() => _error = 'Login gagal. Periksa email, kata sandi, dan status akun.');
@@ -1171,9 +1172,9 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
           SnackBar(content: Text(makeCourier ? 'Role kurir berhasil diberikan.' : 'Role kurir berhasil dicabut.')),
         );
       }
-    } catch (error) {
+    } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Perubahan role kurir gagal: $error')),
+        const SnackBar(content: Text('Perubahan role kurir gagal.')),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1278,22 +1279,7 @@ class AdminComplaintsPage extends StatelessWidget {
   const AdminComplaintsPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return AdminCursorTable(
-      title: 'Keluhan Pelanggan',
-      query: FirebaseFirestore.instance.collection('keluhan_pelanggan'),
-      initialSortField: 'waktuMasuk',
-      filterField: 'status',
-      columns: const {
-        'status': 'Status',
-        'uid': 'UID Pengguna',
-        'namaUser': 'Nama',
-        'phoneUser': 'Telepon',
-        'pesan': 'Keluhan',
-        'waktuMasuk': 'Waktu Masuk',
-      },
-    );
-  }
+  Widget build(BuildContext context) => const AdminCsPage();
 }
 
 class AdminAuditPage extends StatefulWidget {
@@ -1357,7 +1343,10 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
     ).toList();
   }
 
-  String _csv(String value) => '"${value.replaceAll('"', '""')}"';
+  String _csv(String value) {
+    final safe = value.replaceFirst(RegExp(r'^[=+\-@\t\r]'), "'");
+    return '"${safe.replaceAll('"', '""')}"';
+  }
 
   Future<void> _exportPage() async {
     final fields = ['action', 'actorUid', 'actorRole', 'targetUid', 'resourcePath', 'status', 'amount', 'reason', 'createdAtMs'];
@@ -1372,7 +1361,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
         fileName: 'desapay_audit_page_${_cursorStack.length}.csv',
         type: FileType.custom,
         allowedExtensions: const ['csv'],
-        bytes: Uint8List.fromList(utf8.encode(lines.join('\\r\\n'))),
+        bytes: Uint8List.fromList(utf8.encode(lines.join('\r\n'))),
       );
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -1540,8 +1529,8 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
         {'uid': _uid.text.trim(), 'role': _role},
       );
       setState(() => _message = 'Peran berhasil diperbarui. Minta pengguna login ulang agar token diperbarui.');
-    } catch (error) {
-      setState(() => _message = 'Gagal memperbarui peran: $error');
+    } catch (_) {
+      setState(() => _message = 'Gagal memperbarui peran. Periksa akses lalu coba kembali.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1553,7 +1542,7 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
     children: [
       const Text('Manajemen peran admin', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
-      const Text('Perubahan role hanya dilakukan melalui Cloud Function. Jangan mengubah custom claims dari browser.'),
+      const Text('Perubahan role hanya dilakukan melalui backend Supabase. Jangan mengubah custom claims dari browser.'),
       const SizedBox(height: 20),
       TextField(controller: _uid, decoration: const InputDecoration(labelText: 'UID pengguna', border: OutlineInputBorder())),
       const SizedBox(height: 14),
@@ -1601,8 +1590,8 @@ class _AdminProductsReadOnlyPageState extends State<AdminProductsReadOnlyPage> {
         'cursor': _cursorStack.last,
         'pageSize': 25,
       });
-      final rawItems = data['items'];
-      final rawCursor = data['nextCursor'];
+      final rawItems = data is Map ? data['items'] : null;
+      final rawCursor = data is Map ? data['nextCursor'] : null;
       if (!mounted) return;
       setState(() {
         _items = rawItems is List
