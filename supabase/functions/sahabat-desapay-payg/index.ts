@@ -510,8 +510,11 @@ async function geminiStream(
   } catch (error) {
     clearTimeout(timeout);
     const reason = controller.signal.reason;
-    const category = reason === "model_ttft_timeout" ? "ttft_timeout" : signal.aborted ? "client_aborted" : error instanceof Error && error.message.startsWith("model_http_") ? "upstream_http_error" : "stream_error";
-    console.error(JSON.stringify({ model, status: 0, category, elapsedMs: Date.now() - startedAt }));
+    const errorMessage = error instanceof Error ? error.message : "";
+    const statusMatch = errorMessage.match(/^model_http_(\d+)$/);
+    const status = statusMatch ? Number(statusMatch[1]) : 0;
+    const category = reason === "model_ttft_timeout" ? "ttft_timeout" : signal.aborted ? "client_aborted" : status > 0 ? (status === 429 ? "rate_limited" : status === 401 || status === 403 ? "auth_or_access" : "upstream_http_error") : "stream_error";
+    console.error(JSON.stringify({ model, status, category, elapsedMs: Date.now() - startedAt }));
     throw error;
   } finally {
     clearTimeout(timeout);
@@ -984,6 +987,12 @@ Deno.serve(async (request) => {
             return;
           }
           const usage = streamedPayload.usageMetadata && typeof streamedPayload.usageMetadata === "object" ? streamedPayload.usageMetadata as Json : {};
+          if (isPaid && (typeof usage.promptTokenCount !== "number" || typeof usage.candidatesTokenCount !== "number")) {
+            await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "stream_usage_metadata_missing" });
+            activePaidRef = "";
+            emit("error", { error: "usage_metadata_missing", message: "Metadata pemakaian model belum diterima. Reservasi saldo dilepas dan tidak ada biaya yang dipotong." });
+            return;
+          }
           const inputTokens = Math.max(inputEstimate, int(usage.promptTokenCount, inputEstimate, 1, 1000000));
           const outputTokens = Math.max(estimateTokens(answer), int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000));
           if (isPaid && request.signal.aborted && refId) {
