@@ -976,7 +976,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       if (!data) return response(request, { error: "agent_run_not_found" }, 404);
       if (body.action === "cancel_run") {
         await db.from("agent_approvals").update({ status: "rejected", token_hash: null, decided_at: new Date().toISOString() })
-          .eq("run_id", runId).eq("user_id", uid).eq("status", "pending");
+          .eq("run_id", runId).eq("user_id", uid).in("status", ["pending", "approved"]).not("token_hash", "is", null);
         await db.from("agent_steps").update({ status: "skipped", summary: "Run dibatalkan pengguna.", error_code: "run_cancelled" })
           .eq("run_id", runId).eq("status", "running");
       }
