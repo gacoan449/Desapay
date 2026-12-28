@@ -2436,7 +2436,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                             ]),
                           ),
                         ),
-                      if (_isAgentMode || _chatMode == 'coding')
+                      if (_isAgentMode)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 7),
                           child: Align(alignment: Alignment.centerLeft, child: Wrap(spacing: 6, runSpacing: 5, children: [
