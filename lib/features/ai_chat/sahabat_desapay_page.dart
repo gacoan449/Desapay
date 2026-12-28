@@ -1999,13 +1999,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
               if (_isPaidMode) Padding(
                 padding: const EdgeInsets.fromLTRB(14, 2, 14, 5),
-                child: Row(children: [
+                child: Wrap(spacing: 5, runSpacing: 4, children: [
                   if (_lastModelUsed.isNotEmpty) _statusChip(_lastModelUsed, accent, surface),
-                  if (_lastFallbackFrom.isNotEmpty) ...[
-                    const SizedBox(width: 5),
-                    _statusChip('Fallback: $_lastFallbackFrom', const Color(0xFFD97706), surface),
-                  ],
-                  const Spacer(),
+                  if (_lastFallbackFrom.isNotEmpty) _statusChip('Fallback: $_lastFallbackFrom', const Color(0xFFD97706), surface),
                   if (_dailySpendLimitRp > 0) _statusChip(
                     'Rp $_dailySpentRp / $_dailySpendLimitRp · ${(100 * _dailySpentRp / _dailySpendLimitRp).round()}%',
                     _dailySpentRp >= _dailySpendLimitRp * .8 ? const Color(0xFFDC2626) : muted, surface),
