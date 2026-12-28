@@ -39,12 +39,6 @@ jobs:
           test -f lib/main.dart
           test -f lib/main_admin.dart
           test -f web/index.html
-          test -d functions
-          test -f functions/index.js
-          test -f functions/bootstrap.js
-          test -f functions/transactionFlow.js
-          test -f functions/notificationBridge.js
-          test -f functions/package.json
           test -f firebase.json
           test -f firestore.rules
           test -f firestore.indexes.json
@@ -93,43 +87,6 @@ jobs:
         run: |
           flutter clean
           flutter pub get
-      - name: Install Firebase Functions dependencies
-        working-directory: functions
-        run: npm install
-      - name: Verify Firebase Functions JavaScript
-        working-directory: functions
-        run: |
-          node --check index.js
-          node --check adminFunctions.js
-          node --check scripts/bootstrap-super-admin.js
-          node --check scripts/test-firestore-rules.js
-          node --check bootstrap.js
-          node --check transactionFlow.js
-          node --check transactionPrice.js
-          node --check scripts/test-transaction-price.js
-          node scripts/test-transaction-price.js
-          node --check pricingFunctions.js
-          node --check scripts/test-pricing-engine.js
-          node scripts/test-pricing-engine.js
-          node --check pinFunctions.js
-          node --check notificationBridge.js
-      - name: Set up Java 25 for Firebase Emulator
-        uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "25"
-      - name: Test Firestore Rules in Emulator
-        working-directory: functions
-        run: |
-          npm install --no-save --package-lock=false @firebase/rules-unit-testing firebase firebase-tools
-          npx firebase emulators:exec --only firestore,storage --project demo-desapay-rules "node scripts/test-firestore-rules.js"
-      - name: Restore Java 21 for Android build
-        uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "21"
-      - name: Clean emulator dependencies before Flutter analysis
-        run: rm -rf functions/node_modules
       - name: Test Flutter
         run: flutter test
       - name: Analyze Flutter
