@@ -2749,6 +2749,19 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
           Text('File: ${details['path']}', style: TextStyle(color: muted, fontSize: 11.5)),
         if (details['branch'] != null)
           Text('Branch: ${details['branch']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (details['title'] != null)
+          Text('Judul: ${details['title']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (details['workflow'] != null)
+          Text('Workflow: ${details['workflow']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if ((details['content_preview'] ?? '').toString().isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0B1220) : const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(9)),
+            child: Text((details['content_preview']).toString(), maxLines: 10, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontFamily: 'monospace', fontSize: 10.5, height: 1.35, color: ink)),
+          ),
         if (expired) Text('Buat permintaan baru untuk memperoleh token approval yang masih berlaku.', style: TextStyle(color: muted, fontSize: 11.5)),
         if (pending && !canDecide)
           Text('Buka kembali permintaan dari percakapan aktif atau kirim ulang tugas untuk membuat token approval baru.', style: TextStyle(color: muted, fontSize: 11.5)),
