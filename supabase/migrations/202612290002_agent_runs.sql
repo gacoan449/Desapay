@@ -135,6 +135,13 @@ begin
    where id = p_approval_id and user_id = p_user_id
      and action_type = p_action_type and status = 'approved'
      and expires_at > now() and token_hash = p_token_hash
+     and exists (
+       select 1 from public.agent_runs r
+       where r.id = agent_approvals.run_id
+         and r.user_id = p_user_id
+         and r.cancel_requested = false
+         and r.status in ('running','needs_approval')
+     )
   returning payload into v_payload;
 
   return v_payload;
