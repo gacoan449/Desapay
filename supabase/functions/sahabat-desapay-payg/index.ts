@@ -381,7 +381,7 @@ async function geminiPluginLoop(
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
   onApproval?: (approval: Json) => void,
-):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string; approval?: Json }>{
+):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string; approval?: Json; approvalBlocked?: boolean }>{
   const contents:Json[]=[...history,{role:"user",parts:[{text:prompt}]}];
   const thinking=reasoningConfig(model,reasoningEffort);
   if(!thinking)throw new Error("reasoning_not_supported_for_selected_model");
@@ -469,10 +469,15 @@ async function geminiPluginLoop(
           steps.push(failed);
           onToolStep?.(failed);
           await recordAgentStep(contextOpts.runId || "", steps.length - 1, failed);
-          return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+          await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "failed", last_error: "approval_storage_unavailable" });
+          return { partial: true, approvalBlocked: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
             payload: { candidates: [{ content: { parts: [{ text: "Mutasi GitHub diblokir karena layanan approval belum tersedia. Tidak ada perubahan yang dijalankan." }] } }], usageMetadata: {} } };
         }
         if (!autoApprove) {
+          const approvalStep: ToolStepTrace = { id: stepId, title: stepTitle, status: "running", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: "Menunggu persetujuan pengguna." };
+          steps.push(approvalStep);
+          onToolStep?.(approvalStep);
+          await recordAgentStep(contextOpts.runId || "", steps.length - 1, approvalStep);
           await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "needs_approval" });
           const approvalPayload = {
             approval_id: approval.id, approval_token: approval.token,
@@ -1230,6 +1235,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           let streamedSteps: ToolStepTrace[] = [];
           let streamedPartial = false;
           let streamedApproval: Json | null = null;
+          let streamedApprovalBlocked = false;
           let streamedRepo = clientActiveRepo || undefined;
           let streamedBranch = clientActiveBranch || undefined;
           let lastStatus = 0;
@@ -1249,6 +1255,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                 );
                 streamedPayload = loopResult.payload;
                 streamedApproval = loopResult.approval || null;
+                streamedApprovalBlocked = loopResult.approvalBlocked === true;
                 streamedSteps = loopResult.steps;
                 streamedPartial = loopResult.partial;
                 streamedRepo = loopResult.activeRepo || streamedRepo;
@@ -1292,7 +1299,7 @@ if (import.meta.main) Deno.serve(async (request) => {
             emit("error", { error: "empty_model_response", message: "Jawaban kosong. Saldo tidak dipotong." });
             return;
           }
-          if (streamedApproval) {
+          if (streamedApproval || streamedApprovalBlocked) {
             if (isPaid && refId) {
               await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "agent_approval_pending" });
               activePaidRef = "";
@@ -1300,7 +1307,8 @@ if (import.meta.main) Deno.serve(async (request) => {
             emit("done", {
               reply: answer, remaining: quotaRemaining, used: quotaUsed,
               mode: "coding", model_used: streamedModel, run_id: agentRunId,
-              approval: streamedApproval, ...(streamedRepo ? { active_repo: streamedRepo } : {}),
+              ...(streamedApproval ? { approval: streamedApproval } : {}),
+              ...(streamedRepo ? { active_repo: streamedRepo } : {}),
               ...(streamedBranch ? { active_branch: streamedBranch } : {}),
               ...(streamedSteps.length ? { tool_steps: streamedSteps } : {}),
             });
@@ -1385,6 +1393,18 @@ if (import.meta.main) Deno.serve(async (request) => {
               { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode },
             );
             candidatePayload = loopResult.payload;
+            if (loopResult.approval || loopResult.approvalBlocked) {
+              if (isPaid && refId) {
+                await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "agent_approval_pending" });
+                activePaidRef = "";
+              }
+              return response(request, {
+                reply: visibleAnswer(loopResult.payload),
+                ...(loopResult.approval ? { approval: loopResult.approval } : {}),
+                ...(agentRunId ? { run_id: agentRunId } : {}),
+                tool_steps: loopResult.steps,
+              });
+            }
             toolSteps = loopResult.steps;
             partialRun = loopResult.partial;
             if (loopResult.activeRepo) nextActiveRepo = loopResult.activeRepo;
