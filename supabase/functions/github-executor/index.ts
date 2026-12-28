@@ -25,6 +25,30 @@ async function decryptToken(value: string, secret: string): Promise<string> {
 }
 const GH_TIMEOUT_MS = 18_000;
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
+const MUTATING_TOOLS = new Set([
+  "github_create_or_update_file", "github_create_pr", "github_trigger_workflow", "github_create_branch",
+]);
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function consumeApproval(admin: ReturnType<typeof createClient>, userId: string, name: string, body: Record<string, unknown>): Promise<boolean> {
+  const approvalId = typeof body.approval_id === "string" ? body.approval_id : "";
+  const approvalToken = typeof body.approval_token === "string" ? body.approval_token : "";
+  if (!approvalId || !approvalToken || approvalToken.length < 24) return false;
+  const actionType = name.replace(/^github_/, "");
+  const { data, error } = await admin.rpc("consume_agent_approval", {
+    p_approval_id: approvalId,
+    p_user_id: userId,
+    p_action_type: actionType,
+    p_token_hash: await sha256Hex(approvalToken),
+  });
+  if (error) {
+    console.error("github-executor approval lookup unavailable", error.code || "db_error");
+    return false;
+  }
+  return !!data && typeof data === "object";
+}
 
 interface StructuredGhError {
   ok: false;
@@ -280,6 +304,10 @@ Deno.serve(async req => {
     const token=await decryptToken(integration.access_token,encryptionKey);
     const name=String(body.name||""); const args=(body.args||{}) as Args;
     if(!tools.some(t=>t.name===name)) return reply({ok:false,status:400,code:"unknown_tool",message:`Tool '${name}' tidak dikenal.`,retryable:false,hint:"Gunakan salah satu tool GitHub yang tersedia."},400);
+    if (MUTATING_TOOLS.has(name)) {
+      const approved = await consumeApproval(admin, String(claims.sub), name, body as Record<string, unknown>);
+      if (!approved) return reply({ok:false,status:403,code:"approval_required_or_invalid",message:"Persetujuan wajib, kedaluwarsa, sudah digunakan, atau bukan milik akun ini.",retryable:false,hint:"Minta persetujuan baru dari kartu Approval Sahabat."},403);
+    }
     const result=await execute(token,name,args);
     return reply({ok:true,tool:name,result});
   } catch(error) {
@@ -287,7 +315,6 @@ Deno.serve(async req => {
     if (error instanceof GithubToolError) {
       return reply(error.payload, error.payload.status >= 400 && error.payload.status < 600 ? error.payload.status : 400);
     }
-    const message=error instanceof Error?error.message:"request_failed";
-    return reply({ok:false,status:400,code:"github_operation_failed",message,retryable:false,hint:"Periksa parameter tool dan coba lagi."},400);
+    return reply({ok:false,status:500,code:"github_operation_failed",message:"Operasi GitHub gagal karena kesalahan internal.",retryable:false,hint:"Periksa koneksi dan log server; detail internal tidak dikirim ke aplikasi."},500);
   }
 });
