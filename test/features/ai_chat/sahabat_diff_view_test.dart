@@ -1,0 +1,15 @@
+import 'package:desapay/features/ai_chat/widgets/sahabat_diff_view.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+void main() {
+ testWidgets('renders additions, removals, hunk and context', (tester) async {
+  await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SahabatDiffView(diff: '@@ -1,2 +1,2 @@\n keep\n-old\n+new'))));
+  expect(find.text('@@ -1,2 +1,2 @@'), findsOneWidget); expect(find.text(' keep'), findsOneWidget); expect(find.text('-old'), findsOneWidget); expect(find.text('+new'), findsOneWidget);
+ });
+ testWidgets('limits preview and expands all lines', (tester) async {
+  final diff = List.generate(125, (i) => ' line ' + i.toString()).join('\n');
+  await tester.pumpWidget(MaterialApp(home: Scaffold(body: SahabatDiffView(diff: diff, previewLines: 120))));
+  expect(find.text('Tampilkan semua (125 baris)'), findsOneWidget);
+  await tester.tap(find.text('Tampilkan semua (125 baris)')); await tester.pumpAndSettle(); expect(find.text(' line 124'), findsOneWidget);
+ });
+}

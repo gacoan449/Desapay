@@ -258,6 +258,7 @@ async function geminiPluginLoop(
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
   contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean } = {},
   onToolStep?: (step: ToolStepTrace) => void,
+  onArtifact?: (artifact: SahabatArtifact) => void,
 ):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string }>{
   const contents:Json[]=[...history,{role:"user",parts:[{text:prompt}]}];
   const thinking=reasoningConfig(model,reasoningEffort);
@@ -348,6 +349,7 @@ async function geminiPluginLoop(
       try{
         const toolRes=await fetch(endpoint,{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
         const result=await toolRes.json().catch(()=>({})) as Json;
+        for (const artifact of extractSahabatArtifacts(JSON.stringify(result).replace(/\\n/g, "\n"))) onArtifact?.(artifact);
         const ok = toolRes.ok && result.ok !== false;
         const completedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: ok ? "done" : "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok, summary: summarizeToolStep(name, args, ok, result) };
         steps.push(completedStep);
@@ -645,6 +647,42 @@ function visibleAnswer(payload: Json): string {
       !(part as Json).thought && typeof (part as Json).text === "string")
     .map((part) => text((part as Json).text, 16000))
     .join("").trim();
+}
+
+export type SahabatArtifact = { id: string; type: "plan" | "checklist" | "diff" | "walkthrough"; title: string; content: string; metadata?: Json };
+
+export function extractSahabatArtifacts(source: string): SahabatArtifact[] {
+  const value = source.slice(0, 24000);
+  const artifacts: SahabatArtifact[] = [];
+  const add = (type: SahabatArtifact["type"], title: string, content: string, metadata?: Json) => {
+    const clean = content.trim().slice(0, 12000);
+    if (!clean || artifacts.some((item) => item.type === type && item.content === clean)) return;
+    artifacts.push({ id: "artifact-" + type + "-" + (artifacts.length + 1), type, title: title.slice(0, 100), content: clean, ...(metadata ? { metadata } : {}) });
+  };
+  const fence = String.fromCharCode(96).repeat(3);
+  const diffBlocks = [...value.matchAll(new RegExp(fence + "diff\\s*\\n([\\s\\S]*?)" + fence, "gi"))];
+  for (const match of diffBlocks) add("diff", "Perubahan kode", match[1]);
+  if (!artifacts.some((item) => item.type === "diff")) {
+    const lines = value.split("\n");
+    const start = lines.findIndex((line) => line.startsWith("@@ "));
+    if (start >= 0) {
+      const diffLines = lines.slice(start).filter((line) => /^(\+|-|@@| |\\ No newline)/.test(line));
+      if (diffLines.some((line) => line.startsWith("+")) && diffLines.some((line) => line.startsWith("-"))) add("diff", "Perubahan kode", diffLines.join("\n"));
+    }
+  }
+  const checklistLines = value.split("\n").filter((line) => /^\s*[-*]\s*\[[ xX]\]\s+/.test(line));
+  if (checklistLines.length) {
+    const items = checklistLines.slice(0, 40).map((line) => {
+      const match = line.match(/^\s*[-*]\s*\[([ xX])\]\s+(.*)$/);
+      return { title: (match?.[2] || line).slice(0, 180), status: match?.[1]?.toLowerCase() === "x" ? "done" : "pending" };
+    });
+    add("checklist", "Checklist tugas", items.map((item) => (item.status === "done" ? "[x] " : "[ ] ") + item.title).join("\n"), { items });
+  }
+  const plan = value.match(/(?:^|\n)#{1,3}\s*(?:rencana|plan|langkah(?:-langkah)?)\b[^\n]*\n([\s\S]*?)(?=\n#{1,3}\s|$)/i);
+  if (plan) add("plan", "Rencana kerja", plan[1].split("\n").filter((line) => /^\s*(?:[-*•]|\d+[.)])\s+/.test(line)).slice(0, 30).join("\n"));
+  const walkthrough = value.match(/(?:^|\n)#{1,3}\s*(?:ringkasan perubahan|walkthrough|hasil perubahan|yang diubah)\b[^\n]*\n([\s\S]*?)(?=\n#{1,3}\s|$)/i);
+  if (walkthrough) add("walkthrough", "Ringkasan perubahan", walkthrough[1]);
+  return artifacts.slice(0, 8);
 }
 
 async function getUserWalletAndSpend(uid: string, defaultSpendLimit: number) {
@@ -968,7 +1006,11 @@ if (import.meta.main) Deno.serve(async (request) => {
                 const loopResult = await geminiPluginLoop(
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
                   { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode },
-                  (step) => emit("tool_step", step as unknown as Json),
+                  (step) => {
+                    emit("tool_step", step as unknown as Json);
+                    emit("thought_summary", { summary: step.status === "running" ? "Memproses " + (step.title || step.tool) : step.status === "error" ? "Langkah mengalami kendala; memeriksa hasilnya." : "Selesai: " + (step.title || step.tool) });
+                  },
+                  (artifact) => emit("artifact", artifact as unknown as Json),
                 );
                 streamedPayload = loopResult.payload;
                 streamedSteps = loopResult.steps;
@@ -1004,6 +1046,7 @@ if (import.meta.main) Deno.serve(async (request) => {
             return;
           }
           const rawAnswer = visibleAnswer(streamedPayload);
+          for (const artifact of extractSahabatArtifacts(rawAnswer)) emit("artifact", artifact as unknown as Json);
           const answer = rawAnswer.replace(/(Catatan penting:\s*sebelum kirim kode[^\n]*\n?)\s*\1+/gi, "$1").trim();
           if (!answer) {
             if (isPaid && refId) { await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "empty_stream_response" }); activePaidRef = ""; }
@@ -1057,6 +1100,7 @@ if (import.meta.main) Deno.serve(async (request) => {
             ...(streamedRepo ? { active_repo: streamedRepo } : {}),
             ...(streamedBranch ? { active_branch: streamedBranch } : {}),
             ...(streamedSteps.length ? { tool_steps: streamedSteps } : {}),
+            artifacts: extractSahabatArtifacts(answer),
             ...(streamedPartial ? { partial: true } : {}),
           });
           } catch (streamError) {
@@ -1188,6 +1232,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       ...(nextActiveRepo ? { active_repo: nextActiveRepo } : {}),
       ...(nextActiveBranch ? { active_branch: nextActiveBranch } : {}),
       ...(toolSteps.length > 0 ? { tool_steps: toolSteps } : {}),
+      artifacts: extractSahabatArtifacts(answer),
       ...(partialRun ? { partial: true } : {}),
     });
   } catch (error) {

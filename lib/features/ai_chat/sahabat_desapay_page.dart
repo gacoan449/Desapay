@@ -14,6 +14,7 @@ import '../home/models/home_banner.dart';
 import '../home/repositories/home_banner_repository.dart';
 import 'widgets/sahabat_markdown_view.dart';
 import 'widgets/sahabat_task_card.dart';
+import 'widgets/sahabat_artifact_card.dart';
 import 'widgets/slim_chat_promo_strip.dart';
 import 'sahabat_plugin_hub_page.dart';
 
@@ -343,6 +344,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
             _messages[aiIndex]['sources'] = data['sources'];
             _messages[aiIndex]['billing'] = billing;
             if (data['tool_steps'] is List) _messages[aiIndex]['tool_steps'] = data['tool_steps'];
+            if (data['artifacts'] is List) _messages[aiIndex]['artifacts'] = (data['artifacts'] as List).whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
             if (data['partial'] == true) _messages[aiIndex]['partial'] = true;
             _messages[aiIndex]['streaming'] = false;
             if (billing?['balanceAfter'] is num) _walletBalance = (billing!['balanceAfter'] as num).toInt();
@@ -365,6 +367,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
             if (payload.containsKey('sources')) _messages[aiIndex]['sources'] = payload['sources'];
             if (payload['tool_steps'] is List) {
               _messages[aiIndex]['tool_steps'] = payload['tool_steps'];
+            }
+            if (payload['artifacts'] is List) {
+              _messages[aiIndex]['artifacts'] = (payload['artifacts'] as List)
+                  .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
             }
             if (payload['partial'] == true) _messages[aiIndex]['partial'] = true;
             if (payload['model_used'] is String) _lastModelUsed = payload['model_used'].toString();
@@ -425,6 +431,15 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   _messages[aiIndex]['tool_steps'] = paidSteps.map((step) => Map<String, dynamic>.from(step)).toList();
                   _streamStatus = (payload['title'] ?? payload['summary'] ?? _streamStatus).toString();
                 });
+              } else if (currentEvent == 'artifact') {
+                final artifacts = (_messages[aiIndex]['artifacts'] is List
+                    ? (_messages[aiIndex]['artifacts'] as List).whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
+                    : <Map<String, dynamic>>[]);
+                final artifactId = (payload['id'] ?? '').toString();
+                if (artifactId.isEmpty || !artifacts.any((item) => item['id'] == artifactId)) artifacts.add(payload);
+                setState(() => _messages[aiIndex]['artifacts'] = artifacts);
+              } else if (currentEvent == 'thought_summary') {
+                setState(() => _messages[aiIndex]['thought_summary'] = (payload['summary'] ?? '').toString());
               } else if (currentEvent == 'done') {
                 _flushStreamDelta();
                 finalPayload = payload;
@@ -1717,6 +1732,28 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     );
   }
 
+  Future<void> _editActiveContext({required bool repository}) async {
+    final controller = TextEditingController(text: repository ? _activeRepo : _activeBranch);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(repository ? 'Pilih repository aktif' : 'Pilih branch aktif'),
+        content: TextField(controller: controller, autofocus: true,
+          decoration: InputDecoration(hintText: repository ? 'owner/repository' : 'nama-branch', border: const OutlineInputBorder())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Simpan')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+    setState(() {
+      if (repository) { _activeRepo = value; if (value.isEmpty) _activeBranch = ''; }
+      else { _activeBranch = value; }
+    });
+  }
+
   Future<void> _openPluginHub() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -1780,7 +1817,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
               children: [
               // Area Chat (Full-width AI + User Pill)
               Expanded(
-                child: _messages.isEmpty
+                child: LayoutBuilder(builder: (context, constraints) => Center(child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 840),
+                  child: _messages.isEmpty
                     ? _empty(
                         isDark: isDark,
                         surface: surface,
@@ -1860,6 +1899,15 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                         : <Map<String, dynamic>>[]),
                                     running: isStreaming,
                                     status: _streamStatus,
+                                  ),
+                                if (m['artifacts'] is List)
+                                  for (final artifact in (m['artifacts'] as List).whereType<Map>())
+                                    SahabatArtifactCard(artifact: Map<String, dynamic>.from(artifact)),
+                                if ((m['thought_summary'] ?? '').toString().isNotEmpty && isStreaming)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Text((m['thought_summary']).toString(),
+                                      style: TextStyle(fontSize: 11, color: muted, fontStyle: FontStyle.italic)),
                                   ),
                                 if (content.isEmpty && isStreaming)
                                   Padding(
@@ -1970,6 +2018,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                           );
                         },
                       ),
+                  ),
+                )),
               ),
 
 
@@ -2042,6 +2092,24 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                 ),
                             ]),
                           ),
+                        ),
+                      if (_isAgentMode || _chatMode == 'coding')
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: Align(alignment: Alignment.centerLeft, child: Wrap(spacing: 6, runSpacing: 5, children: [
+                            ActionChip(
+                              avatar: const Icon(Icons.folder_outlined, size: 14),
+                              label: Text(_activeRepo.isEmpty ? '@repo' : '@${_activeRepo.split('/').last}', style: const TextStyle(fontSize: 10.5)),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: _sending ? null : () => _editActiveContext(repository: true),
+                            ),
+                            ActionChip(
+                              avatar: const Icon(Icons.account_tree_outlined, size: 14),
+                              label: Text(_activeBranch.isEmpty ? '@branch' : '@$_activeBranch', style: const TextStyle(fontSize: 10.5)),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: _sending || _activeRepo.isEmpty ? null : () => _editActiveContext(repository: false),
+                            ),
+                          ])),
                         ),
                       TextField(
                         controller: _input,

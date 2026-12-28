@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { filterPluginFunctions, pluginCallTimeoutMs } from "./index.ts";
+import { extractSahabatArtifacts, filterPluginFunctions, pluginCallTimeoutMs } from "./index.ts";
 
 Deno.test("tool filter keeps GitHub tools for coding/repository intent only", () => {
   const github = filterPluginFunctions("Tolong periksa repository saya", {});
@@ -40,4 +40,20 @@ Deno.test("per-call timeout aborts its controller", async () => {
   await new Promise((resolve) => setTimeout(resolve, Math.min(timeout, 10)));
   clearTimeout(timer);
   assertEquals(controller.signal.aborted, true);
+});
+
+Deno.test("artifact extraction recognizes diff, plan, checklist and walkthrough", () => {
+  const diff = extractSahabatArtifacts("Before\n```diff\n@@ -1,1 +1,1 @@\n-old\n+new\n```");
+  assertEquals(diff.length, 1);
+  assertEquals(diff[0].type, "diff");
+  assertEquals(diff[0].content.includes("@@ -1,1 +1,1 @@"), true);
+
+  const plan = extractSahabatArtifacts("## Rencana\n- Audit file\n- Implementasi\n\n## Ringkasan perubahan\nDua file diperbarui.");
+  assertEquals(plan.some((item) => item.type === "plan"), true);
+  assertEquals(plan.some((item) => item.type === "walkthrough"), true);
+
+  const checklist = extractSahabatArtifacts("- [x] Selesai\n- [ ] Menunggu");
+  const artifact = checklist.find((item) => item.type === "checklist");
+  assertEquals(artifact?.metadata?.items instanceof Array, true);
+  assertEquals((artifact?.metadata?.items as Array<{status:string}>)[0].status, "done");
 });
