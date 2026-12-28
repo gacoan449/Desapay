@@ -101,9 +101,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       loading = false;
     });
 
-    // The auth gate now owns the next screen. Returning to it immediately
-    // reveals the email-verification page instead of briefly showing login
-    // or a stale account-check error while the profile write settles.
+    // Auth gate utama menampilkan layar verifikasi untuk akun baru.
     if (berhasil == null) {
       Navigator.pop(context);
     } else {
