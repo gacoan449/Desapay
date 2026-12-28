@@ -233,6 +233,10 @@ export function filterPluginFunctions(
 
 const PLUGIN_LOOP_MAX_ITERATIONS = 6;
 const PLUGIN_LOOP_BUDGET_MS = 110_000;
+
+export function pluginCallTimeoutMs(startedAt: number, now = Date.now()): number {
+  return Math.max(0, Math.min(25_000, PLUGIN_LOOP_BUDGET_MS - (now - startedAt)));
+}
 type ToolStepTrace = { id?: string; title?: string; status?: "running" | "done" | "error"; elapsedMs?: number; tool: string; ok: boolean; summary: string };
 
 function summarizeToolStep(name: string, args: Json, ok: boolean, result?: Json): string {
@@ -286,13 +290,13 @@ async function geminiPluginLoop(
         },
       };
     }
-    const remainingBudget = PLUGIN_LOOP_BUDGET_MS - (Date.now() - startedAt);
+    const remainingBudget = pluginCallTimeoutMs(startedAt);
     if (remainingBudget <= 0) throw new Error("plugin_loop_budget_exhausted");
     const callController = new AbortController();
     const abortFromParent = () => callController.abort(signal.reason || "client_aborted");
     if (signal.aborted) abortFromParent();
     else signal.addEventListener("abort", abortFromParent, { once: true });
-    const callTimeout = setTimeout(() => callController.abort("plugin_loop_call_timeout"), Math.min(25_000, remainingBudget));
+    const callTimeout = setTimeout(() => callController.abort("plugin_loop_call_timeout"), pluginCallTimeoutMs(startedAt));
     let data: Json;
     try {
       const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
@@ -300,8 +304,8 @@ async function geminiPluginLoop(
         headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
         body:JSON.stringify({
           systemInstruction:{parts:[{text:systemText}]},
-          contents,tools:[{functionDeclarations:filterPluginFunctions(prompt, contextOpts)}],
-          toolConfig:{functionCallingConfig:{mode:"AUTO"}},
+          contents,
+          ...(filterPluginFunctions(prompt, contextOpts).length ? { tools: [{ functionDeclarations: filterPluginFunctions(prompt, contextOpts) }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
           generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking},
         }),
       });
@@ -666,7 +670,7 @@ async function getUserWalletAndSpend(uid: string, defaultSpendLimit: number) {
   return { available, dailySpendLimitRp: limit, dailySpentRp: spent };
 }
 
-Deno.serve(async (request) => {
+if (import.meta.main) Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return response(request, { ok: true });
   if (!["GET", "POST"].includes(request.method)) return response(request, { error: "method_not_allowed" }, 405);
   const bearer = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1] || "";
