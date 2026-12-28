@@ -601,12 +601,10 @@ class _AdminDashboardScreenState
                                   }
 
                                   try {
-                                    await FirebaseFunctions.instanceFor(
-                                      region: 'asia-southeast2',
-                                    ).httpsCallable('adminSetProductActive').call({
-                                      'sku': sku,
-                                      'active': value,
-                                    });
+                                    await FirestoreService.updateProductActive(
+                                      sku,
+                                      value,
+                                    );
 
                                     await loadProducts();
                                   } catch (e) {

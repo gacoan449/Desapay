@@ -1,7 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+
+import 'pin_service.dart';
 
 class TransactionRequestService {
   static Future<String> authorizePurchase({
@@ -9,20 +10,13 @@ class TransactionRequestService {
     required String requestId,
     required String sku,
     required String customerNo,
-  }) async {
-    final result = await FirebaseFunctions.instanceFor(
-      region: 'asia-southeast2',
-    ).httpsCallable('pinAuthorizePurchase').call({
-      'pin': pin,
-      'requestId': requestId,
-      'sku': sku,
-      'customerNo': customerNo,
-    });
-    final data = result.data;
-    if (data is! Map || data['authorizationId'] is! String) {
-      throw StateError('Otorisasi PIN tidak valid.');
-    }
-    return data['authorizationId'] as String;
+  }) {
+    return PinService().authorizePurchase(
+      pin: pin,
+      requestId: requestId,
+      sku: sku,
+      customerNo: customerNo,
+    );
   }
 
   static Future<String?> submit({

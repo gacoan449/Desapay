@@ -5,13 +5,13 @@ import '../../lib/services/postgres_coin_checkout_service.dart';
 
 void main() {
   group('PostgresCoinCheckoutService', () {
-    test('keeps PostgreSQL checkout and PIN migration disabled by default', () {
+    test('keeps PostgreSQL checkout disabled by default while PIN uses Supabase', () {
       expect(PostgresCoinCheckoutService.enabled, isFalse);
-      expect(PinService.supabasePinEnabled, isFalse);
+      expect(PinService.supabasePinEnabled, isTrue);
     });
 
-    test('routes PIN through the same opt-in feature flag as coin checkout', () {
-      expect(PinService.supabasePinEnabled, PostgresCoinCheckoutService.enabled);
+    test('always routes PIN through Supabase Edge Function', () {
+      expect(PinService.supabasePinEnabled, isTrue);
     });
 
     test('explains how legacy Firebase-only PIN users should recover', () {
