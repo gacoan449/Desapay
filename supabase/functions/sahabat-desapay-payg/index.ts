@@ -1,9 +1,13 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
-const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
+// Unit tests import this module without environment permissions. Treat unavailable env access as unset.
+const readEnv = (name: string): string => {
+  try { return readEnv(name) ?? ""; } catch { return ""; }
+};
+const PROJECT_ID = readEnv("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const SUPABASE_URL = readEnv("SUPABASE_URL") || "";
+const SERVICE_KEY = readEnv("SUPABASE_SERVICE_ROLE_KEY") || "";
+const GEMINI_API_KEY = readEnv("GEMINI_API_KEY") || "";
 
 const MAX_CONTEXT_MESSAGES = 6;
 const FREE_MAX_OUTPUT_TOKENS_DEFAULT = 1024;
@@ -34,7 +38,7 @@ const db = SUPABASE_URL && SERVICE_KEY
 
 function response(request: Request, data: unknown, status = 200): Response {
   const origin = request.headers.get("origin");
-  const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com,https://gacoan449.github.io")
+  const allowed = (readEnv("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com,https://gacoan449.github.io")
     .split(",").map((v) => v.trim()).filter(Boolean);
   const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
   return Response.json(data, { status, headers: {
@@ -439,7 +443,7 @@ async function gemini(
 
 function sseResponse(request: Request, run: (emit: (event: string, data: Json) => void, signal: AbortSignal) => Promise<void>): Response {
   const origin = request.headers.get("origin");
-  const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com,https://gacoan449.github.io").split(",").map((v) => v.trim()).filter(Boolean);
+  const allowed = (readEnv("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com,https://gacoan449.github.io").split(",").map((v) => v.trim()).filter(Boolean);
   const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
   const encoder = new TextEncoder();
   const abortController = new AbortController();
@@ -603,8 +607,8 @@ async function geminiImagePrompt(model: string, userPrompt: string, history: Arr
   return { prompt, usage: data.usageMetadata && typeof data.usageMetadata === "object" ? data.usageMetadata as Json : {} };
 }
 async function cloudflareImageData(prompt: string, signal?: AbortSignal, dimensions: { width: number; height: number } = { width: 1024, height: 1024 }): Promise<string> {
-  const accountId = Deno.env.get("CLOUDFLARE_ACCOUNT_ID") || "";
-  const apiToken = Deno.env.get("CLOUDFLARE_API_TOKEN") || "";
+  const accountId = readEnv("CLOUDFLARE_ACCOUNT_ID") || "";
+  const apiToken = readEnv("CLOUDFLARE_API_TOKEN") || "";
   if (!accountId || !apiToken) throw new Error("cloudflare_image_not_configured");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 110000);
