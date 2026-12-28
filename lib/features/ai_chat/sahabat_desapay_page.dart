@@ -145,6 +145,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     }
     final active = _threads.where((item) => item['active'] == true).toList();
     if (active.isNotEmpty) _activeThreadId = (active.first['id'] ?? '').toString();
+    _syncActiveRunIdFromMessages();
     if (mounted) setState(() {});
   }
 
@@ -231,6 +232,17 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     _remaining = (d['remaining'] as num?)?.toInt() ?? 20;
     _context = (d['maxContextMessages'] as num?)?.toInt() ?? 6;
     _maintenance = (d['maintenanceMessage'] ?? '').toString();
+  }
+
+  void _syncActiveRunIdFromMessages() {
+    for (final message in _messages.reversed) {
+      final id = (message['run_id'] ?? '').toString();
+      if (id.isNotEmpty) {
+        _activeRunId = id;
+        return;
+      }
+    }
+    _activeRunId = '';
   }
 
   void _applyAgentRunRecord(Map<String, dynamic> record) {
