@@ -264,6 +264,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
 
   Future<void> _setupAgentRunRealtime() async {
     try {
+      final previous = _agentRunChannel;
+      _agentRunChannel = null;
+      if (previous != null) await Supabase.instance.client.removeChannel(previous);
       final token = await _requireAuthToken();
       if (!mounted) return;
       final client = Supabase.instance.client;
@@ -1397,6 +1400,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
 
   Future<void> _history() async {
     final search = TextEditingController();
+    String historyFilter = 'all';
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1432,11 +1436,33 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                   onChanged: (_) => refreshSheet(() {}),
                 ),
                 const SizedBox(height: 10),
+                Wrap(spacing: 7, children: [
+                  for (final option in const [('all', 'Semua'), ('needs_you', 'Needs you'), ('running', 'Running')])
+                    ChoiceChip(
+                      label: Text(option.$2),
+                      selected: historyFilter == option.$1,
+                      onSelected: (_) => refreshSheet(() => historyFilter = option.$1),
+                    ),
+                ]),
+                const SizedBox(height: 8),
                 Expanded(
                   child: ListView(
                     children: [
-                      for (final thread in _threads.where((item) =>
-                        (item['title'] ?? '').toString().toLowerCase().contains(search.text.toLowerCase())))
+                      for (final thread in _threads.where((item) {
+                        if (!(item['title'] ?? '').toString().toLowerCase().contains(search.text.toLowerCase())) return false;
+                        final messages = (item['messages'] as List? ?? []).whereType<Map>().toList();
+                        final needsYou = messages.any((message) {
+                          final approval = message['agentApproval'];
+                          final status = (message['agentApprovalStatus'] ?? (approval is Map ? approval['status'] : 'pending')).toString();
+                          return approval is Map && status == 'pending';
+                        });
+                        final running = messages.any((message) =>
+                          message['streaming'] == true ||
+                          ['queued', 'running'].contains((message['runStatus'] ?? '').toString()));
+                        return historyFilter == 'all' ||
+                          (historyFilter == 'needs_you' && needsYou) ||
+                          (historyFilter == 'running' && running);
+                      }))
                         InkWell(
                           onTap: () {
                             setState(() {
@@ -2216,6 +2242,25 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                       () => _runSupabaseApproval(i, always: true),
                                       surface, border, ink, muted, accent,
                                     ),
+                                  if (m['agentApproval'] is Map)
+                                    _buildAgentApprovalCard(
+                                      {
+                                        ...Map<String, dynamic>.from(m['agentApproval'] as Map),
+                                        'status': m['agentApprovalStatus'] ?? (m['agentApproval'] as Map)['status'] ?? 'pending',
+                                      },
+                                      () => _handleAgentApproval(i, approve: true),
+                                      () => _handleAgentApproval(i, approve: false),
+                                      surface, border, ink, muted, accent,
+                                    ),
+                                  if ((m['runStatus'] ?? '').toString() == 'cancelled')
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: OutlinedButton.icon(
+                                        onPressed: _sending ? null : () => _resumeAgentRun(i),
+                                        icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                                        label: const Text('Lanjutkan tugas'),
+                                      ),
+                                    ),
                                 ],
                                 if (m['billing'] is Map && (m['billing'] as Map)['amountRp'] is num)
                                   Padding(
@@ -2370,6 +2415,23 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                               onPressed: _sending || _activeRepo.isEmpty ? null : () => _editActiveContext(repository: false),
                             ),
                           ])),
+                        ),
+                      if (_isAgentMode || _chatMode == 'coding')
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(spacing: 6, runSpacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                              Text('Autonomy', style: TextStyle(fontSize: 10.5, color: muted, fontWeight: FontWeight.w700)),
+                              for (final option in const [('ask', 'Ask'), ('auto', 'Auto'), ('review', 'Review')])
+                                ChoiceChip(
+                                  label: Text(option.$2, style: const TextStyle(fontSize: 10.5)),
+                                  selected: _autonomyMode == option.$1,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: _sending ? null : (_) => setState(() => _autonomyMode = option.$1),
+                                ),
+                            ]),
+                          ),
                         ),
                       TextField(
                         controller: _input,
