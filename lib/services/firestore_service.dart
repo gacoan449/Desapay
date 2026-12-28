@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'pricing_backend_service.dart';
+import 'supabase_business_functions.dart';
 
 class FirestoreService {
   static final FirebaseFirestore db =
