@@ -993,8 +993,12 @@ Deno.serve(async (request) => {
             emit("error", { error: "usage_metadata_missing", message: "Metadata pemakaian model belum diterima. Reservasi saldo dilepas dan tidak ada biaya yang dipotong." });
             return;
           }
-          const inputTokens = Math.max(inputEstimate, int(usage.promptTokenCount, inputEstimate, 1, 1000000));
-          const outputTokens = Math.max(estimateTokens(answer), int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000));
+          const inputTokens = isPaid
+            ? int(usage.promptTokenCount, inputEstimate, 1, 1000000)
+            : Math.max(inputEstimate, int(usage.promptTokenCount, inputEstimate, 1, 1000000));
+          const outputTokens = isPaid
+            ? int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000)
+            : Math.max(estimateTokens(answer), int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000));
           if (isPaid && request.signal.aborted && refId) {
             await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted_before_stream_settlement" });
             activePaidRef = ""; return;
