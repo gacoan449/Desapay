@@ -273,13 +273,27 @@ Deno.serve(async (request) => {
     return Response.json({ error: "service_unavailable" }, { status: 503, headers: CORS_HEADERS });
   }
 
-  const { data: configRow } = await supabase
+  const { data: configRow, error: configError } = await supabase
     .from("ai_chat_config")
     .select("enabled, daily_limit, max_context_messages, max_output_tokens, free_max_output_tokens, paid_max_output_tokens, default_tone, maintenance_message, tiers")
-    .eq("id", "global")
+    .eq("id", true)
     .maybeSingle();
 
-  const freeTierModels = configuredFreeTierModels(configRow?.tiers);
+  if (configError) {
+    console.error("Sahabat config lookup failed", configError.code);
+    return Response.json({
+      error: "config_load_failed",
+      message: "Pengaturan Sahabat DesaPay belum dapat dibaca. Silakan coba lagi sebentar.",
+    }, { status: 503, headers: CORS_HEADERS });
+  }
+  if (!configRow) {
+    return Response.json({
+      error: "config_missing",
+      message: "Pengaturan Sahabat DesaPay belum tersedia. Hubungi admin.",
+    }, { status: 503, headers: CORS_HEADERS });
+  }
+
+  const freeTierModels = configuredFreeTierModels(configRow.tiers);
   if (freeTierModels.length === 0) {
     return Response.json({ error: "ai_model_not_configured", message: "Admin belum mengatur model untuk tier Gratis." }, { status: 503, headers: CORS_HEADERS });
   }
@@ -378,15 +392,27 @@ Deno.serve(async (request) => {
   const { data: quotaResult, error: quotaError } = await supabase.rpc("consume_ai_chat_quota", {
     p_user_id: uid,
     p_daily_limit: config.dailyLimit,
-    p_in_tokens: inTokenEstimate,
-    p_out_tokens: 0,
+    p_input_tokens_est: inTokenEstimate,
   });
 
-  if (quotaError || !Array.isArray(quotaResult) || quotaResult.length === 0) {
-    return Response.json({ error: "quota_check_failed" }, { status: 500, headers: CORS_HEADERS });
+  if (quotaError || !quotaResult || typeof quotaResult !== "object" || Array.isArray(quotaResult)) {
+    console.error("Sahabat quota RPC failed", quotaError?.code ?? "invalid_rpc_result");
+    return Response.json({
+      error: "quota_check_failed",
+      message: "Pemeriksaan kuota Sahabat sedang bermasalah. Silakan coba lagi sebentar.",
+    }, { status: 500, headers: CORS_HEADERS });
   }
 
-  const quota = quotaResult[0] as { allowed: boolean; used_count: number; remaining: number };
+  const quota = quotaResult as { allowed?: boolean; used_count?: number; remaining?: number; quota_date?: string };
+  if (typeof quota.allowed !== "boolean" || typeof quota.used_count !== "number" ||
+      typeof quota.remaining !== "number" || typeof quota.quota_date !== "string") {
+    console.error("Sahabat quota RPC returned an invalid payload");
+    return Response.json({
+      error: "quota_result_invalid",
+      message: "Data kuota Sahabat belum valid. Silakan coba lagi sebentar.",
+    }, { status: 500, headers: CORS_HEADERS });
+  }
+
   if (!quota.allowed) {
     return Response.json({
       error: "quota_exhausted",
@@ -397,7 +423,7 @@ Deno.serve(async (request) => {
     }, { status: 429, headers: CORS_HEADERS });
   }
 
-  const quotaDate = (quotaResult[0] as { quota_date?: string }).quota_date;
+  const quotaDate = quota.quota_date;
   if (!quotaDate) {
     return Response.json({ error: "quota_date_missing" }, { status: 500, headers: CORS_HEADERS });
   }
