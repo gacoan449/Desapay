@@ -192,7 +192,7 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> with SingleTickerPr
               unselectedLabelColor: Colors.grey.shade500,
               labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               tabs: const [
-                Tab(text: "Aktivitas Transaksi"),
+                Tab(text: "Aktivitas"),
                 Tab(text: "Promo & Info"),
                 Tab(text: "Keluhan"),
               ],

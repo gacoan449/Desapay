@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/errors/user_facing_error.dart';
+
 import '../../config/app_tokens.dart';
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
@@ -532,7 +534,10 @@ class _PlnScreenState extends State<PlnScreen> {
       if (mounted) Navigator.pop(context);
       if (mounted) _tampilkanSlipReceipt(
         status: 'GAGAL',
-        pesan: error.toString(),
+        pesan: UserFacingError.message(
+          error,
+          fallback: 'Transaksi belum dapat diproses. Silakan periksa riwayat sebelum mencoba kembali.',
+        ),
         produkName: (produk['name'] ?? '-').toString(),
         jual: jual,
       );

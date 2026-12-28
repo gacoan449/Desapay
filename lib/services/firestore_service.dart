@@ -1,38 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-
-import 'supabase_business_functions.dart';
+import 'pricing_backend_service.dart';
 
 class FirestoreService {
   static final FirebaseFirestore db =
       FirebaseFirestore.instance;
-
-  static Future<Map<String, dynamic>> _invokePricing(
-    Map<String, dynamic> payload,
-  ) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      throw StateError('Silakan login kembali.');
-    }
-    final token = await user.getIdToken(true);
-    if (token == null || token.isEmpty) {
-      throw StateError('Token autentikasi tidak tersedia. Silakan login kembali.');
-    }
-    final response = await Supabase.instance.client.functions.invoke(
-      'pricing',
-      headers: {'Authorization': 'Bearer $token'},
-      body: payload,
-    );
-    if (response.data is! Map) {
-      throw StateError('Respons layanan pricing Supabase tidak valid.');
-    }
-    final data = Map<String, dynamic>.from(response.data as Map);
-    if (response.status < 200 || response.status >= 300 || data['error'] != null) {
-      throw StateError((data['error'] ?? 'pricing_operation_failed').toString());
-    }
-    return data;
-  }
 
   static String normalisasiLevelMember(dynamic value) {
     switch ((value ?? 'Silver').toString().trim().toLowerCase()) {
@@ -66,10 +38,10 @@ class FirestoreService {
     try {
       for (var offset = 0; offset < skus.length; offset += 150) {
         final chunk = skus.skip(offset).take(150).toList();
-        final data = await _invokePricing({
-          'action': 'catalog_prices',
-          'skus': chunk,
-        });
+        final data = await PricingBackendService.invokeLegacyName(
+          'getCatalogPrices',
+          {'skus': chunk},
+        );
         final rows = data['items'];
         if (rows is List) {
           for (final row in rows.whereType<Map>()) {
@@ -153,7 +125,7 @@ class FirestoreService {
   // =========================================================
 
   static Future<List<Map<String, dynamic>>>
-      ambilSemuaProduk({int limit = 200}) async {
+      ambilSemuaProduk({int limit = 500}) async {
     final safeLimit = limit.clamp(1, 500);
     final memberLevel = await ambilLevelMember();
     final snap =
@@ -192,7 +164,7 @@ class FirestoreService {
   }
 
   static Future<List<Map<String, dynamic>>>
-      ambilProdukAktif({int limit = 200}) async {
+      ambilProdukAktif({int limit = 500}) async {
     final safeLimit = limit.clamp(1, 500);
     final memberLevel = await ambilLevelMember();
     final snap = await db
@@ -263,22 +235,20 @@ class FirestoreService {
     if (!margin.isFinite || margin < 0 || margin.roundToDouble() != margin) {
       throw ArgumentError('Margin harus berupa rupiah bulat dan tidak negatif.');
     }
-    await _invokePricing({
-      'action': 'set_sku_margin',
-      'sku': sku,
-      'margin': margin.toInt(),
-    });
+    await PricingBackendService.invokeLegacyName(
+      'adminSetSkuMargin',
+      {'sku': sku, 'margin': margin.toInt()},
+    );
   }
 
   static Future<void> updateProductActive(
     String sku,
     bool active,
   ) async {
-    await _invokePricing({
-      'action': 'set_product_active',
-      'sku': sku,
-      'active': active,
-    });
+    await PricingBackendService.invokeLegacyName(
+      'adminSetProductActive',
+      {'sku': sku, 'active': active},
+    );
   }
 
   // =========================================================

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../screens/belanjaku/belanjaku_home_screen.dart';
 import '../../../screens/notifikasi/notifikasi_screen.dart';
 import '../../../screens/ppob/ppob_generic_screen.dart';
+import '../../../screens/pulsa/pulsa_screen.dart';
 import '../../../screens/ppob/semua_layanan_screen.dart';
 import '../../../screens/saldo/topup_saldo_screen.dart';
 import '../../ai_chat/sahabat_desapay_page.dart';
@@ -39,7 +40,7 @@ class HomeDeepLink {
       case 'screen':
         switch (value.toLowerCase()) {
           case 'pulsa':
-            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PpobGenericScreen(kategori: 'Pulsa')));
+            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PulsaScreen()));
             return true;
           case 'belanjaku':
             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BelanjakuHomeScreen()));
@@ -53,6 +54,10 @@ class HomeDeepLink {
           case 'notifikasi':
             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifikasiScreen()));
             return true;
+          case 'promo':
+            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifikasiScreen(initialTab: 1)));
+            return true;
+          case 'game_center':
           case 'games':
             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GameCenterPage()));
             return true;

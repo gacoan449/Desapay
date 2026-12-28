@@ -91,7 +91,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   @override
   void initState() {
     super.initState();
-    _chatBanners = _bannerRepository.watchBanners(placement: 'chat_ai');
+    _chatBanners = _bannerRepository.watchBanners(includeDefaults: false, placement: 'chat_ai');
     _loadLocal();
     _refresh();
   }
@@ -1921,7 +1921,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                         Expanded(
                           child: TextField(
                             controller: _input,
-                            maxLength: 4000,
+                            maxLength: _isPaidMode ? 4000 : 600,
                             minLines: 1,
                             maxLines: 4,
                             enabled: _enabled && (_isPaidMode || _remaining > 0) && !_sending,

@@ -50,6 +50,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
     // Memanggil servis core
     final Map<String, dynamic> hasilTerbaru = await _digiflazzService.cekStatusDeposit(
       jumlahNominal: nominalAngka,
+      requestId: (_currentTxData['request_id'] ?? '').toString(),
     );
 
     // Menutup loading overlay dengan aman
