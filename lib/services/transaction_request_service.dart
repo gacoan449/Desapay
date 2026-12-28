@@ -101,7 +101,9 @@ class TransactionRequestService {
     );
     if (!authorized || authorizationId == null) return null;
     // The Edge Function re-reads trusted catalog pricing; client price is not charged.
-    final result = await SupabaseBusinessFunctions.invoke(
+    final dynamic result;
+    try {
+      result = await SupabaseBusinessFunctions.invoke(
       'ppob',
       action: 'purchase',
       data: {
@@ -113,11 +115,15 @@ class TransactionRequestService {
         'coin_amount': coinAmount,
         'source': source,
       },
-    );
-    if (result is! Map || result['ref_id'] is! String) {
-      throw StateError('Respons transaksi PPOB tidak valid.');
+      );
+      if (result is! Map || result['ref_id'] is! String) {
+        throw StateError('Respons transaksi PPOB tidak valid.');
+      }
+      return result['ref_id'] as String;
+    } catch (_) {
+      DesaPaySoundService.instance.playAlert();
+      rethrow;
     }
-    return result['ref_id'] as String;
   }
 
   static Future<void> showStatusDialog({
