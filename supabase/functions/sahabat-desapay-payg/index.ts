@@ -52,7 +52,7 @@ async function hashAgentToken(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 async function notifyAgentRun(uid: string, runId: string, status: string): Promise<void> {
-  const serviceAccount = readEnv("FIREBASE_SERVICE_ACCOUNT_JSON");
+  const serviceAccount = readEnv("FIREBASE_CS_SERVICE_ACCOUNT_JSON") || readEnv("FIREBASE_SERVICE_ACCOUNT_JSON");
   if (!db || !serviceAccount) return;
   const title = status === "needs_approval" ? "Sahabat perlu persetujuanmu"
     : status === "completed" ? "Tugas Sahabat selesai" : "Tugas Sahabat mengalami kendala";
