@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../services/withdrawal_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -40,6 +41,11 @@ class _AdminDashboardScreenState
   List<Map<String, dynamic>> devices = [];
   List<Map<String, dynamic>> mutations = [];
   List<Map<String, dynamic>> announcements = [];
+
+  String _newWalletIdempotencyKey() {
+    final random = Random.secure();
+    return List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join();
+  }
 
   @override
   void initState() {
@@ -699,11 +705,9 @@ class _AdminDashboardScreenState
   // PENTING:
   // Fungsi ini TIDAK mengubah Firestore users secara langsung.
   //
-  // Flutter -> Cloud Function:
-  //
-  // adminAdjustBalance
-  //
-  // Backend index.js yang melakukan:
+  // Flutter -> Supabase Edge Function admin-wallet-operations.
+  // Backend memverifikasi role/TOTP, alasan, nominal, dan menjalankan
+  // perubahan saldo + ledger secara atomik dengan idempotency key acak.
   // - cek login
   // - cek role admin
   // - validasi UID
@@ -713,7 +717,7 @@ class _AdminDashboardScreenState
   // - update saldo
   // - membuat balance_ledger
   //
-  // Jadi index.js yang sudah kamu kirim TIDAK perlu diubah.
+  // Tidak ada penulisan saldo langsung dari klien.
   //
   // =========================================================
 
@@ -953,8 +957,7 @@ class _AdminDashboardScreenState
                             // PANGGIL CLOUD FUNCTION adminAdjustBalance
                             // =================================================
 
-                            final key =
-                                'adj_${DateTime.now().microsecondsSinceEpoch}_${uid.length}';
+                            final key = _newWalletIdempotencyKey();
                             final resultData =
                                 await SupabaseBusinessFunctions.invoke(
                               'admin-wallet-operations',
