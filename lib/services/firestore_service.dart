@@ -1,16 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'supabase_business_functions.dart';
 
 class FirestoreService {
   static final FirebaseFirestore db =
       FirebaseFirestore.instance;
-
-  static final FirebaseFunctions functions =
-      FirebaseFunctions.instanceFor(
-    region: 'asia-southeast2',
-  );
 
   static Future<Map<String, dynamic>> _invokePricing(
     Map<String, dynamic> payload,
@@ -413,78 +409,22 @@ class FirestoreService {
         : 'adj_${DateTime.now().microsecondsSinceEpoch}_${cleanUid.length}';
 
     try {
-      final callable =
-          functions.httpsCallable(
-        'adminAdjustBalance',
+      await SupabaseBusinessFunctions.invoke(
+        'admin-wallet-operations',
+        action: 'adjust_balance',
+        data: {
+          'uid': cleanUid,
+          'amount': nominal,
+          'reason': cleanReason,
+          'idempotencyKey': key,
+        },
       );
-
-      await callable.call({
-        'uid': cleanUid,
-        'amount': nominal,
-        'reason': cleanReason,
-        'idempotencyKey': key,
-      });
-    } on FirebaseFunctionsException catch (e) {
-      switch (e.code) {
-        case 'unauthenticated':
-          throw Exception(
-            'Sesi login tidak valid. Silakan login kembali.',
-          );
-
-        case 'permission-denied':
-          throw Exception(
-            'Anda tidak memiliki hak akses admin.',
-          );
-
-        case 'not-found':
-          throw Exception(
-            'User tidak ditemukan.',
-          );
-
-        case 'invalid-argument':
-          throw Exception(
-            e.message ??
-                'Data perubahan saldo tidak valid.',
-          );
-
-        case 'failed-precondition':
-          throw Exception(
-            e.message ??
-                'Saldo tidak dapat diproses.',
-          );
-
-        case 'already-exists':
-          throw Exception(
-            e.message ??
-                'Perubahan saldo sudah diproses.',
-          );
-
-        case 'aborted':
-          throw Exception(
-            'Transaksi saldo gagal karena konflik. Silakan coba lagi.',
-          );
-
-        case 'resource-exhausted':
-          throw Exception(
-            'Terlalu banyak permintaan. Silakan coba lagi.',
-          );
-
-        case 'unavailable':
-          throw Exception(
-            'Server sedang tidak tersedia. Silakan coba lagi.',
-          );
-
-        case 'internal':
-          throw Exception(
-            'Terjadi kesalahan internal server.',
-          );
-
-        default:
-          throw Exception(
-            e.message ??
-                'Gagal memperbarui saldo.',
-          );
-      }
+    } on StateError catch (e) {
+      throw Exception(
+        e.message.isNotEmpty
+            ? e.message
+            : 'Gagal memperbarui saldo.',
+      );
     } catch (e) {
       throw Exception(
         'Gagal mengubah saldo: $e',

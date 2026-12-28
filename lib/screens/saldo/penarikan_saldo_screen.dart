@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import '../../services/withdrawal_service.dart';
 
 class PenarikanSaldoScreen extends StatefulWidget {
@@ -81,8 +80,8 @@ class _PenarikanSaldoScreenState extends State<PenarikanSaldoScreen> {
       _requestId = null;
       _amount.clear();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Permintaan ${result['status'] ?? 'PENDING'}. Saldo ditahan hingga diproses admin.')));
-    } on FirebaseFunctionsException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Permintaan gagal.')));
+    } on StateError catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message.isNotEmpty ? e.message : 'Permintaan gagal.')));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Permintaan gagal. Periksa riwayat sebelum mencoba lagi.')));
     } finally { if (mounted) setState(() => _busy = false); }
