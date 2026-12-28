@@ -2764,23 +2764,25 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
           ),
         if (expired) Text('Buat permintaan baru untuk memperoleh token approval yang masih berlaku.', style: TextStyle(color: muted, fontSize: 11.5)),
         if (pending && !canDecide)
-          Text('Buka kembali permintaan dari percakapan aktif atau kirim ulang tugas untuk membuat token approval baru.', style: TextStyle(color: muted, fontSize: 11.5)),
-        if (canDecide) ...[
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: OutlinedButton(
-              onPressed: reject,
-              child: const Text('Reject'),
-            )),
-            const SizedBox(width: 8),
-            Expanded(child: FilledButton.icon(
-              onPressed: approve,
-              icon: const Icon(Icons.check_rounded, size: 16),
-              label: const Text('Approve & run'),
-            )),
-          ]),
-          const SizedBox(height: 5),
-          Text('Persetujuan sekali pakai berlaku maksimal 10 menit.', style: TextStyle(color: muted, fontSize: 10.5)),
+          Text('Token approval tidak tersedia pada perangkat ini. Kamu tetap bisa membatalkan run atau mengirim ulang tugas.', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (pending) ...[
+          if (canDecide) ...[
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: OutlinedButton(
+                onPressed: reject,
+                child: const Text('Reject'),
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: FilledButton.icon(
+                onPressed: approve,
+                icon: const Icon(Icons.check_rounded, size: 16),
+                label: const Text('Approve & run'),
+              )),
+            ]),
+            const SizedBox(height: 5),
+            Text('Persetujuan sekali pakai berlaku maksimal 10 menit.', style: TextStyle(color: muted, fontSize: 10.5)),
+          ],
           SizedBox(width: double.infinity, child: TextButton.icon(
             onPressed: cancel,
             icon: const Icon(Icons.stop_circle_outlined, size: 15),
