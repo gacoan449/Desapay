@@ -23,18 +23,134 @@ async function decryptToken(value: string, secret: string): Promise<string> {
   const data = Uint8Array.from(atob(parts[2]), c => c.charCodeAt(0));
   return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv},key,data));
 }
+const GH_TIMEOUT_MS = 18_000;
+const PROTECTED_BRANCHES = new Set(["main", "master"]);
+
+interface StructuredGhError {
+  ok: false;
+  status: number;
+  code: string;
+  message: string;
+  retryable: boolean;
+  hint: string;
+}
+
+class GithubToolError extends Error {
+  readonly payload: StructuredGhError;
+  constructor(payload: StructuredGhError) {
+    super(payload.message);
+    this.name = "GithubToolError";
+    this.payload = payload;
+  }
+}
+
+function classifyGhError(status: number, message: string): StructuredGhError {
+  if (status === 401) {
+    return { ok: false, status, code: "github_unauthorized", message, retryable: false, hint: "Token GitHub tidak valid atau dicabut. Minta pengguna menghubungkan ulang GitHub di Plugin Hub." };
+  }
+  if (status === 403) {
+    const rateLimited = /rate limit/i.test(message);
+    return {
+      ok: false,
+      status,
+      code: rateLimited ? "github_rate_limited" : "github_forbidden",
+      message,
+      retryable: rateLimited,
+      hint: rateLimited
+        ? "Batas rate limit GitHub tercapai. Tunggu sebentar sebelum mencoba lagi."
+        : "Akses ditolak. Periksa scope token atau izin repo.",
+    };
+  }
+  if (status === 404) {
+    return { ok: false, status, code: "github_not_found", message, retryable: false, hint: "Repo, branch, atau path tidak ditemukan. Gunakan github_list_repos atau github_list_files untuk memastikan nama yang tepat." };
+  }
+  if (status === 409) {
+    return { ok: false, status, code: "github_conflict", message, retryable: true, hint: "Terjadi konflik SHA/ref. Baca ulang file atau branch terbaru sebelum mencoba lagi." };
+  }
+  if (status === 422) {
+    return { ok: false, status, code: "github_unprocessable", message, retryable: false, hint: "Parameter permintaan tidak valid (mis. branch sudah ada atau format salah)." };
+  }
+  if (status === 504 || status === 408) {
+    return { ok: false, status, code: "github_timeout", message, retryable: true, hint: "Pemanggilan GitHub melewati batas waktu. Coba lagi dengan cakupan lebih kecil." };
+  }
+  return {
+    ok: false,
+    status: status || 502,
+    code: status ? `github_api_${status}` : "github_request_failed",
+    message,
+    retryable: status >= 500 || status === 429,
+    hint: "Terjadi kesalahan sementara pada GitHub API. Coba ulangi langkah ini.",
+  };
+}
+
+function assertWritableBranch(branch: string | undefined): string {
+  const clean = (branch ?? "").trim();
+  if (!clean) {
+    throw new GithubToolError({
+      ok: false,
+      status: 400,
+      code: "protected_branch_required",
+      message: "Target branch wajib ditentukan dan tidak boleh main/master.",
+      retryable: false,
+      hint: "Buat branch baru terlebih dahulu dengan github_create_branch (mis. ai/<topik>) lalu commit ke branch tersebut.",
+    });
+  }
+  if (PROTECTED_BRANCHES.has(clean.toLowerCase())) {
+    throw new GithubToolError({
+      ok: false,
+      status: 403,
+      code: "protected_branch_blocked",
+      message: `Commit atau edit langsung ke branch '${clean}' diblokir demi keamanan.`,
+      retryable: false,
+      hint: "Buat branch baru (mis. ai/<topik>) dengan github_create_branch, commit perubahan di sana, lalu buka Pull Request ke main.",
+    });
+  }
+  return clean;
+}
+
 async function gh(token: string, path: string, method = "GET", body?: unknown) {
-  const res = await fetch("https://api.github.com" + path, {method, headers:{Authorization:`Bearer ${token}`,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"}, ...(body === undefined ? {} : {body:JSON.stringify(body)})});
+  let res: Response;
+  try {
+    res = await fetch("https://api.github.com" + path, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+      },
+      signal: AbortSignal.timeout(GH_TIMEOUT_MS),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    throw new GithubToolError(classifyGhError(
+      isTimeout ? 504 : 502,
+      isTimeout ? `GitHub API timeout after ${GH_TIMEOUT_MS}ms` : (err instanceof Error ? err.message : "network_error"),
+    ));
+  }
   const raw = await res.text();
   let data: unknown = null;
   try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
-  if (!res.ok) throw new Error(`github_api_${res.status}: ${typeof data === "object" && data && "message" in data ? (data as {message:string}).message : "request_failed"}`);
+  if (!res.ok) {
+    const msg = typeof data === "object" && data && "message" in data ? String((data as { message: string }).message) : "request_failed";
+    throw new GithubToolError(classifyGhError(res.status, `github_api_${res.status}: ${msg}`));
+  }
   return data;
 }
 const enc = (s: string) => s.split("/").map(encodeURIComponent).join("/");
 async function execute(token: string, name: string, a: Args): Promise<unknown> {
   const repo = String(a.repo ?? "");
-  if (name !== "github_list_repos" && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new Error("invalid_repo");
+  if (name !== "github_list_repos" && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+    throw new GithubToolError({
+      ok: false,
+      status: 400,
+      code: "invalid_repo",
+      message: "Format repo harus 'owner/repo'.",
+      retryable: false,
+      hint: "Gunakan github_list_repos untuk mendapatkan nama lengkap owner/repo.",
+    });
+  }
   switch(name) {
     case "github_list_repos": return await gh(token, `/user/repos?per_page=${Math.min(100,Math.max(1,Number(a.per_page)||30))}&visibility=${encodeURIComponent(String(a.visibility||"all"))}&sort=updated`);
     case "github_list_files": {
@@ -92,17 +208,29 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
       return {path:data.path,sha:data.sha,encoding:data.encoding,size:data.size,content};
     }
     case "github_create_or_update_file": {
-      const path=String(a.path||""); const branch=a.branch ? String(a.branch) : undefined;
-      let sha: string|undefined;
-      try { const old=await gh(token,`/repos/${repo}/contents/${enc(path)}${branch?"?ref="+encodeURIComponent(branch):""}`) as Record<string,unknown>; if(typeof old.sha==="string") sha=old.sha; } catch(e) { if(!(e instanceof Error && e.message.startsWith("github_api_404"))) throw e; }
-      const payload: Record<string,unknown>={message:String(a.message),content:btoa(Array.from(new TextEncoder().encode(String(a.content)),b=>String.fromCharCode(b)).join(""))};
-      if(sha) payload.sha=sha; if(branch) payload.branch=branch;
-      return await gh(token,`/repos/${repo}/contents/${enc(path)}`,"PUT",payload);
+      const path = String(a.path || "").trim();
+      const branch = assertWritableBranch(a.branch ? String(a.branch) : undefined);
+      let sha: string | undefined;
+      try {
+        const old = await gh(token, `/repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(branch)}`) as Record<string, unknown>;
+        if (typeof old.sha === "string") sha = old.sha;
+      } catch (e) {
+        if (!(e instanceof GithubToolError && e.payload.status === 404)) throw e;
+      }
+      const payload: Record<string, unknown> = {
+        message: String(a.message),
+        content: btoa(Array.from(new TextEncoder().encode(String(a.content)), (b) => String.fromCharCode(b)).join("")),
+        branch,
+      };
+      if (sha) payload.sha = sha;
+      return await gh(token, `/repos/${repo}/contents/${enc(path)}`, "PUT", payload);
     }
     case "github_create_branch": {
-      const base=String(a.base||"main"); const ref=await gh(token,`/repos/${repo}/git/ref/heads/${encodeURIComponent(base)}`) as Record<string,unknown>;
-      const object=ref.object as Record<string,unknown>;
-      return await gh(token,`/repos/${repo}/git/refs`,"POST",{ref:`refs/heads/${String(a.branch)}`,sha:object.sha});
+      const base = String(a.base || "main");
+      const newBranch = assertWritableBranch(a.branch ? String(a.branch) : undefined);
+      const ref = await gh(token, `/repos/${repo}/git/ref/heads/${encodeURIComponent(base)}`) as Record<string, unknown>;
+      const object = ref.object as Record<string, unknown>;
+      return await gh(token, `/repos/${repo}/git/refs`, "POST", { ref: `refs/heads/${newBranch}`, sha: object.sha });
     }
     case "github_create_pr": return await gh(token,`/repos/${repo}/pulls`,"POST",{title:a.title,body:a.body||"",head:a.head,base:a.base});
     case "github_trigger_workflow": return await gh(token,`/repos/${repo}/actions/workflows/${encodeURIComponent(String(a.workflow))}/dispatches`,"POST",{ref:a.ref,inputs:a.inputs||{}});
@@ -134,8 +262,7 @@ Deno.serve(async req => {
           scopes: integration.scopes ?? [],
         });
       } catch (statusError) {
-        const message = statusError instanceof Error ? statusError.message : "github_status_failed";
-        if (message.startsWith("github_api_401")) {
+        if (statusError instanceof GithubToolError && statusError.payload.status === 401) {
           await admin.from("user_integrations").update({
             is_active: false,
             updated_at: new Date().toISOString(),
@@ -149,15 +276,18 @@ Deno.serve(async req => {
       if(!integration?.is_active) return reply({error:"github_not_connected",tools:[]},403);
       return reply({connected:true,tools:[{functionDeclarations:tools}]});
     }
-    if(!integration?.is_active) return reply({error:"github_not_connected",message:"Hubungkan akun GitHub terlebih dahulu."},403);
+    if(!integration?.is_active) return reply({ok:false,status:403,code:"github_not_connected",message:"Hubungkan akun GitHub terlebih dahulu.",retryable:false,hint:"Buka Plugin Hub untuk menghubungkan akun GitHub."},403);
     const token=await decryptToken(integration.access_token,encryptionKey);
     const name=String(body.name||""); const args=(body.args||{}) as Args;
-    if(!tools.some(t=>t.name===name)) return reply({error:"unknown_tool"},400);
+    if(!tools.some(t=>t.name===name)) return reply({ok:false,status:400,code:"unknown_tool",message:`Tool '${name}' tidak dikenal.`,retryable:false,hint:"Gunakan salah satu tool GitHub yang tersedia."},400);
     const result=await execute(token,name,args);
     return reply({ok:true,tool:name,result});
   } catch(error) {
     console.error("github-executor",error);
+    if (error instanceof GithubToolError) {
+      return reply(error.payload, error.payload.status >= 400 && error.payload.status < 600 ? error.payload.status : 400);
+    }
     const message=error instanceof Error?error.message:"request_failed";
-    return reply({error:"github_operation_failed",message},400);
+    return reply({ok:false,status:400,code:"github_operation_failed",message,retryable:false,hint:"Periksa parameter tool dan coba lagi."},400);
   }
 });

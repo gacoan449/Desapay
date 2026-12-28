@@ -213,11 +213,12 @@ function requestedGoogleService(input: string): string {
   return "";
 }
 const PLUGIN_FUNCTIONS = [
- {name:"github_list_repos",description:"List GitHub repositories.",parameters:{type:"OBJECT",properties:{visibility:{type:"STRING"},per_page:{type:"INTEGER"}}}},
- {name:"github_read_file",description:"Read repository file.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo","path"]}},
- {name:"github_create_or_update_file",description:"Create or update a file.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},content:{type:"STRING"},message:{type:"STRING"},branch:{type:"STRING"}},required:["repo","path","content","message"]}},
- {name:"github_create_branch",description:"Create branch.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},branch:{type:"STRING"},base:{type:"STRING"}},required:["repo","branch"]}},
- {name:"github_create_pr",description:"Create pull request.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},title:{type:"STRING"},body:{type:"STRING"},head:{type:"STRING"},base:{type:"STRING"}},required:["repo","title","head","base"]}},
+ {name:"github_list_repos",description:"List GitHub repositories accessible to the connected user.",parameters:{type:"OBJECT",properties:{visibility:{type:"STRING"},per_page:{type:"INTEGER"}}}},
+ {name:"github_list_files",description:"List exact file and folder paths in a repository. Omit path to list root. Always use this before reading files.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo"]}},
+ {name:"github_read_file",description:"Read a UTF-8 repository file using its exact path.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo","path"]}},
+ {name:"github_create_or_update_file",description:"Create or update a UTF-8 file on a NON-protected branch (never main/master).",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},content:{type:"STRING"},message:{type:"STRING"},branch:{type:"STRING"}},required:["repo","path","content","message","branch"]}},
+ {name:"github_create_branch",description:"Create a new branch (e.g. ai/topic) from an existing base branch.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},branch:{type:"STRING"},base:{type:"STRING"}},required:["repo","branch"]}},
+ {name:"github_create_pr",description:"Create a pull request from head branch to base branch.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},title:{type:"STRING"},body:{type:"STRING"},head:{type:"STRING"},base:{type:"STRING"}},required:["repo","title","head","base"]}},
  {name:"github_trigger_workflow",description:"Dispatch workflow.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},workflow:{type:"STRING"},ref:{type:"STRING"},inputs:{type:"OBJECT"}},required:["repo","workflow","ref"]}},
  {name:"google_drive_list_files",description:"Search or list files in the connected Google Drive.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
  {name:"google_calendar_list_events",description:"List upcoming events in the connected Google Calendar.",parameters:{type:"OBJECT",properties:{}}},
@@ -226,19 +227,65 @@ const PLUGIN_FUNCTIONS = [
  {name:"supabase_list_tables",description:"List tables and columns in the user-connected Supabase project (read-only).",parameters:{type:"OBJECT",properties:{}}},
  {name:"supabase_read_sql",description:"Execute a read-only SELECT query in the user-connected Supabase project. Max 200 rows; no writes.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
 ];
+const PLUGIN_LOOP_MAX_ITERATIONS = 6;
+const PLUGIN_LOOP_BUDGET_MS = 110_000;
+type ToolStepTrace = { tool: string; ok: boolean; summary: string };
+
+function summarizeToolStep(name: string, args: Json, ok: boolean, result?: Json): string {
+  const repo = text(args.repo, 80);
+  const path = text(args.path, 80);
+  const branch = text(args.branch || args.head, 60);
+  const status = ok ? "OK" : `gagal (${text(result?.code || result?.error, 40) || "error"})`;
+  if (name === "github_list_repos") return `list repos → ${status}`;
+  if (name === "github_list_files") return `list ${repo}${path ? `/${path}` : "/"} → ${status}`;
+  if (name === "github_read_file") return `read ${repo}/${path} → ${status}`;
+  if (name === "github_create_branch") return `create branch ${branch} → ${status}`;
+  if (name === "github_create_or_update_file") return `write ${repo}/${path} (${branch || "?"}) → ${status}`;
+  if (name === "github_create_pr") return `create PR ${branch} → ${status}`;
+  return `${name} → ${status}`;
+}
+
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
-):Promise<Json>{
+  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean } = {},
+):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string }>{
   const contents:Json[]=[...history,{role:"user",parts:[{text:prompt}]}];
   const thinking=reasoningConfig(model,reasoningEffort);
   if(!thinking)throw new Error("reasoning_not_supported_for_selected_model");
-  for(let i=0;i<6;i++){
+  const startedAt = Date.now();
+  const steps: ToolStepTrace[] = [];
+  let activeRepo = contextOpts.activeRepo || "";
+  let activeBranch = contextOpts.activeBranch || "";
+  const repoContext = activeRepo
+    ? ` Konteks repo aktif: ${activeRepo}${activeBranch ? ` (branch: ${activeBranch})` : ""}. Jangan suruh pengguna mengulang nama repo jika masih relevan.`
+    : "";
+  const codingRules = contextOpts.codingMode
+    ? " Mode Coding aktif: selalu inspect tree (github_list_files) dan baca file asli (github_read_file) sebelum mengusulkan perubahan kode. Jangan minta pengguna paste file manual jika akses GitHub aktif. Jangan pernah commit langsung ke main/master; buat branch baru (ai/<topik>) lalu buat PR."
+    : "";
+  const systemText = buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true) +
+    repoContext + codingRules +
+    " Never claim an action succeeded unless the tool result confirms it. If a plugin is disconnected or permission is missing, explain how to connect it in Plugin Hub.";
+
+  for(let i=0;i<PLUGIN_LOOP_MAX_ITERATIONS;i++){
+    if (Date.now() - startedAt > PLUGIN_LOOP_BUDGET_MS) {
+      const doneText = steps.map((s, idx) => `${idx + 1}. ${s.summary}`).join("\n");
+      return {
+        partial: true,
+        steps,
+        activeRepo: activeRepo || undefined,
+        activeBranch: activeBranch || undefined,
+        payload: {
+          candidates: [{ content: { parts: [{ text: `Batas waktu langkah agen hampir habis. Langkah yang sudah selesai:\n${doneText || "(belum ada)"}\n\nTekan **Coba Lagi** atau kirim "lanjut" untuk melanjutkan.` }] } }],
+          usageMetadata: {},
+        },
+      };
+    }
     const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
       method:"POST",signal,
       headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
       body:JSON.stringify({
-        systemInstruction:{parts:[{text:buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true)+" Use GitHub, Google, and Supabase tools only when explicitly requested. Never claim an action succeeded unless the tool result confirms it. If a plugin is disconnected or permission is missing, explain how to connect it in Plugin Hub."}]},
+        systemInstruction:{parts:[{text:systemText}]},
         contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],
         toolConfig:{functionCallingConfig:{mode:"AUTO"}},
         generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking},
@@ -250,13 +297,16 @@ async function geminiPluginLoop(
     const content=cand?.content as Json|undefined;
     const parts=Array.isArray(content?.parts)?content.parts as Json[]:[];
     const calls=parts.filter(part=>!!(part as Json).functionCall) as Json[];
-    if(!calls.length)return data;
+    if(!calls.length) return { payload: data, steps, partial: false, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined };
     contents.push(content!);
     const functionResponses:Json[]=[];
     for(const item of calls){
       const call=item.functionCall as Json;
       const name=text(call.name,80);
       const args=call.args&&typeof call.args==="object"?call.args as Json:{};
+      if (typeof args.repo === "string" && args.repo.includes("/")) activeRepo = text(args.repo, 120);
+      if (typeof args.branch === "string" && args.branch.trim()) activeBranch = text(args.branch, 80);
+      else if (typeof args.ref === "string" && args.ref.trim()) activeBranch = text(args.ref, 80);
       const google=name.startsWith("google_");
       const supabase=name.startsWith("supabase_");
       const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-user-connector":"github-executor");
@@ -270,15 +320,43 @@ async function geminiPluginLoop(
       }
       try{
         const toolRes=await fetch(endpoint,{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
-        const result=await toolRes.json() as Json;
-        functionResponses.push({functionResponse:{name,response:toolRes.ok?result:{error:result.message||result.error||(google?"google_tool_failed":"github_tool_failed")}}});
+        const result=await toolRes.json().catch(()=>({})) as Json;
+        const ok = toolRes.ok && result.ok !== false;
+        steps.push({ tool: name, ok, summary: summarizeToolStep(name, args, ok, result) });
+        functionResponses.push({
+          functionResponse:{
+            name,
+            response: ok
+              ? result
+              : {
+                  ok: false,
+                  status: result.status ?? toolRes.status,
+                  code: result.code ?? result.error ?? (google ? "google_tool_failed" : "github_tool_failed"),
+                  message: result.message ?? result.error ?? "Tool gagal dijalankan.",
+                  retryable: result.retryable === true,
+                  hint: result.hint ?? "",
+                },
+          },
+        });
       }catch(error){
-        functionResponses.push({functionResponse:{name,response:{error:error instanceof Error?error.message:"plugin_tool_failed"}}});
+        const message = error instanceof Error ? error.message : "plugin_tool_failed";
+        steps.push({ tool: name, ok: false, summary: summarizeToolStep(name, args, false, { code: "network_or_timeout" }) });
+        functionResponses.push({functionResponse:{name,response:{ok:false,status:504,code:"network_or_timeout",message,retryable:true,hint:"Coba ulangi langkah ini."}}});
       }
     }
     contents.push({role:"user",parts:functionResponses});
   }
-  throw new Error("plugin_tool_call_limit_exceeded");
+  const doneText = steps.map((s, idx) => `${idx + 1}. ${s.summary}`).join("\n");
+  return {
+    partial: true,
+    steps,
+    activeRepo: activeRepo || undefined,
+    activeBranch: activeBranch || undefined,
+    payload: {
+      candidates: [{ content: { parts: [{ text: `Batas ${PLUGIN_LOOP_MAX_ITERATIONS} langkah agen tercapai. Langkah yang sudah dijalankan:\n${doneText || "(belum ada)"}\n\nKirim **"lanjut"** untuk melanjutkan proses.` }] } }],
+      usageMetadata: {},
+    },
+  };
 }
 async function gemini(
   model: string,
@@ -521,12 +599,29 @@ Deno.serve(async (request) => {
       return response(request, { error: "message_too_long", message: `Maksimal ${maxPromptLen} karakter untuk mode ${tier.label}.` }, 413);
     }
 
-    const maxContext = int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12);
+    const requestedMode = text(body.mode, 16).toLowerCase();
+    const clientActiveRepo = text(body.active_repo ?? body.activeRepo, 120);
+    const clientActiveBranch = text(body.active_branch ?? body.activeBranch, 80);
+    let githubConnected = body.githubConnected === true;
+    if (!githubConnected && db) {
+      const { data: ghRow } = await db
+        .from("user_integrations")
+        .select("is_active")
+        .eq("user_id", uid)
+        .eq("provider", "github")
+        .maybeSingle();
+      githubConnected = ghRow?.is_active === true;
+    }
+    const codingMode = requestedMode === "coding" ||
+      (requestedMode !== "santai" && agentMode && (githubConnected || clientActiveRepo.length > 0));
+
+    const baseContext = int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 16);
+    const maxContext = codingMode ? Math.min(16, Math.max(baseContext, 12)) : Math.min(baseContext, 6);
     const historyRaw = Array.isArray(body.history) ? body.history.slice(-maxContext) : [];
     const history = historyRaw.flatMap((item) => {
       if (!item || typeof item !== "object") return [];
       const role = (item as Json).role === "model" ? "model" : "user";
-      const content = text((item as Json).text, isPaid ? 4000 : 1200);
+      const content = text((item as Json).text, isPaid || codingMode ? 4000 : 1200);
       return content ? [{ role, parts: [{ text: content }] }] : [];
     });
     const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt].join("\n"));
@@ -548,6 +643,9 @@ Deno.serve(async (request) => {
       isPaid ? 256 : 64,
       1000000,
     );
+    if (codingMode && outputLimit < 2048) {
+      outputLimit = Math.min(4096, 2048);
+    }
 
     const minimumChargeRp = tier.pricing_mode === "flat"
       ? int(tier.flat_price_rp, 0, 0, 1000000)
@@ -632,7 +730,12 @@ Deno.serve(async (request) => {
 
     let payload: Json | null = null;
     let usedModel = selectedModel;
+    let fallbackFrom: string | undefined;
     let lastModelStatus = 0;
+    let toolSteps: ToolStepTrace[] = [];
+    let partialRun = false;
+    let nextActiveRepo = clientActiveRepo || undefined;
+    let nextActiveBranch = clientActiveBranch || undefined;
 
     let imageData: string | null = null;
     if (isImageGenerationRequest(prompt, history)) {
@@ -642,6 +745,7 @@ Deno.serve(async (request) => {
           const generated = await geminiImagePrompt(model, prompt, history, request.signal);
           imagePrompt = generated.prompt;
           usedModel = model;
+          if (model !== selectedModel) fallbackFrom = selectedModel;
           break;
         } catch (error) {
           if (request.signal.aborted) {
@@ -655,24 +759,34 @@ Deno.serve(async (request) => {
     } else {
       const googleService = agentMode ? requestedGoogleService(prompt) : "";
       const supabaseRequest = agentMode && asksForSupabase(prompt);
-      const usePluginTools = agentMode && (asksForGithubAction(prompt) || googleService.length > 0 || supabaseRequest);
+      // Keep GitHub tools enabled whenever GitHub is connected (no brittle keyword gate).
+      const usePluginTools = agentMode && (githubConnected || asksForGithubAction(prompt) || googleService.length > 0 || supabaseRequest);
       const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
       for (const model of modelChain) {
         try {
           let candidatePayload: Json;
           if (usePluginTools) {
-            candidatePayload = await geminiPluginLoop(
+            const loopResult = await geminiPluginLoop(
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
+              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode },
             );
+            candidatePayload = loopResult.payload;
+            toolSteps = loopResult.steps;
+            partialRun = loopResult.partial;
+            if (loopResult.activeRepo) nextActiveRepo = loopResult.activeRepo;
+            if (loopResult.activeBranch) nextActiveBranch = loopResult.activeBranch;
             lastModelStatus = 200;
           } else {
-            const result = await gemini(model, prompt, history, tone, outputLimit, tier, agentMode, request.signal, reasoningEffort);
+            const result = await gemini(model, prompt, history, tone, outputLimit, tier, agentMode || codingMode, request.signal, reasoningEffort);
             lastModelStatus = result.status;
             if (!result.ok) continue;
             candidatePayload = await result.json() as Json;
           }
           if (!visibleAnswer(candidatePayload)) continue;
-          payload = candidatePayload; usedModel = model; break;
+          payload = candidatePayload;
+          usedModel = model;
+          if (model !== selectedModel) fallbackFrom = selectedModel;
+          break;
         } catch (error) {
           if (request.signal.aborted) {
             if (isPaid && refId) await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted" });
@@ -697,7 +811,9 @@ Deno.serve(async (request) => {
       }, 503);
     }
 
-    const answer = visibleAnswer(payload);
+    const rawAnswer = visibleAnswer(payload);
+    // Idempotent deduplication for consecutive security reminder sentences.
+    const answer = rawAnswer.replace(/(Catatan penting:\s*sebelum kirim kode[^\n]*\n?)\s*\1+/gi, "$1").trim();
     if (!answer) {
       if (isPaid && refId) {
         await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "empty_response" });
@@ -725,7 +841,7 @@ Deno.serve(async (request) => {
         p_input_tokens: inputTokens,
         p_output_tokens: outputTokens,
         p_pricing_mode: tier.pricing_mode || "metered",
-        p_meta: { served_model: usedModel },
+        p_meta: { served_model: usedModel, fallback_from: fallbackFrom ?? null },
       });
       if (settleErr || !settleData?.ok) {
         await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "settlement_rejected" });
@@ -756,6 +872,16 @@ Deno.serve(async (request) => {
       billing,
       ...(imageData ? { imageData, imageProvider: "Cloudflare Workers AI" } : {}),
       usage: { inputTokens, outputTokens },
+      // Optional fields for agentic UI (backward-compatible with older APKs):
+      mode: codingMode ? "coding" : "santai",
+      contextUsed: history.length,
+      maxOutputTokens: outputLimit,
+      model_used: usedModel,
+      ...(fallbackFrom ? { fallback_from: fallbackFrom } : {}),
+      ...(nextActiveRepo ? { active_repo: nextActiveRepo } : {}),
+      ...(nextActiveBranch ? { active_branch: nextActiveBranch } : {}),
+      ...(toolSteps.length > 0 ? { tool_steps: toolSteps } : {}),
+      ...(partialRun ? { partial: true } : {}),
     });
   } catch (error) {
     if (activePaidRef) {
