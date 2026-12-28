@@ -5,7 +5,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 
 import '../ppob/ppob_generic_screen.dart';
 import '../pascabayar/pascabayar_screen.dart';
-import '../pulsa/pulsa_screen.dart';
 
 class DataLayanan {
   final IconData icon;
@@ -119,7 +118,7 @@ class _LayananScreenState extends State<LayananScreen> with SingleTickerProvider
               icon: Icons.phone_iphone_rounded,
               judul: "Pulsa & Paket Data",
               items: [
-                const DataLayanan(icon: Icons.phone_android_rounded, title: "Pulsa", color: Color(0xFFFF9F43), target: PulsaScreen()),
+                const DataLayanan(icon: Icons.phone_android_rounded, title: "Pulsa", color: Color(0xFFFF9F43), target: PpobGenericScreen(kategori: "Pulsa")),
                 const DataLayanan(icon: Icons.swap_horizontal_circle_rounded, title: "Transfer Pulsa", color: Color(0xFFFF6B6B), target: PpobGenericScreen(kategori: "Transfer Pulsa")),
                 const DataLayanan(icon: Icons.flash_on_rounded, title: "Token PLN", color: Color(0xFFD97706), target: PpobGenericScreen(kategori: "PLN")),
                 const DataLayanan(icon: Icons.star_rounded, title: "Tsel Spesial", color: Color(0xFFE52229), target: PpobGenericScreen(kategori: "Paket Data", brandFilter: "Telkomsel")),
