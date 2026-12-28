@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/hybrid_backend_service.dart';
 import '../home/models/home_banner.dart';
@@ -17,6 +18,7 @@ import 'widgets/sahabat_task_card.dart';
 import 'widgets/sahabat_artifact_card.dart';
 import 'widgets/slim_chat_promo_strip.dart';
 import 'sahabat_plugin_hub_page.dart';
+import 'models/sahabat_agent_run_state.dart';
 
 const _blue = Color(0xFF125BC3);
 const _sky = Color(0xFF08A7E8);
@@ -36,7 +38,7 @@ class SahabatDesaPayPage extends StatefulWidget {
   State<SahabatDesaPayPage> createState() => _SahabatDesaPayPageState();
 }
 
-class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
+class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final HomeBannerRepository _bannerRepository = HomeBannerRepository();
@@ -59,6 +61,12 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   String _chatMode = 'auto';
   String _activeRepo = '';
   String _activeBranch = '';
+  String _autonomyMode = 'ask';
+  String _activeRunId = '';
+  String _activeThreadId = '';
+  String _pendingRunPrompt = '';
+  bool _resyncingAgentRun = false;
+  RealtimeChannel? _agentRunChannel;
   String _lastModelUsed = '';
   String _lastFallbackFrom = '';
   String _reasoningEffort = 'minimal';
@@ -98,8 +106,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   void initState() {
     super.initState();
     _chatBanners = _bannerRepository.watchBanners(includeDefaults: false, placement: 'chat_ai');
+    WidgetsBinding.instance.addObserver(this);
     _loadLocal();
     _refresh();
+    _setupAgentRunRealtime();
   }
 
   @override
@@ -110,6 +120,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     final abort = _activeAbort;
     if (abort != null && !abort.isCompleted) abort.complete();
     _activeAbort = null;
+    WidgetsBinding.instance.removeObserver(this);
+    final channel = _agentRunChannel;
+    if (channel != null) unawaited(Supabase.instance.client.removeChannel(channel));
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -129,6 +142,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
             .toList();
       } catch (_) {}
     }
+    final active = _threads.where((item) => item['active'] == true).toList();
+    if (active.isNotEmpty) _activeThreadId = (active.first['id'] ?? '').toString();
     if (mounted) setState(() {});
   }
 
@@ -217,7 +232,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     _maintenance = (d['maintenanceMessage'] ?? '').toString();
   }
 
-  Future<void> _send([String? starter]) async {
+  Future<void> _send([String? starter], {String? resumeRunId}) async {
     final rawMessage = (starter ?? _input.text).trim();
     final hasAttachments = starter == null && _pendingAttachments.isNotEmpty;
     final message = rawMessage.isNotEmpty
@@ -235,6 +250,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
         ? List<Map<String, dynamic>>.from(_pendingAttachments)
         : <Map<String, dynamic>>[];
 
+    if (_activeThreadId.isEmpty) _activeThreadId = DateTime.now().microsecondsSinceEpoch.toString();
+    _activeRunId = resumeRunId ?? '';
+    _pendingRunPrompt = message;
     final generation = ++_requestGeneration;
     final abort = Completer<void>();
     _activeAbort = abort;
@@ -254,6 +272,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       'role': 'ai',
       'text': '',
       'streaming': true,
+      'runPrompt': message,
+      if (resumeRunId != null) 'run_id': resumeRunId,
       'time': DateTime.now().toIso8601String(),
     };
 
@@ -315,6 +335,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           if (_chatMode != 'auto') 'mode': _chatMode,
           if (_activeRepo.isNotEmpty) 'active_repo': _activeRepo,
           if (_activeBranch.isNotEmpty) 'active_branch': _activeBranch,
+          'autonomy_mode': _autonomyMode,
+          'thread_id': _activeThreadId,
+          if (resumeRunId != null) 'run_id': resumeRunId,
           'refId': 'ai_${_uid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random.secure().nextInt(1 << 32)}',
         });
         final paidResponse = await client.send(paidRequest);
@@ -373,6 +396,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
             }
             if (payload['partial'] == true) _messages[aiIndex]['partial'] = true;
+            if (payload['run_id'] is String && payload['run_id'].toString().isNotEmpty) {
+              _activeRunId = payload['run_id'].toString();
+              _messages[aiIndex]['run_id'] = _activeRunId;
+            }
+            if (payload['approval'] is Map) {
+              _messages[aiIndex]['agentApproval'] = Map<String, dynamic>.from(payload['approval'] as Map);
+            }
             if (payload['model_used'] is String) _lastModelUsed = payload['model_used'].toString();
             _lastFallbackFrom = (payload['fallback_from'] ?? _lastFallbackFrom).toString();
             if (payload['active_repo'] is String && payload['active_repo'].toString().isNotEmpty) {
@@ -414,7 +444,23 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
               }
               if (generation != _requestGeneration) break;
 
-              if (currentEvent == 'status') {
+              if (currentEvent == 'run') {
+                final runId = (payload['id'] ?? '').toString();
+                if (runId.isNotEmpty) {
+                  _activeRunId = runId;
+                  setState(() {
+                    _messages[aiIndex]['run_id'] = runId;
+                    _messages[aiIndex]['runStatus'] = (payload['status'] ?? 'running').toString();
+                  });
+                }
+              } else if (currentEvent == 'approval') {
+                setState(() {
+                  _messages[aiIndex]['agentApproval'] = payload;
+                  _messages[aiIndex]['run_id'] = (payload['run_id'] ?? _activeRunId).toString();
+                  _messages[aiIndex]['runStatus'] = 'needs_approval';
+                  _streamStatus = 'Menunggu persetujuanmu';
+                });
+              } else if (currentEvent == 'status') {
                 setState(() => _streamStatus = (payload['message'] ?? payload['status'] ?? '').toString());
               } else if (currentEvent == 'delta') {
                 final piece = (payload['text'] ?? '').toString();
@@ -445,6 +491,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                 finalPayload = payload;
                 applyPaidPayload(payload);
                 final fullReply = (payload['reply'] ?? '').toString();
+                if (payload['run_id'] is String && payload['run_id'].toString().isNotEmpty) {
+                  _activeRunId = payload['run_id'].toString();
+                  _messages[aiIndex]['run_id'] = _activeRunId;
+                }
+                if (payload['approval'] is Map) _messages[aiIndex]['agentApproval'] = Map<String, dynamic>.from(payload['approval'] as Map);
                 if (fullReply.isNotEmpty) _messages[aiIndex]['text'] = fullReply;
                 setState(() {
                   _streamStatus = '';
@@ -710,12 +761,24 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
   Future<void> _saveThread() async {
     if (_messages.isEmpty) return;
-    final id = DateTime.now().millisecondsSinceEpoch.toString();
+    final id = _activeThreadId.isNotEmpty
+        ? _activeThreadId
+        : DateTime.now().microsecondsSinceEpoch.toString();
+    _activeThreadId = id;
     final old = _threads.indexWhere((t) => t['active'] == true);
+    final safeMessages = _messages.map((message) {
+      final copy = Map<String, dynamic>.from(message);
+      if (copy['agentApproval'] is Map) {
+        final approval = Map<String, dynamic>.from(copy['agentApproval'] as Map);
+        approval.remove('approval_token');
+        copy['agentApproval'] = approval;
+      }
+      return copy;
+    }).toList();
     final thread = {
       'id': id,
       'title': (_messages.first['text'] ?? 'Obrolan baru').toString(),
-      'messages': _messages.map((m) => Map<String, dynamic>.from(m)).toList(),
+      'messages': safeMessages,
       'updated': DateTime.now().toIso8601String(),
       'pinned': false,
       'active': true,
@@ -726,6 +789,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   }
 
   void _newChat() {
+    _activeThreadId = '';
+    _activeRunId = '';
     for (final thread in _threads) {
       thread['active'] = false;
     }
@@ -733,8 +798,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     _persist();
   }
 
-  void _stop() {
+  Future<void> _stop() async {
     if (!_sending) return;
+    if (_activeRunId.isNotEmpty) {
+      try {
+        await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+          body: {'action': 'cancel_run', 'run_id': _activeRunId});
+      } catch (_) { /* local stream is still stopped below */ }
+    }
     _streamUpdateTimer?.cancel();
     _streamUpdateTimer = null;
     _pendingStreamDelta = '';
@@ -1183,6 +1254,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                             setState(() {
                               for (final item in _threads) { item['active'] = false; }
                               thread['active'] = true;
+                              _activeThreadId = (thread['id'] ?? '').toString();
                               _messages
                                 ..clear()
                                 ..addAll((thread['messages'] as List? ?? [])
@@ -2181,7 +2253,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                 backgroundColor: _sending ? const Color(0xFFDC3D43) : accent,
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
                               ),
-                              onPressed: _sending ? _stop : () => _send(),
+                              onPressed: _sending ? () => _stop() : () => _send(),
                               child: Icon(_sending ? Icons.stop_rounded : Icons.arrow_upward_rounded,
                                   color: Colors.white, size: 20),
                             ),
