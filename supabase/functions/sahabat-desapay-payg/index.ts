@@ -472,6 +472,7 @@ async function geminiPluginLoop(
       const stepId = "tool-" + (i + 1) + "-" + (callIndex + 1);
       const stepTitle = name.replace(/_/g," ").replace(/\b\w/g,(c)=>c.toUpperCase());
       const stepStartedAt = Date.now();
+      let approvalCredentials: { id: string; token: string } | null = null;
       onToolStep?.({ id: stepId, title: stepTitle, status: "running", elapsedMs: 0, tool: name, ok: false, summary: stepTitle + " sedang dijalankan" });
       if (AGENT_MUTATING_TOOLS.has(name)) {
         const autoApprove = contextOpts.autonomyMode === "auto";
@@ -509,8 +510,7 @@ async function geminiPluginLoop(
             approval: approvalPayload,
             payload: { candidates: [{ content: { parts: [{ text: "Saya menyiapkan perubahan GitHub. Menunggu persetujuanmu sebelum mutasi dijalankan." }] } }], usageMetadata: data.usageMetadata || {} } };
         }
-        (args as Json).approval_id = approval.id;
-        (args as Json).approval_token = approval.token;
+        approvalCredentials = approval;
       }
       if (typeof args.repo === "string" && args.repo.includes("/")) activeRepo = text(args.repo, 120);
       if (typeof args.branch === "string" && args.branch.trim()) activeBranch = text(args.branch, 80);
@@ -518,7 +518,10 @@ async function geminiPluginLoop(
       const google=name.startsWith("google_");
       const supabase=name.startsWith("supabase_");
       const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-user-connector":"github-executor");
-      let requestBody:Json={name,args,...(typeof args.approval_id === "string" ? {approval_id:args.approval_id} : {}),...(typeof args.approval_token === "string" ? {approval_token:args.approval_token} : {})};
+      let requestBody:Json={
+        name, args,
+        ...(approvalCredentials ? { approval_id: approvalCredentials.id, approval_token: approvalCredentials.token } : {}),
+      };
       if(supabase){
         requestBody={action:name==="supabase_list_tables"?"list_tables":"execute_sql",...(args||{})};
       } else if(google){
