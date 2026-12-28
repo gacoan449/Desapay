@@ -10,24 +10,108 @@ verify_jwt = false
 [functions.health]
 verify_jwt = true
 
+# Firebase RS256 tokens are verified cryptographically inside each handler.
 [functions.register-device]
-verify_jwt = true
+verify_jwt = false
 
 [functions.unregister-device]
+verify_jwt = false
+
+[functions.send-complaint-push]
 verify_jwt = true
 
+# Supabase gateway cannot validate Firebase RS256 ID tokens for these functions.
+# Each handler performs full Firebase signature + issuer/audience/time verification.
+[functions.send-announcement]
+verify_jwt = false
+
+[functions.admin-cs]
+verify_jwt = false
+
+# Firebase RS256 ID tokens are verified in the admin-operations handler.
+[functions.admin-operations]
+verify_jwt = false
+
+[functions.pin]
+verify_jwt = false
+
+[functions.request-withdrawal]
+verify_jwt = false
+
+# Firebase RS256 tokens are verified by the publish-notification handler.
 [functions.publish-notification]
-verify_jwt = true
+verify_jwt = false
 
+# Firebase RS256 ID tokens are verified in the vouchers handler.
+[functions.vouchers]
+verify_jwt = false
+
+# Firebase RS256 ID tokens are verified inside the pricing handler.
+[functions.pricing]
+verify_jwt = false
+
+# Firebase RS256 ID tokens are verified inside the Digiflazz admin handler.
+[functions.digiflazz-admin]
+verify_jwt = false
+
+# Firebase RS256 ID tokens are verified inside the PPOB handler.
+[functions.ppob]
+verify_jwt = false
+
+# Provider webhook and scheduled reconciliation authenticate their own secrets.
 [functions.digiflazz-webhook]
 verify_jwt = false
 
-[functions.reconcile-digiflazz]
+[functions.ppob-reconcile]
 verify_jwt = false
 
-[functions.sahabat-desapay]
-verify_jwt = true
+# Firebase Finance/Super Admin tokens are verified in the wallet operations handler.
+[functions.admin-wallet-operations]
+verify_jwt = false
 
-# Dipanggil oleh cron tanpa JWT; dilindungi header x-reconcile-secret.
-[functions.ppob-reconcile]
+# Firebase ID tokens and role/TOTP claims are verified in the Belanjaku handler.
+[functions.belanjaku]
+verify_jwt = false
+
+# Firebase RS256 ID tokens are validated inside each Sahabat handler.
+[functions.sahabat-desapay]
+verify_jwt = false
+
+[functions.sahabat-desapay-payg]
+verify_jwt = false
+
+# Firebase RS256 ID tokens are verified in the game coin ledger handler.
+[functions.desapay-games]
+verify_jwt = false
+
+# Firebase RS256 tokens and admin TOTP claims are verified in the voucher admin handler.
+[functions.coin-voucher-admin]
+verify_jwt = false
+
+# GitHub OAuth uses Firebase ID tokens verified in the handlers; callback validates one-time state.
+[functions.github-oauth-start]
+verify_jwt = false
+
+[functions.github-callback]
+verify_jwt = false
+
+[functions.github-executor]
+verify_jwt = false
+
+# Firebase RS256 tokens are verified inside the super-admin-only Digiflazz dev test handler.
+[functions.digiflazz-test]
+verify_jwt = false
+
+# Google OAuth handlers verify Firebase RS256 tokens inside each handler.
+[functions.google-oauth-start]
+verify_jwt = false
+
+[functions.google-callback]
+verify_jwt = false
+
+[functions.google-executor]
+verify_jwt = false
+
+# Firebase RS256 ID tokens are verified inside the Supabase user connector.
+[functions.supabase-user-connector]
 verify_jwt = false
