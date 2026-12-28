@@ -37,7 +37,7 @@ export function hasApprovalCredentials(name: string, body: Record<string, unknow
   return typeof body.approval_id === "string" && body.approval_id.length > 0 &&
     typeof body.approval_token === "string" && body.approval_token.length >= 24;
 }
-async function consumeApproval(admin: ReturnType<typeof createClient>, userId: string, name: string, body: Record<string, unknown>): Promise<boolean> {
+async function consumeApproval(admin: any, userId: string, name: string, body: Record<string, unknown>): Promise<boolean> {
   const approvalId = typeof body.approval_id === "string" ? body.approval_id : "";
   const approvalToken = typeof body.approval_token === "string" ? body.approval_token : "";
   if (!approvalId || !approvalToken || approvalToken.length < 24) return false;
