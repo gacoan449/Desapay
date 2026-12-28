@@ -169,8 +169,6 @@ class PinService {
     });
   }
 
-  /// PIN withdrawal authorization is bound to the exact amount and destination.
-  /// The returned token is one-time and is consumed by request-withdrawal.
   Future<String> authorizeWithdrawal({
     required String pin,
     required int amount,
@@ -195,22 +193,7 @@ class PinService {
       'destinationAccountName': destinationAccountName,
     });
     final token = data['authorizationToken'];
-    if (token is! String || !RegExp(r'^[a-f0-9]{64}
-    required String pin,
-    required String requestId,
-    required String fingerprint,
-  }) async {
-    if (_auth.currentUser == null) throw Exception('Silakan login kembali.');
-    if (!_validPin(pin)) throw Exception('PIN harus terdiri dari 6 digit angka.');
-    return _supabaseAuthorization({
-      'action': 'authorize_belanjaku',
-      'pin': pin,
-      'requestId': requestId,
-      'fingerprint': fingerprint,
-    });
-  }
-}
-).hasMatch(token)) {
+    if (token is! String || token.length != 64) {
       throw StateError('Otorisasi PIN penarikan tidak valid.');
     }
     return token;
