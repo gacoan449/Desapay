@@ -2030,7 +2030,7 @@ class _AdminDashboardScreenState
           : 'Penarikan disetujui. Lakukan transfer secara terpisah.');
     } on StateError catch (e) {
       _msg(e.message);
-    } catch (_) {
+    } catch (error) {
       _msg(UserFacingError.message(error, fallback: 'Gagal memproses penarikan. Silakan periksa status dan coba kembali.'));
     }
   }
