@@ -26,23 +26,28 @@ import '../../features/home/widgets/home_layout_view.dart';
 import '../saldo/topup_saldo_screen.dart';
 import '../notifikasi/notifikasi_screen.dart' hide CustomBounce;
 import '../ppob/semua_layanan_screen.dart';
+import '../voucher/voucher_saya_screen.dart';
+import '../../services/voucher_device_identity.dart';
+import '../../services/voucher_backend_service.dart';
 
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
-    this.previewLayout,
     this.previewMode = false,
-    this.previewIsNewUser,
-    this.previewIsKycPending,
-    this.previewMemberLevel,
+    this.previewLayout,
+    this.previewIsNewUser = false,
+    this.previewIsKycPending = false,
+    this.previewMemberLevel = 'regular',
   });
 
-  final HomeLayout? previewLayout;
+  /// Preview memakai halaman dan renderer HomeScreen asli, tetapi seluruh
+  /// interaksi diblokir oleh pembungkus dashboard admin.
   final bool previewMode;
-  final bool? previewIsNewUser;
-  final bool? previewIsKycPending;
-  final String? previewMemberLevel;
+  final HomeLayout? previewLayout;
+  final bool previewIsNewUser;
+  final bool previewIsKycPending;
+  final String previewMemberLevel;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -58,7 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final Stream<List<HomeMenu>> _homeMenus;
   late final Stream<List<HomeBanner>> _homeBanners;
   final HomeLayoutRepository _homeLayoutRepository = HomeLayoutRepository();
-  late final Stream<HomeLayout> _homeLayout;
+  late Stream<HomeLayout> _homeLayout;
 
   final FirebaseFirestore _db =
       FirebaseFirestore.instance;
@@ -83,9 +88,21 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _homeMenus = _homeMenuRepository.watchMenus();
     _homeBanners = _homeBannerRepository.watchBanners();
-    _homeLayout = widget.previewLayout == null
-        ? _homeLayoutRepository.watchLayout().asBroadcastStream()
-        : Stream<HomeLayout>.value(widget.previewLayout!);
+    _refreshHomeLayoutStream();
+  }
+
+  void _refreshHomeLayoutStream() {
+    _homeLayout = widget.previewLayout != null
+        ? Stream<HomeLayout>.value(widget.previewLayout!)
+        : _homeLayoutRepository.watchLayout().asBroadcastStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.previewLayout, widget.previewLayout)) {
+      _refreshHomeLayoutStream();
+    }
   }
 
   @override
@@ -153,7 +170,6 @@ class _HomeScreenState extends State<HomeScreen> {
   // REFRESH
   // ============================================================
   Future<void> _onRefresh() async {
-    if (widget.previewMode) return;
     HapticFeedback.mediumImpact();
 
     try {
@@ -167,7 +183,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     if (mounted) {
-      setState(() {});
+      setState(() {
+        if (!widget.previewMode) _refreshHomeLayoutStream();
+      });
     }
   }
 
@@ -728,7 +746,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     // ==================================================
                     // Satu renderer agar urutan seluruh blok konten mengikuti konfigurasi Firestore.
                     StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                      stream: _currentUser == null
+                      stream: widget.previewMode || _currentUser == null
                           ? const Stream<DocumentSnapshot<Map<String, dynamic>>>.empty()
                           : _db.collection('users').doc(_currentUser!.uid).snapshots(),
                       builder: (context, profileSnapshot) {
@@ -740,18 +758,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ? rawCreatedAt
                                 : null;
                         final now = DateTime.now();
-                        final isNewUser = widget.previewIsNewUser ??
-                            (createdAt != null &&
+                        final isNewUser = widget.previewMode
+                            ? widget.previewIsNewUser
+                            : createdAt != null &&
                                 !createdAt.isAfter(now) &&
-                                now.difference(createdAt) < const Duration(days: 7));
+                                now.difference(createdAt) < const Duration(days: 7);
                         final kycStatus =
                             (profile['kycStatus'] ?? '').toString().trim().toUpperCase();
-                        final isKycPending = widget.previewIsKycPending ??
-                            (kycStatus == 'PENDING' || kycStatus == 'MENUNGGU');
-                        final memberLevel = (widget.previewMemberLevel ??
-                                (profile['member'] ?? 'regular').toString())
-                            .trim()
-                            .toLowerCase();
+                        final isKycPending = widget.previewMode
+                            ? widget.previewIsKycPending
+                            : kycStatus == 'PENDING' || kycStatus == 'MENUNGGU';
+                        final memberLevel = widget.previewMode
+                            ? widget.previewMemberLevel.trim().toLowerCase()
+                            : (profile['member'] ?? 'regular').toString().trim().toLowerCase();
 
                         return HomeLayoutView(
                           layout: _homeLayout,
@@ -839,19 +858,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                                               margin: const EdgeInsets.symmetric(horizontal: 20),
                                                               padding: const EdgeInsets.all(14),
                                                               decoration: BoxDecoration(
-                                                                color: Colors.white,
+                                                                color: _tokens.surface,
                                                                 borderRadius: BorderRadius.circular(22),
-                                                                boxShadow: [
-                                                                  BoxShadow(
-                                                                    color: Colors.black.withOpacity(0.035),
-                                                                    blurRadius: 20,
-                                                                    offset: const Offset(0, 8),
-                                                                  ),
-                                                                ],
+                                                                border: Border.all(
+                                                                  color: _tokens.border.withOpacity(0.55),
+                                                                ),
+                                                                boxShadow: _tokens.shadowCard,
                                                               ),
                                                               child: HomeMenuGrid(menus: _homeMenus),
                                                             ),
-                                                            const SizedBox(height: 18),
+                                                            const SizedBox(height: 34),
                                                           ],
                                                         ),
                           'announcement': (_, __) => Container(
@@ -885,24 +901,21 @@ class _HomeScreenState extends State<HomeScreen> {
                                                                 child: StreamBuilder<QuerySnapshot>(
                                                                   stream: _db
                                                                       .collection('announcements')
+                                                                      .where('active', isEqualTo: true)
                                                                       .orderBy('createdAt', descending: true)
-                                                                      .limit(5)
+                                                                      .limit(1)
                                                                       .snapshots(),
                                                                   builder: (context, snapshot) {
                                                                     var textBerjalan =
                                                                         'Selamat datang di DesaPay • Transaksi cepat dan aman.';
                                                                     if (snapshot.hasData &&
                                                                         snapshot.data!.docs.isNotEmpty) {
-                                                                      for (final doc in snapshot.data!.docs) {
-                                                                        final raw = doc.data();
-                                                                        if (raw is Map<String, dynamic>) {
-                                                                          if (raw['active'] == false) continue;
-                                                                          final pesan = raw['message'] ?? raw['pesan'];
-                                                                          if (pesan is String &&
-                                                                              pesan.trim().isNotEmpty) {
-                                                                            textBerjalan = pesan.trim();
-                                                                            break;
-                                                                          }
+                                                                      final raw = snapshot.data!.docs.first.data();
+                                                                      if (raw is Map<String, dynamic>) {
+                                                                        final pesan = raw['message'] ?? raw['pesan'];
+                                                                        if (pesan is String &&
+                                                                            pesan.trim().isNotEmpty) {
+                                                                          textBerjalan = pesan.trim();
                                                                         }
                                                                       }
                                                                     }
@@ -996,6 +1009,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                                             const SizedBox(height: 28),
                                                           ],
                                                         ),
+                          'flash_promo': (_, __) => _buildVoucherPromo(flash: true),
+                          'voucher_strip': (_, __) => _buildVoucherPromo(flash: false),
                           'service_highlights': (_, __) => Padding(
                                                           padding: const EdgeInsets.symmetric(horizontal: 20),
                                                           child: Row(
@@ -1044,6 +1059,132 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildVoucherPromo({required bool flash}) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('vouchers')
+          .where('isActive', isEqualTo: true).limit(20).snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return const SizedBox.shrink();
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final vouchers = snapshot.data!.docs.where((doc) {
+          final data = doc.data();
+          final start = data['startsAtMs'] is num ? (data['startsAtMs'] as num).toInt() : 0;
+          final end = data['endsAtMs'] is num ? (data['endsAtMs'] as num).toInt() : 0;
+          final used = data['usedCount'] is num ? (data['usedCount'] as num).toInt() : 0;
+          final quota = data['totalQuota'] is num ? (data['totalQuota'] as num).toInt() : 0;
+          return data['status'] == 'ACTIVE' && data['isActive'] == true &&
+              (start == 0 || now >= start) && (end == 0 || now < end) &&
+              (quota == 0 || used < quota);
+        }).toList();
+        if (vouchers.isEmpty) return const SizedBox.shrink();
+        final children = vouchers.map((doc) {
+          final data = doc.data();
+          final type = (data['discountType'] ?? '').toString();
+          final value = data['value'] ?? 0;
+          final benefit = type == 'PERCENT' ? '$value% OFF'
+              : type == 'CASHBACK' ? 'Cashback Rp $value'
+              : type == 'FREE_ADMIN_FEE' ? 'Gratis biaya admin'
+              : 'Potongan Rp $value';
+          return Container(
+            width: flash ? 245 : 205,
+            margin: const EdgeInsets.only(right: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: flash
+                    ? const [Color(0xFF1D4ED8), Color(0xFF7C3AED)]
+                    : const [Color(0xFFEFF6FF), Color(0xFFE0E7FF)],
+              ),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text((data['title'] ?? doc.id).toString(),
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w900,
+                        color: flash ? Colors.white : _tokens.textMain)),
+                const SizedBox(height: 5),
+                Text(benefit, style: TextStyle(fontWeight: FontWeight.w800,
+                    color: flash ? Colors.white : _tokens.primary)),
+                if (flash && data['endsAtMs'] is num && (data['endsAtMs'] as num) > now)
+                  StreamBuilder<int>(
+                    stream: Stream<int>.periodic(const Duration(seconds: 1),
+                        (_) => DateTime.now().millisecondsSinceEpoch),
+                    initialData: now,
+                    builder: (context, tick) {
+                      final remaining = Duration(milliseconds:
+                          (((data['endsAtMs'] as num).toInt()) - (tick.data ?? now)).clamp(0, 864000000).toInt());
+                      final countdown = '${remaining.inDays}d ${remaining.inHours.remainder(24).toString().padLeft(2, '0')}:${remaining.inMinutes.remainder(60).toString().padLeft(2, '0')}:${remaining.inSeconds.remainder(60).toString().padLeft(2, '0')}';
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Text('Berakhir dalam $countdown',
+                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                                color: flash ? Colors.white70 : _tokens.textSub)),
+                      );
+                    },
+                  ),
+                const Spacer(),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () async {
+                      try {
+                        final deviceKey = await VoucherDeviceIdentity.getKey();
+                        await VoucherBackendService.claim(code: doc.id, deviceKey: deviceKey);
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Voucher berhasil diklaim. Cek Voucher Saya saat transaksi.')),
+                        );
+                      } on VoucherBackendException catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.message)),
+                        );
+                      }
+                    },
+                    child: Text('Klaim', style: TextStyle(
+                        color: flash ? Colors.white : _tokens.primary,
+                        fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(children: [
+                  Expanded(child: Text(flash ? 'Promo Kilat' : 'Voucher Pilihan',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
+                          color: _tokens.textMain))),
+                  TextButton(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => const VoucherSayaScreen(),
+                    )),
+                    child: const Text('Voucher Saya'),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: flash ? 142 : 126,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(left: 20, right: 8),
+                  children: children,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

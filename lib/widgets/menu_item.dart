@@ -8,6 +8,7 @@ class MenuItem extends StatelessWidget {
   final Color iconColor;
   final VoidCallback onTap;
   final String? imageUrl;
+  final String? highlight;
 
   const MenuItem({
     super.key,
@@ -17,6 +18,7 @@ class MenuItem extends StatelessWidget {
     required this.iconColor,
     required this.onTap,
     this.imageUrl,
+    this.highlight,
   });
 
   @override
@@ -26,13 +28,28 @@ class MenuItem extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: badgeColor,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: imageUrl != null && imageUrl!.startsWith('https://')
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [badgeColor, Color.lerp(badgeColor, iconColor, 0.16) ?? badgeColor],
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: iconColor.withValues(alpha: 0.12)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: iconColor.withValues(alpha: 0.14),
+                      blurRadius: 12,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: imageUrl != null && imageUrl!.startsWith('https://')
                 ? ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: Image.network(
@@ -44,7 +61,33 @@ class MenuItem extends StatelessWidget {
                           Icon(icon, color: iconColor, size: 28),
                     ),
                   )
-                : Icon(icon, color: iconColor, size: 28),
+                  : Icon(icon, color: iconColor, size: 28),
+              ),
+              if (highlight != null && highlight!.isNotEmpty)
+                Positioned(
+                  top: -7,
+                  right: -10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: highlight == 'HOT'
+                          ? const Color(0xFFDC2626)
+                          : highlight == 'PROMO'
+                              ? const Color(0xFF7C3AED)
+                              : const Color(0xFF0D9488),
+                      borderRadius: BorderRadius.circular(100),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.16),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Text(highlight!, style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w900)),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 8),
           Text(

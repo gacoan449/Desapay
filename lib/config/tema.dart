@@ -19,11 +19,12 @@ class TemaDesaPay {
     required AppTokens tokens,
   }) {
     final isDark = brightness == Brightness.dark;
+    final onPrimary = isDark ? const Color(0xFF071326) : Colors.white;
     final scheme = ColorScheme.fromSeed(
       seedColor: tokens.primary,
       brightness: brightness,
       primary: tokens.primary,
-      onPrimary: Colors.white,
+      onPrimary: onPrimary,
       secondary: tokens.secondary,
       surface: tokens.surface,
       onSurface: tokens.textMain,
@@ -44,22 +45,22 @@ class TemaDesaPay {
       ),
       dividerColor: tokens.border,
       appBarTheme: AppBarTheme(
-        backgroundColor: isDark ? tokens.surface : tokens.primary,
-        foregroundColor: Colors.white,
+        backgroundColor: isDark ? tokens.background : tokens.primary,
+        foregroundColor: isDark ? tokens.secondary : Colors.white,
         centerTitle: true,
         elevation: 0,
         scrolledUnderElevation: 0,
-        titleTextStyle: const TextStyle(
+        titleTextStyle: TextStyle(
           fontSize: 18,
           fontWeight: FontWeight.bold,
-          color: Colors.white,
-          letterSpacing: 0.3,
+          color: isDark ? tokens.secondary : Colors.white,
+          letterSpacing: 0.4,
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: tokens.primary,
-          foregroundColor: Colors.white,
+          foregroundColor: onPrimary,
           minimumSize: const Size(double.infinity, 54),
           elevation: 0,
           shadowColor: Colors.transparent,
@@ -79,6 +80,9 @@ class TemaDesaPay {
         surfaceTintColor: tokens.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.radiusCard),
+          side: isDark
+              ? const BorderSide(color: Color(0xFF4D4122), width: 0.9)
+              : BorderSide.none,
         ),
         margin: EdgeInsets.zero,
       ),
