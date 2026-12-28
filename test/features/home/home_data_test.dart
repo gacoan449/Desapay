@@ -70,6 +70,18 @@ void main() {
       expect(banner.isAvailableAt(DateTime.utc(2027, 1, 1)), isFalse);
     });
 
+    test('mendukung banner chat_ai tanpa gambar', () {
+      final banner = HomeBanner.fromMap({
+        'id': 'chat-info',
+        'placement': 'chat_ai',
+        'badge': 'IKLAN',
+        'title': 'Info Sahabat DesaPay',
+        'target': 'screen:wallet_hub',
+      });
+      expect(banner.placement, 'chat_ai');
+      expect(banner.imageUrl, isEmpty);
+    });
+
     test('menolak URL gambar atau judul kosong', () {
       expect(() => HomeBanner.fromMap({'title':'Promo'}), throwsFormatException);
     });
@@ -170,14 +182,17 @@ void main() {
     );
   });
 
-  test('registry hanya menerima sepuluh tipe blok resmi', () {
+  test('registry menyediakan seluruh dua belas tipe blok resmi', () {
     final registry = HomeBlockRegistry.withDefaults(builders: {
       'saldo_card': (_, __) => const SizedBox(),
       'banner_carousel': (_, __) => const SizedBox(),
       'unknown': (_, __) => const SizedBox(),
     });
+    expect(registry.supportedTypes, hasLength(12));
     expect(registry.supportedTypes, contains('saldo_card'));
     expect(registry.supportedTypes, contains('banner_carousel'));
+    expect(registry.supportedTypes, contains('flash_promo'));
+    expect(registry.supportedTypes, contains('voucher_strip'));
     expect(registry.supportedTypes, isNot(contains('unknown')));
   });
 }

@@ -141,11 +141,12 @@ void main() {
     });
   });
 
-  test('default layout menyediakan sepuluh blok terurut', () {
+  test('default layout menyediakan seluruh dua belas blok terurut', () {
     final layout = HomeLayout.defaultLayout();
-    expect(layout.blocks, hasLength(10));
+    expect(layout.blocks, hasLength(12));
     expect(layout.blocks.first.type, 'saldo_card');
-    expect(layout.blocks.last.type, 'promo_strip');
+    expect(layout.blocks.map((block) => block.type), contains('flash_promo'));
+    expect(layout.blocks.last.type, 'voucher_strip');
   });
 
   group('HomeLayout.fromMap', () {

@@ -680,7 +680,10 @@ class _AdminShellState extends State<AdminShell> {
     } else if (role == AdminRole.cs) {
       items.add(const _AdminNavItem('Layanan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.cs}, 'cs'));
     } else if (role == AdminRole.marketing) {
-      items.add(const _AdminNavItem('Marketing', Icons.campaign_outlined, 'Marketing', {AdminRole.marketing}, 'marketing'));
+      items.addAll(const [
+        _AdminNavItem('Menu Layanan', Icons.apps_rounded, 'Konten', {AdminRole.marketing}, 'menus'),
+        _AdminNavItem('Promo & Voucher', Icons.local_offer_outlined, 'Marketing', {AdminRole.marketing}, 'promos'),
+      ]);
     } else if (role == AdminRole.ops) {
       items.add(const _AdminNavItem('Manajemen Kurir', Icons.delivery_dining, 'Operasional', {AdminRole.ops}, 'couriers'));
       items.add(const _AdminNavItem('Operasional Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.ops}, 'ops'));

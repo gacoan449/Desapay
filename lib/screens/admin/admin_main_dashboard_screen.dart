@@ -3,6 +3,7 @@ import '../../services/withdrawal_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../services/firestore_service.dart';
+import '../../services/pricing_backend_service.dart';
 import '../../services/digiflazz_service.dart';
 import '../../services/supabase_business_functions.dart';
 import '../belanjaku/admin/admin_belanjaku_dashboard_screen.dart' as belanjaku_admin;
@@ -593,9 +594,12 @@ class _AdminDashboardScreenState
                                   }
 
                                   try {
-                                    await FirestoreService.updateProductActive(
-                                      sku,
-                                      value,
+                                    await PricingBackendService.invokeLegacyName(
+                                      'adminSetProductActive',
+                                      {
+                                        'sku': sku,
+                                        'active': value,
+                                      },
                                     );
 
                                     await loadProducts();
