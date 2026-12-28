@@ -1201,7 +1201,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       quotaUsed = quota.used_count;
     }
 
-    if (agentMode || codingMode) {
+    if (agentMode) {
       agentRunId = await createAgentRun(uid, threadId, autonomyMode, clientActiveRepo, clientActiveBranch, requestedRunId);
     }
 
