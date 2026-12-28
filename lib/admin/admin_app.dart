@@ -1019,7 +1019,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             child: Padding(
               padding: EdgeInsets.all(18),
               child: Text(
-                'Omzet dan margin hanya menghitung transaksi SUCCESS pada tanggal lokal dashboard. Saldo Digiflazz diambil langsung dari callable server. KPI yang tampil mengikuti hak akses role.',
+                'Omzet dan margin hanya menghitung transaksi SUCCESS pada tanggal lokal dashboard. Saldo Digiflazz diambil langsung dari backend Supabase. KPI yang tampil mengikuti hak akses role.',
                 style: TextStyle(height: 1.45),
               ),
             ),
