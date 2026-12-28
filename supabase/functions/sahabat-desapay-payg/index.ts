@@ -65,9 +65,12 @@ async function notifyAgentRun(uid: string, runId: string, status: string): Promi
       const token = text((row as Json).token, 4096);
       if (!token) return;
       try {
-        await sendFcmPayload(serviceAccount, token, title, body, {
+        const result = await sendFcmPayload(serviceAccount, token, title, body, {
           type: "agent_run", runId, status, route: "sahabat",
         });
+        if (result.unregistered) {
+          await db.from("push_tokens").delete().eq("token", token).eq("user_id", uid);
+        }
       } catch { /* push delivery is best-effort */ }
     }));
   } catch { /* optional notification must not fail the agent run */ }
