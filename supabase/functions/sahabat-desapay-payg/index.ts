@@ -924,6 +924,8 @@ Deno.serve(async (request) => {
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
         return sseResponse(request, async (emit) => {
           emit("status", { status: "started", model: selectedModel });
+          try {
+          let emittedAnyDelta = false;
           let streamedPayload: Json | null = null;
           let streamedModel = selectedModel;
           let streamedFallback: string | undefined;
@@ -952,7 +954,7 @@ Deno.serve(async (request) => {
               } else {
                 const result = await geminiStream(
                   model, prompt, history, tone, outputLimit, tier, agentMode || codingMode, request.signal, reasoningEffort,
-                  (delta) => emit("delta", { text: delta }),
+                  (delta) => { emittedAnyDelta = true; emit("delta", { text: delta }); },
                 );
                 streamedPayload = result.payload;
                 lastStatus = result.status;
@@ -962,7 +964,7 @@ Deno.serve(async (request) => {
               if (model !== selectedModel) streamedFallback = selectedModel;
               break;
             } catch (error) {
-              if (request.signal.aborted) throw error;
+              if (request.signal.aborted || emittedAnyDelta) break;
               const message = error instanceof Error ? error.message : "model_failed";
               const match = message.match(/model_http_(\d+)/);
               if (match) lastStatus = Number(match[1]);
@@ -1020,6 +1022,14 @@ Deno.serve(async (request) => {
             ...(streamedSteps.length ? { tool_steps: streamedSteps } : {}),
             ...(streamedPartial ? { partial: true } : {}),
           });
+          } catch (streamError) {
+            if (isPaid && refId && activePaidRef) {
+              await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "stream_processing_error" });
+              activePaidRef = "";
+            }
+            const safeMessage = streamError instanceof Error ? streamError.message.slice(0, 160) : "stream_processing_error";
+            emit("error", { error: "stream_processing_error", message: safeMessage });
+          }
         });
       }
       for (const model of modelChain) {
