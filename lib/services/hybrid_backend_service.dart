@@ -24,6 +24,7 @@ class HybridBackendService {
       StreamController<RemoteMessage>.broadcast();
   static Stream<RemoteMessage> get foregroundMessages => _foregroundController.stream;
   static bool _initialized = false;
+  static final ValueNotifier<String> registrationStatus = ValueNotifier<String>('idle');
 
   static const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const _supabasePublishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -88,6 +89,7 @@ class HybridBackendService {
     _initialized = true;
 
     if (!isConfigured) {
+      registrationStatus.value = 'error:supabase_not_configured';
       debugPrint('Supabase belum dikonfigurasi; Firebase Auth tetap aktif.');
       return;
     }
@@ -111,18 +113,37 @@ class HybridBackendService {
     if (FirebaseAuth.instance.currentUser != null) await _registerCurrentDevice();
   }
 
-  static Future<void> _registerCurrentDevice() async {
-    if (!isConfigured || FirebaseAuth.instance.currentUser == null) return;
+  static Future<void> registerCurrentDevice({bool force = false}) async {
+    await _registerCurrentDevice(force: force);
+  }
+
+  static Future<void> _registerCurrentDevice({bool force = false}) async {
+    if (!isConfigured) {
+      registrationStatus.value = 'error:supabase_not_configured';
+      return;
+    }
+    if (FirebaseAuth.instance.currentUser == null) {
+      registrationStatus.value = 'idle';
+      return;
+    }
+    registrationStatus.value = 'registering';
     try {
       final messaging = FirebaseMessaging.instance;
       await messaging.requestPermission(alert: true, badge: true, sound: true);
       final token = await messaging.getToken();
-      if (token == null || token.isEmpty) return;
-      await Supabase.instance.client.functions.invoke(
+      if (token == null || token.isEmpty) {
+        registrationStatus.value = 'error:token_unavailable';
+        return;
+      }
+      final response = await Supabase.instance.client.functions.invoke(
         'register-device',
         body: {'token': token, 'platform': Platform.isIOS ? 'ios' : 'android'},
       );
+      registrationStatus.value = response.status >= 200 && response.status < 300
+          ? 'registered'
+          : 'error:registration_failed';
     } catch (error, stack) {
+      registrationStatus.value = 'error:registration_failed';
       recordError(error, stack, reason: 'FCM device registration failed');
     }
   }
@@ -147,5 +168,6 @@ class HybridBackendService {
     _tokenSubscription = null;
     _foregroundSubscription = null;
     _initialized = false;
+    registrationStatus.value = 'idle';
   }
 }
