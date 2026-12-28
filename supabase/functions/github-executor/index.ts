@@ -37,6 +37,14 @@ export function hasApprovalCredentials(name: string, body: Record<string, unknow
   return typeof body.approval_id === "string" && body.approval_id.length > 0 &&
     typeof body.approval_token === "string" && body.approval_token.length >= 24;
 }
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return "{" + Object.keys(record).sort().map((key) => JSON.stringify(key) + ":" + stableJson(record[key])).join(",") + "}";
+  }
+  return JSON.stringify(value) ?? "null";
+}
 async function consumeApproval(admin: any, userId: string, name: string, body: Record<string, unknown>): Promise<boolean> {
   const approvalId = typeof body.approval_id === "string" ? body.approval_id : "";
   const approvalToken = typeof body.approval_token === "string" ? body.approval_token : "";
@@ -52,7 +60,12 @@ async function consumeApproval(admin: any, userId: string, name: string, body: R
     console.error("github-executor approval lookup unavailable", error.code || "db_error");
     return false;
   }
-  return !!data && typeof data === "object";
+  if (!data || typeof data !== "object") return false;
+  const approvedPayload = data as Record<string, unknown>;
+  const approvedArgs = approvedPayload.args && typeof approvedPayload.args === "object"
+    ? approvedPayload.args : {};
+  const requestedArgs = body.args && typeof body.args === "object" ? body.args : {};
+  return approvedPayload.tool_name === name && stableJson(approvedArgs) === stableJson(requestedArgs);
 }
 
 interface StructuredGhError {
