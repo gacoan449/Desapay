@@ -2660,6 +2660,74 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     );
   }
 
+  Widget _buildAgentApprovalCard(
+    Map<String, dynamic> approval,
+    VoidCallback approve,
+    VoidCallback reject,
+    Color surface,
+    Color border,
+    Color ink,
+    Color muted,
+    Color accent,
+  ) {
+    final status = (approval['status'] ?? 'pending').toString();
+    final action = (approval['action_type'] ?? 'mutasi GitHub').toString().replaceAll('_', ' ');
+    final details = approval['payload'] is Map
+        ? Map<String, dynamic>.from(approval['payload'] as Map)
+        : <String, dynamic>{};
+    final pending = status == 'pending';
+    final expired = status == 'expired';
+    final statusLabel = switch (status) {
+      'approved' => 'Disetujui',
+      'rejected' => 'Ditolak',
+      'expired' => 'Kedaluwarsa',
+      _ => 'Menunggu persetujuan',
+    };
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: pending ? accent.withOpacity(.55) : border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.verified_user_outlined, color: pending ? accent : muted, size: 19),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Approval GitHub', style: TextStyle(color: ink, fontWeight: FontWeight.w800))),
+          Text(statusLabel, style: TextStyle(color: pending ? accent : muted, fontSize: 11, fontWeight: FontWeight.w700)),
+        ]),
+        const SizedBox(height: 8),
+        Text('Aksi: $action', style: TextStyle(color: ink, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        if (details['repo'] != null)
+          Text('Repo: ${details['repo']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (details['path'] != null)
+          Text('File: ${details['path']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (details['branch'] != null)
+          Text('Branch: ${details['branch']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (expired) Text('Buat permintaan baru untuk memperoleh token approval yang masih berlaku.', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (pending) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: OutlinedButton(
+              onPressed: reject,
+              child: const Text('Reject'),
+            )),
+            const SizedBox(width: 8),
+            Expanded(child: FilledButton.icon(
+              onPressed: approve,
+              icon: const Icon(Icons.check_rounded, size: 16),
+              label: const Text('Approve & run'),
+            )),
+          ]),
+          const SizedBox(height: 5),
+          Text('Persetujuan sekali pakai berlaku maksimal 10 menit.', style: TextStyle(color: muted, fontSize: 10.5)),
+        ],
+      ]),
+    );
+  }
+
   Widget _buildSupabaseApprovalCard(
     Map<String, dynamic> approval,
     VoidCallback once,
