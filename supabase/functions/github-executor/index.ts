@@ -45,6 +45,16 @@ function stableJson(value: unknown): string {
   }
   return JSON.stringify(value) ?? "null";
 }
+export function matchesApprovalPayload(
+  name: string,
+  approvedPayload: Record<string, unknown>,
+  requestedArgs: unknown,
+): boolean {
+  const approvedArgs = approvedPayload.args && typeof approvedPayload.args === "object"
+    ? approvedPayload.args : {};
+  const suppliedArgs = requestedArgs && typeof requestedArgs === "object" ? requestedArgs : {};
+  return approvedPayload.tool_name === name && stableJson(approvedArgs) === stableJson(suppliedArgs);
+}
 async function consumeApproval(admin: any, userId: string, name: string, body: Record<string, unknown>): Promise<boolean> {
   const approvalId = typeof body.approval_id === "string" ? body.approval_id : "";
   const approvalToken = typeof body.approval_token === "string" ? body.approval_token : "";
@@ -61,11 +71,7 @@ async function consumeApproval(admin: any, userId: string, name: string, body: R
     return false;
   }
   if (!data || typeof data !== "object") return false;
-  const approvedPayload = data as Record<string, unknown>;
-  const approvedArgs = approvedPayload.args && typeof approvedPayload.args === "object"
-    ? approvedPayload.args : {};
-  const requestedArgs = body.args && typeof body.args === "object" ? body.args : {};
-  return approvedPayload.tool_name === name && stableJson(approvedArgs) === stableJson(requestedArgs);
+  return matchesApprovalPayload(name, data as Record<string, unknown>, body.args);
 }
 
 interface StructuredGhError {
