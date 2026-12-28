@@ -24,7 +24,9 @@ values
  ('20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001',
   'uid-agent-owner','create_pr','{}','expired-hash',now()-interval '1 minute','approved'),
  ('20000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000002',
-  'uid-agent-other','create_pr','{}','other-user-hash',now()+interval '5 minutes','pending')
+  'uid-agent-other','create_pr','{}','other-user-hash',now()+interval '5 minutes','pending'),
+ ('20000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000001',
+  'uid-agent-owner','create_pr','{}','cancelled-hash',now()+interval '5 minutes','approved')
 on conflict (id) do nothing;
 
 do $$
@@ -81,7 +83,7 @@ reset role;
 
 set role service_role;
 do $$
-declare first_use jsonb; second_use jsonb; expired_use jsonb; wrong_owner jsonb; wrong_action jsonb;
+declare first_use jsonb; second_use jsonb; expired_use jsonb; wrong_owner jsonb; wrong_action jsonb; cancelled_use jsonb;
 begin
   wrong_owner := public.consume_agent_approval(
     '20000000-0000-4000-8000-000000000001','uid-agent-other','create_or_update_file','single-use-hash'
@@ -113,7 +115,15 @@ begin
   if (select status from public.agent_approvals where id='20000000-0000-4000-8000-000000000002') <> 'expired' then
     raise exception 'expired approval status was not persisted';
   end if;
-end $$;
+  update public.agent_runs set status='cancelled', cancel_requested=true
+    where id='10000000-0000-4000-8000-000000000001';
+  cancelled_use := public.consume_agent_approval(
+    '20000000-0000-4000-8000-000000000004','uid-agent-owner','create_pr','cancelled-hash'
+  );
+  if cancelled_use is not null then
+    raise exception 'approval was consumed after run cancellation';
+  end if;
+end $;
 reset role;
 
 delete from public.agent_runs where id in (
