@@ -285,6 +285,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'agent_approvals',
+          select: const ['id', 'run_id', 'user_id', 'action_type', 'payload', 'expires_at', 'status', 'created_at', 'decided_at'],
           filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: _uid),
           callback: (payload) {
             if (payload.newRecord.isNotEmpty) _applyAgentApprovalRecord(payload.newRecord);
