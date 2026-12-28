@@ -169,6 +169,36 @@ class PinService {
     });
   }
 
+  Future<String> authorizeWithdrawal({
+    required String pin,
+    required int amount,
+    required String destinationType,
+    required String destinationName,
+    required String destinationAccount,
+    required String destinationAccountName,
+  }) async {
+    if (_auth.currentUser == null) {
+      throw StateError('Silakan login kembali.');
+    }
+    if (!_validPin(pin)) {
+      throw StateError('PIN harus terdiri dari 6 digit angka.');
+    }
+    final data = await _invokeSupabasePin({
+      'action': 'authorize_withdrawal',
+      'pin': pin,
+      'amount': amount,
+      'destinationType': destinationType,
+      'destinationName': destinationName,
+      'destinationAccount': destinationAccount,
+      'destinationAccountName': destinationAccountName,
+    });
+    final token = data['authorizationToken'];
+    if (token is! String || token.length != 64) {
+      throw StateError('Otorisasi PIN penarikan tidak valid.');
+    }
+    return token;
+  }
+
   Future<String> authorizeBelanjaku({
     required String pin,
     required String requestId,
