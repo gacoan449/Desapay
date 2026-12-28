@@ -2,7 +2,7 @@ import { writeAdminAudit } from "../_shared/admin_audit.ts";
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { isAllowedAdminCsClaims } from "../_shared/firebase_jwt.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
-import { sendFcm } from "../_shared/fcm.ts";
+import { sendFcmPayload } from "../_shared/fcm.ts";
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const corsHeaders = {
@@ -70,12 +70,11 @@ Deno.serve(async (request) => {
           const token = typeof row.token === "string" ? row.token : "";
           if (!token) return { ok: false, unregistered: false, token: "" };
           try {
-            const result = await sendFcm(
+            const result = await sendFcmPayload(
               serviceAccount,
               token,
               title,
               body,
-              announcementId,
               { type: "announcement", announcementId, route: "notifications" },
             );
             return { ...result, token };
