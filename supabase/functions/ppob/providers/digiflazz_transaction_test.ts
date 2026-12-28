@@ -102,7 +102,7 @@ Deno.test("status lookup uses the status signature and never submits topup", asy
   const result = await lookupDigiflazzTransaction(credentials, input, async (_url, init) => {
     calls++;
     const body = JSON.parse(String(init?.body));
-    const expected = createHash("md5").update(credentials.username + credentials.apiKey + "status" + input.refId).digest("hex");
+    const expected = createHash("md5").update(credentials.username + credentials.apiKey + input.refId).digest("hex");
     if (body.cmd !== "status" || body.sign !== expected || body.ref_id !== input.refId) {
       throw new Error("status lookup contract mismatch");
     }
