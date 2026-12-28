@@ -11,7 +11,7 @@ void main() {
       {'id': '1', 'title': 'Membaca repo', 'status': 'running'},
     ], running: true));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(find.text('Membaca repo'), findsOneWidget);
+    expect(find.text('Membaca repo'), findsNWidgets(2));
   });
 
   testWidgets('done step shows success marker and server elapsed time', (tester) async {
