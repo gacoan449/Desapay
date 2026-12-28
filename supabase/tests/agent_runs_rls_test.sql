@@ -82,7 +82,7 @@ end $$;
 reset role;
 
 set role service_role;
-do $$
+do $agent_test$
 declare first_use jsonb; second_use jsonb; expired_use jsonb; wrong_owner jsonb; wrong_action jsonb; cancelled_use jsonb;
 begin
   wrong_owner := public.consume_agent_approval(
@@ -123,7 +123,7 @@ begin
   if cancelled_use is not null then
     raise exception 'approval was consumed after run cancellation';
   end if;
-end $;
+end $agent_test$;
 reset role;
 
 delete from public.agent_runs where id in (
