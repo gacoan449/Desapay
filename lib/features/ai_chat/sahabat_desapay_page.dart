@@ -293,10 +293,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
           },
         )
         .subscribe();
-      await _resyncActiveAgentRun();
     } catch (_) {
-      // REST resync remains available if Realtime is not configured or migration is pending.
+      // Keep REST synchronization available when Realtime is not initialized.
     }
+    await _resyncActiveAgentRun();
   }
 
   Future<void> _resyncActiveAgentRun() async {
