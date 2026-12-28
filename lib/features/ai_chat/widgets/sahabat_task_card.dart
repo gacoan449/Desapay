@@ -162,7 +162,7 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, style: TextStyle(fontSize: 12, height: 1.25,
                 fontWeight: active || failed ? FontWeight.w700 : FontWeight.w500,
-                color: failed ? const Color(0xFFDC2626) : (active ? const Color(0xFF3B82F6) : ink)),
+                color: failed ? const Color(0xFFDC2626) : (active ? const Color(0xFF3B82F6) : ink))),
             if (failed) Padding(
               padding: const EdgeInsets.only(top: 3),
               child: Text('Gagal${errorCode.isNotEmpty ? ' · $errorCode' : ''}${errorMessage.isNotEmpty ? ': $errorMessage' : ''}',
