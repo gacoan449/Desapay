@@ -67,6 +67,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   String _pendingRunPrompt = '';
   bool _resyncingAgentRun = false;
   RealtimeChannel? _agentRunChannel;
+  final Map<String, String> _agentApprovalTokens = {};
   String _lastModelUsed = '';
   String _lastFallbackFrom = '';
   String _reasoningEffort = 'minimal';
@@ -355,7 +356,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (shouldResyncAgentRunOnLifecycle(state)) {
-      _resyncActiveAgentRun();
       _setupAgentRunRealtime();
     }
   }
@@ -366,7 +366,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     if (raw is! Map) return;
     final approval = Map<String, dynamic>.from(raw);
     final approvalId = (approval['approval_id'] ?? '').toString();
-    final token = (approval['approval_token'] ?? '').toString();
+    final token = (approval['approval_token'] ?? _agentApprovalTokens[approvalId] ?? '').toString();
     if (approvalId.isEmpty || token.isEmpty) {
       _snack('Token persetujuan tidak tersedia. Minta Sahabat membuat approval baru.');
       return;
@@ -379,6 +379,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         'decision': approve ? 'approve' : 'reject',
       });
       if (!mounted) return;
+      _agentApprovalTokens.remove(approvalId);
       setState(() {
         _messages[messageIndex]['agentApprovalStatus'] = approve ? 'approved' : 'rejected';
         if (approve) _messages[messageIndex]['agentApprovalResult'] = result['result'];
@@ -646,6 +647,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                   });
                 }
               } else if (currentEvent == 'approval') {
+                final approvalId = (payload['approval_id'] ?? '').toString();
+                final approvalToken = (payload['approval_token'] ?? '').toString();
+                if (approvalId.isNotEmpty && approvalToken.isNotEmpty) _agentApprovalTokens[approvalId] = approvalToken;
                 setState(() {
                   _messages[aiIndex]['agentApproval'] = payload;
                   _messages[aiIndex]['run_id'] = (payload['run_id'] ?? _activeRunId).toString();
@@ -1010,6 +1014,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
       _sending = false;
       _streamStatus = '';
       if (_messages.isNotEmpty && _messages.last['role'] == 'ai') {
+        _messages.last['runStatus'] = _activeRunId.isNotEmpty ? 'cancelled' : _messages.last['runStatus'];
         _messages.last['streaming'] = false;
         final txt = (_messages.last['text'] ?? '').toString().trim();
         if (txt.isEmpty) {
@@ -1474,7 +1479,19 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                 ..clear()
                                 ..addAll((thread['messages'] as List? ?? [])
                                   .whereType<Map>()
-                                  .map((item) => Map<String, dynamic>.from(item)));
+                                  .map((item) {
+                                    final message = Map<String, dynamic>.from(item);
+                                    final approval = message['agentApproval'];
+                                    if (approval is Map) {
+                                      final copy = Map<String, dynamic>.from(approval);
+                                      final approvalId = (copy['approval_id'] ?? '').toString();
+                                      if (_agentApprovalTokens.containsKey(approvalId)) {
+                                        copy['approval_token'] = _agentApprovalTokens[approvalId];
+                                      }
+                                      message['agentApproval'] = copy;
+                                    }
+                                    return message;
+                                  }));
                             });
                             _persist();
                             Navigator.pop(sheetContext);
