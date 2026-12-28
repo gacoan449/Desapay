@@ -3,11 +3,11 @@ import { filterPluginFunctions, pluginCallTimeoutMs } from "./index.ts";
 
 Deno.test("tool filter keeps GitHub tools for coding/repository intent only", () => {
   const github = filterPluginFunctions("Tolong periksa repository saya", {});
-  assertEquals(github.length, 6);
+  assertEquals(github.length, 7);
   assertEquals(github.every((tool) => tool.name.startsWith("github_")), true);
 
   const coding = filterPluginFunctions("Tolong bantu implementasi fitur", { codingMode: true });
-  assertEquals(coding.length, 6);
+  assertEquals(coding.length, 7);
   assertEquals(coding.every((tool) => tool.name.startsWith("github_")), true);
 });
 
