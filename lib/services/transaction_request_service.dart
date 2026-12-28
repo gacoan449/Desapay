@@ -28,7 +28,7 @@ class TransactionRequestService {
       action: 'authorize_purchase',
       data: {'pin': pin, 'requestId': requestId, 'sku': sku, 'customerNo': customerNo},
     );
-    if (data is! Map || data['authorizationId'] is! String) {
+    if (data['authorizationId'] is! String) {
       throw StateError('Otorisasi PIN tidak valid.');
     }
     return data['authorizationId'] as String;
@@ -37,7 +37,7 @@ class TransactionRequestService {
   static Future<int> _fetchCoinBalance() async {
     try {
       final wallet = await SupabaseBusinessFunctions.invoke('desapay-games', action: 'wallet');
-      return wallet is Map ? (wallet['coinBalance'] as num?)?.toInt() ?? 0 : 0;
+      return (wallet['coinBalance'] as num?)?.toInt() ?? 0;
     } catch (_) {
       return 0; // Coin lookup is optional; a wallet read outage must not block PPOB.
     }
@@ -151,7 +151,7 @@ class TransactionRequestService {
               final result = await SupabaseBusinessFunctions.invoke(
                 'ppob', action: 'check_status', data: {'ref_id': requestId},
               );
-              if (result is! Map || !dialogContext.mounted) return;
+              if (!dialogContext.mounted) return;
               final next = (result['status'] ?? 'UNKNOWN').toString().toUpperCase();
               final providerMessage = (result['providerMessage'] ?? result['message'] ?? '').toString();
               setDialogState(() {
