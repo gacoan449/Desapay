@@ -1,6 +1,7 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { isAllowedNotificationPublisher, isIdempotencyConflict } from "../_shared/notification_publish_auth.ts";
+import { isAllowedNotificationCategory } from "./index.ts";
 
 Deno.test("publish auth rejects missing bearer token", async () => {
   const result = await firebaseAuthGate(new Request("https://local.test", { method: "POST" }), "desapay-9918f");
@@ -38,4 +39,10 @@ Deno.test("publisher requires TOTP for marketing, ops, and super_admin", () => {
 Deno.test("publisher accepts only the expected idempotency unique violation", () => {
   assertEquals(isIdempotencyConflict("23505"), true);
   assertEquals(isIdempotencyConflict("42501"), false);
+});
+
+Deno.test("publisher accepts targeted agent_run category without widening other categories", () => {
+  assertEquals(isAllowedNotificationCategory("agent_run"), true);
+  assertEquals(isAllowedNotificationCategory("promo"), true);
+  assertEquals(isAllowedNotificationCategory("unknown"), false);
 });
