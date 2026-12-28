@@ -41,7 +41,24 @@ class UserFacingError {
     if (_has(normalized, ['pin_locked', 'too_many_attempts'])) {
       return 'PIN terkunci sementara karena terlalu banyak percobaan. Silakan coba kembali nanti.';
     }
-    if (_has(normalized, ['invalid_pin'])) return 'PIN yang kamu masukkan tidak sesuai.';
+    if (_has(normalized, ['invalid_pin', 'pin_authorization_invalid'])) {
+      return 'Verifikasi PIN tidak berhasil. Periksa PIN lalu coba kembali.';
+    }
+    if (_has(normalized, ['pin_not_set'])) {
+      return 'Kamu belum membuat PIN transaksi. Buat PIN terlebih dahulu.';
+    }
+    if (_has(normalized, ['invalid_destination'])) {
+      return 'Periksa kembali jenis tujuan, nama bank/e-wallet, dan nomor rekening atau akun.';
+    }
+    if (_has(normalized, ['account_not_active'])) {
+      return 'Akun belum dapat digunakan untuk penarikan. Silakan hubungi layanan bantuan.';
+    }
+    if (_has(normalized, ['idempotency_conflict'])) {
+      return 'Permintaan sebelumnya masih tercatat dengan data berbeda. Periksa riwayat penarikan.';
+    }
+    if (_has(normalized, ['wallet_account_not_found'])) {
+      return 'Data saldo belum siap. Silakan coba kembali beberapa saat lagi.';
+    }
     if (_has(normalized, ['network', 'socketexception', 'timeout', 'timed_out', 'connection'])) {
       return 'Koneksi sedang bermasalah. Periksa internet lalu coba kembali.';
     }
