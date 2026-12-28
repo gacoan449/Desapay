@@ -242,17 +242,33 @@ class _CodeBlock extends _MdBlock {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (language.isNotEmpty) ...[
-            Text(language, style: TextStyle(color: v.mutedColor, fontSize: 11, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-          ],
-          SelectableText(
-            code,
-            style: TextStyle(
-              color: v.textColor,
-              fontFamily: 'monospace',
-              fontSize: 13.5,
-              height: 1.5,
+          Row(
+            children: [
+              if (language.isNotEmpty)
+                Expanded(child: Text(language, style: TextStyle(color: v.mutedColor, fontSize: 11, fontWeight: FontWeight.w600)))
+              else
+                const Spacer(),
+              IconButton(
+                tooltip: 'Salin kode',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                padding: EdgeInsets.zero,
+                onPressed: () => Clipboard.setData(ClipboardData(text: code)),
+                icon: Icon(Icons.copy_rounded, size: 15, color: v.mutedColor),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SelectableText(
+              code,
+              style: TextStyle(
+                color: v.textColor,
+                fontFamily: 'monospace',
+                fontSize: 13.5,
+                height: 1.5,
+              ),
             ),
           ),
         ],
