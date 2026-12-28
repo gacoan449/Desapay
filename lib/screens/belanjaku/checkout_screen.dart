@@ -2,10 +2,10 @@ import 'dart:math';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import '../../services/belanjaku/cart_service.dart';
 import '../../services/pin_service.dart';
+import '../../services/supabase_business_functions.dart';
 import '../../services/postgres_coin_checkout_service.dart';
 import 'delivery_area_screen.dart';
 
@@ -174,11 +174,11 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
           'coinAmount': _selectedCoinAmount,
         });
       } else {
-        // Preserve the legacy Firebase request shape while the flag is off.
-        final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-            .httpsCallable('belanjakuCreateOrder');
-        final result = await callable.call(checkoutPayload);
-        data = Map<String, dynamic>.from(result.data as Map);
+        data = await SupabaseBusinessFunctions.invoke(
+          'belanjaku',
+          action: 'create_order',
+          data: checkoutPayload,
+        );
       }
       cart.clear();
       _requestId = null;
@@ -189,8 +189,8 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Selesai'))],
       ));
       if (mounted) Navigator.pop(context, true);
-    } on FirebaseFunctionsException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Pesanan gagal diproses.')));
+    } on StateError catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message.isNotEmpty ? e.message : 'Pesanan gagal diproses.')));
     } catch (error) {
       if (mounted) {
         final message = PostgresCoinCheckoutService.readableError(error);

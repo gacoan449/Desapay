@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -23,6 +22,7 @@ import 'admin_menu_services_page.dart';
 import 'admin_voucher_page.dart';
 import 'admin_cs_page.dart';
 import '../services/admin_operations_backend_service.dart';
+import '../services/supabase_business_functions.dart';
 
 const _brand = Color(0xFF125BC3);
 const _surface = Color(0xFFF5F7FB);
@@ -927,10 +927,11 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
 
     if (widget.role == AdminRole.finance || widget.role == AdminRole.superAdmin) {
       try {
-        final balanceResponse = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-            .httpsCallable('digiflazzCekSaldo').call();
-        final data = balanceResponse.data;
-        if (data is Map && data['data'] is Map) {
+        final data = await SupabaseBusinessFunctions.invoke(
+          'digiflazz-admin',
+          action: 'balance',
+        );
+        if (data['data'] is Map) {
           final deposit = data['data']['deposit'];
           metrics['digiflazzBalance'] = int.tryParse(deposit.toString()) ?? 0;
         }

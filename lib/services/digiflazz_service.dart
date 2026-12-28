@@ -1,10 +1,11 @@
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
+
+import 'supabase_business_functions.dart';
 
 /// ============================================================
 /// DIGIFLAZZ SERVICE - DESAPAY (VERSI AMAN)
 ///
-/// Seluruh kredensial provider tetap berada di Cloud Functions.
+/// Seluruh kredensial provider tetap berada di Supabase Edge Functions.
 /// ============================================================
 
 abstract class IDigiflazzService {
@@ -33,25 +34,21 @@ abstract class IDigiflazzService {
 }
 
 class DigiflazzService implements IDigiflazzService {
-  final FirebaseFunctions _functions =
-      FirebaseFunctions.instanceFor(region: 'asia-southeast2');
-
   @override
   Future<List<dynamic>> ambilSemuaProduk() async {
     try {
-      final HttpsCallable callable = _functions.httpsCallable('digiflazzPriceList');
-      final result = await callable.call();
-      final data = result.data;
+      final data = await SupabaseBusinessFunctions.invoke(
+        'digiflazz-admin',
+        action: 'price_list',
+      );
 
-      if (data is Map && data['data'] is List) {
-        return List<dynamic>.from(data['data']);
-      } else if (data is List) {
-        return List<dynamic>.from(data);
+      if (data['data'] is List) {
+        return List<dynamic>.from(data['data'] as List);
       }
 
       throw Exception('Data produk tidak valid.');
     } catch (e) {
-      debugPrint('Gagal memuat produk dari Cloud Functions: $e');
+      debugPrint('Gagal memuat produk dari Supabase Edge Function: $e');
       throw Exception('Gagal memuat daftar produk Digiflazz: $e');
     }
   }
@@ -61,14 +58,16 @@ class DigiflazzService implements IDigiflazzService {
   @override
   Future<int> cekSaldoModal() async {
     try {
-      final result = await _functions.httpsCallable('digiflazzCekSaldo').call();
-      final data = result.data;
-      if (data is Map && data['data'] is Map && data['data']['deposit'] != null) {
+      final data = await SupabaseBusinessFunctions.invoke(
+        'digiflazz-admin',
+        action: 'balance',
+      );
+      if (data['data'] is Map && data['data']['deposit'] != null) {
         return int.tryParse(data['data']['deposit'].toString()) ?? 0;
       }
       return 0;
     } catch (e) {
-      debugPrint('Gagal cek saldo dari Cloud Functions: $e');
+      debugPrint('Gagal cek saldo dari Supabase Edge Function: $e');
       throw Exception('Gagal mengambil saldo Digiflazz: $e');
     }
   }
@@ -83,40 +82,27 @@ class DigiflazzService implements IDigiflazzService {
     required String pinAuthorizationId,
   }) async {
     try {
-      final result = await _functions.httpsCallable('digiflazzKirimTransaksi').call({
-        'buyer_sku_code': buyerSkuCode,
-        'customer_no': customerNo,
-        'request_id': requestId,
-        'pin_authorization_id': pinAuthorizationId,
-      });
-      final data = result.data;
-      if (data is Map) return Map<String, dynamic>.from(data);
-      return {'status': 'Gagal', 'message': 'Format respon transaksi tidak valid.'};
-    } on FirebaseFunctionsException catch (e) {
-      debugPrint('Error fungsi digiflazzKirimTransaksi: ${e.code} ${e.message}');
-      const terminalCodes = {
-        'invalid-argument',
-        'unauthenticated',
-        'permission-denied',
-        'not-found',
-        'already-exists',
-        'failed-precondition',
-        'resource-exhausted',
-      };
-      if (terminalCodes.contains(e.code)) {
-        return {
-          'status': 'Gagal',
-          'message': e.message ?? 'Permintaan transaksi ditolak oleh server.',
-        };
-      }
-      // Timeout/internal error bisa terjadi setelah provider menerima transaksi.
-      // Jangan laporkan gagal atau mendorong pembelian ulang; backend merekonsiliasi.
+      final data = await SupabaseBusinessFunctions.invoke(
+        'ppob',
+        action: 'purchase',
+        data: {
+          'buyer_sku_code': buyerSkuCode,
+          'customer_no': customerNo,
+          'request_id': requestId,
+          'pin_authorization_id': pinAuthorizationId,
+        },
+      );
+      return Map<String, dynamic>.from(data);
+    } on StateError catch (e) {
+      debugPrint('Error fungsi ppob purchase: ${e.message}');
       return {
         'status': 'Pending',
-        'message': 'Status transaksi sedang diverifikasi. Jangan ulangi transaksi dahulu.',
+        'message': e.message.isNotEmpty
+            ? e.message
+            : 'Status transaksi sedang diverifikasi. Jangan ulangi transaksi dahulu.',
       };
     } catch (e) {
-      debugPrint('Error fungsi digiflazzKirimTransaksi: $e');
+      debugPrint('Error fungsi ppob purchase: $e');
       return {
         'status': 'Pending',
         'message': 'Koneksi terputus; status transaksi sedang diverifikasi. Jangan ulangi transaksi dahulu.',
@@ -126,10 +112,12 @@ class DigiflazzService implements IDigiflazzService {
 
   Future<Map<String, dynamic>> transaction({required String refId}) async {
     try {
-      final result = await _functions.httpsCallable('digiflazzCekTransaksi').call({'ref_id': refId});
-      final data = result.data;
-      if (data is Map) return Map<String, dynamic>.from(data);
-      throw Exception('Format respon tidak valid');
+      final data = await SupabaseBusinessFunctions.invoke(
+        'ppob',
+        action: 'check_status',
+        data: {'ref_id': refId},
+      );
+      return Map<String, dynamic>.from(data);
     } catch (e) {
       throw Exception('Gagal mengecek transaksi: $e');
     }
@@ -142,13 +130,16 @@ class DigiflazzService implements IDigiflazzService {
     String namaPemilik = '',
   }) async {
     try {
-      final result = await _functions.httpsCallable('digiflazzMintaDeposit').call({
-        'amount': jumlahNominal,
-        'Bank': bank,
-        'owner_name': namaPemilik,
-      });
-      final data = result.data;
-      if (data is Map && data['data'] is Map) return Map<String, dynamic>.from(data['data']);
+      final data = await SupabaseBusinessFunctions.invoke(
+        'ppob',
+        action: 'deposit',
+        data: {
+          'amount': jumlahNominal,
+          'Bank': bank,
+          'owner_name': namaPemilik,
+        },
+      );
+      if (data['data'] is Map) return Map<String, dynamic>.from(data['data'] as Map);
       return {'status': 'Gagal', 'message': 'Format data tiket deposit tidak sesuai.'};
     } catch (e) {
       return {'status': 'Gagal', 'message': 'Terjadi masalah jaringan deposit: $e'};
@@ -162,13 +153,16 @@ class DigiflazzService implements IDigiflazzService {
     String namaPemilik = '',
   }) async {
     try {
-      final result = await _functions.httpsCallable('digiflazzMintaDeposit').call({
-        'amount': jumlahNominal,
-        'Bank': bank,
-        'owner_name': namaPemilik,
-      });
-      final data = result.data;
-      if (data is Map && data['data'] is Map) return Map<String, dynamic>.from(data['data']);
+      final data = await SupabaseBusinessFunctions.invoke(
+        'ppob',
+        action: 'check_deposit',
+        data: {
+          'amount': jumlahNominal,
+          'Bank': bank,
+          'owner_name': namaPemilik,
+        },
+      );
+      if (data['data'] is Map) return Map<String, dynamic>.from(data['data'] as Map);
       return {};
     } catch (_) {
       return {};

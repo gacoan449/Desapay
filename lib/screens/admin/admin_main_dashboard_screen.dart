@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../services/withdrawal_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../services/firestore_service.dart';
 import '../../services/digiflazz_service.dart';
+import '../../services/supabase_business_functions.dart';
 import '../belanjaku/admin/admin_belanjaku_dashboard_screen.dart' as belanjaku_admin;
 import 'courier_management_screen.dart';
 
@@ -39,15 +39,6 @@ class _AdminDashboardScreenState
   List<Map<String, dynamic>> devices = [];
   List<Map<String, dynamic>> mutations = [];
   List<Map<String, dynamic>> announcements = [];
-
-  // =========================================================
-  // CLOUD FUNCTIONS
-  // =========================================================
-
-  late final FirebaseFunctions functions =
-      FirebaseFunctions.instanceFor(
-    region: 'asia-southeast2',
-  );
 
   @override
   void initState() {
@@ -958,25 +949,22 @@ class _AdminDashboardScreenState
                             // PANGGIL CLOUD FUNCTION adminAdjustBalance
                             // =================================================
 
-                            final callable =
-                                functions
-                                    .httpsCallable(
-                              'adminAdjustBalance',
-                            );
-
-                            final result =
-                                await callable.call(
-                              {
+                            final key =
+                                'adj_${DateTime.now().microsecondsSinceEpoch}_${uid.length}';
+                            final resultData =
+                                await SupabaseBusinessFunctions.invoke(
+                              'admin-wallet-operations',
+                              action: 'adjust_balance',
+                              data: {
                                 'uid': uid,
                                 'amount':
                                     amount,
                                 'alasan':
                                     alasan,
+                                'idempotencyKey':
+                                    key,
                               },
                             );
-
-                            final resultData =
-                                result.data;
 
                             if (!mounted) {
                               return;
@@ -1055,59 +1043,15 @@ class _AdminDashboardScreenState
                             }
 
                             _msg(message);
-                          } on FirebaseFunctionsException catch (e) {
+                          } on StateError catch (e) {
                             if (!mounted) {
                               return;
                             }
 
-                            String message;
-
-                            switch (e.code) {
-                              case 'unauthenticated':
-                                message =
-                                    'Admin harus login.';
-                                break;
-
-                              case 'permission-denied':
-                                message =
-                                    'Akses ditolak. Akun bukan admin.';
-                                break;
-
-                              case 'invalid-argument':
-                                message =
-                                    e.message ??
-                                        'Data perubahan saldo tidak valid.';
-                                break;
-
-                              case 'not-found':
-                                message =
-                                    e.message ??
-                                        'User tidak ditemukan.';
-                                break;
-
-                              case 'failed-precondition':
-                                message =
-                                    e.message ??
-                                        'Saldo user tidak memenuhi syarat.';
-                                break;
-
-                              case 'out-of-range':
-                                message =
-                                    e.message ??
-                                        'Nominal saldo terlalu besar.';
-                                break;
-
-                              case 'internal':
-                                message =
-                                    e.message ??
-                                        'Server gagal memproses perubahan saldo.';
-                                break;
-
-                              default:
-                                message =
-                                    e.message ??
-                                        'Gagal mengubah saldo.';
-                            }
+                            final message =
+                                e.message.isNotEmpty
+                                    ? e.message
+                                    : 'Gagal mengubah saldo.';
 
                             setDialogState(() {
                               submitting =
