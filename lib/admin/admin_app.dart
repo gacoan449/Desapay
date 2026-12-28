@@ -1540,14 +1540,13 @@ class _AdminRoleManagementPageState extends State<AdminRoleManagementPage> {
     }
     setState(() { _busy = true; _message = null; });
     try {
-      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminSetRole')
-          .call({'uid': _uid.text.trim(), 'role': _role});
+      await AdminOperationsBackendService.invoke(
+        'set_role',
+        {'uid': _uid.text.trim(), 'role': _role},
+      );
       setState(() => _message = 'Peran berhasil diperbarui. Minta pengguna login ulang agar token diperbarui.');
-    } on FirebaseFunctionsException catch (error) {
-      setState(() => _message = error.message ?? 'Gagal memperbarui peran.');
-    } catch (_) {
-      setState(() => _message = 'Gagal memperbarui peran.');
+    } catch (error) {
+      setState(() => _message = 'Gagal memperbarui peran: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1603,15 +1602,12 @@ class _AdminProductsReadOnlyPageState extends State<AdminProductsReadOnlyPage> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final callable = FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('adminListProducts');
-      final response = await callable.call({
+      final data = await AdminOperationsBackendService.invoke('list_products', {
         'cursor': _cursorStack.last,
         'pageSize': 25,
       });
-      final data = response.data;
-      final rawItems = data is Map ? data['items'] : null;
-      final rawCursor = data is Map ? data['nextCursor'] : null;
+      final rawItems = data['items'];
+      final rawCursor = data['nextCursor'];
       if (!mounted) return;
       setState(() {
         _items = rawItems is List

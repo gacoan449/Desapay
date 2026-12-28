@@ -1,20 +1,13 @@
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// PIN dikelola sepenuhnya oleh backend; hash dan penghitung percobaan
-/// tidak pernah dibaca atau ditulis langsung oleh aplikasi.
+/// PIN dikelola sepenuhnya oleh backend Supabase Edge Function "pin";
+/// hash dan penghitung percobaan tidak pernah dibaca atau ditulis oleh aplikasi.
 class PinService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
-  final FirebaseFunctions _functions =
-      FirebaseFunctions.instanceFor(region: 'asia-southeast2');
 
-  /// When enabled, every PIN operation is handled by the Supabase Edge
-  /// Function "pin". Firebase remains the identity provider only.
-  static const bool supabasePinEnabled = bool.fromEnvironment(
-    'DESAPAY_POSTGRES_COIN_CHECKOUT',
-    defaultValue: false,
-  );
+  /// PIN selalu menggunakan Supabase Edge Function "pin".
+  static const bool supabasePinEnabled = true;
 
   bool _validPin(String pin) => RegExp(r'^\d{6}$').hasMatch(pin);
   bool _weakPin(String pin) =>
@@ -98,21 +91,13 @@ class PinService {
 
   Future<bool> hasPin() async {
     if (_auth.currentUser == null) return false;
-    if (supabasePinEnabled) {
-      // Do not convert network/server errors into "PIN absent"; that could
-      // incorrectly send an existing user into PIN creation.
-      final data = await _invokeSupabasePin({'action': 'status'});
-      if (data['hasPin'] is! bool) {
-        throw StateError('Status PIN Supabase tidak valid.');
-      }
-      return data['hasPin'] as bool;
+    // Do not convert network/server errors into "PIN absent"; that could
+    // incorrectly send an existing user into PIN creation.
+    final data = await _invokeSupabasePin({'action': 'status'});
+    if (data['hasPin'] is! bool) {
+      throw StateError('Status PIN Supabase tidak valid.');
     }
-    try {
-      final result = await _functions.httpsCallable('pinHasPin').call();
-      return result.data is Map && result.data['hasPin'] == true;
-    } catch (_) {
-      return false;
-    }
+    return data['hasPin'] as bool;
   }
 
   Future<String?> createPin({
@@ -124,11 +109,7 @@ class PinService {
     if (pin != confirmation) return 'Konfirmasi PIN tidak cocok.';
     if (_weakPin(pin)) return 'PIN terlalu mudah ditebak.';
     try {
-      if (supabasePinEnabled) {
-        await _invokeSupabasePin({'action': 'create', 'pin': pin});
-      } else {
-        await _functions.httpsCallable('pinCreate').call({'pin': pin});
-      }
+      await _invokeSupabasePin({'action': 'create', 'pin': pin});
       return null;
     } catch (error) {
       return _friendlyPinError(error);
@@ -148,18 +129,11 @@ class PinService {
     if (oldPin == newPin) return 'PIN baru harus berbeda dari PIN lama.';
     if (_weakPin(newPin)) return 'PIN terlalu mudah ditebak.';
     try {
-      if (supabasePinEnabled) {
-        await _invokeSupabasePin({
-          'action': 'change',
-          'pin': oldPin,
-          'newPin': newPin,
-        });
-      } else {
-        await _functions.httpsCallable('pinChange').call({
-          'oldPin': oldPin,
-          'newPin': newPin,
-        });
-      }
+      await _invokeSupabasePin({
+        'action': 'change',
+        'pin': oldPin,
+        'newPin': newPin,
+      });
       return null;
     } catch (error) {
       return _friendlyPinError(error);
@@ -169,12 +143,8 @@ class PinService {
   Future<bool> verifyPin(String pin) async {
     if (_auth.currentUser == null || !_validPin(pin)) return false;
     try {
-      if (supabasePinEnabled) {
-        final data = await _invokeSupabasePin({'action': 'verify', 'pin': pin});
-        return data['success'] == true;
-      }
-      await _functions.httpsCallable('pinVerify').call({'pin': pin});
-      return true;
+      final data = await _invokeSupabasePin({'action': 'verify', 'pin': pin});
+      return data['success'] == true;
     } catch (_) {
       return false;
     }
@@ -190,26 +160,13 @@ class PinService {
   }) async {
     if (_auth.currentUser == null) throw Exception('Silakan login kembali.');
     if (!_validPin(pin)) throw Exception('PIN harus terdiri dari 6 digit angka.');
-    if (supabasePinEnabled) {
-      return _supabaseAuthorization({
-        'action': 'authorize_purchase',
-        'pin': pin,
-        'requestId': requestId,
-        'sku': sku,
-        'customerNo': customerNo,
-      });
-    }
-    final result = await _functions.httpsCallable('pinAuthorizePurchase').call({
+    return _supabaseAuthorization({
+      'action': 'authorize_purchase',
       'pin': pin,
       'requestId': requestId,
       'sku': sku,
       'customerNo': customerNo,
     });
-    final data = result.data;
-    if (data is! Map || data['authorizationId'] is! String) {
-      throw Exception('Otorisasi PIN tidak valid.');
-    }
-    return data['authorizationId'] as String;
   }
 
   Future<String> authorizeBelanjaku({
@@ -219,23 +176,11 @@ class PinService {
   }) async {
     if (_auth.currentUser == null) throw Exception('Silakan login kembali.');
     if (!_validPin(pin)) throw Exception('PIN harus terdiri dari 6 digit angka.');
-    if (supabasePinEnabled) {
-      return _supabaseAuthorization({
-        'action': 'authorize_belanjaku',
-        'pin': pin,
-        'requestId': requestId,
-        'fingerprint': fingerprint,
-      });
-    }
-    final result = await _functions.httpsCallable('pinAuthorizeBelanjaku').call({
+    return _supabaseAuthorization({
+      'action': 'authorize_belanjaku',
       'pin': pin,
       'requestId': requestId,
       'fingerprint': fingerprint,
     });
-    final data = result.data;
-    if (data is! Map || data['authorizationId'] is! String) {
-      throw Exception('Otorisasi PIN tidak valid.');
-    }
-    return data['authorizationId'] as String;
   }
 }
