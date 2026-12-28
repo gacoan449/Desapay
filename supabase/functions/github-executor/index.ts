@@ -32,6 +32,11 @@ async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
+export function hasApprovalCredentials(name: string, body: Record<string, unknown>): boolean {
+  if (!MUTATING_TOOLS.has(name)) return true;
+  return typeof body.approval_id === "string" && body.approval_id.length > 0 &&
+    typeof body.approval_token === "string" && body.approval_token.length >= 24;
+}
 async function consumeApproval(admin: ReturnType<typeof createClient>, userId: string, name: string, body: Record<string, unknown>): Promise<boolean> {
   const approvalId = typeof body.approval_id === "string" ? body.approval_id : "";
   const approvalToken = typeof body.approval_token === "string" ? body.approval_token : "";
@@ -261,7 +266,7 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
     default: throw new Error("unknown_github_tool");
   }
 }
-Deno.serve(async req => {
+if (import.meta.main) Deno.serve(async req => {
   if(req.method==="OPTIONS") return new Response("ok",{headers:cors});
   if(req.method!=="POST") return reply({error:"method_not_allowed"},405);
   try {
@@ -305,6 +310,9 @@ Deno.serve(async req => {
     const name=String(body.name||""); const args=(body.args||{}) as Args;
     if(!tools.some(t=>t.name===name)) return reply({ok:false,status:400,code:"unknown_tool",message:`Tool '${name}' tidak dikenal.`,retryable:false,hint:"Gunakan salah satu tool GitHub yang tersedia."},400);
     if (MUTATING_TOOLS.has(name)) {
+      if (!hasApprovalCredentials(name, body as Record<string, unknown>)) {
+        return reply({ok:false,status:403,code:"approval_required_or_invalid",message:"Persetujuan wajib, kedaluwarsa, sudah digunakan, atau bukan milik akun ini.",retryable:false,hint:"Minta persetujuan baru dari kartu Approval Sahabat."},403);
+      }
       const approved = await consumeApproval(admin, String(claims.sub), name, body as Record<string, unknown>);
       if (!approved) return reply({ok:false,status:403,code:"approval_required_or_invalid",message:"Persetujuan wajib, kedaluwarsa, sudah digunakan, atau bukan milik akun ini.",retryable:false,hint:"Minta persetujuan baru dari kartu Approval Sahabat."},403);
     }
