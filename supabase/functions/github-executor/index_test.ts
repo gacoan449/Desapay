@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { hasApprovalCredentials } from "./index.ts";
+import { hasApprovalCredentials, matchesApprovalPayload } from "./index.ts";
 
 Deno.test("GitHub mutating tools reject missing approval id or token", () => {
   for (const name of [
@@ -18,4 +18,24 @@ Deno.test("GitHub mutating tools reject missing approval id or token", () => {
 Deno.test("read-only GitHub tools do not require approval credentials", () => {
   assertEquals(hasApprovalCredentials("github_list_files", {}), true);
   assertEquals(hasApprovalCredentials("github_read_file", {}), true);
+});
+
+Deno.test("approval token is bound to the exact stored tool payload", () => {
+  const stored = {
+    tool_name: "github_create_or_update_file",
+    args: { repo: "owner/repo", path: "lib/a.dart", branch: "feature/x", content: "approved" },
+  };
+  assertEquals(
+    matchesApprovalPayload("github_create_or_update_file", stored, {
+      content: "approved", branch: "feature/x", path: "lib/a.dart", repo: "owner/repo",
+    }),
+    true,
+  );
+  assertEquals(
+    matchesApprovalPayload("github_create_or_update_file", stored, {
+      repo: "owner/repo", path: "lib/a.dart", branch: "feature/x", content: "tampered",
+    }),
+    false,
+  );
+  assertEquals(matchesApprovalPayload("github_create_pr", stored, stored.args), false);
 });
