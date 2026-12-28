@@ -251,7 +251,7 @@ class _CodeBlock extends _MdBlock {
             style: TextStyle(
               color: v.textColor,
               fontFamily: 'monospace',
-              fontSize: 14,
+              fontSize: 13.5,
               height: 1.5,
             ),
           ),
@@ -267,7 +267,7 @@ class _ParagraphBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final style = TextStyle(color: v.textColor, fontSize: 18, height: 1.55);
+    final style = TextStyle(color: v.textColor, fontSize: 15.5, height: 1.55);
     return SelectableText.rich(v._buildInline(text, style));
   }
 }
@@ -320,7 +320,7 @@ class _TipBlock extends _MdBlock {
           Expanded(
             child: SelectableText.rich(
               TextSpan(
-                style: TextStyle(color: v.textColor, fontSize: 17, height: 1.55),
+                style: TextStyle(color: v.textColor, fontSize: 15.5, height: 1.55),
                 children: [
                   TextSpan(
                     text: '$label: ',
@@ -328,7 +328,7 @@ class _TipBlock extends _MdBlock {
                   ),
                   v._buildInline(
                     text,
-                    TextStyle(color: v.textColor, fontSize: 13, height: 1.4),
+                    TextStyle(color: v.textColor, fontSize: 13.5, height: 1.5),
                   ),
                 ],
               ),
