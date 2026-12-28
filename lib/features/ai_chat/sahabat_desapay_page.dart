@@ -344,6 +344,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
             _messages[aiIndex]['sources'] = data['sources'];
             _messages[aiIndex]['billing'] = billing;
             if (data['tool_steps'] is List) _messages[aiIndex]['tool_steps'] = data['tool_steps'];
+            if (data['artifacts'] is List) _messages[aiIndex]['artifacts'] = (data['artifacts'] as List).whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
             if (data['partial'] == true) _messages[aiIndex]['partial'] = true;
             _messages[aiIndex]['streaming'] = false;
             if (billing?['balanceAfter'] is num) _walletBalance = (billing!['balanceAfter'] as num).toInt();
