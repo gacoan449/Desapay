@@ -113,7 +113,6 @@ class HomeLayoutRepository {
             if (layout != null) {
               yield layout;
               emittedUsable = true;
-              return;
             }
           }
         }
