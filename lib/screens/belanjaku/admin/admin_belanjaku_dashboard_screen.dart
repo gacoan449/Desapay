@@ -6,7 +6,7 @@ import '../../../services/admin_operations_backend_service.dart';
 import 'admin_orders_screen.dart';
 import 'admin_products_screen.dart';
 import 'admin_regions_screen.dart';
-import 'admin_storefront_screen.dart';
+import '../../../admin/admin_belanjaku_layout_page.dart';
 import 'admin_vouchers_screen.dart';
 
 class BelanjakuAdminDashboardScreen extends StatelessWidget {
@@ -56,7 +56,7 @@ class BelanjakuAdminDashboardScreen extends StatelessWidget {
                       : value == 'vouchers'
                           ? const BelanjakuAdminVouchersScreen()
                           : value == 'storefront'
-                              ? const BelanjakuAdminStorefrontScreen()
+                              ? const AdminBelanjakuLayoutPage()
                               : const BelanjakuAdminOrdersScreen();
               Navigator.push(context, MaterialPageRoute(builder: (_) => page));
             },

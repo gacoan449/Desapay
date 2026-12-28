@@ -28,6 +28,7 @@ abstract class IDigiflazzService {
     required int jumlahNominal,
     String bank = '',
     String namaPemilik = '',
+    String requestId = '',
   });
 
   Future<int> cekSaldoModal();
@@ -89,6 +90,7 @@ class DigiflazzService implements IDigiflazzService {
           'buyer_sku_code': buyerSkuCode,
           'customer_no': customerNo,
           'request_id': requestId,
+          'idempotency_key': requestId,
           'pin_authorization_id': pinAuthorizationId,
         },
       );
@@ -96,7 +98,8 @@ class DigiflazzService implements IDigiflazzService {
     } on StateError catch (e) {
       debugPrint('Error fungsi ppob purchase: ${e.message}');
       return {
-        'status': 'Pending',
+        'status': 'UNKNOWN',
+        'request_id': requestId,
         'message': e.message.isNotEmpty
             ? e.message
             : 'Status transaksi sedang diverifikasi. Jangan ulangi transaksi dahulu.',
@@ -104,7 +107,8 @@ class DigiflazzService implements IDigiflazzService {
     } catch (e) {
       debugPrint('Error fungsi ppob purchase: $e');
       return {
-        'status': 'Pending',
+        'status': 'UNKNOWN',
+        'request_id': requestId,
         'message': 'Koneksi terputus; status transaksi sedang diverifikasi. Jangan ulangi transaksi dahulu.',
       };
     }
@@ -129,6 +133,7 @@ class DigiflazzService implements IDigiflazzService {
     String bank = '',
     String namaPemilik = '',
   }) async {
+    final requestId = 'dep-${DateTime.now().microsecondsSinceEpoch}';
     try {
       final data = await SupabaseBusinessFunctions.invoke(
         'ppob',
@@ -137,12 +142,25 @@ class DigiflazzService implements IDigiflazzService {
           'amount': jumlahNominal,
           'Bank': bank,
           'owner_name': namaPemilik,
+          'request_id': requestId,
         },
       );
-      if (data['data'] is Map) return Map<String, dynamic>.from(data['data'] as Map);
-      return {'status': 'Gagal', 'message': 'Format data tiket deposit tidak sesuai.'};
-    } catch (e) {
-      return {'status': 'Gagal', 'message': 'Terjadi masalah jaringan deposit: $e'};
+      if (data['data'] is Map) {
+        final result = Map<String, dynamic>.from(data['data'] as Map);
+        result['request_id'] ??= requestId;
+        return result;
+      }
+      return {
+        'status': 'UNKNOWN',
+        'request_id': requestId,
+        'message': 'Format data tiket deposit tidak sesuai.',
+      };
+    } catch (error) {
+      return {
+        'status': 'UNKNOWN',
+        'request_id': requestId,
+        'message': 'Hasil permintaan deposit belum pasti. Periksa status dengan ID permintaan ini; jangan kirim ulang.',
+      };
     }
   }
 
@@ -151,21 +169,32 @@ class DigiflazzService implements IDigiflazzService {
     required int jumlahNominal,
     String bank = '',
     String namaPemilik = '',
+    String requestId = '',
   }) async {
+    if (requestId.trim().isEmpty) {
+      return {
+        'status': 'UNKNOWN',
+        'message': 'ID permintaan deposit tidak tersedia.',
+      };
+    }
     try {
       final data = await SupabaseBusinessFunctions.invoke(
         'ppob',
         action: 'check_deposit',
-        data: {
-          'amount': jumlahNominal,
-          'Bank': bank,
-          'owner_name': namaPemilik,
-        },
+        data: {'request_id': requestId.trim()},
       );
-      if (data['data'] is Map) return Map<String, dynamic>.from(data['data'] as Map);
-      return {};
+      if (data['data'] is Map) {
+        final result = Map<String, dynamic>.from(data['data'] as Map);
+        result['request_id'] ??= requestId.trim();
+        return result;
+      }
+      return {'status': 'UNKNOWN', 'request_id': requestId.trim()};
     } catch (_) {
-      return {};
+      return {
+        'status': 'UNKNOWN',
+        'request_id': requestId.trim(),
+        'message': 'Status deposit belum dapat diperiksa.',
+      };
     }
   }
 }

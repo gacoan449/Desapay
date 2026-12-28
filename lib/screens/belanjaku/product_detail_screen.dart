@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../../core/errors/user_facing_error.dart';
 import '../../models/belanjaku/product_model.dart';
 import '../../services/belanjaku/cart_service.dart';
 import '../../services/belanjaku/interest_tracking_service.dart';
@@ -27,8 +29,16 @@ class _BelanjakuProductDetailScreenState extends State<BelanjakuProductDetailScr
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Minat tersimpan. Terima kasih!')));
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Minat belum tersimpan: $error')));
-    } finally { if (mounted) setState(() => savingInterest = false); }
+      final message = UserFacingError.message(
+        error,
+        fallback: 'Silakan coba lagi.',
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Minat belum tersimpan: $message')),
+      );
+    } finally {
+      if (mounted) setState(() => savingInterest = false);
+    }
   }
   @override Widget build(BuildContext context) {
     final p = widget.product;
