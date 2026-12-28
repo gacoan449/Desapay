@@ -1045,6 +1045,10 @@ if (import.meta.main) Deno.serve(async (request) => {
     }
 
     const requestedMode = text(body.mode, 16).toLowerCase();
+    const autonomyCandidate = text(body.autonomy_mode ?? body.autonomyMode, 16).toLowerCase();
+    const autonomyMode = ["ask", "auto", "review"].includes(autonomyCandidate) ? autonomyCandidate : "ask";
+    const requestedRunId = text(body.run_id ?? body.runId, 64);
+    const threadId = text(body.thread_id ?? body.threadId, 128);
     const clientActiveRepo = text(body.active_repo ?? body.activeRepo, 120);
     const clientActiveBranch = text(body.active_branch ?? body.activeBranch, 80);
     let githubConnected = body.githubConnected === true;
@@ -1168,6 +1172,11 @@ if (import.meta.main) Deno.serve(async (request) => {
       quotaUsed = quota.used_count;
     }
 
+    let agentRunId = "";
+    if (agentMode || codingMode) {
+      agentRunId = await createAgentRun(uid, threadId, autonomyMode, clientActiveRepo, clientActiveBranch, requestedRunId);
+    }
+
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
     const requestedReasoningEffort = ["minimal", "low", "high"].includes(text(body.reasoningEffort, 12).toLowerCase())
       ? text(body.reasoningEffort, 12).toLowerCase()
@@ -1212,6 +1221,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
         return sseResponse(request, async (emit, streamSignal) => {
           emit("status", { status: "started", model: selectedModel });
+          if (agentRunId) emit("run", { id: agentRunId, status: "running" });
           try {
           let emittedAnyDelta = false;
           let streamedPayload: Json | null = null;
@@ -1219,6 +1229,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           let streamedFallback: string | undefined;
           let streamedSteps: ToolStepTrace[] = [];
           let streamedPartial = false;
+          let streamedApproval: Json | null = null;
           let streamedRepo = clientActiveRepo || undefined;
           let streamedBranch = clientActiveBranch || undefined;
           let lastStatus = 0;
@@ -1228,14 +1239,16 @@ if (import.meta.main) Deno.serve(async (request) => {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
-                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode },
+                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
                     emit("thought_summary", { summary: step.status === "running" ? "Memproses " + (step.title || step.tool) : step.status === "error" ? "Langkah mengalami kendala; memeriksa hasilnya." : "Selesai: " + (step.title || step.tool) });
                   },
-                  (artifact) => emit("artifact", artifact as unknown as Json),
+                  (artifact) => { emit("artifact", artifact as unknown as Json); void recordAgentArtifact(agentRunId, artifact); },
+                  (approval) => emit("approval", approval),
                 );
                 streamedPayload = loopResult.payload;
+                streamedApproval = loopResult.approval || null;
                 streamedSteps = loopResult.steps;
                 streamedPartial = loopResult.partial;
                 streamedRepo = loopResult.activeRepo || streamedRepo;
@@ -1269,11 +1282,28 @@ if (import.meta.main) Deno.serve(async (request) => {
             return;
           }
           const rawAnswer = visibleAnswer(streamedPayload);
-          for (const artifact of extractSahabatArtifacts(rawAnswer)) emit("artifact", artifact as unknown as Json);
+          for (const artifact of extractSahabatArtifacts(rawAnswer)) {
+            emit("artifact", artifact as unknown as Json);
+            await recordAgentArtifact(agentRunId, artifact);
+          }
           const answer = rawAnswer.replace(/(Catatan penting:\s*sebelum kirim kode[^\n]*\n?)\s*\1+/gi, "$1").trim();
           if (!answer) {
             if (isPaid && refId) { await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "empty_stream_response" }); activePaidRef = ""; }
             emit("error", { error: "empty_model_response", message: "Jawaban kosong. Saldo tidak dipotong." });
+            return;
+          }
+          if (streamedApproval) {
+            if (isPaid && refId) {
+              await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "agent_approval_pending" });
+              activePaidRef = "";
+            }
+            emit("done", {
+              reply: answer, remaining: quotaRemaining, used: quotaUsed,
+              mode: "coding", model_used: streamedModel, run_id: agentRunId,
+              approval: streamedApproval, ...(streamedRepo ? { active_repo: streamedRepo } : {}),
+              ...(streamedBranch ? { active_branch: streamedBranch } : {}),
+              ...(streamedSteps.length ? { tool_steps: streamedSteps } : {}),
+            });
             return;
           }
           const usage = streamedPayload.usageMetadata && typeof streamedPayload.usageMetadata === "object" ? streamedPayload.usageMetadata as Json : {};
@@ -1315,8 +1345,15 @@ if (import.meta.main) Deno.serve(async (request) => {
           } else {
             await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
           }
+          if (agentRunId) {
+            const cancelled = await agentRunCancelled(uid, agentRunId);
+            await updateAgentRun(uid, agentRunId, {
+              status: cancelled ? "cancelled" : streamedPartial ? "running" : "completed",
+              active_repo: streamedRepo || null, active_branch: streamedBranch || null,
+            });
+          }
           emit("done", {
-            reply: answer, remaining: quotaRemaining, used: quotaUsed, action: detectAction(prompt), billing,
+            reply: answer, remaining: quotaRemaining, used: quotaUsed, action: detectAction(prompt), billing, run_id: agentRunId,
             usage: { inputTokens, outputTokens }, mode: codingMode ? "coding" : "santai",
             contextUsed: history.length, maxOutputTokens: outputLimit, model_used: streamedModel,
             ...(streamedFallback ? { fallback_from: streamedFallback } : {}),
@@ -1327,6 +1364,9 @@ if (import.meta.main) Deno.serve(async (request) => {
             ...(streamedPartial ? { partial: true } : {}),
           });
           } catch (streamError) {
+            if (agentRunId && !(await agentRunCancelled(uid, agentRunId))) {
+              await updateAgentRun(uid, agentRunId, { status: "failed", last_error: "stream_processing_error" });
+            }
             if (isPaid && refId && activePaidRef) {
               await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "stream_processing_error" });
               activePaidRef = "";
@@ -1342,7 +1382,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
-              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode },
+              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode },
             );
             candidatePayload = loopResult.payload;
             toolSteps = loopResult.steps;
@@ -1457,8 +1497,12 @@ if (import.meta.main) Deno.serve(async (request) => {
       ...(toolSteps.length > 0 ? { tool_steps: toolSteps } : {}),
       artifacts: extractSahabatArtifacts(answer),
       ...(partialRun ? { partial: true } : {}),
+      ...(agentRunId ? { run_id: agentRunId } : {}),
     });
   } catch (error) {
+    if (typeof agentRunId === "string" && agentRunId) {
+      await updateAgentRun(uid, agentRunId, { status: "failed", last_error: "request_processing_error" });
+    }
     if (activePaidRef) {
       await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: activePaidRef, p_reason: "unexpected_processing_error" });
     }
