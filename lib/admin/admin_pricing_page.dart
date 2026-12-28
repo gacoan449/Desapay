@@ -636,7 +636,7 @@ class _AdminPricingPageState extends State<AdminPricingPage> {
                       return ListTile(
                         dense: true,
                         title: Text(row['sku'].toString()),
-                        subtitle: Text('${_money(row['oldPrice'])} → ${_money(row['newPrice'])}${warning.isEmpty ? '' : '\\n⚠ $warning'}'),
+                        subtitle: Text('${_money(row['oldPrice'])} → ${_money(row['newPrice'])}${warning.isEmpty ? '' : '\n⚠ $warning'}'),
                       );
                     },
                   ),

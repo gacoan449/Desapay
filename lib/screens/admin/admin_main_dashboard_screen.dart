@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../services/withdrawal_service.dart';
+import '../../core/errors/user_facing_error.dart';
+import '../../services/app_notification_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../services/firestore_service.dart';
@@ -1694,10 +1696,13 @@ class _AdminDashboardScreenState
 
     final message =
         TextEditingController();
+    bool showInInbox = false;
+    bool sendPush = false;
 
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
         title:
             const Text(
           'Pengumuman Baru',
@@ -1730,6 +1735,19 @@ class _AdminDashboardScreenState
                 ),
                 maxLines: 3,
               ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Tampilkan di Inbox Notifikasi'),
+                value: showInInbox,
+                onChanged: (value) => setDialogState(() => showInInbox = value == true),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Kirim Push FCM ke HP pengguna'),
+                value: sendPush,
+                onChanged: (value) => setDialogState(() => sendPush = value == true),
+              ),
             ],
           ),
         ),
@@ -1756,31 +1774,65 @@ class _AdminDashboardScreenState
               }
 
               try {
-                await FirestoreService
-                    .tambahPengumuman(
-                  title:
-                      title.text.trim(),
-                  message:
-                      message.text.trim(),
+                await FirestoreService.tambahPengumuman(
+                  title: title.text.trim(),
+                  message: message.text.trim(),
                   active: true,
                 );
+                Map<String, dynamic>? delivery;
+                String? pushError;
+                if (showInInbox || sendPush) {
+                  try {
+                    delivery = await AppNotificationService.publish(
+                      category: 'pengumuman',
+                      title: title.text.trim(),
+                      body: message.text.trim(),
+                      idempotencyKey: 'announcement-${DateTime.now().microsecondsSinceEpoch}',
+                      showInInbox: showInInbox,
+                      sendPush: sendPush,
+                    );
+                  } catch (error) {
+                    pushError = UserFacingError.message(
+                      error,
+                      fallback: 'Pengumuman tersimpan, tetapi notifikasi gagal dikirim.',
+                    );
+                  }
+                }
 
                 if (!mounted) return;
-
                 Navigator.pop(context);
-
                 await loadAnnouncements();
 
-                _msg(
-                  'Pengumuman berhasil dipublikasikan.',
-                );
-              } catch (e) {
+                final sent = delivery?['sent'] is num
+                    ? (delivery!['sent'] as num).toInt()
+                    : 0;
+                final failed = delivery?['failed'] is num
+                    ? (delivery!['failed'] as num).toInt()
+                    : 0;
+                // A push error does not roll back the announcement already saved.
+                if (pushError != null) {
+                  _msg('Pengumuman tersimpan, tetapi notifikasi gagal dipublikasikan: $pushError');
+                } else if (!sendPush) {
+                  _msg(showInInbox ? 'Pengumuman tersimpan dan masuk ke Inbox Promo & Info.' : 'Pengumuman tersimpan. Inbox dan push tidak diaktifkan.');
+                } else if (sent == 0 && failed > 0) {
+                  _msg('Pengumuman masuk inbox, tetapi push gagal ke $failed perangkat. Periksa token dan konfigurasi FCM.');
+                } else if (sent == 0) {
+                  _msg('Pengumuman masuk inbox. Belum ada perangkat pengguna yang terdaftar untuk menerima push.');
+                } else if (failed > 0) {
+                  _msg('Pengumuman tersimpan. Push terkirim ke $sent perangkat; $failed perangkat gagal.');
+                } else {
+                  _msg('Pengumuman terkirim ke $sent perangkat pengguna.');
+                }
+              } catch (error) {
                 if (!mounted) return;
 
                 Navigator.pop(context);
 
                 _msg(
-                  'Gagal membuat pengumuman: $e',
+                  UserFacingError.message(
+                    error,
+                    fallback: 'Gagal membuat pengumuman. Silakan coba kembali.',
+                  ),
                 );
               }
             },
@@ -1790,6 +1842,7 @@ class _AdminDashboardScreenState
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -1982,16 +2035,23 @@ class _AdminDashboardScreenState
     reasonController.dispose();
     if (reason == null) return;
     try {
-      await WithdrawalService().reviewWithdrawal(
-        requestId: requestId,
-        action: action,
-        reason: reason,
+      final data = await SupabaseBusinessFunctions.invoke(
+        'admin-wallet-operations',
+        action: 'review_withdrawal',
+        data: {
+          'request_id': requestId,
+          'action': action,
+          'reason': reason,
+          'idempotencyKey': _newWalletIdempotencyKey(),
+        },
       );
       _msg(action == 'REJECT'
           ? 'Penarikan ditolak. Saldo dikembalikan.'
           : 'Penarikan disetujui. Lakukan transfer secara terpisah.');
-    } catch (e) {
-      _msg('Gagal memproses penarikan: $e');
+    } on StateError catch (e) {
+      _msg(e.message);
+    } catch (error) {
+      _msg(UserFacingError.message(error, fallback: 'Gagal memproses penarikan. Silakan periksa status dan coba kembali.'));
     }
   }
 

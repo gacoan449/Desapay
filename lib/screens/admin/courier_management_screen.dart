@@ -33,8 +33,10 @@ class _CourierManagementScreenState extends State<CourierManagementScreen> {
           content: Text(makeCourier ? 'Role kurir diaktifkan.' : 'Role dikembalikan menjadi pembeli.'),
         ));
       }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Perubahan role gagal: $e')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Perubahan role gagal. Silakan coba kembali.')),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
