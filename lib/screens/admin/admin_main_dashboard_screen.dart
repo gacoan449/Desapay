@@ -1829,7 +1829,10 @@ class _AdminDashboardScreenState
                 Navigator.pop(context);
 
                 _msg(
-                  'Gagal membuat pengumuman: $e',
+                  UserFacingError.message(
+                    error,
+                    fallback: 'Gagal membuat pengumuman. Silakan coba kembali.',
+                  ),
                 );
               }
             },
