@@ -13,6 +13,7 @@ import '../../services/hybrid_backend_service.dart';
 import '../home/models/home_banner.dart';
 import '../home/repositories/home_banner_repository.dart';
 import 'widgets/sahabat_markdown_view.dart';
+import 'widgets/sahabat_task_card.dart';
 import 'widgets/slim_chat_promo_strip.dart';
 import 'sahabat_plugin_hub_page.dart';
 
@@ -292,6 +293,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           'apikey': _supabaseKey,
           'Authorization': 'Bearer $token',
           'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
         });
         paidRequest.body = jsonEncode({
           'message': message,
@@ -307,37 +309,144 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           'refId': 'ai_${_uid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random.secure().nextInt(1 << 32)}',
         });
         final paidResponse = await client.send(paidRequest);
-        final paidBody = await http.Response.fromStream(paidResponse);
-        final decoded = jsonDecode(paidBody.body);
-        final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
         if (paidResponse.statusCode < 200 || paidResponse.statusCode >= 300) {
-          data['_status'] = paidResponse.statusCode;
-          throw _ChatException(data);
+          final raw = await paidResponse.stream.bytesToString();
+          Map<String, dynamic> errorData = {};
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is Map) errorData = Map<String, dynamic>.from(decoded);
+          } catch (_) {}
+          errorData['_status'] = paidResponse.statusCode;
+          throw _ChatException(errorData);
         }
-        if (generation != _requestGeneration) return;
-        final billing = data['billing'] is Map ? Map<String, dynamic>.from(data['billing'] as Map) : null;
-        setState(() {
-          _messages[aiIndex]['text'] = (data['reply'] ?? 'Maaf, belum ada jawaban.').toString();
-          if (data['imageData'] is String) _messages[aiIndex]['imageData'] = data['imageData'];
-          _messages[aiIndex]['action'] = data['action'];
-          _messages[aiIndex]['billing'] = billing;
-          if (data['tool_steps'] is List) _messages[aiIndex]['tool_steps'] = data['tool_steps'];
-          if (data['partial'] == true) _messages[aiIndex]['partial'] = true;
-          if (data['model_used'] is String) _lastModelUsed = data['model_used'].toString();
-          _lastFallbackFrom = (data['fallback_from'] ?? '').toString();
-          if (data['active_repo'] is String && data['active_repo'].toString().isNotEmpty) {
-            _activeRepo = data['active_repo'].toString();
+
+        final isPaidSse = (paidResponse.headers['content-type'] ?? '')
+            .toLowerCase().contains('text/event-stream');
+        if (!isPaidSse) {
+          final raw = await paidResponse.stream.bytesToString();
+          final decoded = jsonDecode(raw);
+          final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+          if (generation != _requestGeneration) return;
+          final billing = data['billing'] is Map ? Map<String, dynamic>.from(data['billing'] as Map) : null;
+          setState(() {
+            _messages[aiIndex]['text'] = (data['reply'] ?? 'Maaf, belum ada jawaban.').toString();
+            if (data['imageData'] is String) _messages[aiIndex]['imageData'] = data['imageData'];
+            _messages[aiIndex]['action'] = data['action'];
+            _messages[aiIndex]['sources'] = data['sources'];
+            _messages[aiIndex]['billing'] = billing;
+            if (data['tool_steps'] is List) _messages[aiIndex]['tool_steps'] = data['tool_steps'];
+            if (data['partial'] == true) _messages[aiIndex]['partial'] = true;
+            _messages[aiIndex]['streaming'] = false;
+            if (billing?['balanceAfter'] is num) _walletBalance = (billing!['balanceAfter'] as num).toInt();
+            if (billing?['amountRp'] is num) _dailySpentRp += (billing!['amountRp'] as num).toInt();
+          });
+        } else {
+          String buffer = '';
+          String currentEvent = 'message';
+          final paidSteps = <Map<String, dynamic>>[];
+          Map<String, dynamic> finalPayload = {};
+          void applyPaidPayload(Map<String, dynamic> payload) {
+            if (payload['billing'] is Map) {
+              final b = Map<String, dynamic>.from(payload['billing'] as Map);
+              _messages[aiIndex]['billing'] = b;
+              if (b['balanceAfter'] is num) _walletBalance = (b['balanceAfter'] as num).toInt();
+              if (b['amountRp'] is num) _dailySpentRp += (b['amountRp'] as num).toInt();
+            }
+            if (payload['imageData'] is String) _messages[aiIndex]['imageData'] = payload['imageData'];
+            if (payload.containsKey('action')) _messages[aiIndex]['action'] = payload['action'];
+            if (payload.containsKey('sources')) _messages[aiIndex]['sources'] = payload['sources'];
+            if (payload['tool_steps'] is List) {
+              _messages[aiIndex]['tool_steps'] = payload['tool_steps'];
+            }
+            if (payload['partial'] == true) _messages[aiIndex]['partial'] = true;
+            if (payload['model_used'] is String) _lastModelUsed = payload['model_used'].toString();
+            _lastFallbackFrom = (payload['fallback_from'] ?? _lastFallbackFrom).toString();
+            if (payload['active_repo'] is String && payload['active_repo'].toString().isNotEmpty) {
+              _activeRepo = payload['active_repo'].toString();
+            }
+            if (payload['active_branch'] is String && payload['active_branch'].toString().isNotEmpty) {
+              _activeBranch = payload['active_branch'].toString();
+            }
+            if (payload['mode'] is String && payload['mode'].toString().isNotEmpty && _chatMode == 'auto') {
+              _chatMode = payload['mode'].toString();
+            }
           }
-          if (data['active_branch'] is String && data['active_branch'].toString().isNotEmpty) {
-            _activeBranch = data['active_branch'].toString();
+
+          await for (final chunk in paidResponse.stream.transform(utf8.decoder)) {
+            if (generation != _requestGeneration) break;
+            buffer += chunk;
+            final lines = buffer.split('\n');
+            buffer = lines.removeLast();
+            for (final rawLine in lines) {
+              final line = rawLine.trimRight();
+              if (line.isEmpty) {
+                currentEvent = 'message';
+                continue;
+              }
+              if (line.startsWith(':')) continue;
+              if (line.startsWith('event:')) {
+                currentEvent = line.substring(6).trim();
+                continue;
+              }
+              if (!line.startsWith('data:')) continue;
+              final rawData = line.substring(5).trim();
+              if (rawData.isEmpty) continue;
+              Map<String, dynamic> payload = {};
+              try {
+                final decoded = jsonDecode(rawData);
+                if (decoded is Map) payload = Map<String, dynamic>.from(decoded);
+              } catch (_) {
+                continue;
+              }
+              if (generation != _requestGeneration) break;
+
+              if (currentEvent == 'status') {
+                setState(() => _streamStatus = (payload['message'] ?? payload['status'] ?? '').toString());
+              } else if (currentEvent == 'delta') {
+                final piece = (payload['text'] ?? '').toString();
+                if (piece.isNotEmpty) {
+                  setState(() {
+                    _streamStatus = '';
+                    _messages[aiIndex]['text'] = '${_messages[aiIndex]['text'] ?? ''}$piece';
+                  });
+                  _toBottom();
+                }
+              } else if (currentEvent == 'tool_step') {
+                final id = (payload['id'] ?? payload['tool'] ?? DateTime.now().microsecondsSinceEpoch).toString();
+                final index = paidSteps.indexWhere((step) => (step['id'] ?? step['tool']).toString() == id);
+                if (index >= 0) {
+                  paidSteps[index] = {...paidSteps[index], ...payload};
+                } else {
+                  paidSteps.add({...payload, 'id': id});
+                }
+                setState(() {
+                  _messages[aiIndex]['tool_steps'] = paidSteps.map((step) => Map<String, dynamic>.from(step)).toList();
+                  _streamStatus = (payload['title'] ?? payload['summary'] ?? _streamStatus).toString();
+                });
+              } else if (currentEvent == 'done') {
+                finalPayload = payload;
+                applyPaidPayload(payload);
+                final fullReply = (payload['reply'] ?? '').toString();
+                if (fullReply.isNotEmpty) _messages[aiIndex]['text'] = fullReply;
+                setState(() {
+                  _streamStatus = '';
+                  _messages[aiIndex]['streaming'] = false;
+                });
+              } else if (currentEvent == 'error') {
+                throw _ChatException(payload);
+              }
+            }
           }
-          if (data['mode'] is String && data['mode'].toString().isNotEmpty && _chatMode == 'auto') {
-            _chatMode = data['mode'].toString();
+          if (generation == _requestGeneration) {
+            if (finalPayload.isEmpty && (_messages[aiIndex]['text'] ?? '').toString().isEmpty) {
+              throw _ChatException({'message': 'Aliran Sahabat terputus sebelum jawaban selesai.', '_status': 502});
+            }
+            setState(() {
+              _streamStatus = '';
+              _messages[aiIndex]['streaming'] = false;
+            });
           }
-          _messages[aiIndex]['streaming'] = false;
-          if (billing?['balanceAfter'] is num) _walletBalance = (billing!['balanceAfter'] as num).toInt();
-          if (billing?['amountRp'] is num) _dailySpentRp += (billing!['amountRp'] as num).toInt();
-        });
+        }
         await _saveThread();
         _toBottom();
         return;
@@ -1650,7 +1759,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                       )
                     : ListView.builder(
                         controller: _scroll,
-                        padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 96, 20, 24),
+                        padding: EdgeInsets.fromLTRB(17, MediaQuery.paddingOf(context).top + 96, 17, 24),
                         itemCount: _messages.length,
                         itemBuilder: (c, i) {
                           final m = _messages[i];
@@ -1660,42 +1769,66 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                           final action = m['action'];
 
                           if (!isAi) {
-                            // User message pill (compact, right aligned)
-                            return Align(
-                              alignment: Alignment.centerRight,
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 18, left: 48),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: _blue,
-                                  borderRadius: const BorderRadius.only(
-                                    topLeft: Radius.circular(20),
-                                    topRight: Radius.circular(20),
-                                    bottomLeft: Radius.circular(20),
-                                    bottomRight: Radius.circular(6),
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 18, left: 34),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                    decoration: BoxDecoration(
+                                      color: _blue,
+                                      borderRadius: const BorderRadius.only(
+                                        topLeft: Radius.circular(20),
+                                        topRight: Radius.circular(20),
+                                        bottomLeft: Radius.circular(20),
+                                        bottomRight: Radius.circular(6),
+                                      ),
+                                    ),
+                                    child: Text(content, style: const TextStyle(
+                                      color: Colors.white, fontSize: 15, height: 1.4)),
                                   ),
-                                ),
-                                child: Text(
-                                  content,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 15,
-                                    height: 1.4,
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2, right: 2),
+                                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                      IconButton(
+                                        tooltip: 'Salin pesan',
+                                        visualDensity: VisualDensity.compact,
+                                        constraints: const BoxConstraints(minWidth: 34, minHeight: 30),
+                                        onPressed: () {
+                                          Clipboard.setData(ClipboardData(text: content));
+                                          _snack('Pesan disalin.');
+                                        },
+                                        icon: Icon(Icons.copy_rounded, size: 15, color: muted),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Kirim ulang',
+                                        visualDensity: VisualDensity.compact,
+                                        constraints: const BoxConstraints(minWidth: 34, minHeight: 30),
+                                        onPressed: _sending ? null : () => _send(content),
+                                        icon: Icon(Icons.refresh_rounded, size: 17, color: muted),
+                                      ),
+                                    ]),
                                   ),
-                                ),
+                                ],
                               ),
                             );
                           }
 
                           // Jawaban AI tampil bersih dan lebar, tanpa kartu identitas asisten.
                           return Padding(
-                            padding: const EdgeInsets.fromLTRB(4, 8, 4, 24),
+                            padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                if (m['tool_steps'] is List || (isStreaming && (_isAgentMode || _chatMode == 'coding')))
+                                  SahabatTaskCard(
+                                    steps: (m['tool_steps'] is List
+                                        ? (m['tool_steps'] as List).whereType<Map>().map((step) => Map<String, dynamic>.from(step)).toList()
+                                        : <Map<String, dynamic>>[]),
+                                    running: isStreaming,
+                                    status: _streamStatus,
+                                  ),
                                 if (content.isEmpty && isStreaming)
                                   Padding(
                                     padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1813,7 +1946,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-              if (!_enabled || _remaining <= 0)
+              if (!_enabled || (!_isPaidMode && _remaining <= 0))
                 Container(
                   margin: const EdgeInsets.fromLTRB(14, 4, 14, 8),
                   padding: const EdgeInsets.all(14),
@@ -1835,175 +1968,118 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
               SlimChatPromoStrip(banners: _chatBanners),
 
               // Composer
-              Container(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 7),
-                decoration: BoxDecoration(
-                  color: (isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC)).withOpacity(0.96),
-                ),
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(6, 0, 6, 3),
-                      child: Row(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 5, 12, 8),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(13, 10, 10, 8),
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: border),
+                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(isDark ? 0.12 : 0.035), blurRadius: 14, offset: const Offset(0, 3))],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_pendingAttachments.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(spacing: 6, runSpacing: 6, children: [
+                              for (int idx = 0; idx < _pendingAttachments.length; idx++)
+                                Chip(
+                                  avatar: Icon((_pendingAttachments[idx]['mimeType'] ?? '').toString().startsWith('image/')
+                                      ? Icons.image_outlined : Icons.description_outlined, size: 16, color: accent),
+                                  label: Text((_pendingAttachments[idx]['name'] ?? 'file').toString(),
+                                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: ink)),
+                                  backgroundColor: bg,
+                                  side: BorderSide(color: border),
+                                  deleteIconColor: muted,
+                                  onDeleted: () => setState(() => _pendingAttachments.removeAt(idx)),
+                                ),
+                            ]),
+                          ),
+                        ),
+                      TextField(
+                        controller: _input,
+                        maxLength: _isPaidMode ? 4000 : 600,
+                        minLines: 1,
+                        maxLines: 5,
+                        enabled: _enabled && (_isPaidMode || _remaining > 0) && !_sending,
+                        style: TextStyle(color: ink, fontSize: 15),
+                        onChanged: (_) => setState(() {}),
+                        onSubmitted: (_) => _send(),
+                        decoration: InputDecoration(
+                          counterText: '',
+                          hintText: 'Tanya Sahabat apa saja...',
+                          hintStyle: TextStyle(color: muted, fontSize: 14),
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 7),
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Row(
                         children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: _chatMode == 'coding'
-                                  ? const Color(0xFF38BDF8)
-                                  : const Color(0xFF10B981),
-                              shape: BoxShape.circle,
-                            ),
+                          IconButton(
+                            tooltip: 'Tambah lampiran',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                            onPressed: _enabled && (_isPaidMode || _remaining > 0) && !_sending ? _pickAttachment : null,
+                            icon: Icon(Icons.add_rounded, color: accent, size: 22),
                           ),
-                          const SizedBox(width: 6),
-                          GestureDetector(
-                            onTap: () => setState(() {
-                              _chatMode = _chatMode == 'coding' ? 'santai' : 'coding';
-                            }),
-                            child: Text(
-                              _chatMode == 'coding' ? 'Coding' : 'Santai',
-                              style: TextStyle(
-                                color: _chatMode == 'coding' ? const Color(0xFF38BDF8) : muted,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                          const SizedBox(width: 3),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => setState(() => _chatMode = _chatMode == 'coding' ? 'santai' : 'coding'),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: (_chatMode == 'coding' ? const Color(0xFF2563EB) : const Color(0xFF0F9D75)).withOpacity(0.10),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: (_chatMode == 'coding' ? const Color(0xFF2563EB) : const Color(0xFF0F9D75)).withOpacity(0.28)),
                               ),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Icon(_chatMode == 'coding' ? Icons.code_rounded : Icons.chat_bubble_outline_rounded,
+                                    size: 13, color: _chatMode == 'coding' ? const Color(0xFF3B82F6) : const Color(0xFF0F9D75)),
+                                const SizedBox(width: 5),
+                                Text(_chatMode == 'coding' ? 'Coding' : 'Santai',
+                                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700,
+                                      color: _chatMode == 'coding' ? const Color(0xFF3B82F6) : const Color(0xFF0F9D75))),
+                              ]),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '· $_context konteks · ${_input.text.length}/4000'
-                              '${_activeRepo.isNotEmpty ? ' · $_activeRepo' : ''}'
-                              '${_lastFallbackFrom.isNotEmpty && _lastModelUsed.isNotEmpty ? ' · fallback: $_lastModelUsed' : ''}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: muted, fontSize: 11),
+                          IconButton(
+                            tooltip: 'Input suara',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                            onPressed: () => _snack('Fitur input suara segera hadir.'),
+                            icon: Icon(Icons.mic_none_rounded, size: 20, color: muted),
+                          ),
+                          Expanded(child: Text(
+                            '${_input.text.length}/${_isPaidMode ? 4000 : 600} · $_context konteks${_activeRepo.isNotEmpty ? ' · $_activeRepo' : ''}',
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end, style: TextStyle(fontSize: 10.5, color: muted),
+                          )),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 38, height: 38,
+                            child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                backgroundColor: _sending ? const Color(0xFFDC3D43) : accent,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                              ),
+                              onPressed: _sending ? _stop : () => _send(),
+                              child: Icon(_sending ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+                                  color: Colors.white, size: 20),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    if (_pendingAttachments.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              for (int idx = 0; idx < _pendingAttachments.length; idx++)
-                                Chip(
-                                  avatar: Icon(
-                                    (_pendingAttachments[idx]['mimeType'] ?? '')
-                                            .toString()
-                                            .startsWith('image/')
-                                        ? Icons.image_outlined
-                                        : Icons.description_outlined,
-                                    size: 16,
-                                    color: accent,
-                                  ),
-                                  label: Text(
-                                    (_pendingAttachments[idx]['name'] ?? 'file')
-                                        .toString(),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 12, color: ink),
-                                  ),
-                                  backgroundColor: bg,
-                                  side: BorderSide(color: border),
-                                  deleteIconColor: muted,
-                                  onDeleted: () => setState(
-                                    () => _pendingAttachments.removeAt(idx),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _input,
-                            maxLength: _isPaidMode ? 4000 : 600,
-                            minLines: 1,
-                            maxLines: 4,
-                            enabled: _enabled && (_isPaidMode || _remaining > 0) && !_sending,
-                            style: TextStyle(color: ink, fontSize: 14.5),
-                            onChanged: (_) => setState(() {}),
-                            onSubmitted: (_) => _send(),
-                            decoration: InputDecoration(
-                              counterText: '',
-                              hintText: 'Tanya, foto struk, atau analisis transaksi...',
-                              hintStyle: TextStyle(color: muted, fontSize: 13.5),
-                              filled: true,
-                              fillColor: bg,
-                              prefixIcon: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const SizedBox(width: 4),
-                                  IconButton(
-                                    tooltip: 'Tambah lampiran (kamera, galeri, PDF)',
-                                    visualDensity: VisualDensity.compact,
-                                    onPressed: _enabled && _remaining > 0 && !_sending
-                                        ? _pickAttachment
-                                        : null,
-                                    icon: Icon(
-                                      Icons.attach_file_rounded,
-                                      size: 20,
-                                      color: accent,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Input suara',
-                                    visualDensity: VisualDensity.compact,
-                                    onPressed: () => _snack(
-                                      'Fitur input suara segera hadir.',
-                                    ),
-                                    icon: Icon(
-                                      Icons.mic_none_rounded,
-                                      size: 20,
-                                      color: muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(28),
-                                borderSide: BorderSide(color: border),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(28),
-                                borderSide: BorderSide(color: border),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(28),
-                                borderSide: BorderSide(color: accent, width: 1.3),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        CircleAvatar(
-                          radius: 23,
-                          backgroundColor: accent,
-                          child: IconButton(
-                            tooltip: 'Kirim',
-                            onPressed: _sending ? null : () => _send(),
-                            icon: _sending
-                                ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                : const Icon(Icons.arrow_upward_rounded, color: Colors.white),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
                     ],
