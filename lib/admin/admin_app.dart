@@ -1106,10 +1106,7 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('belanjakuListCourierCandidates').call();
-      final data = response.data;
-      if (data is! Map) throw StateError('Format data kurir tidak valid.');
+      final data = await AdminOperationsBackendService.invoke('courier_candidates', {});
       List<Map<String, dynamic>> parseList(Object? value) {
         if (value is! List) return [];
         return value.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
@@ -1159,9 +1156,7 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
     if (confirmed != true) return;
     setState(() => _busy = true);
     try {
-      await FirebaseFunctions.instanceFor(region: 'asia-southeast2')
-          .httpsCallable('belanjakuAdminSetCourierRole')
-          .call({
+      await AdminOperationsBackendService.invoke('set_courier_role', {
         'uid': user['uid'],
         'makeCourier': makeCourier,
         'serviceAreaIds': makeCourier ? _selectedAreas.toList() : <String>[],
@@ -1172,13 +1167,9 @@ class _AdminCourierManagementPageState extends State<AdminCourierManagementPage>
           SnackBar(content: Text(makeCourier ? 'Role kurir berhasil diberikan.' : 'Role kurir berhasil dicabut.')),
         );
       }
-    } on FirebaseFunctionsException catch (error) {
+    } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message ?? 'Perubahan role kurir gagal.')),
-      );
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Perubahan role kurir gagal.')),
+        SnackBar(content: Text('Perubahan role kurir gagal: $error')),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
