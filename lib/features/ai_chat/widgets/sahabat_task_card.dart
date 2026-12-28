@@ -52,6 +52,15 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
     super.dispose();
   }
 
+  int get _serverElapsedSeconds {
+    final values = widget.steps.map((step) => step['elapsedMs']).whereType<num>();
+    if (values.isEmpty) return _seconds;
+    return (values.reduce((a, b) => a > b ? a : b) / 1000).round();
+  }
+
+  bool get _hasError => widget.steps.any((step) =>
+      step['status']?.toString() == 'error' || step['ok'] == false);
+
   String get _activeTitle {
     for (final step in widget.steps.reversed) {
       if ((step['status'] ?? '').toString() == 'running') {
@@ -90,14 +99,14 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
               child: Row(
                 children: [
-                  Icon(widget.running ? Icons.pending_outlined : Icons.task_alt_rounded,
-                      size: 17, color: widget.running ? const Color(0xFF3B82F6) : const Color(0xFF16A36A)),
+                  Icon(_hasError ? Icons.error_rounded : (widget.running ? Icons.pending_outlined : Icons.task_alt_rounded),
+                      size: 17, color: _hasError ? const Color(0xFFDC2626) : (widget.running ? const Color(0xFF3B82F6) : const Color(0xFF16A36A))),
                   const SizedBox(width: 9),
                   Expanded(
                     child: Text(_activeTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: ink)),
                   ),
-                  Text('${_seconds}s', style: TextStyle(fontSize: 11.5, color: muted, fontFeatures: const [FontFeature.tabularFigures()])),
+                  Text('${_serverElapsedSeconds}s', style: TextStyle(fontSize: 11.5, color: muted, fontFeatures: const [FontFeature.tabularFigures()])),
                   const SizedBox(width: 8),
                   Icon(_expanded ? Icons.keyboard_arrow_up_rounded : Icons.chevron_right_rounded,
                       size: 19, color: muted),
@@ -128,14 +137,19 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
     final status = (step['status'] ?? (step['ok'] == true ? 'done' : 'pending')).toString();
     final done = status == 'done' || status == 'success' || step['ok'] == true;
     final active = status == 'running';
+    final failed = status == 'error' || step['ok'] == false;
     final title = (step['title'] ?? step['tool'] ?? 'Langkah').toString();
     final summary = (step['summary'] ?? '').toString();
+    final errorMessage = (step['message'] ?? step['error'] ?? step['hint'] ?? '').toString().trim();
+    final errorCode = (step['code'] ?? '').toString().trim();
     Widget marker;
     if (done) {
       marker = const Icon(Icons.check_circle_rounded, color: Color(0xFF16A36A), size: 17);
     } else if (active) {
       marker = const SizedBox(width: 16, height: 16,
           child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF3B82F6)));
+    } else if (failed) {
+      marker = const Icon(Icons.error_rounded, color: Color(0xFFDC2626), size: 17);
     } else {
       marker = Icon(Icons.radio_button_unchecked_rounded, color: muted, size: 17);
     }
@@ -147,8 +161,14 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, style: TextStyle(fontSize: 12, height: 1.25,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: active ? const Color(0xFF3B82F6) : ink)),
+                fontWeight: active || failed ? FontWeight.w700 : FontWeight.w500,
+                color: failed ? const Color(0xFFDC2626) : (active ? const Color(0xFF3B82F6) : ink)),
+            if (failed) Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text('Gagal${errorCode.isNotEmpty ? ' · $errorCode' : ''}${errorMessage.isNotEmpty ? ': $errorMessage' : ''}',
+                maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 10.5, height: 1.35, color: Color(0xFFDC2626))),
+            ),
             if (summary.isNotEmpty) Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(summary, style: TextStyle(fontSize: 11, height: 1.35, color: muted)),

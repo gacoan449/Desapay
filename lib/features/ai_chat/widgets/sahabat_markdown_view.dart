@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 /// Renderer Markdown ringan tanpa dependensi eksternal untuk balasan Sahabat DesaPay.
+final Map<String, List<_MdBlock>> _markdownPrefixCache = <String, List<_MdBlock>>{};
 /// Mendukung heading, bold, italic, inline code, code block, list, dan tabel.
 class SahabatMarkdownView extends StatelessWidget {
   const SahabatMarkdownView({
@@ -23,7 +24,7 @@ class SahabatMarkdownView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blocks = _parseBlocks(text);
+    final blocks = _parseBlocksIncremental(text);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -33,6 +34,32 @@ class SahabatMarkdownView extends StatelessWidget {
         ],
       ],
     );
+  }
+
+  List<_MdBlock> _parseBlocksIncremental(String raw) {
+    final normalized = raw.replaceAll('\\r\\n', '\\n');
+    final boundary = _lastSafeBlockBoundary(normalized);
+    if (boundary < 0) return _parseBlocks(normalized);
+    final stablePrefix = normalized.substring(0, boundary + 2);
+    final cached = _markdownPrefixCache[stablePrefix];
+    if (cached != null) return <_MdBlock>[...cached, ..._parseBlocks(normalized.substring(boundary + 2))];
+    final blocks = _parseBlocks(stablePrefix);
+    if (_markdownPrefixCache.length >= 24) _markdownPrefixCache.remove(_markdownPrefixCache.keys.first);
+    _markdownPrefixCache[stablePrefix] = blocks;
+    return <_MdBlock>[...blocks, ..._parseBlocks(normalized.substring(boundary + 2))];
+  }
+
+  int _lastSafeBlockBoundary(String raw) {
+    var offset = 0;
+    var boundary = -1;
+    var insideFence = false;
+    for (final line in raw.split('\\n')) {
+      final trimmed = line.trimLeft();
+      if (trimmed.startsWith('```')) insideFence = !insideFence;
+      if (!insideFence && line.trim().isEmpty) boundary = offset - 1;
+      offset += line.length + 1;
+    }
+    return boundary;
   }
 
   List<_MdBlock> _parseBlocks(String raw) {
@@ -295,7 +322,7 @@ class _HeadingBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final size = 22.0;
+    final size = level == 1 ? 25.0 : (level == 2 ? 21.0 : 18.0);
     final style = TextStyle(
       color: v.textColor,
       fontSize: size,

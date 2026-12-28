@@ -67,6 +67,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   final List<Map<String, dynamic>> _pendingAttachments = [];
   Completer<void>? _activeAbort;
   int _requestGeneration = 0;
+  Timer? _streamUpdateTimer;
+  Timer? _scrollThrottleTimer;
+  String _pendingStreamDelta = '';
+  int? _pendingStreamIndex;
 
   Map<String, dynamic> get _activeTier => _tiers.firstWhere(
         (tier) => tier['id'] == _selectedTierId,
@@ -100,6 +104,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   @override
   void dispose() {
     _requestGeneration++;
+    _streamUpdateTimer?.cancel();
+    _scrollThrottleTimer?.cancel();
     final abort = _activeAbort;
     if (abort != null && !abort.isCompleted) abort.complete();
     _activeAbort = null;
@@ -252,6 +258,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
     setState(() {
       _sending = true;
+      _lastModelUsed = '';
+      _lastFallbackFrom = '';
       _streamStatus = attachmentsToSend.isNotEmpty
           ? 'Mengunggah & menganalisis lampiran...'
           : 'Menghubungkan...';
@@ -404,13 +412,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                 setState(() => _streamStatus = (payload['message'] ?? payload['status'] ?? '').toString());
               } else if (currentEvent == 'delta') {
                 final piece = (payload['text'] ?? '').toString();
-                if (piece.isNotEmpty) {
-                  setState(() {
-                    _streamStatus = '';
-                    _messages[aiIndex]['text'] = '${_messages[aiIndex]['text'] ?? ''}$piece';
-                  });
-                  _toBottom();
-                }
+                if (piece.isNotEmpty) _queueStreamDelta(aiIndex, piece);
               } else if (currentEvent == 'tool_step') {
                 final id = (payload['id'] ?? payload['tool'] ?? DateTime.now().microsecondsSinceEpoch).toString();
                 final index = paidSteps.indexWhere((step) => (step['id'] ?? step['tool']).toString() == id);
@@ -424,6 +426,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   _streamStatus = (payload['title'] ?? payload['summary'] ?? _streamStatus).toString();
                 });
               } else if (currentEvent == 'done') {
+                _flushStreamDelta();
                 finalPayload = payload;
                 applyPaidPayload(payload);
                 final fullReply = (payload['reply'] ?? '').toString();
@@ -543,20 +546,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
               });
             } else if (currentEvent == 'delta') {
               final piece = (payload['text'] ?? '').toString();
-              if (piece.isNotEmpty) {
-                setState(() {
-                  _streamStatus = '';
-                  _messages[aiIndex]['text'] =
-                      '${_messages[aiIndex]['text'] ?? ''}$piece';
-                });
-                _toBottom();
-              }
+              if (piece.isNotEmpty) _queueStreamDelta(aiIndex, piece);
             } else if (currentEvent == 'approval') {
               setState(() {
                 _messages[aiIndex]['supabaseApproval'] = payload;
                 _streamStatus = '';
               });
             } else if (currentEvent == 'done') {
+                _flushStreamDelta();
               setState(() {
                 _streamStatus = '';
                 _remaining = (payload['remaining'] as num?)?.toInt() ?? _remaining;
@@ -723,6 +720,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
   void _stop() {
     if (!_sending) return;
+    _streamUpdateTimer?.cancel();
+    _streamUpdateTimer = null;
+    _pendingStreamDelta = '';
+    _pendingStreamIndex = null;
     _requestGeneration++;
     final abort = _activeAbort;
     _activeAbort = null;
@@ -747,15 +748,37 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     if (previous.isNotEmpty) _send(previous.last['text']?.toString());
   }
 
+  void _queueStreamDelta(int index, String piece) {
+    _pendingStreamIndex = index;
+    _pendingStreamDelta += piece;
+    _streamUpdateTimer ??= Timer(const Duration(milliseconds: 80), _flushStreamDelta);
+  }
+
+  void _flushStreamDelta() {
+    _streamUpdateTimer?.cancel();
+    _streamUpdateTimer = null;
+    final index = _pendingStreamIndex;
+    final piece = _pendingStreamDelta;
+    _pendingStreamIndex = null;
+    _pendingStreamDelta = '';
+    if (!mounted || index == null || piece.isEmpty || index >= _messages.length) return;
+    setState(() {
+      _streamStatus = '';
+      _messages[index]['text'] = '${_messages[index]['text'] ?? ''}$piece';
+    });
+    _toBottom();
+  }
+
   void _toBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) {
-        _scroll.animateTo(
-          _scroll.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-        );
-      }
+    _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 80), () {
+      _scrollThrottleTimer = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scroll.hasClients) return;
+        final position = _scroll.position;
+        if (position.maxScrollExtent - position.pixels > 180) return;
+        _scroll.animateTo(position.maxScrollExtent,
+            duration: const Duration(milliseconds: 100), curve: Curves.easeOut);
+      });
     });
   }
 
@@ -1714,6 +1737,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     Navigator.pop(context, target);
   }
 
+  Widget _statusChip(String label, Color color, Color surface) => Container(
+    constraints: const BoxConstraints(maxWidth: 190),
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+    decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: color.withOpacity(.35))),
+    child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: color)),
+  );
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1724,6 +1755,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF7C899A);
     final accent = isDark ? _sky : _blue;
     final codeBg = isDark ? const Color(0xFF111927) : const Color(0xFFF1F5F9);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     final overlay = isDark
         ? SystemUiOverlayStyle.light.copyWith(
@@ -1965,7 +1997,17 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   ),
                 ),
 
-              SlimChatPromoStrip(banners: _chatBanners),
+              if (_isPaidMode) Padding(
+                padding: const EdgeInsets.fromLTRB(14, 2, 14, 5),
+                child: Wrap(spacing: 5, runSpacing: 4, children: [
+                  if (_lastModelUsed.isNotEmpty) _statusChip(_lastModelUsed, accent, surface),
+                  if (_lastFallbackFrom.isNotEmpty) _statusChip('Fallback: $_lastFallbackFrom', const Color(0xFFD97706), surface),
+                  if (_dailySpendLimitRp > 0) _statusChip(
+                    'Rp $_dailySpentRp / $_dailySpendLimitRp · ${(100 * _dailySpentRp / _dailySpendLimitRp).round()}%',
+                    _dailySpentRp >= _dailySpendLimitRp * .8 ? const Color(0xFFDC2626) : muted, surface),
+                ]),
+              ),
+              SlimChatPromoStrip(banners: _chatBanners, visible: _chatMode != 'coding' && !keyboardOpen),
 
               // Composer
               Padding(
@@ -2058,7 +2100,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                             icon: Icon(Icons.mic_none_rounded, size: 20, color: muted),
                           ),
                           Expanded(child: Text(
-                            '${_input.text.length}/${_isPaidMode ? 4000 : 600} · $_context konteks${_activeRepo.isNotEmpty ? ' · $_activeRepo' : ''}',
+                            '${_input.text.length}/${_isPaidMode ? 4000 : 600} · $_context konteks${_activeRepo.isNotEmpty ? ' · $_activeRepo' : ''}${_activeBranch.isNotEmpty ? ' · $_activeBranch' : ''}',
                             maxLines: 1, overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.end, style: TextStyle(fontSize: 10.5, color: muted),
                           )),

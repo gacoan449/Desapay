@@ -9,9 +9,10 @@ import '../../home/navigation/home_deep_link.dart';
 const _promoInk = Color(0xFF17365D);
 
 class SlimChatPromoStrip extends StatefulWidget {
-  const SlimChatPromoStrip({super.key, required this.banners});
+  const SlimChatPromoStrip({super.key, required this.banners, this.visible = true});
 
   final Stream<List<HomeBanner>> banners;
+  final bool visible;
 
   @override
   State<SlimChatPromoStrip> createState() => _SlimChatPromoStripState();
@@ -21,7 +22,19 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
   final Set<String> _dismissed = <String>{};
   List<HomeBanner> _items = const [];
   int _index = 0;
-  late final Timer _slideTimer;
+  Timer? _slideTimer;
+
+  void _syncTimer() {
+    if (!widget.visible) {
+      _slideTimer?.cancel();
+      _slideTimer = null;
+      return;
+    }
+    _slideTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || _visibleItems.length < 2) return;
+      setState(() => _index = (_index + 1) % _visibleItems.length);
+    });
+  }
 
   List<HomeBanner> get _visibleItems =>
       _items.where((item) => !_dismissed.contains(item.id)).toList();
@@ -29,15 +42,18 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
   @override
   void initState() {
     super.initState();
-    _slideTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!mounted || _visibleItems.length < 2) return;
-      setState(() => _index = (_index + 1) % _visibleItems.length);
-    });
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant SlimChatPromoStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visible != widget.visible) _syncTimer();
   }
 
   @override
   void dispose() {
-    _slideTimer.cancel();
+    _slideTimer?.cancel();
     super.dispose();
   }
 
@@ -72,6 +88,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.visible) return const SizedBox.shrink();
     return StreamBuilder<List<HomeBanner>>(
       stream: widget.banners,
       builder: (context, snapshot) {
