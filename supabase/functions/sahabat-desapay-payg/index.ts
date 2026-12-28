@@ -496,7 +496,11 @@ async function geminiPluginLoop(
           const approvalPayload = {
             approval_id: approval.id, approval_token: approval.token,
             action_type: name.replace(/^github_/, ""), tool_name: name,
-            payload: { repo: args.repo, path: args.path, branch: args.branch, title: args.title, workflow: args.workflow },
+            payload: {
+              repo: args.repo, path: args.path, branch: args.branch,
+              title: args.title, workflow: args.workflow,
+              content_preview: typeof args.content === "string" ? args.content.slice(0, 1800) : "",
+            },
             expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
             run_id: contextOpts.runId || "",
           };
