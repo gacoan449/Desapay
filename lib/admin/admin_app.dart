@@ -13,6 +13,11 @@ import '../screens/admin/admin_main_dashboard_screen.dart';
 import '../screens/belanjaku/admin/admin_belanjaku_dashboard_screen.dart';
 import 'widgets/admin_cursor_table.dart';
 import 'admin_pricing_page.dart';
+import 'admin_home_layout_page.dart';
+import 'admin_belanjaku_layout_page.dart';
+import 'admin_theme_editor_page.dart';
+import 'admin_sahabat_config_page.dart';
+import 'admin_games_page.dart';
 import '../services/admin_operations_backend_service.dart';
 
 const _brand = Color(0xFF125BC3);
@@ -654,10 +659,15 @@ class _AdminShellState extends State<AdminShell> {
         _AdminNavItem('Promo & Voucher', Icons.local_offer_outlined, 'Konten', {AdminRole.superAdmin}, 'promos'),
         _AdminNavItem('Banner', Icons.image_outlined, 'Konten', {AdminRole.superAdmin}, 'banners'),
         _AdminNavItem('Menu Beranda', Icons.dashboard_outlined, 'Konten', {AdminRole.superAdmin}, 'menus'),
-        _AdminNavItem('Keluhan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.superAdmin}, 'complaints'),
+        _AdminNavItem('Builder Beranda', Icons.view_quilt_outlined, 'Konten', {AdminRole.superAdmin}, 'home_builder'),
+        _AdminNavItem('Tema Global', Icons.palette_outlined, 'Konten', {AdminRole.superAdmin}, 'theme'),
+        _AdminNavItem('Builder Belanjaku', Icons.storefront_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku_builder'),
         _AdminNavItem('Belanjaku', Icons.shopping_bag_outlined, 'Belanjaku', {AdminRole.superAdmin}, 'belanjaku'),
+        _AdminNavItem('Keluhan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.superAdmin}, 'complaints'),
         _AdminNavItem('Audit Log', Icons.fact_check_outlined, 'Sistem', {AdminRole.superAdmin}, 'audit'),
         _AdminNavItem('Peran Admin', Icons.admin_panel_settings_outlined, 'Sistem', {AdminRole.superAdmin}, 'roles'),
+        _AdminNavItem('Sahabat DesaPay', Icons.auto_awesome, 'Sahabat DesaPay', {AdminRole.superAdmin}, 'sahabat'),
+        _AdminNavItem('Mini Game & Koin', Icons.sports_esports_outlined, 'Mini Game & Koin', {AdminRole.superAdmin}, 'games'),
       ]);
     } else if (role == AdminRole.finance) {
       items.add(const _AdminNavItem('Keuangan', Icons.account_balance_wallet_outlined, 'Keuangan', {AdminRole.finance}, 'finance'));
@@ -836,6 +846,11 @@ class _AdminShellState extends State<AdminShell> {
       'overview' => AdminOverviewPage(role: widget.role),
       'legacy' => const AdminDashboardScreen(),
       'belanjaku' => const BelanjakuAdminDashboardScreen(),
+      'home_builder' => const AdminHomeLayoutPage(),
+      'belanjaku_builder' => const AdminBelanjakuLayoutPage(),
+      'theme' => const AdminThemeEditorPage(),
+      'sahabat' => const AdminSahabatConfigPage(),
+      'games' => const AdminGamesPage(),
       'finance' => const AdminPricingPage(),
       'cs' => AdminModulePendingPage(title: item.label, role: widget.role),
       'marketing' => AdminModulePendingPage(title: item.label, role: widget.role),
