@@ -33,6 +33,10 @@ begin
      or has_table_privilege('authenticated','public.agent_runs','SELECT') is false then
     raise exception 'service role or authenticated read grants are missing';
   end if;
+  if has_column_privilege('authenticated','public.agent_approvals','token_hash','SELECT')
+     or not has_column_privilege('authenticated','public.agent_approvals','action_type','SELECT') then
+    raise exception 'approval token hash must remain server-only';
+  end if;
   if has_function_privilege('authenticated','public.consume_agent_approval(uuid,text,text,text)','EXECUTE')
      or has_function_privilege('anon','public.consume_agent_approval(uuid,text,text,text)','EXECUTE') then
     raise exception 'client role can consume one-time approval token';
