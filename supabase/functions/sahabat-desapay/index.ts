@@ -225,7 +225,8 @@ async function generateWithFallback(opts: {
   signal: AbortSignal;
   onText: (delta: string) => void;
 }): Promise<{ ok: true; text: string; model: string } | { ok: false; status: number; detail: string; text: string }> {
-  for (const model of opts.models) {
+  for (let modelIndex = 0; modelIndex < opts.models.length; modelIndex++) {
+    const model = opts.models[modelIndex];
     if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
     const attemptController = new AbortController();
     const relayAbort = () => attemptController.abort();
@@ -242,10 +243,10 @@ async function generateWithFallback(opts: {
       if (result.text || !(result.status === 429 || result.status >= 500 || result.status === 404)) {
         return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: result.text };
       }
-      if (model === FALLBACK_MODEL) return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: "" };
+      if (modelIndex === opts.models.length - 1) return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: "" };
     } catch (error) {
       if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
-      if (model === FALLBACK_MODEL) {
+      if (modelIndex === opts.models.length - 1) {
         return { ok: false, status: 502, detail: error instanceof Error ? error.message.slice(0, 160) : "upstream_error", text: "" };
       }
     } finally {
