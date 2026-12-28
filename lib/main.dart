@@ -121,7 +121,8 @@ class _DesaPayAppState extends State<DesaPayApp> {
       debugShowCheckedModeBanner: false,
       theme: _themeController.lightTheme,
       darkTheme: _themeController.darkTheme,
-      themeMode: _themeController.themeMode,
+      // APK pengguna selalu memakai tema terang; preferensi gelap lama diabaikan.
+      themeMode: ThemeMode.light,
       routes: kDebugMode
           ? {'/debug/design-system': (_) => const DpComponentCatalogScreen()}
           : const {},
