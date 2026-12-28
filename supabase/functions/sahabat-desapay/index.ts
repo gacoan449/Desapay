@@ -177,11 +177,19 @@ async function readGeminiSse(
   const decoder = new TextDecoder();
   let buffer = "";
   let fullText = "";
+  let providerStreamError = "";
   const consumeEvent = (event: string) => {
     const data = event.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n");
     if (!data || data === "[DONE]") return;
     let parsed: any;
     try { parsed = JSON.parse(data); } catch { return; }
+    if (parsed?.error && typeof parsed.error === "object") {
+      const providerError = parsed.error as Record<string, unknown>;
+      const providerStatus = typeof providerError.status === "string" ? providerError.status.slice(0, 80) : "";
+      const providerCode = typeof providerError.code === "number" ? String(providerError.code) : "";
+      providerStreamError = [providerStatus, providerCode].filter(Boolean).join(":") || "unspecified";
+      return;
+    }
     const parts = parsed?.candidates?.[0]?.content?.parts;
     if (!Array.isArray(parts)) return;
     for (const part of parts) {
@@ -210,6 +218,9 @@ async function readGeminiSse(
   } finally {
     reader.releaseLock();
   }
+  if (providerStreamError) {
+    return { ok: false, status: 502, detail: "provider_stream_error:" + providerStreamError, text: fullText };
+  }
   if (!fullText.trim()) return { ok: false, status: 502, detail: "empty_model_response", text: "" };
   return { ok: true, status: 200, text: fullText.trim() };
 }
@@ -227,11 +238,19 @@ async function generateWithFallback(opts: {
 }): Promise<{ ok: true; text: string; model: string } | { ok: false; status: number; detail: string; text: string }> {
   for (let modelIndex = 0; modelIndex < opts.models.length; modelIndex++) {
     const model = opts.models[modelIndex];
+    const attempt = modelIndex + 1;
     if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
+
     const attemptController = new AbortController();
     const relayAbort = () => attemptController.abort();
     opts.signal.addEventListener("abort", relayAbort, { once: true });
-    const timeout = setTimeout(() => attemptController.abort(), 60_000);
+    let timedOut = false;
+    const startedAt = Date.now();
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      attemptController.abort();
+    }, 60_000);
+
     try {
       const response = await requestGeminiStream({
         apiKey: opts.apiKey, model, systemInstruction: opts.systemInstruction,
@@ -239,15 +258,57 @@ async function generateWithFallback(opts: {
         maxOutputTokens: opts.maxOutputTokens, signal: attemptController.signal,
       });
       const result = await readGeminiSse(response, opts.onText);
-      if (result.ok) return { ok: true, text: result.text, model };
+      const elapsedMs = Date.now() - startedAt;
+
+      if (result.ok) {
+        console.info("SAHABAT_AI_UPSTREAM_SUCCESS", JSON.stringify({
+          model, attempt, elapsed_ms: elapsedMs, provider_http_status: response.status,
+        }));
+        return { ok: true, text: result.text, model };
+      }
+
+      const failureKind = response.status === 401 ? "provider_authentication_failed"
+        : response.status === 403 ? "provider_access_denied"
+        : response.status === 404 ? "provider_model_or_endpoint_not_found"
+        : response.status === 429 ? "provider_rate_or_quota_limited"
+        : response.status >= 500 ? "provider_server_error"
+        : result.detail.startsWith("provider_stream_error:") ? "provider_stream_error"
+        : result.detail === "empty_model_response" ? "empty_model_response"
+        : "provider_http_error";
+
+      console.error("SAHABAT_AI_UPSTREAM_FAILURE", JSON.stringify({
+        model, attempt, elapsed_ms: elapsedMs, provider_http_status: response.status,
+        failure_kind: failureKind, provider_stream_error: result.detail.startsWith("provider_stream_error:")
+          ? result.detail.slice(22, 140) : undefined,
+        fallback_available: modelIndex < opts.models.length - 1,
+      }));
+
       if (result.text || !(result.status === 429 || result.status >= 500 || result.status === 404)) {
         return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: result.text };
       }
-      if (modelIndex === opts.models.length - 1) return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: "" };
-    } catch (error) {
-      if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
       if (modelIndex === opts.models.length - 1) {
-        return { ok: false, status: 502, detail: error instanceof Error ? error.message.slice(0, 160) : "upstream_error", text: "" };
+        return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: "" };
+      }
+    } catch (error) {
+      const elapsedMs = Date.now() - startedAt;
+      if (opts.signal.aborted) {
+        return { ok: false, status: 499, detail: "client_cancelled", text: "" };
+      }
+
+      const errorName = error instanceof Error ? error.name : "unknown";
+      const failureKind = timedOut ? "upstream_timeout" : "network_or_fetch_error";
+      console.error("SAHABAT_AI_UPSTREAM_FAILURE", JSON.stringify({
+        model, attempt, elapsed_ms: elapsedMs, failure_kind: failureKind,
+        timeout_ms: 60_000, error_name: errorName,
+        fallback_available: modelIndex < opts.models.length - 1,
+      }));
+
+      if (modelIndex === opts.models.length - 1) {
+        return {
+          ok: false, status: 502,
+          detail: timedOut ? "upstream_timeout" : "upstream_fetch_failed",
+          text: "",
+        };
       }
     } finally {
       clearTimeout(timeout);
