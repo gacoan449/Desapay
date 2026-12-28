@@ -47,7 +47,7 @@ class WithdrawalService {
   }
 
   Future<Map<String, dynamic>> requestWithdrawal({
-    required String requestId,
+    required String idempotencyKey,
     required int amount,
     required String destinationType,
     required String destinationName,
@@ -69,7 +69,7 @@ class WithdrawalService {
     return _invoke(
       'request-withdrawal',
       <String, dynamic>{
-        'idempotencyKey': requestId,
+        'idempotencyKey': idempotencyKey.trim(),
         'amount': amount,
         'destinationType': destinationType,
         'destinationName': destinationName,
