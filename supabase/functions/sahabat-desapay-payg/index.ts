@@ -439,7 +439,7 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
 
 async function geminiStream(
   model: string, prompt: string, history: Array<{ role: string; parts: Array<{ text: string }> }>,
-  tone: string, maxOutputTokens: number, tier: TierConfig, signal: AbortSignal,
+  tone: string, maxOutputTokens: number, tier: TierConfig, agentMode: boolean, signal: AbortSignal,
   reasoningEffort: string, onDelta: (delta: string) => void,
 ): Promise<{ payload: Json; status: number }> {
   const startedAt = Date.now();
@@ -457,7 +457,7 @@ async function geminiStream(
       method: "POST", signal: controller.signal,
       headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: buildSystemPrompt(tone, tier, false) }] }, contents,
+        systemInstruction: { parts: [{ text: buildSystemPrompt(tone, tier, agentMode) }] }, contents,
         generationConfig: { temperature: 0.8, maxOutputTokens, thinkingConfig: thinking },
       }),
     });
@@ -933,6 +933,7 @@ Deno.serve(async (request) => {
           let streamedBranch = clientActiveBranch || undefined;
           let lastStatus = 0;
           for (const model of modelChain) {
+            const attemptStartedAt = Date.now();
             try {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
@@ -950,7 +951,7 @@ Deno.serve(async (request) => {
                 if (agentAnswer) emit("delta", { text: agentAnswer });
               } else {
                 const result = await geminiStream(
-                  model, prompt, history, tone, outputLimit, tier, request.signal, reasoningEffort,
+                  model, prompt, history, tone, outputLimit, tier, agentMode || codingMode, request.signal, reasoningEffort,
                   (delta) => emit("delta", { text: delta }),
                 );
                 streamedPayload = result.payload;
@@ -965,7 +966,7 @@ Deno.serve(async (request) => {
               const message = error instanceof Error ? error.message : "model_failed";
               const match = message.match(/model_http_(\d+)/);
               if (match) lastStatus = Number(match[1]);
-              console.error(JSON.stringify({ model, status: lastStatus, category: "model_attempt_failed", elapsedMs: 0 }));
+              console.error(JSON.stringify({ model, status: lastStatus, category: "model_attempt_failed", elapsedMs: Date.now() - attemptStartedAt }));
             }
           }
           if (!streamedPayload) {
