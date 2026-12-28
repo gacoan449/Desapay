@@ -1,19 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
-async function verifyFirebaseIdToken(token:string, options: { projectId?: string } = {}):Promise<Record<string, unknown>|null>{
- const project=options.projectId || "desapay-9918f";const parts=token.split(".");if(parts.length!==3||token.length>16384)return null;
- const decode=(s:string)=>{try{return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),x=>x.charCodeAt(0))))}catch{return null}};
- const h=decode(parts[0]),claims=decode(parts[1]);if(!h||!claims||h.alg!=="RS256"||!h.kid)return null;
- const now=Math.floor(Date.now()/1000);
- if(claims.iss!=="https://securetoken.google.com/"+project||claims.aud!==project||typeof claims.sub!=="string"||claims.sub.length<1||claims.sub.length>128||typeof claims.exp!=="number"||!Number.isFinite(claims.exp)||claims.exp<=now||typeof claims.iat!=="number"||!Number.isFinite(claims.iat)||claims.iat>now+60||claims.exp<=claims.iat||typeof claims.auth_time!=="number"||!Number.isFinite(claims.auth_time)||claims.auth_time>now+60||claims.auth_time>claims.iat+60||("nbf" in claims&&(typeof claims.nbf!=="number"||!Number.isFinite(claims.nbf)||claims.nbf>now+60)))return null;
- const response=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
- if(!response.ok)return null;const jwks=await response.json();const jwk=(jwks.keys||[]).find((k:any)=>k.kid===h.kid&&k.kty==="RSA"&&(k.alg===undefined||k.alg==="RS256")&&(k.use===undefined||k.use==="sig"));if(!jwk)return null;
- const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
- const sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-parts[2].length%4)%4)),x=>x.charCodeAt(0));
- const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,sig,new TextEncoder().encode(parts[0]+"."+parts[1]));
- return valid ? claims as Record<string, unknown> : null;
-}
-
-
+import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -227,6 +213,24 @@ const PLUGIN_FUNCTIONS = [
  {name:"supabase_list_tables",description:"List tables and columns in the user-connected Supabase project (read-only).",parameters:{type:"OBJECT",properties:{}}},
  {name:"supabase_read_sql",description:"Execute a read-only SELECT query in the user-connected Supabase project. Max 200 rows; no writes.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
 ];
+
+export function filterPluginFunctions(
+  prompt: string,
+  context: { activeRepo?: string; codingMode?: boolean } = {},
+) {
+  const github = context.codingMode === true || !!context.activeRepo || asksForGithubAction(prompt);
+  const google = requestedGoogleService(prompt);
+  const supabase = asksForSupabase(prompt);
+  return PLUGIN_FUNCTIONS.filter((tool) => {
+    if (tool.name.startsWith("github_")) return github;
+    if (tool.name.startsWith("google_drive_")) return google === "drive";
+    if (tool.name.startsWith("google_calendar_")) return google === "calendar";
+    if (tool.name.startsWith("google_gmail_")) return google === "gmail";
+    if (tool.name.startsWith("supabase_")) return supabase;
+    return false;
+  });
+}
+
 const PLUGIN_LOOP_MAX_ITERATIONS = 6;
 const PLUGIN_LOOP_BUDGET_MS = 110_000;
 type ToolStepTrace = { id?: string; title?: string; status?: "running" | "done" | "error"; elapsedMs?: number; tool: string; ok: boolean; summary: string };
@@ -282,18 +286,31 @@ async function geminiPluginLoop(
         },
       };
     }
-    const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
-      method:"POST",signal,
-      headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
-      body:JSON.stringify({
-        systemInstruction:{parts:[{text:systemText}]},
-        contents,tools:[{functionDeclarations:PLUGIN_FUNCTIONS}],
-        toolConfig:{functionCallingConfig:{mode:"AUTO"}},
-        generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking},
-      }),
-    });
-    if(!res.ok)throw new Error("gemini_plugin_tool_http_"+res.status);
-    const data=await res.json() as Json;
+    const remainingBudget = PLUGIN_LOOP_BUDGET_MS - (Date.now() - startedAt);
+    if (remainingBudget <= 0) throw new Error("plugin_loop_budget_exhausted");
+    const callController = new AbortController();
+    const abortFromParent = () => callController.abort(signal.reason || "client_aborted");
+    if (signal.aborted) abortFromParent();
+    else signal.addEventListener("abort", abortFromParent, { once: true });
+    const callTimeout = setTimeout(() => callController.abort("plugin_loop_call_timeout"), Math.min(25_000, remainingBudget));
+    let data: Json;
+    try {
+      const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
+        method:"POST",signal:callController.signal,
+        headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
+        body:JSON.stringify({
+          systemInstruction:{parts:[{text:systemText}]},
+          contents,tools:[{functionDeclarations:filterPluginFunctions(prompt, contextOpts)}],
+          toolConfig:{functionCallingConfig:{mode:"AUTO"}},
+          generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,thinkingConfig:thinking},
+        }),
+      });
+      if(!res.ok)throw new Error("gemini_plugin_tool_http_"+res.status);
+      data=await res.json() as Json;
+    } finally {
+      clearTimeout(callTimeout);
+      signal.removeEventListener("abort", abortFromParent);
+    }
     const cand=(Array.isArray(data.candidates)?data.candidates[0]:null) as Json|null;
     const content=cand?.content as Json|undefined;
     const parts=Array.isArray(content?.parts)?content.parts as Json[]:[];
@@ -347,6 +364,7 @@ async function geminiPluginLoop(
           },
         });
       }catch(error){
+        if (signal.aborted) throw error;
         const message = error instanceof Error ? error.message : "plugin_tool_failed";
         const failedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: summarizeToolStep(name, args, false, { code: "network_or_timeout" }) };
         steps.push(failedStep);
@@ -413,21 +431,23 @@ async function gemini(
 
 
 
-function sseResponse(request: Request, run: (emit: (event: string, data: Json) => void) => Promise<void>): Response {
+function sseResponse(request: Request, run: (emit: (event: string, data: Json) => void, signal: AbortSignal) => Promise<void>): Response {
   const origin = request.headers.get("origin");
   const allowed = (Deno.env.get("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com,https://gacoan449.github.io").split(",").map((v) => v.trim()).filter(Boolean);
   const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
   const encoder = new TextEncoder();
+  const abortController = new AbortController();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const emit = (event: string, data: Json) => {
         try { controller.enqueue(encoder.encode("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n")); } catch { /* disconnected */ }
       };
-      void run(emit).catch((error) => {
+      void run(emit, abortController.signal).catch((error) => {
         const message = error instanceof Error ? error.message : "stream_failed";
         emit("error", { error: "stream_failed", message: message.slice(0, 180) });
       }).finally(() => { try { controller.close(); } catch { /* closed */ } });
     },
+    cancel(reason) { abortController.abort(reason || "sse_client_disconnected"); },
   });
   return new Response(stream, { status: 200, headers: {
     "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform",
@@ -925,7 +945,7 @@ Deno.serve(async (request) => {
       const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
-        return sseResponse(request, async (emit) => {
+        return sseResponse(request, async (emit, streamSignal) => {
           emit("status", { status: "started", model: selectedModel });
           try {
           let emittedAnyDelta = false;
@@ -942,7 +962,7 @@ Deno.serve(async (request) => {
             try {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
-                  model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
+                  model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
                   { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode },
                   (step) => emit("tool_step", step as unknown as Json),
                 );
@@ -956,7 +976,7 @@ Deno.serve(async (request) => {
                 if (agentAnswer) emit("delta", { text: agentAnswer });
               } else {
                 const result = await geminiStream(
-                  model, prompt, history, tone, outputLimit, tier, agentMode || codingMode, request.signal, reasoningEffort,
+                  model, prompt, history, tone, outputLimit, tier, agentMode || codingMode, streamSignal, reasoningEffort,
                   (delta) => { emittedAnyDelta = true; emit("delta", { text: delta }); },
                 );
                 streamedPayload = result.payload;
@@ -967,7 +987,7 @@ Deno.serve(async (request) => {
               if (model !== selectedModel) streamedFallback = selectedModel;
               break;
             } catch (error) {
-              if (request.signal.aborted || emittedAnyDelta) break;
+              if (streamSignal.aborted || emittedAnyDelta) break;
               const message = error instanceof Error ? error.message : "model_failed";
               const match = message.match(/model_http_(\d+)/);
               if (match) lastStatus = Number(match[1]);
@@ -999,7 +1019,7 @@ Deno.serve(async (request) => {
           const outputTokens = isPaid
             ? int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000)
             : Math.max(estimateTokens(answer), int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000));
-          if (isPaid && request.signal.aborted && refId) {
+          if (isPaid && streamSignal.aborted && refId) {
             await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted_before_stream_settlement" });
             activePaidRef = ""; return;
           }
