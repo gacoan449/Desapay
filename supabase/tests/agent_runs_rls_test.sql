@@ -81,8 +81,17 @@ reset role;
 
 set role service_role;
 do $$
-declare first_use jsonb; second_use jsonb; expired_use jsonb;
+declare first_use jsonb; second_use jsonb; expired_use jsonb; wrong_owner jsonb; wrong_action jsonb;
 begin
+  wrong_owner := public.consume_agent_approval(
+    '20000000-0000-4000-8000-000000000001','uid-agent-other','create_or_update_file','single-use-hash'
+  );
+  wrong_action := public.consume_agent_approval(
+    '20000000-0000-4000-8000-000000000001','uid-agent-owner','create_pr','single-use-hash'
+  );
+  if wrong_owner is not null or wrong_action is not null then
+    raise exception 'approval token accepted wrong user or action type';
+  end if;
   first_use := public.consume_agent_approval(
     '20000000-0000-4000-8000-000000000001','uid-agent-owner','create_or_update_file','single-use-hash'
   );
