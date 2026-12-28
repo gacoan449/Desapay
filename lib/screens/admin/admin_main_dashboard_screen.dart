@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/withdrawal_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
@@ -2030,19 +2031,16 @@ class _AdminDashboardScreenState
     reasonController.dispose();
     if (reason == null) return;
     try {
-      final result = await functions.httpsCallable('adminReviewWithdrawal').call({
-        'request_id': requestId,
-        'action': action,
-        'reason': reason,
-      });
-      final data = Map<String, dynamic>.from(result.data as Map);
+      await WithdrawalService().reviewWithdrawal(
+        requestId: requestId,
+        action: action,
+        reason: reason,
+      );
       _msg(action == 'REJECT'
           ? 'Penarikan ditolak. Saldo dikembalikan.'
           : 'Penarikan disetujui. Lakukan transfer secara terpisah.');
-    } on FirebaseFunctionsException catch (e) {
-      _msg(e.message ?? 'Gagal memproses penarikan.');
-    } catch (_) {
-      _msg('Gagal memproses penarikan.');
+    } catch (e) {
+      _msg('Gagal memproses penarikan: $e');
     }
   }
 

@@ -80,7 +80,7 @@ Deno.serve(async(request)=>{
     }
     if(action==="review_withdrawal"){
       const requestId=text(data.request_id??data.requestId,36);
-      const decision=text(data.action,20).toUpperCase();
+      const decision=text(data.decision??data.action,20).toUpperCase();
       const reason=text(data.reason,500);
       const key=text(data.idempotency_key??data.idempotencyKey,128);
       const transferProofUrl=text(data.transfer_proof_url??data.transferProofUrl,500);
