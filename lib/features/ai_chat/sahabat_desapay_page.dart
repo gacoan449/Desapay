@@ -264,6 +264,40 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     });
   }
 
+  void _applyAgentStepRecord(Map<String, dynamic> record) {
+    final runId = (record['run_id'] ?? '').toString();
+    if (runId.isEmpty || !mounted) return;
+    setState(() {
+      for (final message in _messages) {
+        if ((message['run_id'] ?? '').toString() != runId) continue;
+        final rawSteps = message['tool_steps'];
+        final steps = rawSteps is List
+            ? rawSteps.whereType<Map>().map((step) => Map<String, dynamic>.from(step)).toList()
+            : <Map<String, dynamic>>[];
+        final stepIndex = (record['step_index'] as num?)?.toInt() ?? -1;
+        final next = <String, dynamic>{
+          'id': (record['id'] ?? '$runId-$stepIndex').toString(),
+          'step_index': stepIndex,
+          'title': (record['tool_name'] ?? 'Agent step').toString(),
+          'tool': (record['tool_name'] ?? '').toString(),
+          'status': (record['status'] ?? 'running').toString(),
+          'ok': record['status'] == 'done',
+          'elapsed_ms': (record['elapsed_ms'] as num?)?.toInt() ?? 0,
+          'summary': (record['summary'] ?? '').toString(),
+        };
+        final existing = steps.indexWhere((step) => step['step_index'] == stepIndex);
+        if (existing >= 0) {
+          steps[existing] = next;
+        } else {
+          steps.add(next);
+        }
+        steps.sort((a, b) => ((a['step_index'] as num?)?.toInt() ?? 0)
+            .compareTo((b['step_index'] as num?)?.toInt() ?? 0));
+        message['tool_steps'] = steps;
+      }
+    });
+  }
+
   void _applyAgentApprovalRecord(Map<String, dynamic> record) {
     final id = (record['id'] ?? '').toString();
     if (id.isEmpty || !mounted) return;
@@ -294,6 +328,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
           filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: _uid),
           callback: (payload) {
             if (payload.newRecord.isNotEmpty) _applyAgentRunRecord(payload.newRecord);
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'agent_steps',
+          callback: (payload) {
+            if (payload.newRecord.isNotEmpty) _applyAgentStepRecord(payload.newRecord);
           },
         )
         .onPostgresChanges(
@@ -355,6 +397,24 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               final approvalData = jsonDecode(approvalResponse.body);
               if (approvalData is List && approvalData.isNotEmpty && approvalData.first is Map) {
                 _applyAgentApprovalRecord(Map<String, dynamic>.from(approvalData.first as Map));
+              }
+            }
+            final stepsUri = Uri.parse('$_supabaseUrl/rest/v1/agent_steps').replace(queryParameters: {
+              'select': 'id,run_id,step_index,tool_name,status,elapsed_ms,summary,error_code,created_at',
+              'run_id': 'eq.$runId',
+              'order': 'step_index.asc',
+            });
+            final stepsResponse = await http.get(stepsUri, headers: {
+              'apikey': _supabaseKey,
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+            });
+            if (stepsResponse.statusCode == 200) {
+              final stepsData = jsonDecode(stepsResponse.body);
+              if (stepsData is List) {
+                for (final step in stepsData.whereType<Map>()) {
+                  _applyAgentStepRecord(Map<String, dynamic>.from(step));
+                }
               }
             }
           }
