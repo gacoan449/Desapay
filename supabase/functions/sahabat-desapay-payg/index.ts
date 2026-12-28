@@ -495,7 +495,7 @@ async function geminiPluginLoop(
       const google=name.startsWith("google_");
       const supabase=name.startsWith("supabase_");
       const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-user-connector":"github-executor");
-      let requestBody:Json={name,args};
+      let requestBody:Json={name,args,...(typeof args.approval_id === "string" ? {approval_id:args.approval_id} : {}),...(typeof args.approval_token === "string" ? {approval_token:args.approval_token} : {})};
       if(supabase){
         requestBody={action:name==="supabase_list_tables"?"list_tables":"execute_sql",...(args||{})};
       } else if(google){
@@ -936,6 +936,67 @@ if (import.meta.main) Deno.serve(async (request) => {
 
     let body: Json;
     try { body = await request.json() as Json; } catch { return response(request, { error: "invalid_json" }, 400); }
+
+    if (body.action === "cancel_run" || body.action === "resume_run") {
+      const runId = text(body.run_id ?? body.runId, 64);
+      if (!db || !runId) return response(request, { error: "agent_run_unavailable" }, 503);
+      const values = body.action === "cancel_run"
+        ? { cancel_requested: true, updated_at: new Date().toISOString() }
+        : { cancel_requested: false, status: "queued", last_error: null, updated_at: new Date().toISOString() };
+      const { data, error } = await db.from("agent_runs").update(values)
+        .eq("id", runId).eq("user_id", uid).select("id,status,cancel_requested").maybeSingle();
+      if (error) return response(request, { error: isMissingAgentSchema(error) ? "agent_runs_migration_required" : "agent_run_update_failed" }, 503);
+      if (!data) return response(request, { error: "agent_run_not_found" }, 404);
+      return response(request, { ok: true, run: data });
+    }
+
+    if (body.action === "approval_decision") {
+      const approvalId = text(body.approval_id, 64);
+      const approvalToken = text(body.approval_token, 128);
+      const decision = text(body.decision, 16).toLowerCase();
+      if (!db || !approvalId || !approvalToken || !["approve", "reject"].includes(decision)) {
+        return response(request, { error: "invalid_approval_request" }, 400);
+      }
+      const { data: approval, error: approvalError } = await db.from("agent_approvals")
+        .select("id,run_id,user_id,action_type,payload,token_hash,expires_at,status")
+        .eq("id", approvalId).eq("user_id", uid).maybeSingle();
+      if (approvalError) return response(request, { error: isMissingAgentSchema(approvalError) ? "agent_runs_migration_required" : "approval_lookup_failed" }, 503);
+      if (!approval || approval.status !== "pending" || !approval.token_hash ||
+          new Date(approval.expires_at).getTime() <= Date.now() ||
+          await hashAgentToken(approvalToken) !== approval.token_hash) {
+        if (approval && new Date(approval.expires_at).getTime() <= Date.now()) {
+          await db.from("agent_approvals").update({ status: "expired", token_hash: null }).eq("id", approvalId).eq("user_id", uid);
+        }
+        return response(request, { error: "approval_invalid_expired_or_used" }, 409);
+      }
+      if (decision === "reject") {
+        await db.from("agent_approvals").update({ status: "rejected", token_hash: null, decided_at: new Date().toISOString() })
+          .eq("id", approvalId).eq("user_id", uid).eq("status", "pending");
+        await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approval_rejected" });
+        return response(request, { ok: true, decision: "rejected" });
+      }
+      const { data: changed, error: decideError } = await db.from("agent_approvals")
+        .update({ status: "approved", decided_at: new Date().toISOString() })
+        .eq("id", approvalId).eq("user_id", uid).eq("status", "pending")
+        .gt("expires_at", new Date().toISOString()).select("id").maybeSingle();
+      if (decideError || !changed) return response(request, { error: "approval_decision_conflict" }, 409);
+      const savedPayload = approval.payload && typeof approval.payload === "object" ? approval.payload as Json : {};
+      const toolName = text(savedPayload.tool_name, 80);
+      const toolArgs = savedPayload.args && typeof savedPayload.args === "object" ? savedPayload.args as Json : {};
+      if (!AGENT_MUTATING_TOOLS.has(toolName)) return response(request, { error: "approval_action_invalid" }, 400);
+      const executor = await fetch(SUPABASE_URL + "/functions/v1/github-executor", {
+        method: "POST",
+        headers: { "content-type": "application/json", "authorization": "Bearer " + bearer },
+        body: JSON.stringify({ name: toolName, args: toolArgs, approval_id: approvalId, approval_token: approvalToken }),
+      });
+      const executorResult = await executor.json().catch(() => ({})) as Json;
+      if (!executor.ok || executorResult.ok !== true) {
+        await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approved_github_action_failed" });
+        return response(request, { error: "approved_github_action_failed", detail: executorResult.code || "github_executor_error" }, 502);
+      }
+      await updateAgentRun(uid, String(approval.run_id), { status: "completed", last_error: null });
+      return response(request, { ok: true, decision: "approved", result: executorResult.result, run_id: approval.run_id });
+    }
 
     if (body.action === "admin_config") {
       if (!adminAllowed(claims as Json)) return response(request, { error: "forbidden" }, 403);
