@@ -193,8 +193,13 @@ class _PaketScreenState extends State<PaketScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  "Nomor Tujuan Pengisian",
+                  "Nomor akun tujuan",
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black87),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  "Masukkan nomor HP yang akan diisi.",
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -393,13 +398,25 @@ class _PaketScreenState extends State<PaketScreen> {
               const Divider(),
               const SizedBox(height: 12),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text("Total Tagihan", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                  Text(
-                    "Rp ${rupiah(jual)}",
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: WarnaDesaPay.primary),
-                  )
+                  const Expanded(
+                    child: Text(
+                      "Total Tagihan",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      "Rp ${rupiah(jual)}",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: WarnaDesaPay.primary),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 24),
@@ -433,8 +450,9 @@ class _PaketScreenState extends State<PaketScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
-          Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Colors.black87), textAlign: TextAlign.end)),
+          Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey.shade500, fontSize: 13))),
+          const SizedBox(width: 12),
+          Expanded(child: Text(value, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Colors.black87), textAlign: TextAlign.end)),
         ],
       ),
     );

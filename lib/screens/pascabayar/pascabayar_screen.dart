@@ -223,8 +223,13 @@ class _PascabayarScreenState extends State<PascabayarScreen> {
 
                         // Input Nomor Kontrak / ID Pelanggan
                         Text(
-                          "Nomor Pelanggan / ID Kontrak",
+                          "Nomor akun tujuan",
                           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.grey.shade800),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          "Masukkan ID pelanggan atau nomor kontrak.",
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
                         ),
                         const SizedBox(height: 10),
                         TextField(

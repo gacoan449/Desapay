@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +8,7 @@ import '../../core/errors/user_facing_error.dart';
 
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
+import '../../widgets/ppob_bottom_payment_bar.dart';
 
 class PpobGenericScreen extends StatefulWidget {
   final String kategori;
@@ -31,9 +31,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   final TextEditingController _nomorController =
       TextEditingController();
 
-  final TextEditingController _searchController =
-      TextEditingController();
-
   final FocusNode _nomorFocus = FocusNode();
 
   bool _isLoadingData = true;
@@ -53,7 +50,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   void initState() {
     super.initState();
 
-    _searchController.addListener(_filterProduk);
     _fetchProdukDariFirestore();
   }
 
@@ -520,49 +516,18 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   }
 
   // ==========================================================
-  // FILTER
+  // FILTER BRAND
   // ==========================================================
 
   void _filterProduk() {
-    final query = _normalize(
-      _searchController.text,
-    );
-
-    final brand = _normalize(
-      _selectedBrand,
-    );
-
-    final result = _produkList.where(
-      (product) {
-        final nama = _normalize(
-          _productName(product),
-        );
-
-        final sku = _normalize(
-          _productSku(product),
-        );
-
-        final productBrand = _normalize(
-          _productBrand(product),
-        );
-
-        final searchMatch = query.isEmpty ||
-            nama.contains(query) ||
-            sku.contains(query) ||
-            productBrand.contains(query);
-
-        final brandMatch = _selectedBrand == 'Semua' ||
-            productBrand == brand;
-
-        return searchMatch && brandMatch;
-      },
-    ).toList();
+    final brand = _normalize(_selectedBrand);
+    final result = _produkList.where((product) {
+      if (_selectedBrand == 'Semua') return true;
+      return _normalize(_productBrand(product)) == brand;
+    }).toList();
 
     if (!mounted) return;
-
-    setState(() {
-      _filteredProducts = result;
-    });
+    setState(() => _filteredProducts = result);
   }
 
   // ==========================================================
@@ -868,14 +833,11 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
                   _buildCategoryHeader(),
                   const SizedBox(height: 16),
                   _buildTargetField(),
-                  const SizedBox(height: 18),
-                  _buildPromoBanner(),
                   const SizedBox(height: 22),
-                  _buildSearchField(),
-                  const SizedBox(height: 14),
-                  if (_brands.length > 1)
+                  if (_brands.length > 1) ...[
                     _buildBrandFilter(),
-                  const SizedBox(height: 18),
+                    const SizedBox(height: 18),
+                  ],
                   Row(
                     mainAxisAlignment:
                         MainAxisAlignment.spaceBetween,
@@ -1034,8 +996,8 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
         textInputAction:
             TextInputAction.done,
         decoration: InputDecoration(
-          hintText:
-              'Nomor HP / ID Pelanggan / Nomor Tujuan',
+          labelText: 'Nomor akun tujuan',
+          helperText: 'Masukkan nomor HP atau ID pelanggan.',
           hintStyle: TextStyle(
             color: _tokens.textSub,
             fontSize: 12,
@@ -1077,180 +1039,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
         onChanged: (_) {
           setState(() {});
         },
-      ),
-    );
-  }
-
-  // ==========================================================
-  // PROMO
-  // ==========================================================
-
-  Widget _buildPromoBanner() {
-    return Container(
-      height: 104,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [
-            Color(0xFF0F172A),
-            Color(0xFF1E3A8A),
-          ],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-        ),
-        borderRadius:
-            BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: _tokens.primary
-                .withOpacity(0.15),
-            blurRadius: 16,
-            offset: const Offset(0, 7),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -12,
-            top: -25,
-            child: Container(
-              width: 120,
-              height: 120,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color:
-                    Colors.white.withOpacity(0.06),
-              ),
-            ),
-          ),
-          Positioned(
-            right: 28,
-            bottom: -35,
-            child: Container(
-              width: 90,
-              height: 90,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color:
-                    Colors.white.withOpacity(0.05),
-              ),
-            ),
-          ),
-          Padding(
-            padding:
-                const EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: 14,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    color:
-                        Colors.white.withOpacity(0.12),
-                    borderRadius:
-                        BorderRadius.circular(16),
-                  ),
-                  child: Icon(
-                    Icons.local_offer_rounded,
-                    color: Colors.white,
-                    size: 27,
-                  ),
-                ),
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.start,
-                    mainAxisAlignment:
-                        MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        'PROMO DESAPAY',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight:
-                              FontWeight.w900,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Harga bersahabat, transaksi cepat.',
-                        maxLines: 1,
-                        overflow:
-                            TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight:
-                              FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Pilih layanan • cek harga • lanjutkan',
-                        style: TextStyle(
-                          color: Colors.white
-                              .withOpacity(0.72),
-                          fontSize: 9,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ==========================================================
-  // SEARCH
-  // ==========================================================
-
-  Widget _buildSearchField() {
-    return TextField(
-      controller: _searchController,
-      decoration: InputDecoration(
-        hintText:
-            'Cari produk atau nominal...',
-        hintStyle: TextStyle(
-          fontSize: 12,
-          color: _tokens.textSub,
-        ),
-        prefixIcon: Icon(
-          Icons.search_rounded,
-          color: _tokens.primary,
-        ),
-        suffixIcon:
-            _searchController.text.isNotEmpty
-                ? IconButton(
-                    onPressed: () {
-                      _searchController.clear();
-                    },
-                    icon: Icon(
-                      Icons.close_rounded,
-                    ),
-                  )
-                : null,
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius:
-              BorderRadius.circular(16),
-          borderSide: BorderSide.none,
-        ),
-        contentPadding:
-            const EdgeInsets.symmetric(
-          vertical: 15,
-        ),
       ),
     );
   }
@@ -1669,153 +1457,13 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   // ==========================================================
 
   Widget _buildBottomPayment() {
-    final selected =
-        _selectedProductData;
+    final selected = _selectedProductData;
+    final harga = selected == null ? 0 : _parseDouble(selected['harga']);
 
-    final harga = selected == null
-        ? 0
-        : _parseDouble(
-            selected['harga'],
-          );
-
-    return Align(
-      alignment:
-          Alignment.bottomCenter,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          padding:
-              const EdgeInsets.fromLTRB(
-            20,
-            12,
-            20,
-            12,
-          ),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius:
-                const BorderRadius.vertical(
-              top: Radius.circular(22),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black
-                    .withOpacity(0.08),
-                blurRadius: 20,
-                offset:
-                    const Offset(0, -7),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment
-                          .start,
-                  mainAxisSize:
-                      MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Total Pembayaran',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color:
-                            _tokens.textSub,
-                        fontWeight:
-                            FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _formatRupiah(harga),
-                      style:
-                          TextStyle(
-                        fontSize: 17,
-                        color:
-                            _tokens.primary,
-                        fontWeight:
-                            FontWeight.w900,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(
-                height: 48,
-                child: ElevatedButton(
-                  onPressed:
-                      _selectedSku == null ||
-                              _isProcessingTransaction
-                          ? null
-                          : _prosesTransaksi,
-                  style:
-                      ElevatedButton.styleFrom(
-                    backgroundColor:
-                        _tokens.primary,
-                    disabledBackgroundColor:
-                        Colors.grey.shade300,
-                    foregroundColor:
-                        Colors.white,
-                    disabledForegroundColor:
-                        Colors.grey.shade500,
-                    elevation: 0,
-                    padding:
-                        const EdgeInsets
-                            .symmetric(
-                      horizontal: 22,
-                    ),
-                    shape:
-                        RoundedRectangleBorder(
-                      borderRadius:
-                          BorderRadius
-                              .circular(15),
-                    ),
-                  ),
-                  child:
-                      _isProcessingTransaction
-                          ? const SizedBox(
-                              width: 21,
-                              height: 21,
-                              child:
-                                  CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color:
-                                    Colors.white,
-                              ),
-                            )
-                          : Row(
-                              mainAxisSize:
-                                  MainAxisSize
-                                      .min,
-                              children: [
-                                Text(
-                                  'Lanjutkan',
-                                  style:
-                                      TextStyle(
-                                    fontWeight:
-                                        FontWeight
-                                            .w800,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                const SizedBox(
-                                  width: 7,
-                                ),
-                                Icon(
-                                  Icons
-                                      .arrow_forward_rounded,
-                                  size: 18,
-                                ),
-                              ],
-                            ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return PpobBottomPaymentBar(
+      amountLabel: _formatRupiah(harga),
+      isProcessing: _isProcessingTransaction,
+      onPressed: _selectedSku == null ? null : _prosesTransaksi,
     );
   }
 
@@ -1826,7 +1474,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   @override
   void dispose() {
     _nomorController.dispose();
-    _searchController.dispose();
     _nomorFocus.dispose();
 
     super.dispose();

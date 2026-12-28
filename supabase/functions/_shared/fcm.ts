@@ -83,7 +83,13 @@ export async function sendFcmPayload(
         token: deviceToken,
         notification: { title, body },
         data,
-        android: { priority: "high" },
+        android: {
+          priority: "high",
+          notification: {
+            channel_id: "desapay_sonic_notif_v2",
+            sound: "desapay_notif",
+          },
+        },
       },
     }),
   });

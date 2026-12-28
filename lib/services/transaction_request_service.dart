@@ -28,7 +28,7 @@ class TransactionRequestService {
       action: 'authorize_purchase',
       data: {'pin': pin, 'requestId': requestId, 'sku': sku, 'customerNo': customerNo},
     );
-    if (data is! Map || data['authorizationId'] is! String) {
+    if (data['authorizationId'] is! String) {
       throw StateError('Otorisasi PIN tidak valid.');
     }
     return data['authorizationId'] as String;
@@ -37,7 +37,7 @@ class TransactionRequestService {
   static Future<int> _fetchCoinBalance() async {
     try {
       final wallet = await SupabaseBusinessFunctions.invoke('desapay-games', action: 'wallet');
-      return wallet is Map ? (wallet['coinBalance'] as num?)?.toInt() ?? 0 : 0;
+      return (wallet['coinBalance'] as num?)?.toInt() ?? 0;
     } catch (_) {
       return 0; // Coin lookup is optional; a wallet read outage must not block PPOB.
     }
@@ -95,13 +95,16 @@ class TransactionRequestService {
           );
           return true;
         } catch (_) {
+          DesaPaySoundService.instance.playAlert();
           return false;
         }
       },
     );
     if (!authorized || authorizationId == null) return null;
     // The Edge Function re-reads trusted catalog pricing; client price is not charged.
-    final result = await SupabaseBusinessFunctions.invoke(
+    final dynamic result;
+    try {
+      result = await SupabaseBusinessFunctions.invoke(
       'ppob',
       action: 'purchase',
       data: {
@@ -113,11 +116,15 @@ class TransactionRequestService {
         'coin_amount': coinAmount,
         'source': source,
       },
-    );
-    if (result is! Map || result['ref_id'] is! String) {
-      throw StateError('Respons transaksi PPOB tidak valid.');
+      );
+      if (result is! Map || result['ref_id'] is! String) {
+        throw StateError('Respons transaksi PPOB tidak valid.');
+      }
+      return result['ref_id'] as String;
+    } catch (_) {
+      DesaPaySoundService.instance.playAlert();
+      rethrow;
     }
-    return result['ref_id'] as String;
   }
 
   static Future<void> showStatusDialog({
@@ -144,7 +151,7 @@ class TransactionRequestService {
               final result = await SupabaseBusinessFunctions.invoke(
                 'ppob', action: 'check_status', data: {'ref_id': requestId},
               );
-              if (result is! Map || !dialogContext.mounted) return;
+              if (!dialogContext.mounted) return;
               final next = (result['status'] ?? 'UNKNOWN').toString().toUpperCase();
               final providerMessage = (result['providerMessage'] ?? result['message'] ?? '').toString();
               setDialogState(() {

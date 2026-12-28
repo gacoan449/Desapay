@@ -357,8 +357,13 @@ class _EwalletScreenState extends State<EwalletScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                "Nomor Handphone / ID Akun $_ewalletTerpilih",
+                "Nomor akun tujuan",
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                "Masukkan nomor HP atau ID akun $_ewalletTerpilih.",
+                style: const TextStyle(fontSize: 12, color: Colors.black54),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -513,10 +518,17 @@ class _EwalletScreenState extends State<EwalletScreen> {
               Divider(),
               const SizedBox(height: 12),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text("Total Pembayaran", style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                  Text("Rp ${_formatCurrency(jual)}", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _tokens.primary))
+                  const Expanded(
+                    child: Text("Total Pembayaran", maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text("Rp ${_formatCurrency(jual)}", maxLines: 1, overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _tokens.primary)),
+                  ),
                 ],
               ),
               const SizedBox(height: 24),

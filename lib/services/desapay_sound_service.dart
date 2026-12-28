@@ -1,20 +1,16 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// Singleton service untuk Sonic Branding & Suara Notifikasi DesaPay.
 ///
 /// - Preload 4 aset audio di `assets/sounds/` agar tanpa jeda.
 /// - Aman di Web/PWA (error autoplay browser ditangkap diam-diam).
-/// - Menghormati preferensi lokal `sound_trx_enabled` & `sound_notif_enabled`.
+/// - Sonic branding selalu aktif; tidak ada preferensi mute di UI profil.
 class DesaPaySoundService {
   DesaPaySoundService._();
 
   static final DesaPaySoundService instance = DesaPaySoundService._();
-
-  static const String prefTrxEnabledKey = 'sound_trx_enabled';
-  static const String prefNotifEnabledKey = 'sound_notif_enabled';
 
   static const String _clickAsset = 'sounds/desapay_click.mp3';
   static const String _successAsset = 'sounds/desapay_success.mp3';
@@ -23,22 +19,12 @@ class DesaPaySoundService {
 
   final Map<String, AudioPlayer> _players = {};
   bool _initialized = false;
-  bool _trxEnabled = true;
-  bool _notifEnabled = true;
-
-  bool get isTrxEnabled => _trxEnabled;
-  bool get isNotifEnabled => _notifEnabled;
+  bool get isTrxEnabled => true;
+  bool get isNotifEnabled => true;
 
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      _trxEnabled = prefs.getBool(prefTrxEnabledKey) ?? true;
-      _notifEnabled = prefs.getBool(prefNotifEnabledKey) ?? true;
-    } catch (e) {
-      debugPrint('[DesaPaySoundService] prefs load skipped: ${e.runtimeType}');
-    }
     for (final asset in const [
       _clickAsset,
       _successAsset,
@@ -58,22 +44,6 @@ class DesaPaySoundService {
     } catch (_) {
       // Browser autoplay or headless platforms must never break app flow.
     }
-  }
-
-  Future<void> setTrxEnabled(bool value) async {
-    _trxEnabled = value;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(prefTrxEnabledKey, value);
-    } catch (_) {}
-  }
-
-  Future<void> setNotifEnabled(bool value) async {
-    _notifEnabled = value;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(prefNotifEnabledKey, value);
-    } catch (_) {}
   }
 
   Future<void> _play(String asset) async {
@@ -97,31 +67,27 @@ class DesaPaySoundService {
     try {
       HapticFeedback.selectionClick();
     } catch (_) {}
-    if (!_trxEnabled) return;
     await _play(_clickAsset);
   }
 
-  Future<void> playSuccess({bool force = false}) async {
+  Future<void> playSuccess() async {
     try {
       HapticFeedback.mediumImpact();
     } catch (_) {}
-    if (!force && !_trxEnabled) return;
     await _play(_successAsset);
   }
 
-  Future<void> playAlert({bool force = false}) async {
+  Future<void> playAlert() async {
     try {
       HapticFeedback.lightImpact();
     } catch (_) {}
-    if (!force && !_trxEnabled) return;
     await _play(_alertAsset);
   }
 
-  Future<void> playNotifBrand({bool force = false}) async {
+  Future<void> playNotifBrand() async {
     try {
       HapticFeedback.lightImpact();
     } catch (_) {}
-    if (!force && !_notifEnabled) return;
     await _play(_notifBrandAsset);
   }
 }

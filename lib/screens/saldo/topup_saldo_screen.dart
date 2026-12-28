@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/tripay_service.dart';
+import '../../services/desapay_sound_service.dart';
 import '../../widgets/menu_item.dart';
 import '../pembayaran/metode_pembayaran_screen.dart';
 import 'invoice_screen.dart';
@@ -140,6 +141,7 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
     setState(() {
       _isLoading = true;
     });
+    DesaPaySoundService.instance.playClick();
 
     try {
       final result =
@@ -166,6 +168,9 @@ class _TopupSaldoScreenState extends State<TopupSaldoScreen> {
           isError: true,
         );
       }
+    } catch (_) {
+      DesaPaySoundService.instance.playAlert();
+      rethrow;
     } finally {
       if (mounted) {
         setState(() {

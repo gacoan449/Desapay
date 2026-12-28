@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../services/withdrawal_service.dart';
+import '../../services/desapay_sound_service.dart';
 import '../../core/errors/user_facing_error.dart';
 
 class PenarikanSaldoScreen extends StatefulWidget {
@@ -77,6 +78,7 @@ class _PenarikanSaldoScreenState extends State<PenarikanSaldoScreen> {
     if (pin == null || !mounted) return;
     setState(() => _busy = true);
     _idempotencyKey ??= _service.newIdempotencyKey();
+    DesaPaySoundService.instance.playClick();
     try {
       final result = await _service.requestWithdrawal(
         pin: pin, amount: amount, destinationType: _type,
@@ -85,12 +87,14 @@ class _PenarikanSaldoScreenState extends State<PenarikanSaldoScreen> {
       );
       if (!mounted) return;
       _idempotencyKey = null;
+      DesaPaySoundService.instance.playSuccess();
       _amount.clear();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('Permintaan penarikan ' + (result['status'] ?? 'REQUESTED').toString() + ' berhasil dikirim.'),
       ));
       await _loadHistory();
     } catch (error) {
+      DesaPaySoundService.instance.playAlert();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(UserFacingError.message(error, fallback: 'Permintaan penarikan belum dapat diproses. Silakan coba lagi.')),

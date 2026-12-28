@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
 import '../firebase_options.dart';
+import 'notification_navigation.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -88,6 +89,12 @@ class HybridBackendService {
     if (_initialized) return;
     _initialized = true;
 
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    _foregroundSubscription = FirebaseMessaging.onMessage.listen((message) {
+      NotificationNavigation.showForegroundMessage(message);
+      if (!_foregroundController.isClosed) _foregroundController.add(message);
+    });
+
     if (!isConfigured) {
       registrationStatus.value = 'error:supabase_not_configured';
       debugPrint('Supabase belum dikonfigurasi; Firebase Auth tetap aktif.');
@@ -99,11 +106,6 @@ class HybridBackendService {
       publishableKey: _supabasePublishableKey,
       accessToken: () async => FirebaseAuth.instance.currentUser?.getIdToken(),
     );
-
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-    _foregroundSubscription = FirebaseMessaging.onMessage.listen((message) {
-      if (!_foregroundController.isClosed) _foregroundController.add(message);
-    });
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
       if (user != null) unawaited(_registerCurrentDevice());
     });

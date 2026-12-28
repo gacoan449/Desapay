@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 // Import Konfigurasi & Widget Modular Utama (CTO Standard)
 import '../../services/digiflazz_service.dart';
+import '../../services/desapay_sound_service.dart';
 import '../../widgets/menu_item.dart'; // Memuat CustomBounce dari sumber tunggal
 
 /// Layar Instruksi dan Tagihan Pembayaran (Invoice) DesaPay
@@ -26,6 +27,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   final DigiflazzService _digiflazzService = DigiflazzService();
   late Map<String, dynamic> _currentTxData;
+  bool _depositSuccessSoundPlayed = false;
+  bool _depositFailureSoundPlayed = false;
 
   @override
   void initState() {
@@ -61,7 +64,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
     setState(() {
       if (hasilTerbaru.isNotEmpty && hasilTerbaru['rc'] == '00') {
         _currentTxData["status"] = "PAID / BERHASIL";
+        if (!_depositSuccessSoundPlayed) {
+          _depositSuccessSoundPlayed = true;
+          DesaPaySoundService.instance.playSuccess();
+        }
       } else {
+        final status = (hasilTerbaru['status'] ?? '').toString().toUpperCase();
+        if (const {'FAILED', 'FAILURE', 'REJECTED', 'EXPIRED', 'GAGAL'}.contains(status)) {
+          if (!_depositFailureSoundPlayed) {
+            _depositFailureSoundPlayed = true;
+            DesaPaySoundService.instance.playAlert();
+          }
+        }
         _currentTxData["status"] = hasilTerbaru["message"] ?? "UNPAID / BELUM BAYAR";
       }
     });

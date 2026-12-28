@@ -145,14 +145,7 @@ jobs:
               source = source.replace("            </activity>", block + "\n            </activity>", 1)
               manifest.write_text(source)
           PY
-          # Copy DesaPay sonic branding sounds to Android raw resources (never committed to Git).
-          mkdir -p android/app/src/main/res/raw
-          cp assets/sounds/desapay_*.mp3 android/app/src/main/res/raw/
-          cat > android/app/src/main/res/raw/keep.xml <<'XML'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources xmlns:tools="http://schemas.android.com/tools"
-              tools:keep="@raw/desapay_success,@raw/desapay_notif_brand,@raw/desapay_alert" />
-          XML
+          python3 scripts/configure_android_sonic.py
       - name: Configure Android release
         env:
           ANDROID_APPLICATION_ID: ${{ vars.ANDROID_APPLICATION_ID }}
@@ -192,9 +185,9 @@ jobs:
           distribution: "temurin"
           java-version: "21"
       - name: Test Flutter
-        run: flutter test
+        run: flutter test --no-pub -r compact
       - name: Analyze Flutter
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        run: flutter analyze --no-pub --no-fatal-warnings --no-fatal-infos
       - name: Verify Supabase release build configuration
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
