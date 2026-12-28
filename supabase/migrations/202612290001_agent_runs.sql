@@ -107,7 +107,10 @@ create policy agent_approvals_owner_select on public.agent_approvals
   );
 
 revoke all on public.agent_runs, public.agent_steps, public.agent_artifacts, public.agent_approvals from anon, authenticated;
-grant select on public.agent_runs, public.agent_steps, public.agent_artifacts, public.agent_approvals to authenticated;
+grant select on public.agent_runs, public.agent_steps, public.agent_artifacts to authenticated;
+-- Never expose token_hash to Firebase clients; only the service role can read/consume it.
+grant select (id, run_id, user_id, action_type, payload, expires_at, status, created_at, decided_at)
+  on public.agent_approvals to authenticated;
 grant all on public.agent_runs, public.agent_steps, public.agent_artifacts, public.agent_approvals to service_role;
 
 create or replace function public.consume_agent_approval(
