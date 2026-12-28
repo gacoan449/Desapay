@@ -942,7 +942,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       const runId = text(body.run_id ?? body.runId, 64);
       if (!db || !runId) return response(request, { error: "agent_run_unavailable" }, 503);
       const values = body.action === "cancel_run"
-        ? { cancel_requested: true, updated_at: new Date().toISOString() }
+        ? { cancel_requested: true, status: "cancelled", updated_at: new Date().toISOString() }
         : { cancel_requested: false, status: "queued", last_error: null, updated_at: new Date().toISOString() };
       const { data, error } = await db.from("agent_runs").update(values)
         .eq("id", runId).eq("user_id", uid).select("id,status,cancel_requested").maybeSingle();
