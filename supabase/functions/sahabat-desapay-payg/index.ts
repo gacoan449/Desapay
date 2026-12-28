@@ -349,7 +349,7 @@ async function geminiPluginLoop(
       try{
         const toolRes=await fetch(endpoint,{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
         const result=await toolRes.json().catch(()=>({})) as Json;
-        for (const artifact of extractSahabatArtifacts(Object.values(result).filter((value) => typeof value === "string").join("\n"))) onArtifact?.(artifact);
+        for (const artifact of extractSahabatArtifacts(JSON.stringify(result).replace(/\\n/g, "\n"))) onArtifact?.(artifact);
         const ok = toolRes.ok && result.ok !== false;
         const completedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: ok ? "done" : "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok, summary: summarizeToolStep(name, args, ok, result) };
         steps.push(completedStep);
