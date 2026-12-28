@@ -2,8 +2,6 @@
 // FILE: lib/services/auth_service.dart
 // =====================================================================
 
-import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -126,10 +124,6 @@ class AuthService implements IAuthService {
         return "Login gagal. Data sesi pengguna tidak ditemukan.";
       }
 
-      // Explicitly start FCM registration after a successful sign-in.
-      // Failure is logged by HybridBackendService and never blocks login.
-      unawaited(HybridBackendService.registerCurrentDevice(force: true));
-
       return null;
     } on FirebaseAuthException catch (e) {
       switch (e.code) {
@@ -177,6 +171,7 @@ class AuthService implements IAuthService {
     required String password,
   }) async {
     User? user;
+    bool userDocCreated = false;
 
     final String namaTrim =
         nama.trim();
@@ -252,103 +247,94 @@ class AuthService implements IAuthService {
         return "Gagal membuat akun pengguna.";
       }
 
-      bool userDocCreated = false;
+      // ===========================================================
+      // DISPLAY NAME
+      // ===========================================================
+
+      await user.updateDisplayName(
+        namaTrim,
+      );
+
+      // ===========================================================
+      // FIRESTORE USER
+      // ===========================================================
+      //
+      // Struktur pengguna:
+      //
+      // users/{uid}
+      //
+      // balance = saldo utama DesaPay.
+      //
+      // role = user
+      // ===========================================================
+
+      await _firestore
+          .collection("users")
+          .doc(user.uid)
+          .set({
+        "uid": user.uid,
+
+        "nama": namaTrim,
+
+        "name": namaTrim,
+
+        "displayName": namaTrim,
+
+        "email": emailTrim,
+
+        "phone": formattedPhone,
+
+        "balance": 0,
+
+        "poin": 0,
+
+        "member": "Silver",
+
+        "role": "user",
+
+        "fotoProfil": "",
+
+        "fotoKtp": "",
+
+        "fotoSelfie": "",
+
+        "photoUrl": "",
+
+        "ktpUrl": "",
+
+        "selfieUrl": "",
+
+        "kycStatus": "BELUM",
+
+        "status": "Aktif",
+
+        "createdAt":
+            FieldValue.serverTimestamp(),
+
+        "updatedAt":
+            FieldValue.serverTimestamp(),
+      });
+      userDocCreated = true;
+
+      // Kirim verifikasi setelah profil Firestore tersimpan. Kegagalan email
+      // tidak boleh menghapus akun/profil yang sudah berhasil dibuat.
       try {
-        // ===========================================================
-        // DISPLAY NAME
-        // ===========================================================
-
-        await user.updateDisplayName(
-          namaTrim,
-        );
-
-        // ===========================================================
-        // FIRESTORE USER
-        // ===========================================================
-        //
-        // Struktur pengguna:
-        //
-        // users/{uid}
-        //
-        // balance = saldo utama DesaPay.
-        //
-        // role = user
-        // ===========================================================
-
-        await _firestore
-            .collection("users")
-            .doc(user.uid)
-            .set({
-          "uid": user.uid,
-
-          "nama": namaTrim,
-
-          "name": namaTrim,
-
-          "displayName": namaTrim,
-
-          "email": emailTrim,
-
-          "phone": formattedPhone,
-
-          "balance": 0,
-
-          "poin": 0,
-
-          "member": "Silver",
-
-          "role": "user",
-
-          "fotoProfil": "",
-
-          "fotoKtp": "",
-
-          "fotoSelfie": "",
-
-          "photoUrl": "",
-
-          "ktpUrl": "",
-
-          "selfieUrl": "",
-
-          "kycStatus": "BELUM",
-
-          "status": "Aktif",
-
-          "createdAt":
-              FieldValue.serverTimestamp(),
-
-          "updatedAt":
-              FieldValue.serverTimestamp(),
-        });
-        userDocCreated = true;
-
-        // Send the verification link after the account and profile are created.
-        // Treat failure here as non-fatal so we don't delete the Auth user
-        // and leave an orphaned users/{uid} document (client delete is disallowed).
-        try {
-          await user.sendEmailVerification();
-        } catch (e) {
-          debugPrint("[AuthService] sendEmailVerification gagal: ${e.runtimeType}");
-        }
-
-        unawaited(HybridBackendService.registerCurrentDevice(force: true));
-
-        return null;
-      } catch (_) {
-        if (!userDocCreated) {
-          try {
-            await user.delete();
-          } catch (rollbackError) {
-            debugPrint("[AuthService] rollback user.delete gagal: ${rollbackError.runtimeType}");
-          }
-        }
-        rethrow;
+        await user.sendEmailVerification();
+      } catch (error) {
+        debugPrint('[AuthService] sendEmailVerification gagal: $error');
       }
+
+      return null;
     } on FirebaseAuthException catch (e) {
       // ==========================================================
-      // ERROR AUTH (rollback sudah ditangani bila dokumen belum dibuat)
+      // ROLLBACK AUTH
       // ==========================================================
+
+      if (user != null && !userDocCreated) {
+        try {
+          await user.delete();
+        } catch (_) {}
+      }
 
       switch (e.code) {
         case "email-already-in-use":
@@ -367,23 +353,34 @@ class AuthService implements IAuthService {
           return "Koneksi internet terputus. Periksa jaringan Anda.";
 
         default:
-          debugPrint("[AuthService] register FirebaseAuthException: ${e.code}");
-          return "Terjadi kegagalan saat pendaftaran (kode: ${e.code}).";
+          return e.message ??
+              "Terjadi kegagalan saat pendaftaran.";
       }
     } on FirebaseException catch (e) {
       // ==========================================================
-      // ERROR FIRESTORE
+      // ROLLBACK AUTH JIKA FIRESTORE GAGAL
       // ==========================================================
 
-      debugPrint("[AuthService] register FirebaseException: ${e.code}");
-      return "Gagal menyimpan data akun (kode: ${e.code}).";
+      if (user != null && !userDocCreated) {
+        try {
+          await user.delete();
+        } catch (_) {}
+      }
+
+      return "Gagal menyimpan data akun: "
+          "${e.message ?? e.code}";
     } catch (e) {
       // ==========================================================
-      // ERROR LAIN
+      // ROLLBACK AUTH JIKA TERJADI ERROR LAIN
       // ==========================================================
 
-      debugPrint("[AuthService] register unexpected error: ${e.runtimeType}");
-      return "Gagal menyimpan data akun (kode: registration_failed).";
+      if (user != null && !userDocCreated) {
+        try {
+          await user.delete();
+        } catch (_) {}
+      }
+
+      return "Gagal menyimpan data akun: $e";
     }
   }
 
@@ -518,7 +515,7 @@ class AuthService implements IAuthService {
           return "Sesi keamanan telah kedaluwarsa. Silakan login kembali.";
 
         case "user-disabled":
-          return "Akun Anda dinonaktifkan.";
+          return "Akun Anda telah dinonaktifkan.";
 
         case "network-request-failed":
           return "Koneksi internet terputus.";
