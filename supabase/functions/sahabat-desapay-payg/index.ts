@@ -115,6 +115,16 @@ async function agentRunCancelled(uid: string, runId: string): Promise<boolean> {
   }
   return data?.cancel_requested === true || data?.status === "cancelled";
 }
+async function nextAgentStepIndex(runId: string): Promise<number> {
+  if (!db || !runId) return 0;
+  const { data, error } = await db.from("agent_steps").select("step_index")
+    .eq("run_id", runId).order("step_index", { ascending: false }).limit(1).maybeSingle();
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent step cursor failed", error.code || "db_error");
+    return 0;
+  }
+  return data ? Number(data.step_index || 0) + 1 : 0;
+}
 async function recordAgentStep(runId: string, stepIndex: number, step: ToolStepTrace): Promise<void> {
   if (!db || !runId) return;
   const { error } = await db.from("agent_steps").insert({
@@ -387,6 +397,7 @@ async function geminiPluginLoop(
   if(!thinking)throw new Error("reasoning_not_supported_for_selected_model");
   const startedAt = Date.now();
   const steps: ToolStepTrace[] = [];
+  const stepIndexBase = await nextAgentStepIndex(contextOpts.runId || "");
   let activeRepo = contextOpts.activeRepo || "";
   let activeBranch = contextOpts.activeBranch || "";
   const repoContext = activeRepo
@@ -468,7 +479,7 @@ async function geminiPluginLoop(
           const failed: ToolStepTrace = { id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: "Persetujuan tidak dapat disimpan; mutasi diblokir." };
           steps.push(failed);
           onToolStep?.(failed);
-          await recordAgentStep(contextOpts.runId || "", steps.length - 1, failed);
+          await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failed);
           await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "failed", last_error: "approval_storage_unavailable" });
           return { partial: true, approvalBlocked: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
             payload: { candidates: [{ content: { parts: [{ text: "Mutasi GitHub diblokir karena layanan approval belum tersedia. Tidak ada perubahan yang dijalankan." }] } }], usageMetadata: {} } };
@@ -477,7 +488,7 @@ async function geminiPluginLoop(
           const approvalStep: ToolStepTrace = { id: stepId, title: stepTitle, status: "running", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: "Menunggu persetujuan pengguna." };
           steps.push(approvalStep);
           onToolStep?.(approvalStep);
-          await recordAgentStep(contextOpts.runId || "", steps.length - 1, approvalStep);
+          await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, approvalStep);
           await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "needs_approval" });
           const approvalPayload = {
             approval_id: approval.id, approval_token: approval.token,
@@ -519,7 +530,7 @@ async function geminiPluginLoop(
         const completedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: ok ? "done" : "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok, summary: summarizeToolStep(name, args, ok, result) };
         steps.push(completedStep);
         onToolStep?.(completedStep);
-        await recordAgentStep(contextOpts.runId || "", steps.length - 1, completedStep);
+        await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, completedStep);
         functionResponses.push({
           functionResponse:{
             name,
@@ -541,7 +552,7 @@ async function geminiPluginLoop(
         const failedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: summarizeToolStep(name, args, false, { code: "network_or_timeout" }) };
         steps.push(failedStep);
         onToolStep?.(failedStep);
-        await recordAgentStep(contextOpts.runId || "", steps.length - 1, failedStep);
+        await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failedStep);
         functionResponses.push({functionResponse:{name,response:{ok:false,status:504,code:"network_or_timeout",message,retryable:true,hint:"Coba ulangi langkah ini."}}});
       }
     }
@@ -978,6 +989,8 @@ if (import.meta.main) Deno.serve(async (request) => {
       if (decision === "reject") {
         await db.from("agent_approvals").update({ status: "rejected", token_hash: null, decided_at: new Date().toISOString() })
           .eq("id", approvalId).eq("user_id", uid).eq("status", "pending");
+        await db.from("agent_steps").update({ status: "skipped", summary: "Pengguna menolak persetujuan.", error_code: "approval_rejected" })
+          .eq("run_id", String(approval.run_id)).eq("status", "running");
         await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approval_rejected" });
         return response(request, { ok: true, decision: "rejected" });
       }
@@ -1000,6 +1013,8 @@ if (import.meta.main) Deno.serve(async (request) => {
         await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approved_github_action_failed" });
         return response(request, { error: "approved_github_action_failed", detail: executorResult.code || "github_executor_error" }, 502);
       }
+      await db.from("agent_steps").update({ status: "done", elapsed_ms: 0, summary: "Persetujuan diberikan dan mutasi GitHub berhasil." })
+        .eq("run_id", String(approval.run_id)).eq("status", "running");
       await updateAgentRun(uid, String(approval.run_id), { status: "completed", last_error: null });
       return response(request, { ok: true, decision: "approved", result: executorResult.result, run_id: approval.run_id });
     }
