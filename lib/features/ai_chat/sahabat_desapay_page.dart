@@ -378,7 +378,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           if (decoded is Map) data = Map<String, dynamic>.from(decoded);
         } catch (_) {}
         if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-          if (streamed.statusCode == 429) data['_status'] = 429;
+          data['_status'] = streamed.statusCode;
           throw _ChatException(data);
         }
         if (generation != _requestGeneration) return;
@@ -471,9 +471,15 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     } on _ChatException catch (e) {
       if (generation != _requestGeneration) return;
       if (e.status == 429) setState(() => _remaining = 0);
+      final fallbackMessage = e.status == 429
+          ? 'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!'
+          : e.status >= 500
+              ? 'Sahabat sedang mengalami gangguan pada server. Kuota kamu belum tentu habis. Coba lagi sebentar ya.'
+              : e.status == 401
+                  ? 'Sesi login kamu sudah berakhir. Silakan login kembali.'
+                  : 'Permintaan belum dapat diproses. Coba lagi ya.';
       setState(() {
-        _messages[aiIndex]['text'] = e.data['message'] ??
-            'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!';
+        _messages[aiIndex]['text'] = e.data['message'] ?? fallbackMessage;
         if (e.status == 402) {
           _messages[aiIndex]['action'] = {'label': 'Top Up Saldo', 'target': 'wallet'};
           _messages[aiIndex]['offerFreeFallback'] = true;
