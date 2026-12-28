@@ -1,11 +1,23 @@
+import 'dart:math';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'pin_service.dart';
 
 /// Pemanggil Supabase Edge Functions untuk alur penarikan saldo DesaPay.
 /// requestId harus dibuat sekali per percobaan baru dan dipakai ulang
 /// jika request yang sama diulang setelah timeout.
 class WithdrawalService {
-  WithdrawalService();
+  WithdrawalService({PinService? pinService}) : _pinService = pinService ?? PinService();
+
+  final PinService _pinService;
+
+  String newIdempotencyKey() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(24, (_) => random.nextInt(256));
+    return bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+  }
 
   Future<Map<String, dynamic>> _invoke(
     String functionName,
@@ -35,7 +47,7 @@ class WithdrawalService {
   }
 
   Future<Map<String, dynamic>> requestWithdrawal({
-    required String requestId,
+    required String idempotencyKey,
     required int amount,
     required String destinationType,
     required String destinationName,
@@ -44,21 +56,37 @@ class WithdrawalService {
     required String pin,
     String authorizationToken = '',
   }) async {
+    final token = authorizationToken.trim().isNotEmpty
+        ? authorizationToken.trim()
+        : await _pinService.authorizeWithdrawal(
+            pin: pin,
+            amount: amount,
+            destinationType: destinationType,
+            destinationName: destinationName,
+            destinationAccount: destinationAccount,
+            destinationAccountName: destinationAccountName,
+          );
     return _invoke(
       'request-withdrawal',
       <String, dynamic>{
-        'idempotencyKey': requestId,
+        'idempotencyKey': idempotencyKey.trim(),
         'amount': amount,
         'destinationType': destinationType,
         'destinationName': destinationName,
         'destinationAccount': destinationAccount,
         'destinationAccountName': destinationAccountName,
-        if (authorizationToken.trim().isNotEmpty)
-          'authorizationToken': authorizationToken.trim()
-        else
-          'pin': pin,
+        'authorizationToken': token,
       },
     );
+  }
+
+  Future<List<Map<String, dynamic>>> getMyWithdrawals() async {
+    final rows = await Supabase.instance.client
+        .from('withdrawal_requests')
+        .select('id,amount,destination_name,destination_account,status,created_at,fee_amount')
+        .order('created_at', ascending: false)
+        .limit(50);
+    return rows.map((row) => Map<String, dynamic>.from(row)).toList();
   }
 
   Future<Map<String, dynamic>> reviewWithdrawal({
