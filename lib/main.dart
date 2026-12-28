@@ -18,6 +18,7 @@ import 'design_system/dp_component_catalog_screen.dart';
 import 'firebase_options.dart';
 import 'services/hybrid_backend_service.dart';
 import 'services/notification_navigation.dart';
+import 'services/desapay_sound_service.dart';
 
 import 'screens/splash/splash_screen.dart';
 import 'screens/login/login_screen.dart';
@@ -32,6 +33,7 @@ import 'screens/belanjaku/courier_home_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await DesaPaySoundService.instance.init();
 
   // PORTRAIT ONLY
   await SystemChrome.setPreferredOrientations([
