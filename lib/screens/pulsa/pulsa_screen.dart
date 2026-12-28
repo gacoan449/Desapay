@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../config/warna.dart';
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
+import '../../services/desapay_sound_service.dart';
 
 class CustomBounce extends StatefulWidget {
   final Widget child;
@@ -90,6 +91,7 @@ class _PulsaScreenState extends State<PulsaScreen> {
   String _operatorTerdeteksi = "";
 
   Map<String, dynamic>? _produkTerpilih;
+  String? _lastSoundStatus;
 
   // =========================================================
   // USER
@@ -606,7 +608,9 @@ class _PulsaScreenState extends State<PulsaScreen> {
 
     setState(() {
       _sedangTransaksi = true;
+      _lastSoundStatus = null;
     });
+    DesaPaySoundService.instance.playClick();
 
     try {
       // =====================================================
@@ -720,6 +724,7 @@ class _PulsaScreenState extends State<PulsaScreen> {
         _sedangTransaksi = false;
       });
 
+      DesaPaySoundService.instance.playAlert();
       _tampilkanPesan(
         "Gagal membuat transaksi: $e",
       );
@@ -777,6 +782,15 @@ class _PulsaScreenState extends State<PulsaScreen> {
             final message = rc == 'PRICE_CHANGED'
                 ? 'Harga berubah, muat ulang'
                 : (data['providerMessage'] ?? data['failureReason'] ?? data['message'])?.toString() ?? '';
+
+            if ((status == 'SUCCESS' || status == 'SUKSES') && _lastSoundStatus != status) {
+              _lastSoundStatus = status;
+              DesaPaySoundService.instance.playSuccess();
+            } else if ((status == 'FAILED' || status == 'FAILURE' || status == 'GAGAL') &&
+                _lastSoundStatus != status) {
+              _lastSoundStatus = status;
+              DesaPaySoundService.instance.playAlert();
+            }
 
             if (status == 'WAITING' ||
                 status == 'PROCESSING' ||
