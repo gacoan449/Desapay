@@ -1010,6 +1010,8 @@ if (import.meta.main) Deno.serve(async (request) => {
       });
       const executorResult = await executor.json().catch(() => ({})) as Json;
       if (!executor.ok || executorResult.ok !== true) {
+        await db.from("agent_steps").update({ status: "error", summary: "Mutasi GitHub gagal setelah persetujuan.", error_code: "github_executor_failed" })
+          .eq("run_id", String(approval.run_id)).eq("status", "running");
         await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approved_github_action_failed" });
         return response(request, { error: "approved_github_action_failed", detail: executorResult.code || "github_executor_error" }, 502);
       }
@@ -1463,6 +1465,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     const rawAnswer = visibleAnswer(payload);
     // Idempotent deduplication for consecutive security reminder sentences.
     const answer = rawAnswer.replace(/(Catatan penting:\s*sebelum kirim kode[^\n]*\n?)\s*\1+/gi, "$1").trim();
+    for (const artifact of extractSahabatArtifacts(answer)) await recordAgentArtifact(agentRunId, artifact);
     if (!answer) {
       if (isPaid && refId) {
         await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "empty_response" });
@@ -1511,6 +1514,14 @@ if (import.meta.main) Deno.serve(async (request) => {
       };
     } else {
       await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
+    }
+
+    if (agentRunId) {
+      const cancelled = await agentRunCancelled(uid, agentRunId);
+      await updateAgentRun(uid, agentRunId, {
+        status: cancelled ? "cancelled" : partialRun ? "running" : "completed",
+        active_repo: nextActiveRepo || null, active_branch: nextActiveBranch || null,
+      });
     }
 
     return response(request, {
