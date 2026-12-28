@@ -248,6 +248,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   void _applyAgentRunRecord(Map<String, dynamic> record) {
     final id = (record['id'] ?? '').toString();
     if (id.isEmpty) return;
+    final recordThreadId = (record['thread_id'] ?? '').toString();
+    if (_activeThreadId.isNotEmpty && id != _activeRunId && recordThreadId != _activeThreadId) return;
     if (!mounted) return;
     setState(() {
       _activeRunId = id;
