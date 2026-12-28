@@ -1,16 +1,38 @@
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Pemanggil Cloud Functions untuk alur penarikan saldo DesaPay.
+/// Pemanggil Supabase Edge Functions untuk alur penarikan saldo DesaPay.
 /// requestId harus dibuat sekali per percobaan baru dan dipakai ulang
 /// jika request yang sama diulang setelah timeout.
 class WithdrawalService {
-  WithdrawalService({FirebaseFunctions? functions})
-      : _functions = functions ??
-            FirebaseFunctions.instanceFor(
-              region: 'asia-southeast2',
-            );
+  WithdrawalService();
 
-  final FirebaseFunctions _functions;
+  Future<Map<String, dynamic>> _invoke(
+    String functionName,
+    Map<String, dynamic> body,
+  ) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw StateError('Silakan login kembali.');
+    }
+    final token = await user.getIdToken(true);
+    if (token == null || token.isEmpty) {
+      throw StateError('Token autentikasi tidak tersedia. Silakan login kembali.');
+    }
+    final response = await Supabase.instance.client.functions.invoke(
+      functionName,
+      headers: {'Authorization': 'Bearer $token'},
+      body: body,
+    );
+    if (response.data is! Map) {
+      throw StateError('Respons layanan penarikan Supabase tidak valid.');
+    }
+    final data = Map<String, dynamic>.from(response.data as Map);
+    if (response.status < 200 || response.status >= 300 || data['error'] != null) {
+      throw StateError((data['error'] ?? 'withdrawal_operation_failed').toString());
+    }
+    return data;
+  }
 
   Future<Map<String, dynamic>> requestWithdrawal({
     required String requestId,
@@ -20,26 +42,23 @@ class WithdrawalService {
     required String destinationAccount,
     required String destinationAccountName,
     required String pin,
+    String authorizationToken = '',
   }) async {
-    final HttpsCallableResult<dynamic> result =
-        await _functions.httpsCallable('requestWithdrawal').call(
+    return _invoke(
+      'request-withdrawal',
       <String, dynamic>{
-        'request_id': requestId,
+        'idempotencyKey': requestId,
         'amount': amount,
-        'destination_type': destinationType,
-        'destination_name': destinationName,
-        'destination_account': destinationAccount,
-        'destination_account_name': destinationAccountName,
-        'pin': pin,
+        'destinationType': destinationType,
+        'destinationName': destinationName,
+        'destinationAccount': destinationAccount,
+        'destinationAccountName': destinationAccountName,
+        if (authorizationToken.trim().isNotEmpty)
+          'authorizationToken': authorizationToken.trim()
+        else
+          'pin': pin,
       },
     );
-
-    final dynamic data = result.data;
-    if (data is! Map) {
-      throw StateError('Respons penarikan tidak valid.');
-    }
-
-    return Map<String, dynamic>.from(data);
   }
 
   Future<Map<String, dynamic>> reviewWithdrawal({
@@ -66,11 +85,13 @@ class WithdrawalService {
       );
     }
 
-    final HttpsCallableResult<dynamic> result =
-        await _functions.httpsCallable('adminReviewWithdrawal').call(
+    return _invoke(
+      'admin-wallet-operations',
       <String, dynamic>{
+        'action': 'review_withdrawal',
         'request_id': requestId,
-        'action': normalizedAction,
+        'idempotency_key': 'review_${requestId}_$normalizedAction',
+        'decision': normalizedAction,
         'reason': reason,
         if (transferProofUrl.trim().isNotEmpty)
           'transfer_proof_url': transferProofUrl.trim(),
@@ -78,12 +99,5 @@ class WithdrawalService {
           'transfer_reference': transferReference.trim(),
       },
     );
-
-    final dynamic data = result.data;
-    if (data is! Map) {
-      throw StateError('Respons review penarikan tidak valid.');
-    }
-
-    return Map<String, dynamic>.from(data);
   }
 }
