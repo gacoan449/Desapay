@@ -267,19 +267,20 @@ async function generateWithFallback(opts: {
         return { ok: true, text: result.text, model };
       }
 
+      const resultDetail = result.detail ?? "";
       const failureKind = response.status === 401 ? "provider_authentication_failed"
         : response.status === 403 ? "provider_access_denied"
         : response.status === 404 ? "provider_model_or_endpoint_not_found"
         : response.status === 429 ? "provider_rate_or_quota_limited"
         : response.status >= 500 ? "provider_server_error"
-        : result.detail.startsWith("provider_stream_error:") ? "provider_stream_error"
-        : result.detail === "empty_model_response" ? "empty_model_response"
+        : resultDetail.startsWith("provider_stream_error:") ? "provider_stream_error"
+        : resultDetail === "empty_model_response" ? "empty_model_response"
         : "provider_http_error";
 
       console.error("SAHABAT_AI_UPSTREAM_FAILURE", JSON.stringify({
         model, attempt, elapsed_ms: elapsedMs, provider_http_status: response.status,
-        failure_kind: failureKind, provider_stream_error: result.detail.startsWith("provider_stream_error:")
-          ? result.detail.slice(22, 140) : undefined,
+        failure_kind: failureKind, provider_stream_error: resultDetail.startsWith("provider_stream_error:")
+          ? resultDetail.slice(22, 140) : undefined,
         fallback_available: modelIndex < opts.models.length - 1,
       }));
 
