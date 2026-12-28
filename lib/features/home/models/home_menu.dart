@@ -109,7 +109,10 @@ class HomeMenuDefaults {
     {'id':'gas','title':'Gas','iconKey':'fire','badgeColor':'#FFF7ED','iconColor':'#EA580C','target':'ppob:PGN','order':21},
     {'id':'samsat','title':'E-Samsat','iconKey':'car','badgeColor':'#F5F3FF','iconColor':'#7C3AED','target':'ppob:E-Samsat','order':22},
     {'id':'tiket','title':'Tiket','iconKey':'bus','badgeColor':'#FEF2F2','iconColor':'#DC2626','target':'ppob:Tiket Perjalanan','order':23},
-    {'id':'semua','title':'Semua','iconKey':'grid','badgeColor':'#F1F5F9','iconColor':'#64748B','target':'screen:semua_layanan','order':24},
+    {'id':'games','title':'Mini Game','iconKey':'sports_esports','badgeColor':'#FFF1F2','iconColor':'#E11D48','target':'screen:games','order':24},
+    {'id':'sahabat','title':'Sahabat AI','iconKey':'auto_awesome','badgeColor':'#EFF6FF','iconColor':'#125BC3','target':'screen:sahabat','order':25},
+    {'id':'wallet-hub','title':'Dompet','iconKey':'wallet','badgeColor':'#F5F3FF','iconColor':'#7C3AED','target':'screen:wallet_hub','order':26},
+    {'id':'semua','title':'Semua','iconKey':'grid','badgeColor':'#F1F5F9','iconColor':'#64748B','target':'screen:semua_layanan','order':27},
   ];
 
   static List<HomeMenu> build() => data
@@ -143,6 +146,7 @@ class HomeMenuIconRegistry {
     'fire': Icons.local_fire_department_rounded,
     'car': Icons.directions_car_rounded,
     'bus': Icons.directions_bus_rounded,
+    'auto_awesome': Icons.auto_awesome_rounded,
     'grid': Icons.grid_view_rounded,
   };
 

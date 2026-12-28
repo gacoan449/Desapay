@@ -170,9 +170,9 @@ class SaldoService implements ISaldoService {
         int saldoBaru;
 
         if (isTambah) {
-          // Proteksi overflow integer.
+          // Proteksi overflow integer (batas aman web/JavaScript 2^53 - 1).
           if (nominal >
-              9223372036854775807 - saldoSekarang) {
+              0x1FFFFFFFFFFFFF - saldoSekarang) {
             return const SaldoUpdateResult(
               isSuccess: false,
               message:

@@ -40,9 +40,9 @@ void main() {
       }), throwsFormatException);
     });
 
-    test('menolak menu tanpa target dan menyediakan fallback 25 menu', () {
+    test('menolak menu tanpa target dan menyediakan fallback 28 menu', () {
       expect(() => HomeMenu.fromMap({'title':'A'}), throwsFormatException);
-      expect(HomeMenuDefaults.build(), hasLength(25));
+      expect(HomeMenuDefaults.build(), hasLength(28));
       expect(HomeMenuIconRegistry.resolve('missing'), Icons.grid_view_rounded);
     });
   });
