@@ -463,22 +463,23 @@ class _PulsaScreenState extends State<PulsaScreen> {
               const SizedBox(height: 12),
 
               Row(
-                mainAxisAlignment:
-                    MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    "Total Pembayaran",
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
+                  const Expanded(
+                    child: Text(
+                      "Total Pembayaran",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
                     ),
                   ),
-                  Text(
-                    "Rp ${rupiah(produk['sellingPrice'])}",
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: WarnaDesaPay.primary,
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      "Rp ${rupiah(produk['sellingPrice'])}",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: WarnaDesaPay.primary),
                     ),
                   ),
                 ],
@@ -920,23 +921,12 @@ class _PulsaScreenState extends State<PulsaScreen> {
         mainAxisAlignment:
             MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.grey.shade500,
-              fontSize: 13,
-            ),
-          ),
+          Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.grey.shade500, fontSize: 13))),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: Colors.black87,
-              ),
-              textAlign: TextAlign.end,
-            ),
+            child: Text(value, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Colors.black87),
+              textAlign: TextAlign.end),
           ),
         ],
       ),
@@ -1007,7 +997,7 @@ class _PulsaScreenState extends State<PulsaScreen> {
                   CrossAxisAlignment.start,
               children: [
                 const Text(
-                  "Nomor Handphone Tujuan",
+                  "Nomor akun tujuan",
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
@@ -1015,6 +1005,11 @@ class _PulsaScreenState extends State<PulsaScreen> {
                   ),
                 ),
 
+                const SizedBox(height: 4),
+                const Text(
+                  "Masukkan nomor HP yang akan diisi.",
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
                 const SizedBox(height: 10),
 
                 TextField(
