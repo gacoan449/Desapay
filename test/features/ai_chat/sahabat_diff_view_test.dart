@@ -10,6 +10,6 @@ void main() {
   final diff = List.generate(125, (i) => ' line ' + i.toString()).join('\n');
   await tester.pumpWidget(MaterialApp(home: Scaffold(body: SahabatDiffView(diff: diff, previewLines: 120))));
   expect(find.text('Tampilkan semua (125 baris)'), findsOneWidget);
-  await tester.tap(find.text('Tampilkan semua (125 baris)')); await tester.pumpAndSettle(); expect(find.text(' line 124'), findsOneWidget);
+  await tester.tap(find.text('Tampilkan semua (125 baris)')); await tester.pumpAndSettle(); expect(find.byWidgetPredicate((widget) => widget is SelectableText && widget.data == ' line 124'), findsOneWidget);
  });
 }
