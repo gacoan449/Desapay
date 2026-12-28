@@ -24,9 +24,35 @@ class ThemeController extends ChangeNotifier {
         _preferences = preferences;
 
   static const _cacheKey = 'desapay.theme.v1';
+  static const _modeKey = 'desapay.theme.mode.v1';
   final FirebaseFirestore? _firestore;
   final FirebaseAuth? _auth;
   SharedPreferences? _preferences;
+
+  ThemeMode _themeMode = ThemeMode.light;
+  ThemeMode get themeMode => _themeMode;
+  bool get isDarkMode => _themeMode == ThemeMode.dark;
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    _notify();
+    try {
+      _preferences ??= await SharedPreferences.getInstance();
+      final savedMode = switch (mode) {
+        ThemeMode.dark => 'dark',
+        ThemeMode.system => 'system',
+        ThemeMode.light => 'light',
+      };
+      await _preferences!.setString(_modeKey, savedMode);
+    } catch (error) {
+      debugPrint('Gagal menyimpan mode tema: $error');
+    }
+  }
+
+  Future<void> toggleThemeMode() => setThemeMode(
+        _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
+      );
 
   Color _primary = WarnaDesaPay.primary;
   Color _secondary = WarnaDesaPay.secondary;
@@ -88,6 +114,16 @@ class ThemeController extends ChangeNotifier {
     _started = true;
     try {
       _preferences ??= await SharedPreferences.getInstance();
+      final savedMode = _preferences!.getString(_modeKey);
+      final restoredMode = switch (savedMode) {
+        'dark' => ThemeMode.dark,
+        'system' => ThemeMode.system,
+        _ => ThemeMode.light,
+      };
+      if (_themeMode != restoredMode) {
+        _themeMode = restoredMode;
+        _notify();
+      }
       final cached = _preferences!.getString(_cacheKey);
       if (cached != null) _applyJson(cached, notify: true);
     } catch (error) {

@@ -4,6 +4,7 @@
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'hybrid_backend_service.dart';
 
 /// ===============================================================
@@ -170,6 +171,7 @@ class AuthService implements IAuthService {
     required String password,
   }) async {
     User? user;
+    bool userDocCreated = false;
 
     final String namaTrim =
         nama.trim();
@@ -312,6 +314,15 @@ class AuthService implements IAuthService {
         "updatedAt":
             FieldValue.serverTimestamp(),
       });
+      userDocCreated = true;
+
+      // Kirim verifikasi setelah profil Firestore tersimpan. Kegagalan email
+      // tidak boleh menghapus akun/profil yang sudah berhasil dibuat.
+      try {
+        await user.sendEmailVerification();
+      } catch (error) {
+        debugPrint('[AuthService] sendEmailVerification gagal: $error');
+      }
 
       return null;
     } on FirebaseAuthException catch (e) {
@@ -319,7 +330,7 @@ class AuthService implements IAuthService {
       // ROLLBACK AUTH
       // ==========================================================
 
-      if (user != null) {
+      if (user != null && !userDocCreated) {
         try {
           await user.delete();
         } catch (_) {}
@@ -350,7 +361,7 @@ class AuthService implements IAuthService {
       // ROLLBACK AUTH JIKA FIRESTORE GAGAL
       // ==========================================================
 
-      if (user != null) {
+      if (user != null && !userDocCreated) {
         try {
           await user.delete();
         } catch (_) {}
@@ -363,7 +374,7 @@ class AuthService implements IAuthService {
       // ROLLBACK AUTH JIKA TERJADI ERROR LAIN
       // ==========================================================
 
-      if (user != null) {
+      if (user != null && !userDocCreated) {
         try {
           await user.delete();
         } catch (_) {}
