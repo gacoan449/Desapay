@@ -879,6 +879,7 @@ if (import.meta.main) Deno.serve(async (request) => {
   const uid = text(claims.sub, 128);
   if (!uid) return response(request, { error: "unauthorized" }, 401);
   let activePaidRef = "";
+  let agentRunId = "";
 
   try {
     const cfg = await config();
@@ -1172,7 +1173,6 @@ if (import.meta.main) Deno.serve(async (request) => {
       quotaUsed = quota.used_count;
     }
 
-    let agentRunId = "";
     if (agentMode || codingMode) {
       agentRunId = await createAgentRun(uid, threadId, autonomyMode, clientActiveRepo, clientActiveBranch, requestedRunId);
     }
