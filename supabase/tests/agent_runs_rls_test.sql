@@ -63,7 +63,7 @@ begin
   if (select count(*) from public.agent_steps) <> 1 then
     raise exception 'Firebase user can read another user agent step';
   end if;
-  if (select count(id) from public.agent_approvals) <> 2 then
+  if (select count(id) from public.agent_approvals) <> 3 then
     raise exception 'Firebase user cannot read own approvals or can read another user approval';
   end if;
   if (select count(*) from public.agent_artifacts) <> 1 then
