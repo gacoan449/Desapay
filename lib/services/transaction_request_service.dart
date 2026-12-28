@@ -95,6 +95,7 @@ class TransactionRequestService {
           );
           return true;
         } catch (_) {
+          DesaPaySoundService.instance.playAlert();
           return false;
         }
       },
