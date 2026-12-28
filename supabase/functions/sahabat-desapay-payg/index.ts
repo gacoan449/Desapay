@@ -349,7 +349,7 @@ async function geminiPluginLoop(
       try{
         const toolRes=await fetch(endpoint,{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
         const result=await toolRes.json().catch(()=>({})) as Json;
-        for (const artifact of extractSahabatArtifacts(JSON.stringify(result))) onArtifact?.(artifact);
+        for (const artifact of extractSahabatArtifacts(Object.values(result).filter((value) => typeof value === "string").join("\n"))) onArtifact?.(artifact);
         const ok = toolRes.ok && result.ok !== false;
         const completedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: ok ? "done" : "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok, summary: summarizeToolStep(name, args, ok, result) };
         steps.push(completedStep);
@@ -663,24 +663,24 @@ export function extractSahabatArtifacts(source: string): SahabatArtifact[] {
   const diffBlocks = [...value.matchAll(new RegExp(fence + "diff\\s*\\n([\\s\\S]*?)" + fence, "gi"))];
   for (const match of diffBlocks) add("diff", "Perubahan kode", match[1]);
   if (!artifacts.some((item) => item.type === "diff")) {
-    const lines = value.split("\\n");
+    const lines = value.split("\n");
     const start = lines.findIndex((line) => line.startsWith("@@ "));
     if (start >= 0) {
-      const diffLines = lines.slice(start).filter((line) => /^(\\+|-|@@| |\\\\ No newline)/.test(line));
-      if (diffLines.some((line) => line.startsWith("+")) && diffLines.some((line) => line.startsWith("-"))) add("diff", "Perubahan kode", diffLines.join("\\n"));
+      const diffLines = lines.slice(start).filter((line) => /^(\+|-|@@| |\\ No newline)/.test(line));
+      if (diffLines.some((line) => line.startsWith("+")) && diffLines.some((line) => line.startsWith("-"))) add("diff", "Perubahan kode", diffLines.join("\n"));
     }
   }
-  const checklistLines = value.split("\\n").filter((line) => /^\\s*[-*]\\s*\\[[ xX]\\]\\s+/.test(line));
+  const checklistLines = value.split("\n").filter((line) => /^\s*[-*]\s*\[[ xX]\]\s+/.test(line));
   if (checklistLines.length) {
     const items = checklistLines.slice(0, 40).map((line) => {
-      const match = line.match(/^\\s*[-*]\\s*\\[([ xX])\\]\\s+(.*)$/);
+      const match = line.match(/^\s*[-*]\s*\[([ xX])\]\s+(.*)$/);
       return { title: (match?.[2] || line).slice(0, 180), status: match?.[1]?.toLowerCase() === "x" ? "done" : "pending" };
     });
-    add("checklist", "Checklist tugas", items.map((item) => (item.status === "done" ? "[x] " : "[ ] ") + item.title).join("\\n"), { items });
+    add("checklist", "Checklist tugas", items.map((item) => (item.status === "done" ? "[x] " : "[ ] ") + item.title).join("\n"), { items });
   }
-  const plan = value.match(/(?:^|\\n)#{1,3}\\s*(?:rencana|plan|langkah(?:-langkah)?)\\b[^\\n]*\\n([\\s\\S]*?)(?=\\n#{1,3}\\s|$)/i);
-  if (plan) add("plan", "Rencana kerja", plan[1].split("\\n").filter((line) => /^\\s*(?:[-*•]|\\d+[.)])\\s+/.test(line)).slice(0, 30).join("\\n"));
-  const walkthrough = value.match(/(?:^|\\n)#{1,3}\\s*(?:ringkasan perubahan|walkthrough|hasil perubahan|yang diubah)\\b[^\\n]*\\n([\\s\\S]*?)(?=\\n#{1,3}\\s|$)/i);
+  const plan = value.match(/(?:^|\n)#{1,3}\s*(?:rencana|plan|langkah(?:-langkah)?)\b[^\n]*\n([\s\S]*?)(?=\n#{1,3}\s|$)/i);
+  if (plan) add("plan", "Rencana kerja", plan[1].split("\n").filter((line) => /^\s*(?:[-*•]|\d+[.)])\s+/.test(line)).slice(0, 30).join("\n"));
+  const walkthrough = value.match(/(?:^|\n)#{1,3}\s*(?:ringkasan perubahan|walkthrough|hasil perubahan|yang diubah)\b[^\n]*\n([\s\S]*?)(?=\n#{1,3}\s|$)/i);
   if (walkthrough) add("walkthrough", "Ringkasan perubahan", walkthrough[1]);
   return artifacts.slice(0, 8);
 }
