@@ -54,6 +54,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   String _selectedTierId = 'gratis';
   String _selectedModelId = '';
   String _tone = 'santai';
+  String _chatMode = 'auto';
+  String _activeRepo = '';
+  String _activeBranch = '';
+  String _lastModelUsed = '';
+  String _lastFallbackFrom = '';
   String _reasoningEffort = 'minimal';
   String _maintenance = '';
   String _streamStatus = '';
@@ -296,6 +301,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           'model': _selectedModelId,
           'agentMode': _isAgentMode,
           'reasoningEffort': _reasoningEffort,
+          if (_chatMode != 'auto') 'mode': _chatMode,
+          if (_activeRepo.isNotEmpty) 'active_repo': _activeRepo,
+          if (_activeBranch.isNotEmpty) 'active_branch': _activeBranch,
           'refId': 'ai_${_uid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random.secure().nextInt(1 << 32)}',
         });
         final paidResponse = await client.send(paidRequest);
@@ -313,6 +321,19 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           if (data['imageData'] is String) _messages[aiIndex]['imageData'] = data['imageData'];
           _messages[aiIndex]['action'] = data['action'];
           _messages[aiIndex]['billing'] = billing;
+          if (data['tool_steps'] is List) _messages[aiIndex]['tool_steps'] = data['tool_steps'];
+          if (data['partial'] == true) _messages[aiIndex]['partial'] = true;
+          if (data['model_used'] is String) _lastModelUsed = data['model_used'].toString();
+          _lastFallbackFrom = (data['fallback_from'] ?? '').toString();
+          if (data['active_repo'] is String && data['active_repo'].toString().isNotEmpty) {
+            _activeRepo = data['active_repo'].toString();
+          }
+          if (data['active_branch'] is String && data['active_branch'].toString().isNotEmpty) {
+            _activeBranch = data['active_branch'].toString();
+          }
+          if (data['mode'] is String && data['mode'].toString().isNotEmpty && _chatMode == 'auto') {
+            _chatMode = data['mode'].toString();
+          }
           _messages[aiIndex]['streaming'] = false;
           if (billing?['balanceAfter'] is num) _walletBalance = (billing!['balanceAfter'] as num).toInt();
           if (billing?['amountRp'] is num) _dailySpentRp += (billing!['amountRp'] as num).toInt();
@@ -1623,7 +1644,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                       )
                     : ListView.builder(
                         controller: _scroll,
-                        padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 62, 20, 24),
+                        padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 96, 20, 24),
                         itemCount: _messages.length,
                         itemBuilder: (c, i) {
                           final m = _messages[i];
@@ -1822,15 +1843,33 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                           Container(
                             width: 7,
                             height: 7,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF10B981),
+                            decoration: BoxDecoration(
+                              color: _chatMode == 'coding'
+                                  ? const Color(0xFF38BDF8)
+                                  : const Color(0xFF10B981),
                               shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          GestureDetector(
+                            onTap: () => setState(() {
+                              _chatMode = _chatMode == 'coding' ? 'santai' : 'coding';
+                            }),
+                            child: Text(
+                              _chatMode == 'coding' ? 'Coding' : 'Santai',
+                              style: TextStyle(
+                                color: _chatMode == 'coding' ? const Color(0xFF38BDF8) : muted,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              '${_tone[0].toUpperCase()}${_tone.substring(1)} · $_context konteks · ${_input.text.length}/4000',
+                              '· $_context konteks · ${_input.text.length}/4000'
+                              '${_activeRepo.isNotEmpty ? ' · $_activeRepo' : ''}'
+                              '${_lastFallbackFrom.isNotEmpty && _lastModelUsed.isNotEmpty ? ' · fallback: $_lastModelUsed' : ''}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: muted, fontSize: 11),

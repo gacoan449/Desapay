@@ -405,10 +405,14 @@ Deno.serve(async (request) => {
       if (result.status !== 499) await refundQuota();
       return Response.json({ ...failurePayload, status: result.status }, { status: 502, headers: CORS_HEADERS });
     }
+    const replyText = result.text
+      .replace(/(Catatan penting:\s*sebelum kirim kode[^\n]*\n?)\s*\1+/gi, "$1")
+      .trim();
     return Response.json({
-      reply: result.text, model: result.model, dailyLimit: config.dailyLimit,
+      reply: replyText, model: result.model, model_used: result.model,
+      dailyLimit: config.dailyLimit,
       usedCount: quota.used_count, remaining: quota.remaining,
-      action: detectActionSuggestion(message + " " + result.text) ?? null,
+      action: detectActionSuggestion(message + " " + replyText) ?? null,
       contextUsed: history.length,
     }, { headers: CORS_HEADERS });
   }
