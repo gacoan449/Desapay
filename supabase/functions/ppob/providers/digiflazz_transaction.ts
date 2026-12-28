@@ -200,7 +200,7 @@ export async function lookupDigiflazzTransaction(
     throw new Error("invalid_transaction_input");
   }
   const sign = createHash("md5")
-    .update(username + apiKey + "status" + refId, "utf8")
+    .update(username + apiKey + refId, "utf8")
     .digest("hex");
   let response: Response;
   try {

@@ -61,6 +61,11 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /app_config_history/{docId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
     match /keluhan_pelanggan/{ticketId} {
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
