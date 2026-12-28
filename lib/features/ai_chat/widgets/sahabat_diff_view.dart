@@ -38,8 +38,8 @@ class _SahabatDiffViewState extends State<SahabatDiffView> {
           TextButton.icon(onPressed: () => Clipboard.setData(ClipboardData(text: widget.diff)), icon: const Icon(Icons.copy_rounded, size: 13), label: const Text('Copy diff', style: TextStyle(fontSize: 11))),
         ])),
         Divider(height: 1, color: border),
-        SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: 760, child: ListView.builder(
-          shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: rows.length,
+        SizedBox(height: 360, child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: 760, child: ListView.builder(
+          key: const ValueKey('sahabat-diff-list'), itemCount: rows.length,
           itemBuilder: (context, index) {
             final row = rows[index];
             final bg = switch(row.kind) { 0 => dark ? const Color(0xFF1D3556) : const Color(0xFFEAF2FF), 1 => dark ? const Color(0xFF1B2638) : const Color(0xFFF1F5F9), 2 => const Color(0xFFE8F7EC), 3 => const Color(0xFFFFECEC), _ => dark ? const Color(0xFF111B2B) : Colors.white };
@@ -52,7 +52,7 @@ class _SahabatDiffViewState extends State<SahabatDiffView> {
               SelectableText(row.text, style: TextStyle(fontFamily: 'monospace', fontSize: 11, height: 1.45, color: fg)),
             ]));
           },
-        ))),
+        )))),
         if (!_showAll && lines.length > widget.previewLines) Align(alignment: Alignment.center, child: TextButton(onPressed: () => setState(() => _showAll = true), child: Text('Tampilkan semua (' + lines.length.toString() + ' baris)'))),
       ]),
     );
