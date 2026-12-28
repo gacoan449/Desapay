@@ -38,7 +38,7 @@ class SahabatMarkdownView extends StatelessWidget {
 
   List<_MdBlock> _parseBlocksIncremental(String raw) {
     final normalized = raw.replaceAll('\\r\\n', '\\n');
-    final boundary = normalized.lastIndexOf('\\n\\n');
+    final boundary = _lastSafeBlockBoundary(normalized);
     if (boundary < 0) return _parseBlocks(normalized);
     final stablePrefix = normalized.substring(0, boundary + 2);
     final cached = _markdownPrefixCache[stablePrefix];
@@ -47,6 +47,19 @@ class SahabatMarkdownView extends StatelessWidget {
     if (_markdownPrefixCache.length >= 24) _markdownPrefixCache.remove(_markdownPrefixCache.keys.first);
     _markdownPrefixCache[stablePrefix] = blocks;
     return <_MdBlock>[...blocks, ..._parseBlocks(normalized.substring(boundary + 2))];
+  }
+
+  int _lastSafeBlockBoundary(String raw) {
+    var offset = 0;
+    var boundary = -1;
+    var insideFence = false;
+    for (final line in raw.split('\\n')) {
+      final trimmed = line.trimLeft();
+      if (trimmed.startsWith('```')) insideFence = !insideFence;
+      if (!insideFence && line.trim().isEmpty) boundary = offset - 1;
+      offset += line.length + 1;
+    }
+    return boundary;
   }
 
   List<_MdBlock> _parseBlocks(String raw) {
