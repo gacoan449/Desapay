@@ -173,6 +173,25 @@ service firebase.storage {
       allow delete: if isAdmin();
     }
 
+    function isCs() {
+      return signedIn()
+        && request.auth.token.adminRole == "cs"
+        && request.auth.token.firebase.sign_in_second_factor == "totp";
+    }
+
+    // Lampiran keluhan: pemilik dapat mengunggah gambar kecil;
+    // CS dan Super Admin TOTP dapat membaca; klien tidak dapat mengganti/menghapus.
+    match /complaint-attachments/{uid}/{ticketId}/{fileName} {
+      allow read: if signedIn() && (
+        request.auth.uid == uid || isAdmin() || isCs()
+      );
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow update, delete: if false;
+    }
+
     // =========================================================
     // DEFAULT DENY
     // =========================================================
