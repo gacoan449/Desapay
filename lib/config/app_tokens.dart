@@ -13,19 +13,6 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final List<BoxShadow> shadowCard;
   final List<BoxShadow> shadowElevated;
 
-  /// Branded gradients reused by the mini-game HUD and reward surfaces.
-  LinearGradient get goldAccentGradient => const LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFFFFD36B), Color(0xFFFF9F1C)],
-  );
-
-  LinearGradient get promoWarmGradient => const LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFFFF9F1C), Color(0xFFFF6D00)],
-  );
-
   const AppTokens({
     required this.primary,
     required this.secondary,
@@ -82,15 +69,21 @@ class AppTokens extends ThemeExtension<AppTokens> {
   );
 
   static const dark = AppTokens(
-    primary: WarnaDesaPay.primary, secondary: WarnaDesaPay.secondary,
-    background: WarnaDesaPay.darkBg, surface: WarnaDesaPay.darkCard,
-    field: WarnaDesaPay.darkField, textMain: WarnaDesaPay.textDarkMain,
-    textSub: WarnaDesaPay.textDarkSub, success: WarnaDesaPay.success,
-    danger: WarnaDesaPay.danger, warning: WarnaDesaPay.warning,
-    border: WarnaDesaPay.darkBorder, shadow: WarnaDesaPay.shadow,
+    primary: Color(0xFFD4AF37),
+    secondary: Color(0xFFF3E09C),
+    background: Color(0xFF071326),
+    surface: Color(0xFF0F2038),
+    field: Color(0xFF162A47),
+    textMain: Color(0xFFF8FAFC),
+    textSub: Color(0xFFA8B6CC),
+    success: Color(0xFF34D399),
+    danger: Color(0xFFF87171),
+    warning: Color(0xFFE5C158),
+    border: Color(0xFF3D4B5E),
+    shadow: Color(0x88000000),
     typography: _typography,
-    shadowCard: [BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, 4))],
-    shadowElevated: [BoxShadow(color: Color(0x44000000), blurRadius: 22, offset: Offset(0, 10))],
+    shadowCard: [BoxShadow(color: Color(0x55000000), blurRadius: 16, offset: Offset(0, 6))],
+    shadowElevated: [BoxShadow(color: Color(0x77000000), blurRadius: 26, offset: Offset(0, 12))],
   );
 
   @override
@@ -153,4 +146,43 @@ class AppTokens extends ThemeExtension<AppTokens> {
   }
 
   static double _lerp(double a, double b, double t) => a + (b - a) * t;
+
+  /// Multi-stop hero gradient inspired by modern super-apps (GoPay / ShopeePay / DANA).
+  LinearGradient get heroGradient => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color.lerp(primary, const Color(0xFF0A2463), 0.35) ?? primary,
+          primary,
+          secondary,
+        ],
+        stops: const [0.0, 0.58, 1.0],
+      );
+
+  /// Warm flash-promo gradient for cashback, voucher, and limited-time campaigns.
+  LinearGradient get promoWarmGradient => const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color(0xFFFF6B35),
+          Color(0xFFFF8E3C),
+          Color(0xFFFFB703),
+        ],
+        stops: [0.0, 0.55, 1.0],
+      );
+
+  /// Gold accent gradient for coins, VIP/level badges, and streak claims.
+  LinearGradient get goldAccentGradient => const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color(0xFFFFE58F),
+          Color(0xFFFFB703),
+          Color(0xFFF59E0B),
+        ],
+        stops: [0.0, 0.55, 1.0],
+      );
+
+  /// Subtle translucent border for glass pills and overlays on dark/gradient cards.
+  Color get glassBorder => Colors.white.withValues(alpha: 0.24);
 }

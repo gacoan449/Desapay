@@ -465,12 +465,11 @@ class _ProfilScreenState extends State<ProfilScreen> {
 
                   Container(
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: _tokens.surface,
                       borderRadius: BorderRadius.circular(20),
                       boxShadow: [
                         BoxShadow(
-                          color:
-                              _tokens.shadow.withOpacity(0.04),
+                          color: _tokens.shadow.withOpacity(0.04),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),
@@ -478,6 +477,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
                     ),
                     child: Column(
                       children: [
+                        const Divider(height: 1),
                         _menu(
                           Icons.account_balance_wallet_rounded,
                           "Penarikan Saldo",

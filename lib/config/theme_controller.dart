@@ -9,19 +9,29 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_tokens.dart';
 import 'tema.dart';
-import 'warna.dart';
 import 'theme_palette.dart';
 
 /// Memuat tema global dari app_config/theme, dengan cache lokal dan fallback aman.
 /// Dokumen hanya dibaca; perubahan konfigurasi tetap dilakukan melalui jalur admin.
 class ThemeController extends ChangeNotifier {
+  static ThemeController? instance;
+
   ThemeController({
     FirebaseFirestore? firestore,
     FirebaseAuth? auth,
     SharedPreferences? preferences,
   })  : _firestore = firestore,
         _auth = auth,
-        _preferences = preferences;
+        _preferences = preferences {
+    instance = this;
+  }
+
+  @visibleForTesting
+  ThemeController.withConfiguredTokensForTest(Map<String, dynamic> tokens)
+      : _firestore = null,
+        _auth = null {
+    _applyTokens(tokens);
+  }
 
   static const _cacheKey = 'desapay.theme.v1';
   static const _modeKey = 'desapay.theme.mode.v1';
@@ -39,73 +49,56 @@ class ThemeController extends ChangeNotifier {
     _notify();
     try {
       _preferences ??= await SharedPreferences.getInstance();
-      final savedMode = switch (mode) {
-        ThemeMode.dark => 'dark',
-        ThemeMode.system => 'system',
-        ThemeMode.light => 'light',
-      };
-      await _preferences!.setString(_modeKey, savedMode);
+      await _preferences!.setString(_modeKey, mode == ThemeMode.dark ? 'dark' : 'light');
     } catch (error) {
       debugPrint('Gagal menyimpan mode tema: $error');
     }
   }
 
-  Future<void> toggleThemeMode() => setThemeMode(
-        _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
-      );
+  Future<void> toggleThemeMode() =>
+      setThemeMode(_themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark);
 
-  Color _primary = WarnaDesaPay.primary;
-  Color _secondary = WarnaDesaPay.secondary;
-  Color _success = WarnaDesaPay.success;
-  Color _warning = WarnaDesaPay.warning;
-  Color _danger = WarnaDesaPay.danger;
+  Color _primary = AppTokens.light.primary;
+  Color _secondary = AppTokens.light.secondary;
+  Color _background = AppTokens.light.background;
+  Color _surface = AppTokens.light.surface;
+  Color _textMain = AppTokens.light.textMain;
+  Color _success = AppTokens.light.success;
+  Color _warning = AppTokens.light.warning;
+  Color _danger = AppTokens.light.danger;
+  double _radiusCard = AppTokens.light.radiusCard;
   bool _started = false;
   bool _disposed = false;
   StreamSubscription<User?>? _authSubscription;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _themeSubscription;
   int _authGeneration = 0;
 
-  @visibleForTesting
-  static ThemeController withConfiguredTokensForTest(Map<String, dynamic> configured) {
-    final controller = ThemeController();
-    Color configuredAccent(String key, Color fallback) {
-      final candidate = ThemePalette.parseColor(configured[key]);
-      if (candidate == null) return fallback;
-      final foreground = candidate.computeLuminance();
-      final background = AppTokens.dark.background.computeLuminance();
-      final lighter = foreground > background ? foreground : background;
-      final darker = foreground > background ? background : foreground;
-      return (lighter + 0.05) / (darker + 0.05) >= 3 ? candidate : fallback;
-    }
-
-    controller
-      .._primary = configuredAccent('primary', AppTokens.dark.primary)
-      .._secondary = configuredAccent('secondary', AppTokens.dark.secondary)
-      .._success = configuredAccent('success', AppTokens.dark.success)
-      .._warning = configuredAccent('warning', AppTokens.dark.warning)
-      .._danger = configuredAccent('danger', AppTokens.dark.danger);
-    return controller;
-  }
-
   ThemeData get lightTheme => TemaDesaPay.buildTheme(
     brightness: Brightness.light,
-    tokens: AppTokens.light.copyWith(
-      primary: _primary,
-      secondary: _secondary,
-      success: _success,
-      warning: _warning,
-      danger: _danger,
-    ),
+    tokens: AppTokens.light.copyWith(primary: _primary, secondary: _secondary, background: _background, surface: _surface, textMain: _textMain, success: _success, warning: _warning, danger: _danger, radiusCard: _radiusCard),
   );
+
+  static bool _hasDarkUiContrast(Color foreground, Color background) {
+    final a = foreground.computeLuminance();
+    final b = background.computeLuminance();
+    final lighter = a > b ? a : b;
+    final darker = a > b ? b : a;
+    return (lighter + 0.05) / (darker + 0.05) >= 3.0;
+  }
+
+  Color _darkAccent(Color configured, Color fallback) =>
+      _hasDarkUiContrast(configured, AppTokens.dark.background)
+          ? configured
+          : fallback;
 
   ThemeData get darkTheme => TemaDesaPay.buildTheme(
     brightness: Brightness.dark,
     tokens: AppTokens.dark.copyWith(
-      primary: _primary,
-      secondary: _secondary,
-      success: _success,
-      warning: _warning,
-      danger: _danger,
+      primary: _darkAccent(_primary, AppTokens.dark.primary),
+      secondary: _darkAccent(_secondary, AppTokens.dark.secondary),
+      success: _darkAccent(_success, AppTokens.dark.success),
+      warning: _darkAccent(_warning, AppTokens.dark.warning),
+      danger: _darkAccent(_danger, AppTokens.dark.danger),
     ),
   );
 
@@ -115,14 +108,11 @@ class ThemeController extends ChangeNotifier {
     try {
       _preferences ??= await SharedPreferences.getInstance();
       final savedMode = _preferences!.getString(_modeKey);
-      final restoredMode = switch (savedMode) {
-        'dark' => ThemeMode.dark,
-        'system' => ThemeMode.system,
-        _ => ThemeMode.light,
-      };
-      if (_themeMode != restoredMode) {
-        _themeMode = restoredMode;
+      if (savedMode == 'dark') {
+        _themeMode = ThemeMode.dark;
         _notify();
+      } else if (savedMode == 'light') {
+        _themeMode = ThemeMode.light;
       }
       final cached = _preferences!.getString(_cacheKey);
       if (cached != null) _applyJson(cached, notify: true);
@@ -156,10 +146,36 @@ class ThemeController extends ChangeNotifier {
     });
   }
 
+  void _applyTokens(Map<String, dynamic> tokens) {
+    _primary = ThemePalette.parseColor(tokens['primary']) ?? AppTokens.light.primary;
+    _secondary = ThemePalette.parseColor(tokens['secondary']) ?? AppTokens.light.secondary;
+    _background = ThemePalette.parseColor(tokens['background']) ?? AppTokens.light.background;
+    _surface = ThemePalette.parseColor(tokens['surface']) ?? AppTokens.light.surface;
+    _textMain = ThemePalette.parseColor(tokens['textMain']) ?? AppTokens.light.textMain;
+    _success = ThemePalette.parseColor(tokens['success']) ?? AppTokens.light.success;
+    _warning = ThemePalette.parseColor(tokens['warning']) ?? AppTokens.light.warning;
+    _danger = ThemePalette.parseColor(tokens['danger']) ?? AppTokens.light.danger;
+    final radius = tokens['radiusCard'];
+    _radiusCard = radius is num && radius >= 0 && radius <= 48
+        ? radius.toDouble()
+        : AppTokens.light.radiusCard;
+  }
+
+  void _resetTokens() {
+    _primary = AppTokens.light.primary;
+    _secondary = AppTokens.light.secondary;
+    _background = AppTokens.light.background;
+    _surface = AppTokens.light.surface;
+    _textMain = AppTokens.light.textMain;
+    _success = AppTokens.light.success;
+    _warning = AppTokens.light.warning;
+    _danger = AppTokens.light.danger;
+    _radiusCard = AppTokens.light.radiusCard;
+  }
+
   void _onThemeSnapshot(DocumentSnapshot<Map<String, dynamic>> snapshot) {
     if (!snapshot.exists) {
-      _primary = WarnaDesaPay.primary;
-      _secondary = WarnaDesaPay.secondary;
+      _resetTokens();
       _notify();
       unawaited(_clearCache());
       return;
@@ -175,17 +191,12 @@ class ThemeController extends ChangeNotifier {
     if (data['enabled'] == false ||
         live['enabled'] == false ||
         tokens['enabled'] == false) {
-      _primary = WarnaDesaPay.primary;
-      _secondary = WarnaDesaPay.secondary;
+      _resetTokens();
       _notify();
       unawaited(_clearCache());
       return;
     }
-    final primary = ThemePalette.parseColor(tokens['primary']);
-    final secondary = ThemePalette.parseColor(tokens['secondary']);
-    if (primary == null && secondary == null) return;
-    if (primary != null) _primary = primary;
-    if (secondary != null) _secondary = secondary;
+    _applyTokens(tokens);
     _notify();
     unawaited(_saveCache());
   }
@@ -193,10 +204,7 @@ class ThemeController extends ChangeNotifier {
   void _applyJson(String raw, {required bool notify}) {
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, dynamic>) return;
-    final primary = ThemePalette.parseColor(decoded['primary']);
-    final secondary = ThemePalette.parseColor(decoded['secondary']);
-    if (primary != null) _primary = primary;
-    if (secondary != null) _secondary = secondary;
+    _applyTokens(decoded);
     if (notify) _notify();
   }
 
@@ -214,6 +222,13 @@ class ThemeController extends ChangeNotifier {
       await _preferences!.setString(_cacheKey, jsonEncode({
         'primary': '#${_primary.value.toRadixString(16).padLeft(8, '0')}',
         'secondary': '#${_secondary.value.toRadixString(16).padLeft(8, '0')}',
+        'background': '#${_background.value.toRadixString(16).padLeft(8, '0')}',
+        'surface': '#${_surface.value.toRadixString(16).padLeft(8, '0')}',
+        'textMain': '#${_textMain.value.toRadixString(16).padLeft(8, '0')}',
+        'success': '#${_success.value.toRadixString(16).padLeft(8, '0')}',
+        'warning': '#${_warning.value.toRadixString(16).padLeft(8, '0')}',
+        'danger': '#${_danger.value.toRadixString(16).padLeft(8, '0')}',
+        'radiusCard': _radiusCard,
       }));
     } catch (error) {
       debugPrint('Gagal menyimpan cache tema: $error');
