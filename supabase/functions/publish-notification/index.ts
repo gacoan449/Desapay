@@ -3,7 +3,10 @@ import { recordAdminAudit } from "../_shared/audit.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
 
 const ALLOWED_ROLES = new Set(["super_admin", "marketing", "ops"]);
-const ALLOWED_CATEGORIES = new Set(["promo", "pengumuman", "voucher", "transaksi"]);
+const ALLOWED_CATEGORIES = new Set(["promo", "pengumuman", "voucher", "transaksi", "agent_run"]);
+export function isAllowedNotificationCategory(category: string): boolean {
+  return ALLOWED_CATEGORIES.has(category);
+}
 const BATCH_SIZE = 20;
 const MAX_TOKENS_PER_RUN = 400;
 
@@ -45,7 +48,7 @@ function isAuthorizedAdmin(payload: Record<string, unknown>): { uid: string; rol
   return { uid, role };
 }
 
-Deno.serve(async (request) => {
+if (import.meta.main) Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return Response.json({ error: "method_not_allowed" }, { status: 405 });
   }
@@ -75,7 +78,7 @@ Deno.serve(async (request) => {
   const audience = input.audience === "user" ? "user" : "global";
   const targetUid = audience === "user" ? String(input.targetUid || "").trim() : null;
 
-  if (!ALLOWED_CATEGORIES.has(category)) {
+  if (!isAllowedNotificationCategory(category)) {
     return Response.json({ error: "invalid_category" }, { status: 400 });
   }
   if (!title || title.length > 140 || !body || body.length > 1000) {
@@ -86,6 +89,9 @@ Deno.serve(async (request) => {
   }
   if (audience === "user" && !targetUid) {
     return Response.json({ error: "missing_target_uid" }, { status: 400 });
+  }
+  if (category === "agent_run" && audience !== "user") {
+    return Response.json({ error: "agent_run_requires_user_audience" }, { status: 400 });
   }
 
   let supabase: ReturnType<typeof createAdminClient>;
