@@ -1033,10 +1033,16 @@ if (import.meta.main) Deno.serve(async (request) => {
       });
       const executorResult = await executor.json().catch(() => ({})) as Json;
       if (!executor.ok || executorResult.ok !== true) {
-        await db.from("agent_steps").update({ status: "error", summary: "Mutasi GitHub gagal setelah persetujuan.", error_code: "github_executor_failed" })
-          .eq("run_id", String(approval.run_id)).eq("status", "running");
-        await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approved_github_action_failed" });
-        return response(request, { error: "approved_github_action_failed", detail: executorResult.code || "github_executor_error" }, 502);
+        const wasCancelled = await agentRunCancelled(uid, String(approval.run_id));
+        await db.from("agent_steps").update({
+          status: wasCancelled ? "skipped" : "error",
+          summary: wasCancelled ? "Run dibatalkan sebelum mutasi dijalankan." : "Mutasi GitHub gagal setelah persetujuan.",
+          error_code: wasCancelled ? "run_cancelled" : "github_executor_failed",
+        }).eq("run_id", String(approval.run_id)).eq("status", "running");
+        if (!wasCancelled) {
+          await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approved_github_action_failed" });
+        }
+        return response(request, { error: wasCancelled ? "agent_run_cancelled" : "approved_github_action_failed", detail: executorResult.code || "github_executor_error" }, 502);
       }
       await db.from("agent_steps").update({ status: "done", elapsed_ms: 0, summary: "Persetujuan diberikan dan mutasi GitHub berhasil." })
         .eq("run_id", String(approval.run_id)).eq("status", "running");
