@@ -170,9 +170,14 @@ class SaldoService implements ISaldoService {
         int saldoBaru;
 
         if (isTambah) {
-          // Proteksi overflow integer.
-          if (nominal >
-              9223372036854775807 - saldoSekarang) {
+          // Dart Web memakai Number (IEEE-754), sehingga integer
+          // hanya presisi sampai 2^53 - 1. Gunakan batas aman
+          // lintas platform agar build Web tidak gagal dan saldo
+          // tidak dihitung dengan presisi yang keliru.
+          const int maxSafeInteger = 9007199254740991;
+          if (saldoSekarang > maxSafeInteger ||
+              saldoSekarang < -maxSafeInteger ||
+              nominal > maxSafeInteger - saldoSekarang) {
             return const SaldoUpdateResult(
               isSuccess: false,
               message:
