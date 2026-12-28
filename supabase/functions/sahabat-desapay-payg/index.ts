@@ -377,10 +377,11 @@ function summarizeToolStep(name: string, args: Json, ok: boolean, result?: Json)
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
-  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean } = {},
+  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; userId?: string; runId?: string; autonomyMode?: string } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
-):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string }>{
+  onApproval?: (approval: Json) => void,
+):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string; approval?: Json }>{
   const contents:Json[]=[...history,{role:"user",parts:[{text:prompt}]}];
   const thinking=reasoningConfig(model,reasoningEffort);
   if(!thinking)throw new Error("reasoning_not_supported_for_selected_model");
@@ -399,6 +400,11 @@ async function geminiPluginLoop(
     " Never claim an action succeeded unless the tool result confirms it. If a plugin is disconnected or permission is missing, explain how to connect it in Plugin Hub.";
 
   for(let i=0;i<PLUGIN_LOOP_MAX_ITERATIONS;i++){
+    if (contextOpts.userId && contextOpts.runId && await agentRunCancelled(contextOpts.userId, contextOpts.runId)) {
+      await updateAgentRun(contextOpts.userId, contextOpts.runId, { status: "cancelled", cancel_requested: true });
+      return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+        payload: { candidates: [{ content: { parts: [{ text: "Proses agen dihentikan sesuai permintaan." }] } }], usageMetadata: {} } };
+    }
     if (Date.now() - startedAt > PLUGIN_LOOP_BUDGET_MS) {
       const doneText = steps.map((s, idx) => `${idx + 1}. ${s.summary}`).join("\n");
       return {
@@ -453,6 +459,36 @@ async function geminiPluginLoop(
       const stepTitle = name.replace(/_/g," ").replace(/\b\w/g,(c)=>c.toUpperCase());
       const stepStartedAt = Date.now();
       onToolStep?.({ id: stepId, title: stepTitle, status: "running", elapsedMs: 0, tool: name, ok: false, summary: stepTitle + " sedang dijalankan" });
+      if (AGENT_MUTATING_TOOLS.has(name)) {
+        const autoApprove = contextOpts.autonomyMode === "auto";
+        const approval = await createAgentApproval(
+          contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove,
+        );
+        if (!approval) {
+          const failed: ToolStepTrace = { id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: "Persetujuan tidak dapat disimpan; mutasi diblokir." };
+          steps.push(failed);
+          onToolStep?.(failed);
+          await recordAgentStep(contextOpts.runId || "", steps.length - 1, failed);
+          return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+            payload: { candidates: [{ content: { parts: [{ text: "Mutasi GitHub diblokir karena layanan approval belum tersedia. Tidak ada perubahan yang dijalankan." }] } }], usageMetadata: {} } };
+        }
+        if (!autoApprove) {
+          await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "needs_approval" });
+          const approvalPayload = {
+            approval_id: approval.id, approval_token: approval.token,
+            action_type: name.replace(/^github_/, ""), tool_name: name,
+            payload: { repo: args.repo, path: args.path, branch: args.branch, title: args.title, workflow: args.workflow },
+            expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+            run_id: contextOpts.runId || "",
+          };
+          onApproval?.(approvalPayload);
+          return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+            approval: approvalPayload,
+            payload: { candidates: [{ content: { parts: [{ text: "Saya menyiapkan perubahan GitHub. Menunggu persetujuanmu sebelum mutasi dijalankan." }] } }], usageMetadata: {} } };
+        }
+        (args as Json).approval_id = approval.id;
+        (args as Json).approval_token = approval.token;
+      }
       if (typeof args.repo === "string" && args.repo.includes("/")) activeRepo = text(args.repo, 120);
       if (typeof args.branch === "string" && args.branch.trim()) activeBranch = text(args.branch, 80);
       else if (typeof args.ref === "string" && args.ref.trim()) activeBranch = text(args.ref, 80);
@@ -470,11 +506,15 @@ async function geminiPluginLoop(
       try{
         const toolRes=await fetch(endpoint,{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
         const result=await toolRes.json().catch(()=>({})) as Json;
-        for (const artifact of extractSahabatArtifacts(JSON.stringify(result).replace(/\\n/g, "\n"))) onArtifact?.(artifact);
+        for (const artifact of extractSahabatArtifacts(JSON.stringify(result).replace(/\\n/g, "\n"))) {
+          onArtifact?.(artifact);
+          await recordAgentArtifact(contextOpts.runId || "", artifact);
+        }
         const ok = toolRes.ok && result.ok !== false;
         const completedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: ok ? "done" : "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok, summary: summarizeToolStep(name, args, ok, result) };
         steps.push(completedStep);
         onToolStep?.(completedStep);
+        await recordAgentStep(contextOpts.runId || "", steps.length - 1, completedStep);
         functionResponses.push({
           functionResponse:{
             name,
@@ -496,6 +536,7 @@ async function geminiPluginLoop(
         const failedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: summarizeToolStep(name, args, false, { code: "network_or_timeout" }) };
         steps.push(failedStep);
         onToolStep?.(failedStep);
+        await recordAgentStep(contextOpts.runId || "", steps.length - 1, failedStep);
         functionResponses.push({functionResponse:{name,response:{ok:false,status:504,code:"network_or_timeout",message,retryable:true,hint:"Coba ulangi langkah ini."}}});
       }
     }
