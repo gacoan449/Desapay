@@ -13,7 +13,7 @@ class _SahabatDiffViewState extends State<SahabatDiffView> {
   @override
   Widget build(BuildContext context) {
     final lines = widget.diff.split('\n');
-    final count = _showAll ? lines.length : lines.length.clamp(0, widget.previewLines);
+    final count = _showAll ? lines.length : lines.length.clamp(0, widget.previewLines).toInt();
     var oldLine = 0, newLine = 0;
     final rows = <_DiffLine>[];
     for (final line in lines.take(count)) {
