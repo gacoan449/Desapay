@@ -666,47 +666,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
     });
   }
 
-  Future<String?> _mintaPinPembelian() async {
-    final controller = TextEditingController();
-    final pin = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Verifikasi PIN Transaksi'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          obscureText: true,
-          maxLength: 6,
-          decoration: const InputDecoration(labelText: 'PIN transaksi 6 digit', counterText: ''),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text('Batal')),
-          ElevatedButton(
-            onPressed: () {
-              if (RegExp(r'^\d{6}$').hasMatch(controller.text)) {
-                Navigator.pop(dialogContext, controller.text);
-              }
-            },
-            child: Text('Verifikasi & Bayar'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    return pin;
-  }
-
-  // ==========================================================
-  // EKSEKUSI PEMBELIAN
-  //
-  // FLUTTER -> transaction_requests
-  // BACKEND -> VALIDASI SALDO USER
-  // BACKEND -> DIGIFLAZZ
-  // BACKEND -> UPDATE STATUS
-  // ==========================================================
-
   Future<void> _prosesTransaksi() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
