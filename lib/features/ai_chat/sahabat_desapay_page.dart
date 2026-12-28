@@ -232,6 +232,194 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     _maintenance = (d['maintenanceMessage'] ?? '').toString();
   }
 
+  void _applyAgentRunRecord(Map<String, dynamic> record) {
+    final id = (record['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    if (!mounted) return;
+    setState(() {
+      _activeRunId = id;
+      for (final message in _messages) {
+        if ((message['run_id'] ?? '').toString() == id) {
+          message['runStatus'] = (record['status'] ?? '').toString();
+          message['cancelRequested'] = record['cancel_requested'] == true;
+          if (record['active_repo'] is String) _activeRepo = record['active_repo'].toString();
+          if (record['active_branch'] is String) _activeBranch = record['active_branch'].toString();
+        }
+      }
+    });
+  }
+
+  void _applyAgentApprovalRecord(Map<String, dynamic> record) {
+    final id = (record['id'] ?? '').toString();
+    if (id.isEmpty || !mounted) return;
+    setState(() {
+      for (final message in _messages) {
+        final approval = message['agentApproval'];
+        if (approval is Map && (approval['approval_id'] ?? '').toString() == id) {
+          message['agentApprovalStatus'] = (record['status'] ?? '').toString();
+        }
+      }
+    });
+  }
+
+  Future<void> _setupAgentRunRealtime() async {
+    try {
+      final token = await _requireAuthToken();
+      if (!mounted) return;
+      final client = Supabase.instance.client;
+      client.realtime.setAuth(token);
+      _agentRunChannel = client.channel('sahabat-agent-runs-$_uid')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'agent_runs',
+          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: _uid),
+          callback: (payload) {
+            if (payload.newRecord.isNotEmpty) _applyAgentRunRecord(payload.newRecord);
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'agent_approvals',
+          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: _uid),
+          callback: (payload) {
+            if (payload.newRecord.isNotEmpty) _applyAgentApprovalRecord(payload.newRecord);
+          },
+        )
+        .subscribe();
+      await _resyncActiveAgentRun();
+    } catch (_) {
+      // REST resync remains available if Realtime is not configured or migration is pending.
+    }
+  }
+
+  Future<void> _resyncActiveAgentRun() async {
+    if (_resyncingAgentRun || !mounted || FirebaseAuth.instance.currentUser == null) return;
+    _resyncingAgentRun = true;
+    try {
+      final token = await _requireAuthToken();
+      final query = <String, String>{
+        'select': 'id,status,cancel_requested,active_repo,active_branch,updated_at',
+        'user_id': 'eq.$_uid',
+        'order': 'updated_at.desc',
+        'limit': '1',
+        if (_activeRunId.isNotEmpty) 'id': 'eq.$_activeRunId',
+        if (_activeRunId.isEmpty) 'status': 'in.(queued,running,needs_approval)',
+      };
+      final uri = Uri.parse('$_supabaseUrl/rest/v1/agent_runs').replace(queryParameters: query);
+      final response = await http.get(uri, headers: {
+        'apikey': _supabaseKey,
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      });
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+          final record = Map<String, dynamic>.from(decoded.first as Map);
+          _applyAgentRunRecord(record);
+          final runId = (record['id'] ?? '').toString();
+          if (runId.isNotEmpty) {
+            final approvalsUri = Uri.parse('$_supabaseUrl/rest/v1/agent_approvals').replace(queryParameters: {
+              'select': 'id,run_id,status,expires_at',
+              'user_id': 'eq.$_uid',
+              'run_id': 'eq.$runId',
+              'order': 'created_at.desc',
+              'limit': '1',
+            });
+            final approvalResponse = await http.get(approvalsUri, headers: {
+              'apikey': _supabaseKey,
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+            });
+            if (approvalResponse.statusCode == 200) {
+              final approvalData = jsonDecode(approvalResponse.body);
+              if (approvalData is List && approvalData.isNotEmpty && approvalData.first is Map) {
+                _applyAgentApprovalRecord(Map<String, dynamic>.from(approvalData.first as Map));
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Missing migration is a supported legacy state; chat continues without run history.
+    } finally {
+      _resyncingAgentRun = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (shouldResyncAgentRunOnLifecycle(state)) {
+      _resyncActiveAgentRun();
+      _setupAgentRunRealtime();
+    }
+  }
+
+  Future<void> _handleAgentApproval(int messageIndex, {required bool approve}) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final raw = _messages[messageIndex]['agentApproval'];
+    if (raw is! Map) return;
+    final approval = Map<String, dynamic>.from(raw);
+    final approvalId = (approval['approval_id'] ?? '').toString();
+    final token = (approval['approval_token'] ?? '').toString();
+    if (approvalId.isEmpty || token.isEmpty) {
+      _snack('Token persetujuan tidak tersedia. Minta Sahabat membuat approval baru.');
+      return;
+    }
+    try {
+      final result = await _invokeJson('POST', functionName: 'sahabat-desapay-payg', body: {
+        'action': 'approval_decision',
+        'approval_id': approvalId,
+        'approval_token': token,
+        'decision': approve ? 'approve' : 'reject',
+      });
+      if (!mounted) return;
+      setState(() {
+        _messages[messageIndex]['agentApprovalStatus'] = approve ? 'approved' : 'rejected';
+        if (approve) _messages[messageIndex]['agentApprovalResult'] = result['result'];
+        _messages[messageIndex]['runStatus'] = approve ? 'completed' : 'failed';
+      });
+      await _saveThread();
+      if (!approve) {
+        _snack('Persetujuan ditolak. Tidak ada mutasi GitHub yang dijalankan.');
+        return;
+      }
+      final runId = (result['run_id'] ?? approval['run_id'] ?? _activeRunId).toString();
+      if (runId.isNotEmpty) {
+        await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+          body: {'action': 'resume_run', 'run_id': runId});
+        final prompt = (messageIndex < _messages.length
+            ? (_messages[messageIndex]['runPrompt'] ?? _pendingRunPrompt)
+            : _pendingRunPrompt).toString();
+        if (mounted && prompt.isNotEmpty) {
+          _snack('Mutasi disetujui. Sahabat melanjutkan tugas…');
+          await _send('Lanjutkan tugas setelah perubahan GitHub yang disetujui. Periksa hasilnya dan selesaikan langkah berikutnya.', resumeRunId: runId);
+        }
+      }
+    } catch (error) {
+      if (mounted) _snack('Approval gagal diproses: $error');
+    }
+  }
+
+  Future<void> _resumeAgentRun(int messageIndex) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final message = _messages[messageIndex];
+    final runId = (message['run_id'] ?? _activeRunId).toString();
+    final prompt = (message['runPrompt'] ?? _pendingRunPrompt).toString();
+    if (runId.isEmpty || prompt.isEmpty) {
+      _snack('Konteks tugas untuk dilanjutkan tidak tersedia.');
+      return;
+    }
+    try {
+      await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+        body: {'action': 'resume_run', 'run_id': runId});
+      await _send(prompt, resumeRunId: runId);
+    } catch (error) {
+      if (mounted) _snack('Tidak dapat melanjutkan tugas: $error');
+    }
+  }
+
   Future<void> _send([String? starter], {String? resumeRunId}) async {
     final rawMessage = (starter ?? _input.text).trim();
     final hasAttachments = starter == null && _pendingAttachments.isNotEmpty;
