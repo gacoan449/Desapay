@@ -258,6 +258,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
     setState(() {
       _sending = true;
+      _lastModelUsed = '';
+      _lastFallbackFrom = '';
       _streamStatus = attachmentsToSend.isNotEmpty
           ? 'Mengunggah & menganalisis lampiran...'
           : 'Menghubungkan...';
