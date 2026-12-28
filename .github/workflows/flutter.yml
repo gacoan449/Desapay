@@ -18,6 +18,19 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+      - name: Verify Firebase Cloud Functions retirement
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -d functions
+          if grep -RInE --exclude=flutter.yml 'httpsCallable|cloudfunctions\.net|edpoinTransactionRequest|bridgeTransactionNotification|onDocument(Created|Written)|onSchedule|firebase-functions(/v[0-9]+)?' lib .github/workflows firebase.json firestore.rules; then
+            echo "Legacy Firebase Cloud Functions reference remains in active code/config/workflow."
+            exit 1
+          fi
+          if grep -Eq '"functions"[[:space:]]*:' firebase.json; then
+            echo "Firebase Functions deployment config remains in firebase.json."
+            exit 1
+          fi
       - name: Set up Java JDK
         uses: actions/setup-java@v4
         with:
@@ -27,6 +40,45 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Set up Deno for Supabase Edge Functions
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase Edge Functions
+        run: |
+          deno check supabase/functions/admin-cs/index.ts
+          deno check supabase/functions/_shared/firebase_jwt.ts
+          deno check supabase/functions/pin/index.ts
+          deno check supabase/functions/request-withdrawal/index.ts
+          deno test supabase/functions/_shared/firebase_jwt_test.ts
+          deno test supabase/functions/_shared/firebase_request_auth_test.ts
+          deno test supabase/functions/_shared/scrypt_test.ts
+          deno test supabase/functions/_shared/scrypt_compat_test.ts
+          deno check supabase/functions/send-complaint-push/index.ts
+          deno check supabase/functions/send-announcement/index.ts
+          deno check supabase/functions/publish-notification/index.ts
+          deno check supabase/functions/payment-webhook/index.ts
+          deno test supabase/functions/publish-notification/index_test.ts
+          deno check supabase/functions/register-device/index.ts
+          deno check supabase/functions/unregister-device/index.ts
+          deno check supabase/functions/health/index.ts
+          deno check supabase/functions/github-oauth-start/index.ts
+          deno check supabase/functions/github-callback/index.ts
+          deno check supabase/functions/github-executor/index.ts
+          deno check supabase/functions/google-oauth-start/index.ts
+          deno check supabase/functions/google-callback/index.ts
+          deno check supabase/functions/google-executor/index.ts
+          deno check supabase/functions/sahabat-desapay/index.ts
+          deno check supabase/functions/supabase-user-connector/index.ts
+          deno test supabase/functions/sahabat-desapay/index_test.ts
+          deno check supabase/functions/pricing/index.ts
+          deno check supabase/functions/pricing/pricing_engine.ts
+          deno test supabase/functions/pricing/pricing_engine_test.ts
+          deno check supabase/functions/admin-operations/index.ts
+          deno check supabase/functions/admin-wallet-operations/index.ts
+          deno check supabase/functions/desapay-games/index.ts
+          deno check supabase/functions/ppob-reconcile/index.ts
+          deno check supabase/functions/belanjaku/index.ts
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -53,6 +105,14 @@ jobs:
           from pathlib import Path
           import re
 
+          wrapper = Path("android/gradle/wrapper/gradle-wrapper.properties")
+          wrapper_source = wrapper.read_text()
+          wrapper_source = re.sub(
+              r"distributionUrl=.*",
+              "distributionUrl=https\\://downloads.gradle.org/distributions/gradle-9.5.0-all.zip",
+              wrapper_source,
+          )
+          wrapper.write_text(wrapper_source)
           settings = Path("android/settings.gradle.kts")
           source = settings.read_text()
           match = re.search(r"pluginManagement\s*\{.*?repositories\s*\{(.*?)\}", source, re.S)
@@ -67,6 +127,32 @@ jobs:
           # flutter create generates a default widget_test.dart when creating the platform.
           # DesaPay does not use that template test, and its MyApp reference does not match the app root.
           rm -f test/widget_test.dart
+          # Register the DesaPay OAuth callback scheme in the generated Android host.
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          marker = '            <category android:name="android.intent.category.BROWSABLE" />'
+          if 'android:scheme="desapay"' not in source:
+              block = '''
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="desapay" android:host="oauth-callback" />
+                      </intent-filter>
+              '''
+              source = source.replace("            </activity>", block + "\n            </activity>", 1)
+              manifest.write_text(source)
+          PY
+          # Copy DesaPay sonic branding sounds to Android raw resources (never committed to Git).
+          mkdir -p android/app/src/main/res/raw
+          cp assets/sounds/desapay_*.mp3 android/app/src/main/res/raw/
+          cat > android/app/src/main/res/raw/keep.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources xmlns:tools="http://schemas.android.com/tools"
+              tools:keep="@raw/desapay_success,@raw/desapay_notif_brand,@raw/desapay_alert" />
+          XML
       - name: Configure Android release
         env:
           ANDROID_APPLICATION_ID: ${{ vars.ANDROID_APPLICATION_ID }}
@@ -87,12 +173,84 @@ jobs:
         run: |
           flutter clean
           flutter pub get
+      - name: Set up Java 25 for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "25"
+      - name: Test Firestore Rules in Emulator
+        working-directory: tests/firestore
+        run: |
+          npm init -y
+          npm install --no-save --package-lock=false @firebase/rules-unit-testing firebase firebase-tools
+          npx firebase --config ../../firebase.json emulators:exec --only firestore,storage --project demo-desapay-rules "node test-firestore-rules.js"
+      - name: Clean emulator dependencies before Flutter analysis
+        run: rm -rf tests/firestore/node_modules
+      - name: Restore Java 21 for Android build
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
       - name: Test Flutter
-        run: flutter test --no-pub -r compact
+        run: flutter test
       - name: Analyze Flutter
-        # Keep the strict diagnostics visible; unrelated legacy lints must not skip web/APK validation.
-        continue-on-error: true
-        run: flutter analyze --no-pub
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Verify Supabase release build configuration
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          test "$SUPABASE_URL" = "https://sukqrxsolvukqunrurfw.supabase.co" || { echo "SUPABASE_URL secret kosong atau tidak sesuai project."; exit 1; }
+          test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "SUPABASE_PUBLISHABLE_KEY secret belum diisi."; exit 1; }
+      - name: Verify Firebase release build configuration
+        env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_SENDER_ID: ${{ secrets.FIREBASE_SENDER_ID }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_APP_ID_ANDROID: ${{ secrets.FIREBASE_APP_ID_ANDROID }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.STORAGE_BUCKET }}
+          FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
+          FIREBASE_WEB_APP_ID: ${{ secrets.FIREBASE_WEB_APP_ID }}
+          FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          required = [
+              "FIREBASE_PROJECT_ID",
+              "FIREBASE_SENDER_ID",
+              "FIREBASE_API_KEY",
+              "FIREBASE_APP_ID_ANDROID",
+              "FIREBASE_STORAGE_BUCKET",
+              "FIREBASE_WEB_API_KEY",
+              "FIREBASE_WEB_APP_ID",
+              "FIREBASE_AUTH_DOMAIN",
+          ]
+          missing = [name for name in required if not os.environ.get(name, "").strip()]
+          if missing:
+              sys.exit(f"Firebase secret belum lengkap: {', '.join(missing)}")
+
+          project_id = os.environ["FIREBASE_PROJECT_ID"].strip()
+          sender_id = os.environ["FIREBASE_SENDER_ID"].strip()
+          android_app_id = os.environ["FIREBASE_APP_ID_ANDROID"].strip()
+          web_app_id = os.environ["FIREBASE_WEB_APP_ID"].strip()
+
+          if project_id != "desapay-9918f":
+              sys.exit("FIREBASE_PROJECT_ID tidak sesuai project desapay-9918f.")
+          if not re.fullmatch(r"\d+", sender_id):
+              sys.exit("FIREBASE_SENDER_ID harus berupa angka project number Firebase.")
+          android_match = re.fullmatch(r"1:(\d+):android:[0-9a-fA-F]+", android_app_id)
+          if not android_match:
+              sys.exit("Format FIREBASE_APP_ID_ANDROID tidak valid (harus 1:<sender_id>:android:<hex>).")
+          if android_match.group(1) != sender_id:
+              sys.exit("FIREBASE_APP_ID_ANDROID project number tidak cocok dengan FIREBASE_SENDER_ID.")
+          web_match = re.fullmatch(r"1:(\d+):web:[0-9a-fA-F]+", web_app_id)
+          if not web_match:
+              sys.exit("Format FIREBASE_WEB_APP_ID tidak valid (harus 1:<sender_id>:web:<hex>).")
+          if web_match.group(1) != sender_id:
+              sys.exit("FIREBASE_WEB_APP_ID project number tidak cocok dengan FIREBASE_SENDER_ID.")
+          print("Firebase Android & Web release configuration consistency verified.")
+          PY
       - name: Build Admin Web
         run: |
           flutter build web --release -t lib/main_admin.dart --no-wasm-dry-run --base-href /Desapay/ \
@@ -160,3 +318,30 @@ jobs:
       - name: Deploy Admin Portal to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+  postgres-layout-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: desapay_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d desapay_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Test layout publication authorization, validation, and rollback
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-f7-layout-publish.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-foundation.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-pin-withdrawal.sql
