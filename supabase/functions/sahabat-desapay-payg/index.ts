@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 // Unit tests import this module without environment permissions. Treat unavailable env access as unset.
 const readEnv = (name: string): string => {
-  try { return readEnv(name) ?? ""; } catch { return ""; }
+  try { return Deno.env.get(name) ?? ""; } catch { return ""; }
 };
 const PROJECT_ID = readEnv("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const SUPABASE_URL = readEnv("SUPABASE_URL") || "";
