@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { sendFcmPayload } from "../_shared/fcm.ts";
 // Unit tests import this module without environment permissions. Treat unavailable env access as unset.
 const readEnv = (name: string): string => {
   try { return Deno.env.get(name) ?? ""; } catch { return ""; }
@@ -35,6 +36,122 @@ type TierConfig = {
 const db = SUPABASE_URL && SERVICE_KEY
   ? createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
   : null;
+
+const AGENT_MUTATING_TOOLS = new Set([
+  "github_create_or_update_file", "github_create_pr", "github_trigger_workflow", "github_create_branch",
+]);
+function isMissingAgentSchema(error: unknown): boolean {
+  const value = error && typeof error === "object" ? error as Record<string, unknown> : {};
+  const code = String(value.code || "");
+  const message = String(value.message || error || "").toLowerCase();
+  return code === "42P01" || code === "PGRST205" ||
+    (message.includes("agent_runs") && (message.includes("does not exist") || message.includes("schema cache")));
+}
+async function hashAgentToken(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function notifyAgentRun(uid: string, runId: string, status: string): Promise<void> {
+  const serviceAccount = readEnv("FIREBASE_SERVICE_ACCOUNT_JSON");
+  if (!db || !serviceAccount) return;
+  const title = status === "needs_approval" ? "Sahabat perlu persetujuanmu"
+    : status === "completed" ? "Tugas Sahabat selesai" : "Tugas Sahabat mengalami kendala";
+  const body = status === "needs_approval" ? "Ada perubahan GitHub yang menunggu persetujuan."
+    : status === "completed" ? "Proses agen sudah selesai." : "Proses agen gagal. Buka Sahabat untuk melihat detail.";
+  try {
+    const { data, error } = await db.from("push_tokens").select("token").eq("user_id", uid).limit(20);
+    if (error) return;
+    await Promise.all((data || []).map(async (row) => {
+      const token = text((row as Json).token, 4096);
+      if (!token) return;
+      try {
+        await sendFcmPayload(serviceAccount, token, title, body, {
+          type: "agent_run", runId, status, route: "sahabat",
+        });
+      } catch { /* push delivery is best-effort */ }
+    }));
+  } catch { /* optional notification must not fail the agent run */ }
+}
+async function updateAgentRun(
+  uid: string, runId: string, values: Record<string, unknown>,
+): Promise<void> {
+  if (!db || !runId) return;
+  const { error } = await db.from("agent_runs").update({ ...values, updated_at: new Date().toISOString() })
+    .eq("id", runId).eq("user_id", uid);
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent run update failed", error.code || "db_error");
+    return;
+  }
+  const status = typeof values.status === "string" ? values.status : "";
+  if (["needs_approval", "completed", "failed"].includes(status)) await notifyAgentRun(uid, runId, status);
+}
+async function createAgentRun(
+  uid: string, threadId: string, autonomyMode: string, repo: string, branch: string, resumeId = "",
+): Promise<string> {
+  if (!db) return "";
+  const id = resumeId || crypto.randomUUID();
+  const values = {
+    user_id: uid, thread_id: threadId || null,
+    status: "running", autonomy_mode: autonomyMode,
+    active_repo: repo || null, active_branch: branch || null,
+    cancel_requested: false, last_error: null, updated_at: new Date().toISOString(),
+  };
+  const result = resumeId
+    ? await db.from("agent_runs").update(values).eq("id", id).eq("user_id", uid).select("id").maybeSingle()
+    : await db.from("agent_runs").insert({ id, ...values }).select("id").single();
+  if (result.error) {
+    if (!isMissingAgentSchema(result.error)) console.error("agent run create failed", result.error.code || "db_error");
+    return "";
+  }
+  return result.data?.id ? id : "";
+}
+async function agentRunCancelled(uid: string, runId: string): Promise<boolean> {
+  if (!db || !runId) return false;
+  const { data, error } = await db.from("agent_runs").select("cancel_requested,status")
+    .eq("id", runId).eq("user_id", uid).maybeSingle();
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent run poll failed", error.code || "db_error");
+    return false;
+  }
+  return data?.cancel_requested === true || data?.status === "cancelled";
+}
+async function recordAgentStep(runId: string, stepIndex: number, step: ToolStepTrace): Promise<void> {
+  if (!db || !runId) return;
+  const { error } = await db.from("agent_steps").insert({
+    run_id: runId, step_index: stepIndex, tool_name: step.tool || "unknown",
+    status: step.status || "running", elapsed_ms: step.elapsedMs ?? null,
+    summary: text(step.summary, 500), error_code: step.status === "error" ? "tool_failed" : null,
+  });
+  if (error && !isMissingAgentSchema(error)) console.error("agent step persist failed", error.code || "db_error");
+}
+async function recordAgentArtifact(runId: string, artifact: SahabatArtifact): Promise<void> {
+  if (!db || !runId) return;
+  const { error } = await db.from("agent_artifacts").insert({
+    run_id: runId, type: artifact.type, title: artifact.title,
+    content: artifact.content, metadata: artifact.metadata || null,
+  });
+  if (error && !isMissingAgentSchema(error)) console.error("agent artifact persist failed", error.code || "db_error");
+}
+async function createAgentApproval(
+  uid: string, runId: string, toolName: string, args: Json, autoApprove: boolean,
+): Promise<{ id: string; token: string } | null> {
+  if (!db || !runId) return null;
+  const actionType = toolName.replace(/^github_/, "");
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  const { data, error } = await db.from("agent_approvals").insert({
+    run_id: runId, user_id: uid, action_type: actionType,
+    payload: { tool_name: toolName, args },
+    token_hash: await hashAgentToken(token),
+    expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    status: autoApprove ? "approved" : "pending",
+    decided_at: autoApprove ? new Date().toISOString() : null,
+  }).select("id").single();
+  if (error || !data?.id) {
+    if (error && !isMissingAgentSchema(error)) console.error("agent approval create failed", error.code || "db_error");
+    return null;
+  }
+  return { id: String(data.id), token };
+}
 
 function response(request: Request, data: unknown, status = 200): Response {
   const origin = request.headers.get("origin");
