@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../services/withdrawal_service.dart';
 import '../../core/errors/user_facing_error.dart';
+import '../../services/app_notification_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../services/firestore_service.dart';
@@ -1773,26 +1774,42 @@ class _AdminDashboardScreenState
               }
 
               try {
-                final delivery = await FirestoreService
-                    .tambahPengumuman(
+                await FirestoreService.tambahPengumuman(
                   title: title.text.trim(),
                   message: message.text.trim(),
                   active: true,
-                  showInInbox: showInInbox,
-                  sendPush: sendPush,
                 );
+                Map<String, dynamic>? delivery;
+                String? pushError;
+                if (showInInbox || sendPush) {
+                  try {
+                    delivery = await AppNotificationService.publish(
+                      category: 'pengumuman',
+                      title: title.text.trim(),
+                      body: message.text.trim(),
+                      idempotencyKey: 'announcement-${DateTime.now().microsecondsSinceEpoch}',
+                      showInInbox: showInInbox,
+                      sendPush: sendPush,
+                    );
+                  } catch (error) {
+                    pushError = UserFacingError.message(
+                      error,
+                      fallback: 'Pengumuman tersimpan, tetapi notifikasi gagal dikirim.',
+                    );
+                  }
+                }
 
                 if (!mounted) return;
                 Navigator.pop(context);
                 await loadAnnouncements();
 
-                final sent = delivery['pushSent'] is num
-                    ? (delivery['pushSent'] as num).toInt()
+                final sent = delivery?['sent'] is num
+                    ? (delivery!['sent'] as num).toInt()
                     : 0;
-                final failed = delivery['pushFailed'] is num
-                    ? (delivery['pushFailed'] as num).toInt()
+                final failed = delivery?['failed'] is num
+                    ? (delivery!['failed'] as num).toInt()
                     : 0;
-                final pushError = delivery['pushError'];
+                // A push error does not roll back the announcement already saved.
                 if (pushError != null) {
                   _msg('Pengumuman tersimpan, tetapi notifikasi gagal dipublikasikan: $pushError');
                 } else if (!sendPush) {
