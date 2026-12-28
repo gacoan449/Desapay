@@ -2695,10 +2695,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         : <String, dynamic>{};
     final pending = status == 'pending';
     final expired = status == 'expired';
+    final canDecide = pending &&
+        ((approval['approval_token'] ?? _agentApprovalTokens[(approval['approval_id'] ?? '').toString()] ?? '').toString().isNotEmpty);
     final statusLabel = switch (status) {
       'approved' => 'Disetujui',
       'rejected' => 'Ditolak',
       'expired' => 'Kedaluwarsa',
+      _ when pending && !canDecide => 'Token tidak tersedia',
       _ => 'Menunggu persetujuan',
     };
     return Container(
@@ -2725,7 +2728,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         if (details['branch'] != null)
           Text('Branch: ${details['branch']}', style: TextStyle(color: muted, fontSize: 11.5)),
         if (expired) Text('Buat permintaan baru untuk memperoleh token approval yang masih berlaku.', style: TextStyle(color: muted, fontSize: 11.5)),
-        if (pending) ...[
+        if (pending && !canDecide)
+          Text('Buka kembali permintaan dari percakapan aktif atau kirim ulang tugas untuk membuat token approval baru.', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (canDecide) ...[
           const SizedBox(height: 12),
           Row(children: [
             Expanded(child: OutlinedButton(
