@@ -964,6 +964,12 @@ if (import.meta.main) Deno.serve(async (request) => {
         .eq("id", runId).eq("user_id", uid).select("id,status,cancel_requested").maybeSingle();
       if (error) return response(request, { error: isMissingAgentSchema(error) ? "agent_runs_migration_required" : "agent_run_update_failed" }, 503);
       if (!data) return response(request, { error: "agent_run_not_found" }, 404);
+      if (body.action === "cancel_run") {
+        await db.from("agent_approvals").update({ status: "rejected", token_hash: null, decided_at: new Date().toISOString() })
+          .eq("run_id", runId).eq("user_id", uid).eq("status", "pending");
+        await db.from("agent_steps").update({ status: "skipped", summary: "Run dibatalkan pengguna.", error_code: "run_cancelled" })
+          .eq("run_id", runId).eq("status", "running");
+      }
       return response(request, { ok: true, run: data });
     }
 
