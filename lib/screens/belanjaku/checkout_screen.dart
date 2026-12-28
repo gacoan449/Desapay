@@ -8,6 +8,7 @@ import '../../services/pin_service.dart';
 import '../../services/supabase_business_functions.dart';
 import '../../services/postgres_coin_checkout_service.dart';
 import 'delivery_area_screen.dart';
+import '../../services/desapay_sound_service.dart';
 
 class BelanjakuCheckoutScreen extends StatefulWidget {
   const BelanjakuCheckoutScreen({super.key});
@@ -123,6 +124,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
     if (addressController.text.trim().length < 8 || phoneController.text.trim().length < 8) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Isi alamat lengkap dan nomor HP yang valid.'))); return; }
     if (cart.items.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Keranjang kosong.'))); return; }
     setState(() => submitting = true);
+    DesaPaySoundService.instance.playClick();
     try {
       // Reuse this key when retrying after a timeout to prevent duplicate orders/charges.
       _requestId ??= _newRequestId();
@@ -180,6 +182,7 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
           data: checkoutPayload,
         );
       }
+      DesaPaySoundService.instance.playSuccess();
       cart.clear();
       _requestId = null;
       if (!mounted) return;
@@ -190,8 +193,10 @@ class _BelanjakuCheckoutScreenState extends State<BelanjakuCheckoutScreen> {
       ));
       if (mounted) Navigator.pop(context, true);
     } on StateError catch (e) {
+      DesaPaySoundService.instance.playAlert();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message.isNotEmpty ? e.message : 'Pesanan gagal diproses.')));
     } catch (error) {
+      DesaPaySoundService.instance.playAlert();
       if (mounted) {
         final message = PostgresCoinCheckoutService.readableError(error);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
