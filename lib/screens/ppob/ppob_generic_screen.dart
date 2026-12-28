@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -7,7 +5,6 @@ import 'package:flutter/material.dart';
 
 import '../../config/app_tokens.dart';
 import '../../core/errors/user_facing_error.dart';
-import 'package:intl/intl.dart';
 
 import '../../services/firestore_service.dart';
 import '../../services/transaction_request_service.dart';
@@ -50,9 +47,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
   List<Map<String, dynamic>> _filteredProducts = [];
 
   List<String> _brands = ['Semua'];
-
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
-      _transactionSubscription;
 
   @override
   void initState() {
@@ -771,144 +765,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
     } finally {
       if (mounted) setState(() => _isProcessingTransaction = false);
     }
-  }
-
-  void _showTransactionSuccess({
-    required String productName,
-    required String nomor,
-    required double harga,
-    required String message,
-  }) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-          ),
-          title: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: Colors.green.withOpacity(0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.check_circle_rounded,
-                  color: Colors.green,
-                  size: 27,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Transaksi Berhasil',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment:
-                CrossAxisAlignment.start,
-            children: [
-              _detailTransaksi(
-                'Produk',
-                productName,
-              ),
-              const SizedBox(height: 8),
-              _detailTransaksi(
-                'Tujuan',
-                nomor,
-              ),
-              const SizedBox(height: 8),
-              _detailTransaksi(
-                'Total',
-                _formatRupiah(harga),
-              ),
-              if (message.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(
-                  message,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: _tokens.textSub,
-                  ),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context);
-
-                setState(() {
-                  _selectedSku = null;
-                  _selectedProductData = null;
-                });
-
-                _nomorController.clear();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _tokens.primary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: Text(
-                'Selesai',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _detailTransaksi(
-    String label,
-    String value,
-  ) {
-    return Row(
-      crossAxisAlignment:
-          CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 65,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              color: _tokens.textSub,
-            ),
-          ),
-        ),
-        Text(': '),
-        Expanded(
-          child: Text(
-            value,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: _tokens.textMain,
-            ),
-          ),
-        ),
-      ],
-    );
   }
 
   // ==========================================================
@@ -2009,8 +1865,6 @@ class _PpobGenericScreenState extends State<PpobGenericScreen> {
 
   @override
   void dispose() {
-    _transactionSubscription?.cancel();
-
     _nomorController.dispose();
     _searchController.dispose();
     _nomorFocus.dispose();
