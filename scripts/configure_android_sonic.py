@@ -13,7 +13,7 @@ if not manifest.is_file():
     raise SystemExit("AndroidManifest.xml tidak ditemukan; jalankan flutter create terlebih dahulu.")
 
 source = manifest.read_text()
-application = re.search(r"<application\\b[^>]*>", source)
+application = re.search(r"<application\b[^>]*>", source)
 if not application:
     raise SystemExit("Elemen <application> tidak ditemukan di AndroidManifest.xml.")
 
@@ -23,13 +23,13 @@ metadata = (
 )
 if "com.google.firebase.messaging.default_notification_channel_id" in source:
     source = re.sub(
-        r'\\s*<meta-data\\s+android:name="com.google.firebase.messaging.default_notification_channel_id"[^>]*/>',
-        "\\n" + metadata,
+        r'\s*<meta-data\s+android:name="com.google.firebase.messaging.default_notification_channel_id"[^>]*/>',
+        "\n" + metadata,
         source,
     )
 else:
     insert_at = application.end()
-    source = source[:insert_at] + "\\n" + metadata + source[insert_at:]
+    source = source[:insert_at] + "\n" + metadata + source[insert_at:]
 manifest.write_text(source)
 
 raw = root / "res" / "raw"
@@ -39,9 +39,9 @@ if not sound_source.is_file():
     raise SystemExit("Aset assets/sounds/desapay_notif_brand.mp3 tidak ditemukan.")
 shutil.copyfile(sound_source, raw / f"{SOUND_NAME}.mp3")
 (raw / "keep.xml").write_text(
-    '<?xml version="1.0" encoding="utf-8"?>\\n'
-    '<resources xmlns:tools="http://schemas.android.com/tools"\\n'
-    f'    tools:keep="@raw/{SOUND_NAME}" />\\n'
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<resources xmlns:tools="http://schemas.android.com/tools"\n'
+    f'    tools:keep="@raw/{SOUND_NAME}" />\n'
 )
 
 kotlin_files = list((Path("android/app/src/main/kotlin")).rglob("MainActivity.kt"))
@@ -58,13 +58,13 @@ if "NotificationChannel(" not in kotlin:
         "import android.os.Build",
         "import io.flutter.embedding.engine.FlutterEngine",
     ]
-    package_match = re.search(r"^package [^\\n]+\\n", kotlin, re.M)
+    package_match = re.search(r"^package [^\n]+\n", kotlin, re.M)
     if not package_match:
         raise SystemExit("Deklarasi package Kotlin tidak ditemukan.")
     missing = [item for item in imports if item not in kotlin]
-    kotlin = kotlin[:package_match.end()] + "\\n".join(missing) + ("\\n" if missing else "") + kotlin[package_match.end():]
+    kotlin = kotlin[:package_match.end()] + "\n".join(missing) + ("\n" if missing else "") + kotlin[package_match.end():]
 
-    class_pattern = r"class MainActivity\\s*:\\s*FlutterActivity\\s*\\(\\s*\\)\\s*"
+    class_pattern = r"class MainActivity\s*:\s*FlutterActivity\s*\(\s*\)\s*"
     class_body = f"""class MainActivity : FlutterActivity() {{
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
         super.configureFlutterEngine(flutterEngine)
