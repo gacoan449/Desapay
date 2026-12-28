@@ -123,7 +123,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     _activeAbort = null;
     WidgetsBinding.instance.removeObserver(this);
     final channel = _agentRunChannel;
-    if (channel != null) unawaited(Supabase.instance.client.removeChannel(channel));
+    if (channel != null) unawaited(Supabase.instance.client.removeChannel(channel).then<void>((_) {}));
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -271,7 +271,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
       final token = await _requireAuthToken();
       if (!mounted) return;
       final client = Supabase.instance.client;
-      client.realtime.setAuth(token);
+      await client.realtime.setAuth(token);
       _agentRunChannel = client.channel('sahabat-agent-runs-$_uid')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
