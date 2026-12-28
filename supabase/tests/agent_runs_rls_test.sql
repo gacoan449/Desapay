@@ -11,13 +11,20 @@ values
  ('10000000-0000-4000-8000-000000000002',0,'github_read_file','done','Read private file')
 on conflict (run_id,step_index) do nothing;
 
+insert into public.agent_artifacts (run_id,type,title,content)
+values
+ ('10000000-0000-4000-8000-000000000001','plan','Owner plan','Owner-only artifact'),
+ ('10000000-0000-4000-8000-000000000002','diff','Other diff','Other-user artifact');
+
 insert into public.agent_approvals
  (id,run_id,user_id,action_type,payload,token_hash,expires_at,status)
 values
  ('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',
   'uid-agent-owner','create_or_update_file','{"tool_name":"github_create_or_update_file"}','single-use-hash',now()+interval '5 minutes','approved'),
  ('20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001',
-  'uid-agent-owner','create_pr','{}','expired-hash',now()-interval '1 minute','approved')
+  'uid-agent-owner','create_pr','{}','expired-hash',now()-interval '1 minute','approved'),
+ ('20000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000002',
+  'uid-agent-other','create_pr','{}','other-user-hash',now()+interval '5 minutes','pending')
 on conflict (id) do nothing;
 
 do $$
@@ -57,8 +64,8 @@ begin
   if (select count(id) from public.agent_approvals) <> 2 then
     raise exception 'Firebase user cannot read own approvals or can read another user approval';
   end if;
-  if (select count(*) from public.agent_artifacts) <> 0 then
-    raise exception 'empty artifact table should be readable without rows';
+  if (select count(*) from public.agent_artifacts) <> 1 then
+    raise exception 'Firebase user can read another user artifact or cannot read own artifact';
   end if;
 end $$;
 
