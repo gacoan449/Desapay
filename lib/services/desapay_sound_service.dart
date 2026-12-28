@@ -81,7 +81,6 @@ class DesaPaySoundService {
     try {
       HapticFeedback.lightImpact();
     } catch (_) {}
-    if (!force && !_trxEnabled) return;
     await _play(_alertAsset);
   }
 
