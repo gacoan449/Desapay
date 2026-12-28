@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../config/app_tokens.dart';
-import '../../config/theme_controller.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -478,34 +477,6 @@ class _ProfilScreenState extends State<ProfilScreen> {
                     ),
                     child: Column(
                       children: [
-                        if (ThemeController.instance != null)
-                          AnimatedBuilder(
-                            animation: ThemeController.instance!,
-                            builder: (context, _) {
-                              final tc = ThemeController.instance!;
-                              return SwitchListTile(
-                                secondary: Icon(
-                                  tc.isDarkMode ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-                                  color: tc.isDarkMode ? const Color(0xFFF5C451) : _tokens.primary,
-                                ),
-                                title: Text(
-                                  'Mode Dark · DesaPay Premier',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: _tokens.textMain,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  tc.isDarkMode
-                                      ? 'Tema gelap navy & emas aktif'
-                                      : 'Ketuk untuk beralih ke tema gelap',
-                                  style: TextStyle(fontSize: 12, color: _tokens.textSub),
-                                ),
-                                value: tc.isDarkMode,
-                                onChanged: (_) => tc.toggleThemeMode(),
-                              );
-                            },
-                          ),
                         const Divider(height: 1),
                         _menu(
                           Icons.account_balance_wallet_rounded,
