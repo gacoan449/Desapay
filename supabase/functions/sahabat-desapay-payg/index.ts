@@ -542,7 +542,31 @@ Deno.serve(async (request) => {
     const defaultSpendLimit = int(cfg.default_daily_spend_limit_rp, DAILY_SPEND_LIMIT_DEFAULT, 0, 1000000);
 
     if (request.method === "GET") {
-      if (adminAllowed(claims as Json)) return response(request, { config: { ...cfg, tiers } });
+      if (adminAllowed(claims as Json)) {
+        const defaults = {
+          enabled: true,
+          daily_limit: DAILY_LIMIT_DEFAULT,
+          max_context_messages: MAX_CONTEXT_MESSAGES,
+          max_output_tokens: 640,
+          free_max_output_tokens: FREE_MAX_OUTPUT_TOKENS_DEFAULT,
+          paid_max_output_tokens: PAID_MAX_OUTPUT_TOKENS_DEFAULT,
+          default_tone: "santai",
+          maintenance_message: "Sahabat DesaPay sedang istirahat sebentar. Coba lagi nanti ya.",
+        };
+        return response(request, { config: {
+          ...defaults, ...cfg,
+          enabled: cfg.enabled === true,
+          daily_limit: int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
+          max_context_messages: int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
+          max_output_tokens: int(cfg.max_output_tokens, 640, 32, 1000000),
+          free_max_output_tokens: int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
+          paid_max_output_tokens: int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000),
+          default_tone: text(cfg.default_tone, 20) || "santai",
+          maintenance_message: text(cfg.maintenance_message, 240),
+          tiers,
+          defaults,
+        }});
+      }
       const date = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
       const { data } = await db!.from("ai_chat_quotas").select("used_count").eq("user_id", uid).eq("quota_date", date).maybeSingle();
       const limit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500);
@@ -570,7 +594,22 @@ Deno.serve(async (request) => {
 
     if (body.action === "admin_config") {
       if (!adminAllowed(claims as Json)) return response(request, { error: "forbidden" }, 403);
-      return response(request, { config: await adminConfigUpdate(body.config && typeof body.config === "object" ? body.config as Json : {}) });
+      const updated = await adminConfigUpdate(body.config && typeof body.config === "object" ? body.config as Json : {});
+      const defaults = {
+        enabled: true,
+        daily_limit: DAILY_LIMIT_DEFAULT,
+        max_context_messages: MAX_CONTEXT_MESSAGES,
+        max_output_tokens: 640,
+        free_max_output_tokens: FREE_MAX_OUTPUT_TOKENS_DEFAULT,
+        paid_max_output_tokens: PAID_MAX_OUTPUT_TOKENS_DEFAULT,
+        default_tone: "santai",
+        maintenance_message: "Sahabat DesaPay sedang istirahat sebentar. Coba lagi nanti ya.",
+      };
+      return response(request, { config: {
+        ...defaults, ...updated,
+        tiers: parseTiers(updated.tiers),
+        defaults,
+      } });
     }
 
     if (body.action === "set_spend_limit") {

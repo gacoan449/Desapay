@@ -165,7 +165,7 @@ class _AdminSahabatConfigPageState extends State<AdminSahabatConfigPage> {
     if (user == null) throw StateError('Sesi admin berakhir.');
     final token = await user.getIdToken();
     final res = await HybridBackendService.client.functions.invoke(
-      'sahabat-desapay',
+      'sahabat-desapay-payg',
       method: body == null ? HttpMethod.get : HttpMethod.post,
       headers: {'Authorization': 'Bearer $token'},
       body: body,

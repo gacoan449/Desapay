@@ -7,8 +7,6 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
 };
 
-const PRIMARY_MODEL = "gemini-2.5-flash-lite";
-const FALLBACK_MODEL = "gemini-2.5-flash";
 const MAX_SINGLE_MESSAGE_CHARS = 4000;
 const DEFAULT_OUTPUT_TOKENS = 1024;
 const MAX_OUTPUT_TOKENS_CAP = 8192;
@@ -42,6 +40,20 @@ interface ClientHistoryItem {
 interface ActionSuggestion {
   label: string;
   target: "wallet" | "ppob" | "belanjaku" | "cs" | "history";
+}
+
+function configuredFreeTierModels(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const tier = raw.find((item) => item && typeof item === "object" &&
+    String((item as Record<string, unknown>).id ?? "").trim().toLowerCase() === "gratis" &&
+    (item as Record<string, unknown>).paid !== true) as Record<string, unknown> | undefined;
+  if (!tier || !Array.isArray(tier.models)) return [];
+  const ids = tier.models.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const id = (item as Record<string, unknown>).id;
+    return typeof id === "string" && id.trim() ? [id.trim().slice(0, 80)] : [];
+  });
+  return [...new Set(ids)];
 }
 
 function estimateTokens(text: string): number {
@@ -209,10 +221,12 @@ async function generateWithFallback(opts: {
   message: string;
   attachments: GeminiPart[];
   maxOutputTokens: number;
+  models: string[];
   signal: AbortSignal;
   onText: (delta: string) => void;
 }): Promise<{ ok: true; text: string; model: string } | { ok: false; status: number; detail: string; text: string }> {
-  for (const model of [PRIMARY_MODEL, FALLBACK_MODEL]) {
+  for (let modelIndex = 0; modelIndex < opts.models.length; modelIndex++) {
+    const model = opts.models[modelIndex];
     if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
     const attemptController = new AbortController();
     const relayAbort = () => attemptController.abort();
@@ -229,10 +243,10 @@ async function generateWithFallback(opts: {
       if (result.text || !(result.status === 429 || result.status >= 500 || result.status === 404)) {
         return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: result.text };
       }
-      if (model === FALLBACK_MODEL) return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: "" };
+      if (modelIndex === opts.models.length - 1) return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: "" };
     } catch (error) {
       if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
-      if (model === FALLBACK_MODEL) {
+      if (modelIndex === opts.models.length - 1) {
         return { ok: false, status: 502, detail: error instanceof Error ? error.message.slice(0, 160) : "upstream_error", text: "" };
       }
     } finally {
@@ -261,15 +275,22 @@ Deno.serve(async (request) => {
 
   const { data: configRow } = await supabase
     .from("ai_chat_config")
-    .select("enabled, daily_limit, max_context_messages, max_output_tokens, free_max_output_tokens, default_tone, maintenance_message")
+    .select("enabled, daily_limit, max_context_messages, max_output_tokens, free_max_output_tokens, paid_max_output_tokens, default_tone, maintenance_message, tiers")
     .eq("id", "global")
     .maybeSingle();
 
+  const freeTierModels = configuredFreeTierModels(configRow?.tiers);
+  if (freeTierModels.length === 0) {
+    return Response.json({ error: "ai_model_not_configured", message: "Admin belum mengatur model untuk tier Gratis." }, { status: 503, headers: CORS_HEADERS });
+  }
+  const freeTier = Array.isArray(configRow?.tiers)
+    ? (configRow!.tiers as Array<Record<string, unknown>>).find((tier) => String(tier.id ?? "").toLowerCase() === "gratis" && tier.paid !== true)
+    : undefined;
   const config = {
     enabled: configRow?.enabled ?? true,
     dailyLimit: Number(configRow?.daily_limit ?? 20),
     maxContextMessages: Math.min(Number(configRow?.max_context_messages ?? 6), MAX_HISTORY_HARD_CAP),
-    maxOutputTokens: Math.min(Math.max(Number(configRow?.free_max_output_tokens ?? DEFAULT_OUTPUT_TOKENS), 64), MAX_OUTPUT_TOKENS_CAP),
+    maxOutputTokens: Math.min(Math.max(Number(freeTier?.max_output_tokens ?? configRow?.free_max_output_tokens ?? configRow?.max_output_tokens ?? DEFAULT_OUTPUT_TOKENS), 64), MAX_OUTPUT_TOKENS_CAP),
     defaultTone: String(configRow?.default_tone ?? "santai"),
     maintenanceMessage: String(
       configRow?.maintenance_message ??
@@ -391,7 +412,7 @@ Deno.serve(async (request) => {
   let clientCancelled = false;
   const generate = (onText: (delta: string) => void) => generateWithFallback({
     apiKey: geminiApiKey, systemInstruction, history, message,
-    attachments: attachmentParts, maxOutputTokens: config.maxOutputTokens,
+    attachments: attachmentParts, maxOutputTokens: config.maxOutputTokens, models: freeTierModels,
     signal: abortController.signal, onText,
   });
   const failurePayload = {
