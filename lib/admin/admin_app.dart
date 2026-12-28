@@ -18,6 +18,10 @@ import 'admin_belanjaku_layout_page.dart';
 import 'admin_theme_editor_page.dart';
 import 'admin_sahabat_config_page.dart';
 import 'admin_games_page.dart';
+import 'admin_banner_editor_page.dart';
+import 'admin_menu_services_page.dart';
+import 'admin_voucher_page.dart';
+import 'admin_cs_page.dart';
 import '../services/admin_operations_backend_service.dart';
 
 const _brand = Color(0xFF125BC3);
@@ -653,6 +657,8 @@ class _AdminShellState extends State<AdminShell> {
         _AdminNavItem('Pengguna', Icons.people_alt_outlined, 'Pengguna', {AdminRole.superAdmin}, 'users'),
         _AdminNavItem('Verifikasi KYC', Icons.verified_user_outlined, 'Pengguna', {AdminRole.superAdmin}, 'kyc'),
         _AdminNavItem('Perangkat', Icons.devices_outlined, 'Operasional', {AdminRole.superAdmin}, 'devices'),
+        _AdminNavItem('Manajemen Kurir', Icons.delivery_dining, 'Operasional', {AdminRole.superAdmin}, 'couriers'),
+        _AdminNavItem('Keuangan', Icons.account_balance_wallet_outlined, 'Keuangan', {AdminRole.superAdmin}, 'finance'),
         _AdminNavItem('Mutasi Bank', Icons.account_balance_outlined, 'Keuangan', {AdminRole.superAdmin}, 'bank'),
         _AdminNavItem('Penarikan', Icons.outbox_outlined, 'Keuangan', {AdminRole.superAdmin}, 'withdrawals'),
         _AdminNavItem('Pengumuman', Icons.campaign_outlined, 'Konten', {AdminRole.superAdmin}, 'announcements'),
@@ -666,8 +672,8 @@ class _AdminShellState extends State<AdminShell> {
         _AdminNavItem('Keluhan Pelanggan', Icons.support_agent, 'Layanan', {AdminRole.superAdmin}, 'complaints'),
         _AdminNavItem('Audit Log', Icons.fact_check_outlined, 'Sistem', {AdminRole.superAdmin}, 'audit'),
         _AdminNavItem('Peran Admin', Icons.admin_panel_settings_outlined, 'Sistem', {AdminRole.superAdmin}, 'roles'),
-        _AdminNavItem('Sahabat DesaPay', Icons.auto_awesome, 'Sahabat DesaPay', {AdminRole.superAdmin}, 'sahabat'),
-        _AdminNavItem('Mini Game & Koin', Icons.sports_esports_outlined, 'Mini Game & Koin', {AdminRole.superAdmin}, 'games'),
+        _AdminNavItem('Sahabat DesaPay', Icons.auto_awesome, 'Sistem', {AdminRole.superAdmin}, 'sahabat'),
+        _AdminNavItem('Mini Game & Koin', Icons.sports_esports_outlined, 'Sistem', {AdminRole.superAdmin}, 'games'),
       ]);
     } else if (role == AdminRole.finance) {
       items.add(const _AdminNavItem('Keuangan', Icons.account_balance_wallet_outlined, 'Keuangan', {AdminRole.finance}, 'finance'));
@@ -852,7 +858,7 @@ class _AdminShellState extends State<AdminShell> {
       'sahabat' => const AdminSahabatConfigPage(),
       'games' => const AdminGamesPage(),
       'finance' => const AdminPricingPage(),
-      'cs' => AdminModulePendingPage(title: item.label, role: widget.role),
+      'cs' => const AdminCsPage(),
       'marketing' => AdminModulePendingPage(title: item.label, role: widget.role),
       'ops' => AdminModulePendingPage(title: item.label, role: widget.role),
       'audit' => const AdminAuditPage(),
@@ -866,9 +872,9 @@ class _AdminShellState extends State<AdminShell> {
       'couriers' => const AdminCourierManagementPage(),
       'bank' => const AdminDashboardScreen(initialMenu: 6, embedded: true),
       'announcements' => const AdminDashboardScreen(initialMenu: 7, embedded: true),
-      'promos' => AdminCursorTable(title: 'Voucher & Promo', query: _adminDbPromos, initialSortField: '__name__', filterField: 'status', columns: const {'__name__': 'ID', 'title': 'Nama Promo', 'status': 'Status', 'startAt': 'Mulai', 'endAt': 'Berakhir'}),
-      'banners' => AdminCursorTable(title: 'Banner', query: _adminDbBanners, initialSortField: 'order', columns: const {'__name__': 'ID', 'enabled': 'Aktif', 'order': 'Urutan', 'title': 'Judul', 'imageUrl': 'URL Gambar', 'target': 'Tujuan', 'badge': 'Badge'}),
-      'menus' => AdminCursorTable(title: 'Menu Layanan', query: _adminDbMenus, initialSortField: 'order', columns: const {'__name__': 'ID', 'title': 'Judul', 'iconKey': 'Ikon', 'enabled': 'Aktif', 'order': 'Urutan', 'target': 'Tujuan'}),
+      'promos' => const AdminVoucherPage(),
+      'banners' => const AdminBannerEditorPage(),
+      'menus' => const AdminMenuServicesPage(),
       'withdrawals' => const AdminDashboardScreen(initialMenu: 8, embedded: true),
       'complaints' => const AdminComplaintsPage(),
       _ => AdminModulePendingPage(title: item.label, role: widget.role),
@@ -1041,9 +1047,6 @@ class _MetricCard extends StatelessWidget {
   );
 }
 
-final _adminDbPromos = FirebaseFirestore.instance.collection('promos');
-final _adminDbBanners = FirebaseFirestore.instance.collection('banners');
-final _adminDbMenus = FirebaseFirestore.instance.collection('home_menus');
 
 class AdminCustomerUsersPage extends StatelessWidget {
   const AdminCustomerUsersPage({super.key});
