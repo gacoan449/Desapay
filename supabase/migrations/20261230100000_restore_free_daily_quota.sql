@@ -12,6 +12,7 @@ as $$
 declare
   v_limit integer := greatest(1, least(coalesce(p_daily_limit, 15), 500));
   v_used integer;
+  v_allowed boolean := false;
 begin
   if coalesce(trim(p_user_id), '') = '' then
     raise exception 'p_user_id_required';
@@ -29,6 +30,7 @@ begin
     updated_at = now()
   where q.used_count < v_limit
   returning used_count into v_used;
+  v_allowed := v_used is not null;
 
   if v_used is null then
     select q.used_count into v_used
@@ -38,7 +40,7 @@ begin
   end if;
 
   return jsonb_build_object(
-    'ok', v_used is not null and v_used <= v_limit,
+    'ok', v_allowed,
     'used_count', coalesce(v_used, 0),
     'remaining', greatest(v_limit - coalesce(v_used, 0), 0),
     'daily_limit', v_limit
