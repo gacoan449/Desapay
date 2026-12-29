@@ -1659,6 +1659,14 @@ if (import.meta.main) Deno.serve(async (request) => {
       await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: activePaidRef, p_reason: "unexpected_processing_error" });
     }
     const rawMessage = error instanceof Error ? error.message : "request_failed";
+    if (rawMessage === "cloudflare_image_not_configured") {
+      return response(request, {
+        ok: false, plugin: "image_generation", error: "image_provider_not_configured",
+        code: "missing_env",
+        message: "Penyedia pembuatan gambar belum dikonfigurasi di Supabase Secrets.",
+        missing_env: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"],
+      }, 503);
+    }
     const status = rawMessage.includes("not_configured") ? 503 : rawMessage.includes("unavailable") ? 503 : 400;
     return response(request, { error: safeErrorMessage(error, "request_failed") }, status);
   }
