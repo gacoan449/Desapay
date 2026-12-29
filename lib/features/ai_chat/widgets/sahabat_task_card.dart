@@ -106,6 +106,20 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
                     child: Text(_activeTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: ink)),
                   ),
+                  if (widget.steps.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: dark ? const Color(0xFF1B2638) : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${widget.steps.where((s) => (s['status']?.toString() == 'done') || s['ok'] == true).length}/${widget.steps.length}',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: muted, fontFeatures: const [FontFeature.tabularFigures()]),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   Text('${_serverElapsedSeconds}s', style: TextStyle(fontSize: 11.5, color: muted, fontFeatures: const [FontFeature.tabularFigures()])),
                   const SizedBox(width: 8),
                   Icon(_expanded ? Icons.keyboard_arrow_up_rounded : Icons.chevron_right_rounded,
