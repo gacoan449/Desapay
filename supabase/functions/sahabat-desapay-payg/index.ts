@@ -16,7 +16,7 @@ const GEMINI_API_KEY = readEnv("GEMINI_API_KEY") || "";
 const MAX_CONTEXT_MESSAGES = 6;
 const FREE_MAX_OUTPUT_TOKENS_DEFAULT = 1024;
 const PAID_MAX_OUTPUT_TOKENS_DEFAULT = 4096;
-const DAILY_LIMIT_DEFAULT = 20;
+const DAILY_LIMIT_DEFAULT = 15;
 const DAILY_SPEND_LIMIT_DEFAULT = 5000;
 
 type Json = Record<string, unknown>;
@@ -215,13 +215,13 @@ function parseTiers(raw: unknown): TierConfig[] {
       paid: t.paid === true,
       agent_mode: t.agent_mode === true,
       pricing_mode: t.paid === true
-        ? (pm === "flat" ? "flat" : "metered")
+        ? (pm === "payg" ? "metered" : pm === "flat" ? "flat" : "metered")
         : "free",
       flat_price_rp: int(t.flat_price_rp, 0, 0, 1000000),
       min_charge_rp: int(t.min_charge_rp, 0, 0, 1000000),
       rate_per_1k_tokens_rp: int(t.rate_per_1k_tokens_rp, 0, 0, 1000000),
       hold_rp: int(t.hold_rp, 0, 0, 1000000),
-      max_output_tokens: int(t.max_output_tokens, t.paid === true ? PAID_MAX_OUTPUT_TOKENS_DEFAULT : FREE_MAX_OUTPUT_TOKENS_DEFAULT, t.paid === true ? 256 : 64, 1000000),
+      max_output_tokens: int(t.max_output_tokens, t.paid === true ? PAID_MAX_OUTPUT_TOKENS_DEFAULT : FREE_MAX_OUTPUT_TOKENS_DEFAULT, t.paid === true ? 256 : 64, t.paid === true ? 1000000 : 1024),
       models,
     });
   }
@@ -258,10 +258,10 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
   if (!db) throw new Error("backend_not_configured");
   const update: Json = {
     enabled: value.enabled === true,
-    daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
+    daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500),
     max_context_messages: int(value.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
     max_output_tokens: int(value.max_output_tokens, 640, 32, 1024),
-    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
+    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1024),
     paid_max_output_tokens: int(value.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000),
     default_daily_spend_limit_rp: int(value.default_daily_spend_limit_rp, DAILY_SPEND_LIMIT_DEFAULT, 0, 1000000),
     default_tone: ["santai", "seimbang", "solutif"].includes(text(value.default_tone, 20)) ? text(value.default_tone, 20) : "santai",
@@ -450,6 +450,17 @@ async function geminiPluginLoop(
         },
       };
     }
+    const remainingOutputTokens = maxTokens - totalCandidatesTokens;
+    if (remainingOutputTokens < 64) {
+      const doneText = steps.map((step, idx) => `${idx + 1}. ${step.summary}`).join("\n");
+      return {
+        partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+        payload: {
+          candidates: [{ content: { parts: [{ text: "Batas output token tier tercapai. Langkah yang sudah selesai:\n" + (doneText || "(belum ada)") + "\n\nKirim lanjut untuk meneruskan dengan kuota berikutnya." }] } }],
+          usageMetadata: aggregatedUsage(),
+        },
+      };
+    }
     const remainingBudget = pluginCallTimeoutMs(startedAt);
     if (remainingBudget <= 0) throw new Error("plugin_loop_budget_exhausted");
     const callController = new AbortController();
@@ -466,7 +477,7 @@ async function geminiPluginLoop(
           systemInstruction:{parts:[{text:systemText}]},
           contents,
           ...(filterPluginFunctions(prompt, contextOpts).length ? { tools: [{ functionDeclarations: filterPluginFunctions(prompt, contextOpts) }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
-          generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
+          generationConfig:{temperature:0.3,maxOutputTokens:Math.min(maxTokens, remainingOutputTokens),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
         }),
       });
       if(!res.ok)throw new Error("gemini_plugin_tool_http_"+res.status);
@@ -1016,10 +1027,10 @@ if (import.meta.main) Deno.serve(async (request) => {
         return response(request, { config: {
           ...defaults, ...cfg,
           enabled: cfg.enabled === true,
-          daily_limit: int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
+          daily_limit: int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500),
           max_context_messages: int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
           max_output_tokens: int(cfg.max_output_tokens, 640, 32, 1000000),
-          free_max_output_tokens: int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
+          free_max_output_tokens: int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1024),
           paid_max_output_tokens: int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000),
           default_tone: text(cfg.default_tone, 20) || "santai",
           maintenance_message: text(cfg.maintenance_message, 240),
@@ -1027,10 +1038,9 @@ if (import.meta.main) Deno.serve(async (request) => {
           defaults,
         }});
       }
-      const date = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
-      const { data } = await db!.from("ai_chat_quotas").select("used_count").eq("user_id", uid).eq("quota_date", date).maybeSingle();
-      const limit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500);
-      const used = int(data?.used_count, 0, 0, 100000);
+      // No daily message counter: usage is controlled by the admin's model and token caps.
+      const limit = 0;
+      const used = 0;
       const wallet = await getUserWalletAndSpend(uid, defaultSpendLimit);
       return response(request, {
         enabled: cfg.enabled === true,
@@ -1170,14 +1180,15 @@ if (import.meta.main) Deno.serve(async (request) => {
     }
 
     if (cfg.enabled !== true) return response(request, { error: "maintenance", message: text(cfg.maintenance_message, 240) }, 503);
-    if (!GEMINI_API_KEY) return response(request, { error: "ai_not_configured", message: "Layanan AI belum dikonfigurasi oleh admin." }, 503);
+    if (!GEMINI_API_KEY) return response(request, { ok: false, plugin: "sahabat", error: "ai_not_configured", code: "missing_env", message: "Layanan AI belum dikonfigurasi oleh admin.", missing_env: ["GEMINI_API_KEY"] }, 503);
 
     const requestedTierId = text(body.tier, 32).toLowerCase() || (body.agentMode === true ? "pro" : "gratis");
     const tier = tiers.find((t) => t.id === requestedTierId) || tiers[0];
     const isPaid = tier.paid === true;
-    const agentMode = isPaid && tier.agent_mode === true;
+    // Agent capability follows the configured model tier, not the user's payment plan.
+    const agentMode = tier.agent_mode === true;
 
-    const maxPromptLen = isPaid ? 4000 : 1200;
+    const maxPromptLen = 4000;
     const prompt = text(body.message, maxPromptLen);
     if (!prompt) return response(request, { error: "message_required" }, 400);
     if (typeof body.message === "string" && body.message.length > maxPromptLen) {
@@ -1202,7 +1213,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       githubConnected = ghRow?.is_active === true;
     }
     const codingMode = requestedMode === "coding" ||
-      (requestedMode !== "santai" && agentMode && (githubConnected || clientActiveRepo.length > 0));
+      (requestedMode !== "santai" && (githubConnected || clientActiveRepo.length > 0));
 
     const baseContext = int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 16);
     const maxContext = codingMode ? Math.min(16, Math.max(baseContext, 12)) : Math.min(baseContext, 6);
@@ -1224,16 +1235,31 @@ if (import.meta.main) Deno.serve(async (request) => {
     let quotaRemaining: number | null = null;
     let quotaUsed: number | null = null;
     const holdRp = isPaid ? Math.max(0, int(tier.hold_rp, tier.flat_price_rp ?? 100, 0, 100000)) : 0;
+    // The administrator's per-tier token cap is authoritative for every user and mode.
     let outputLimit = int(
       tier.max_output_tokens,
-      isPaid
-        ? int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000)
-        : int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
-      isPaid ? 256 : 64,
+      int(cfg.max_output_tokens, 1024, 64, 1000000),
+      64,
       1000000,
     );
-    if (codingMode && outputLimit < 2048) {
-      outputLimit = Math.min(4096, 2048);
+    if (!isPaid) outputLimit = Math.min(outputLimit, 1024);
+    if (!isPaid) {
+      const dailyLimit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500);
+      const { data: quotaData, error: quotaError } = await db!.rpc("consume_ai_chat_quota", {
+        p_user_id: uid,
+        p_daily_limit: dailyLimit,
+        p_input_tokens_est: inputEstimate,
+      });
+      if (quotaError || !quotaData) throw new Error("free_quota_service_unavailable");
+      quotaUsed = int(quotaData.used_count, 0, 0, 1000000);
+      quotaRemaining = int(quotaData.remaining, 0, 0, 500);
+      if (quotaData.allowed !== true) {
+        return response(request, {
+          error: "daily_limit_reached",
+          message: `Kuota gratis hari ini sudah habis (${dailyLimit} pesan). Coba lagi besok atau pilih tier Hemat untuk melanjutkan dengan saldo.`,
+          dailyLimit, usedCount: quotaUsed, remaining: 0,
+        }, 429);
+      }
     }
 
     const minimumChargeRp = tier.pricing_mode === "flat"
@@ -1292,29 +1318,14 @@ if (import.meta.main) Deno.serve(async (request) => {
         return response(request, { error: holdData?.error || "hold_failed", message: "Tidak bisa memproses saldo saat ini." }, 400);
       }
       activePaidRef = refId;
-    } else {
-      const limit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500);
-      const { data: quota, error: quotaError } = await db!.rpc("consume_ai_chat_quota", {
-        p_user_id: uid,
-        p_daily_limit: limit,
-        p_input_tokens_est: inputEstimate,
-      });
-      if (quotaError) throw new Error("quota_service_unavailable");
-      if (!quota?.allowed) {
-        return response(request, {
-          error: "quota_exhausted",
-          message: "Kuota ngobrol gratis hari ini sudah habis nih. Coba mode Hemat/Pro atau balik lagi besok ya!",
-          remaining: 0,
-          used: quota?.used_count ?? limit,
-        }, 429);
-      }
-      quotaRemaining = quota.remaining;
-      quotaUsed = quota.used_count;
     }
 
-    if (agentMode) {
+    // Explicit Coding mode also needs a persistent run so GitHub write approvals
+    // can be stored, displayed, decided, and resumed safely.
+    if (codingMode) {
       agentRunId = await createAgentRun(uid, threadId, autonomyMode, clientActiveRepo, clientActiveBranch, requestedRunId);
     }
+    if (codingMode) console.log("Sahabat coding run initialized", { agentMode, hasRun: Boolean(agentRunId), githubConnected });
 
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
     const requestedReasoningEffort = ["minimal", "low", "high"].includes(text(body.reasoningEffort, 12).toLowerCase())
@@ -1353,10 +1364,10 @@ if (import.meta.main) Deno.serve(async (request) => {
       imageData = await cloudflareImageData(imagePrompt, request.signal, bannerDimensions(prompt));
       payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: {} };
     } else {
-      const googleService = agentMode ? requestedGoogleService(prompt) : "";
-      const supabaseRequest = agentMode && asksForSupabase(prompt);
-      // Keep GitHub tools enabled whenever GitHub is connected (no brittle keyword gate).
-      const usePluginTools = agentMode && (githubConnected || asksForGithubAction(prompt) || googleService.length > 0 || supabaseRequest);
+      const googleService = requestedGoogleService(prompt);
+      const supabaseRequest = asksForSupabase(prompt);
+      // All authenticated users may use connected plugins; ownership and GitHub approval remain enforced.
+      const usePluginTools = githubConnected || asksForGithubAction(prompt) || googleService.length > 0 || supabaseRequest;
       const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {

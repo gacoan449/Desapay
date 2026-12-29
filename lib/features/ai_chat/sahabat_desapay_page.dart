@@ -199,43 +199,37 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   }
 
   Future<void> _refresh() async {
-    final freeFuture = _invokeJson('GET').then<Map<String, dynamic>?>((v) => v).catchError((Object e) {
-      if (mounted) {
-        setState(() => _maintenance = 'Gagal memuat status Sahabat. Coba beberapa saat lagi.');
-      }
-      return null;
-    });
-    final paygFuture = _invokeJson('GET', functionName: 'sahabat-desapay-payg')
-        .then<Map<String, dynamic>?>((v) => v)
-        .catchError((_) => null);
-
-    final results = await Future.wait([freeFuture, paygFuture]);
-    if (!mounted) return;
-    final d = results[0];
-    final payg = results[1];
-    setState(() {
-      if (d != null) _applyStatus(d);
-      if (payg != null) {
-        _walletBalance = (payg['walletBalance'] as num?)?.toInt() ?? _walletBalance;
-        _dailySpendLimitRp = (payg['dailySpendLimitRp'] as num?)?.toInt() ?? _dailySpendLimitRp;
-        _dailySpentRp = (payg['dailySpentRp'] as num?)?.toInt() ?? _dailySpentRp;
-        final rawTiers = payg['tiers'];
+    try {
+      final status = await _invokeJson('GET', functionName: 'sahabat-desapay-payg');
+      if (!mounted) return;
+      setState(() {
+        _applyStatus(status);
+        _walletBalance = (status['walletBalance'] as num?)?.toInt() ?? _walletBalance;
+        _dailySpendLimitRp = (status['dailySpendLimitRp'] as num?)?.toInt() ?? _dailySpendLimitRp;
+        _dailySpentRp = (status['dailySpentRp'] as num?)?.toInt() ?? _dailySpentRp;
+        final rawTiers = status['tiers'];
         if (rawTiers is List && rawTiers.isNotEmpty) {
           _tiers = rawTiers.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
-          if (!_tiers.any((tier) => tier['id'] == _selectedTierId)) _selectedTierId = _tiers.first['id'].toString();
+          if (!_tiers.any((tier) => tier['id'] == _selectedTierId)) {
+            _selectedTierId = _tiers.first['id'].toString();
+          }
           final models = _activeModels;
           if (models.isNotEmpty && !models.any((model) => model['id'] == _selectedModelId)) {
             _selectedModelId = models.first['id'].toString();
           }
         }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _maintenance = 'Gagal memuat status Sahabat. Coba beberapa saat lagi.');
       }
-    });
+    }
   }
 
   void _applyStatus(Map<String, dynamic> d) {
     _enabled = d['enabled'] == true;
-    _dailyLimit = (d['dailyLimit'] as num?)?.toInt() ?? 20;
-    _remaining = (d['remaining'] as num?)?.toInt() ?? 20;
+    _dailyLimit = 0;
+    _remaining = 0;
     _context = (d['maxContextMessages'] as num?)?.toInt() ?? 6;
     _maintenance = (d['maintenanceMessage'] ?? '').toString();
   }
@@ -532,7 +526,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         : (hasAttachments
             ? 'Tolong baca dan jelaskan isi lampiran ini.'
             : '');
-    if (message.isEmpty || _sending || (!_isPaidMode && _remaining <= 0) || !_enabled) return;
+    if (message.isEmpty || _sending || !_enabled) return;
     if (message.length > 4000) {
       _snack('Maksimal 4.000 karakter ya.');
       return;
@@ -597,14 +591,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               .toList()
           : <Map<String, dynamic>>[];
 
-      // Paid tiers use the isolated billing endpoint; the free path below keeps SSE streaming.
-      if (_isPaidMode) {
-        if (attachmentsToSend.isNotEmpty) {
-          throw _ChatException({
-            'message': 'Lampiran saat ini tersedia pada Mode Gratis. Untuk memakai mode berbayar, kirim pertanyaan tanpa lampiran.',
-            '_status': 400,
-          });
-        }
+      // All text chats use the same agent-capable endpoint; attachments retain the existing upload path.
+      if (attachmentsToSend.isEmpty) {
         final paidRequest = http.AbortableRequest(
           'POST',
           Uri.parse('$_supabaseUrl/functions/v1/sahabat-desapay-payg'),
@@ -937,11 +925,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
       }
     } on _ChatException catch (e) {
       if (generation != _requestGeneration) return;
-      if (e.status == 429) setState(() => _remaining = 0);
       final fallbackMessage = e.status == 429
-          ? 'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!'
+          ? 'Model sedang padat atau terkena batas permintaan sementara. Coba lagi sebentar ya.'
           : e.status >= 500
-              ? 'Sahabat sedang mengalami gangguan pada server. Kuota kamu belum tentu habis. Coba lagi sebentar ya.'
+              ? 'Sahabat sedang mengalami gangguan pada server. Coba lagi sebentar ya.'
               : e.status == 401
                   ? 'Sesi login kamu sudah berakhir. Silakan login kembali.'
                   : 'Permintaan belum dapat diproses. Coba lagi ya.';
@@ -2461,7 +2448,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-              if (!_enabled || (!_isPaidMode && _remaining <= 0))
+              if (!_enabled)
                 Container(
                   margin: const EdgeInsets.fromLTRB(14, 4, 14, 8),
                   padding: const EdgeInsets.all(14),
@@ -2475,7 +2462,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                         ? (_maintenance.isEmpty
                             ? 'Sahabat sedang dalam perawatan.'
                             : _maintenance)
-                        : 'Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!',
+                        : '',
                     style: TextStyle(color: muted, fontSize: 13),
                   ),
                 ),
@@ -2563,10 +2550,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                         ),
                       TextField(
                         controller: _input,
-                        maxLength: _isPaidMode ? 4000 : 600,
+                        maxLength: 4000,
                         minLines: 1,
                         maxLines: 5,
-                        enabled: _enabled && (_isPaidMode || _remaining > 0) && !_sending,
+                        enabled: _enabled && !_sending,
                         style: TextStyle(color: ink, fontSize: 15),
                         onChanged: (_) => setState(() {}),
                         onSubmitted: (_) => _send(),
@@ -2586,7 +2573,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                             tooltip: 'Tambah lampiran',
                             visualDensity: VisualDensity.compact,
                             constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                            onPressed: _enabled && (_isPaidMode || _remaining > 0) && !_sending ? _pickAttachment : null,
+                            onPressed: _enabled && !_sending ? _pickAttachment : null,
                             icon: Icon(Icons.add_rounded, color: accent, size: 22),
                           ),
                           const SizedBox(width: 3),
@@ -3075,35 +3062,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                           ),
                         ),
                         const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Kuota chat gratis hari ini',
-                              style: TextStyle(
-                                color: Colors.white.withOpacity(0.85),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              '$_remaining / $_dailyLimit',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        LinearProgressIndicator(
-                          value: _dailyLimit == 0 ? 0 : _remaining / _dailyLimit,
-                          minHeight: 6,
-                          backgroundColor: Colors.white24,
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
+                        const SizedBox(height: 4),
                       ],
                     ),
                   ),
