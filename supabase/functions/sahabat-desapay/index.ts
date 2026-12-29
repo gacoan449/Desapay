@@ -464,8 +464,12 @@ Deno.serve(async (request) => {
   const geminiApiKey = Deno.env.get("GEMINI_API_KEY") || "";
   if (!geminiApiKey) {
     return Response.json({
+      ok: false,
+      plugin: "sahabat",
       error: "gemini_not_configured",
+      code: "missing_env",
       message: "Layanan Sahabat DesaPay belum dikonfigurasi oleh admin.",
+      missing_env: ["GEMINI_API_KEY"],
     }, { status: 503, headers: CORS_HEADERS });
   }
 
