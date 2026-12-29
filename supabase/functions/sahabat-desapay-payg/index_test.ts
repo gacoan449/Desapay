@@ -2,13 +2,29 @@ import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { buildStructuredToolArtifact, extractSahabatArtifacts, filterPluginFunctions, pluginCallTimeoutMs } from "./index.ts";
 
 Deno.test("tool filter keeps GitHub tools for coding/repository intent only", () => {
-  const github = filterPluginFunctions("Tolong periksa repository saya", {});
+  const github = filterPluginFunctions("Tolong periksa repository saya", { allowMutations: true });
   assertEquals(github.length, 7);
   assertEquals(github.every((tool) => tool.name.startsWith("github_")), true);
 
-  const coding = filterPluginFunctions("Tolong bantu implementasi fitur", { codingMode: true });
+  const coding = filterPluginFunctions("Tolong bantu implementasi fitur", { codingMode: true, allowMutations: true });
   assertEquals(coding.length, 7);
   assertEquals(coding.every((tool) => tool.name.startsWith("github_")), true);
+});
+
+Deno.test("Free users receive read-only plugin tools; paid agent users may receive mutations", () => {
+  const free = filterPluginFunctions("Tolong periksa repository saya", { allowMutations: false });
+  const freeNames = free.map((tool) => tool.name);
+  assertEquals(freeNames.includes("github_list_files"), true);
+  assertEquals(freeNames.includes("github_read_file"), true);
+  assertEquals(freeNames.includes("github_create_branch"), false);
+  assertEquals(freeNames.includes("github_create_or_update_file"), false);
+  assertEquals(freeNames.includes("github_create_pr"), false);
+
+  const paidAgent = filterPluginFunctions("Tolong periksa repository saya", { allowMutations: true });
+  const paidNames = paidAgent.map((tool) => tool.name);
+  assertEquals(paidNames.includes("github_create_branch"), true);
+  assertEquals(paidNames.includes("github_create_or_update_file"), true);
+  assertEquals(paidNames.includes("github_create_pr"), true);
 });
 
 Deno.test("tool filter includes Google and Supabase only for matching intent", () => {
