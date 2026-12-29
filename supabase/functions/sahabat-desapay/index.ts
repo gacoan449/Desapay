@@ -1,6 +1,6 @@
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
-import { resolveReasoningConfig } from "../_shared/sahabat/router.ts";
+import { isModelHealthy, resolveReasoningConfig } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 
 // Gateway verify_jwt is off for this function, so the RS256 signature is checked here.
@@ -16,14 +16,16 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
 };
 
-const MAX_SINGLE_MESSAGE_CHARS = 4000;
+const MAX_SINGLE_MESSAGE_CHARS = 32_000;
 const DEFAULT_OUTPUT_TOKENS = 1024;
-const MAX_OUTPUT_TOKENS_CAP = 8192;
+const MAX_OUTPUT_TOKENS_CAP = 65_536;
 const MAX_ATTACHMENTS = 3;
 const MAX_ATTACHMENT_BASE64 = 4_200_000;
 const MAX_TEXT_ATTACHMENT_CHARS = 120_000;
+const MAX_HISTORY_HARD_CAP = 60;
+const CONFIG_CACHE_TTL_MS = 15_000;
+const MODEL_STREAM_TIMEOUT_MS = 25_000;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain", "text/markdown", "text/csv"]);
-const MAX_HISTORY_HARD_CAP = 12;
 
 const TONE_ADDONS: Record<string, string> = {
   santai: "Gaya bahasa: santai, hangat, akrab, seperti teman dekat yang sopan.",
@@ -283,7 +285,7 @@ async function generateWithGithub(opts: {
       for (let step = 0; step < 6; step++) {
         const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
           method: "POST",
-          signal: AbortSignal.any([deadline, AbortSignal.timeout(55_000)]),
+          signal: AbortSignal.any([deadline, AbortSignal.timeout(MODEL_STREAM_TIMEOUT_MS)]),
           headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
           body: JSON.stringify({
             system_instruction: { parts: [{ text: opts.systemInstruction + GITHUB_RULES }] },
@@ -338,6 +340,7 @@ async function generateWithFallback(opts: {
   models: string[];
   signal: AbortSignal;
   onText: (delta: string) => void;
+  onOutcome?: (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => void;
 }): Promise<{ ok: true; text: string; model: string } | { ok: false; status: number; detail: string; text: string }> {
   for (let modelIndex = 0; modelIndex < opts.models.length; modelIndex++) {
     const model = opts.models[modelIndex];
@@ -345,7 +348,8 @@ async function generateWithFallback(opts: {
     const attemptController = new AbortController();
     const relayAbort = () => attemptController.abort();
     opts.signal.addEventListener("abort", relayAbort, { once: true });
-    const timeout = setTimeout(() => attemptController.abort(), 60_000);
+    const startedAt = Date.now();
+    const timeout = setTimeout(() => attemptController.abort(), MODEL_STREAM_TIMEOUT_MS);
     try {
       const response = await requestGeminiStream({
         apiKey: opts.apiKey, model, systemInstruction: opts.systemInstruction,
@@ -353,7 +357,11 @@ async function generateWithFallback(opts: {
         maxOutputTokens: opts.maxOutputTokens, signal: attemptController.signal,
       });
       const result = await readGeminiSse(response, opts.onText);
-      if (result.ok) return { ok: true, text: result.text, model };
+      if (result.ok) {
+        opts.onOutcome?.(model, true, null, Date.now() - startedAt);
+        return { ok: true, text: result.text, model };
+      }
+      opts.onOutcome?.(model, false, `http_${result.status}`, null);
       console.error("Sahabat upstream failed", model, result.status, result.detail ?? "");
       if (result.text || !(result.status === 429 || result.status >= 500 || result.status === 404)) {
         return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: result.text };
@@ -361,6 +369,7 @@ async function generateWithFallback(opts: {
       if (modelIndex === opts.models.length - 1) return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: "" };
     } catch (error) {
       if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
+      opts.onOutcome?.(model, false, "timeout_or_network", null);
       console.error("Sahabat upstream exception", model, error instanceof Error ? error.message.slice(0, 240) : "unknown");
       if (modelIndex === opts.models.length - 1) {
         return { ok: false, status: 502, detail: error instanceof Error ? error.message.slice(0, 160) : "upstream_error", text: "" };
@@ -372,6 +381,8 @@ async function generateWithFallback(opts: {
   }
   return { ok: false, status: 502, detail: "upstream_error", text: "" };
 }
+let cachedConfig: { row: Record<string, unknown>; health: Array<{ model_id: string; circuit_state?: string; cooldown_until?: string | null }>; expiresAt: number } | null = null;
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: CORS_HEADERS });
@@ -389,19 +400,37 @@ Deno.serve(async (request) => {
     return Response.json({ error: "service_unavailable" }, { status: 503, headers: CORS_HEADERS });
   }
 
-  const { data: configRow, error: configError } = await supabase
-    .from("ai_chat_config")
-    .select("enabled, daily_limit, max_context_messages, max_output_tokens, free_max_output_tokens, paid_max_output_tokens, default_tone, maintenance_message, tiers")
-    .eq("id", true)
-    .maybeSingle();
+  let configRow: Record<string, unknown> | null = null;
+  let healthRows: Array<{ model_id: string; circuit_state?: string; cooldown_until?: string | null }> = [];
+  if (cachedConfig && cachedConfig.expiresAt > Date.now()) {
+    configRow = cachedConfig.row;
+    healthRows = cachedConfig.health;
+  } else {
+    const [cfgRes, healthRes] = await Promise.all([
+      supabase
+        .from("ai_chat_config")
+        .select("enabled, daily_limit, max_context_messages, max_output_tokens, free_max_output_tokens, paid_max_output_tokens, default_tone, maintenance_message, tiers")
+        .eq("id", true)
+        .maybeSingle(),
+      supabase
+        .from("ai_provider_health")
+        .select("model_id, circuit_state, cooldown_until"),
+    ]);
 
-  if (configError) {
-    console.error("Sahabat config lookup failed", configError.code);
-    return Response.json({
-      error: "config_load_failed",
-      message: "Pengaturan Sahabat DesaPay belum dapat dibaca. Silakan coba lagi sebentar.",
-    }, { status: 503, headers: CORS_HEADERS });
+    if (cfgRes.error) {
+      console.error("Sahabat config lookup failed", cfgRes.error.code);
+      return Response.json({
+        error: "config_load_failed",
+        message: "Pengaturan Sahabat DesaPay belum dapat dibaca. Silakan coba lagi sebentar.",
+      }, { status: 503, headers: CORS_HEADERS });
+    }
+    configRow = cfgRes.data as Record<string, unknown> | null;
+    healthRows = Array.isArray(healthRes.data) ? healthRes.data as typeof healthRows : [];
+    if (configRow) {
+      cachedConfig = { row: configRow, health: healthRows, expiresAt: Date.now() + CONFIG_CACHE_TTL_MS };
+    }
   }
+
   if (!configRow) {
     return Response.json({
       error: "config_missing",
@@ -409,7 +438,9 @@ Deno.serve(async (request) => {
     }, { status: 503, headers: CORS_HEADERS });
   }
 
-  const freeTierModels = configuredFreeTierModels(configRow.tiers);
+  const configuredModels = configuredFreeTierModels(configRow.tiers);
+  const healthyModels = configuredModels.filter((m) => isModelHealthy(m, healthRows));
+  const freeTierModels = healthyModels.length > 0 ? healthyModels : configuredModels;
   if (freeTierModels.length === 0) {
     return Response.json({ error: "ai_model_not_configured", message: "Admin belum mengatur model untuk tier Gratis." }, { status: 503, headers: CORS_HEADERS });
   }
@@ -556,6 +587,15 @@ Deno.serve(async (request) => {
   const abortController = new AbortController();
   let clientCancelled = false;
   const useGithub = attachmentParts.length === 0 && wantsGithub(message, history);
+  const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
+    void supabase.rpc("record_model_health_outcome", {
+      p_model_id: model,
+      p_ok: ok,
+      p_error_class: errorClass,
+      p_ttft_ms: ttftMs,
+      p_cooldown_seconds: 60,
+    }).then(() => {}, () => {});
+  };
   const generate = (onText: (delta: string) => void) => useGithub
     ? generateWithGithub({
       apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message,
@@ -564,7 +604,7 @@ Deno.serve(async (request) => {
     : generateWithFallback({
       apiKey: geminiApiKey, systemInstruction, history, message,
       attachments: attachmentParts, maxOutputTokens: config.maxOutputTokens, models: freeTierModels,
-      signal: abortController.signal, onText,
+      signal: abortController.signal, onText, onOutcome: reportOutcome,
     });
   const failurePayload = {
     error: "upstream_ai_error",

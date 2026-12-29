@@ -8,7 +8,8 @@ export type ReasoningConfig =
 
 export interface ModelHealthRow {
   model_id: string;
-  state: "closed" | "open" | "half_open" | string;
+  circuit_state?: "closed" | "open" | "half_open" | string;
+  state?: "closed" | "open" | "half_open" | string;
   cooldown_until?: string | null;
 }
 
@@ -86,10 +87,11 @@ export function isModelHealthy(
   if (!row) {
     return true;
   }
-  if (row.state === "closed" || row.state === "half_open") {
+  const state = row.circuit_state ?? row.state;
+  if (state === "closed" || state === "half_open") {
     return true;
   }
-  if (row.state === "open") {
+  if (state === "open") {
     if (!row.cooldown_until) {
       return false;
     }
