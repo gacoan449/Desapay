@@ -1,5 +1,12 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Vary": "Origin",
+};
+
 const hex = (bytes: Uint8Array) => Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
 const sha256 = async (value: string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
@@ -34,10 +41,12 @@ function appReturn(provider: string,status: string,reason?: string): Response {
   const heading=status==="success"?"Google berhasil terhubung":"Koneksi Google belum selesai";
   const html='<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kembali ke DesaPay</title>'+
     '<body style="margin:0;background:#0b1220;color:#fff;font:16px system-ui;display:grid;min-height:100vh;place-items:center"><main style="max-width:420px;padding:28px;text-align:center"><h2>'+heading+'</h2><p>Tekan tombol untuk kembali ke DesaPay.</p><a href="'+safe+'" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#1473d2;color:#fff;text-decoration:none;font-weight:700">Buka DesaPay</a><p style="color:#9ca3af;font-size:13px">Jika tidak terbuka otomatis, tekan tombol di atas.</p></main><script>setTimeout(function(){window.location.href='+JSON.stringify(link)+';},300);</script></body></html>';
-  return new Response(html,{status:200,headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+  return new Response(html,{status:200,headers:{...CORS_HEADERS,"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 }
 
 Deno.serve(async req => {
+  if(req.method==="OPTIONS") return new Response("ok",{headers:CORS_HEADERS});
+  if(req.method!=="GET") return appReturn("google","error","method_not_allowed");
   const params=new URL(req.url).searchParams;
   const code=params.get("code")??"";
   const state=params.get("state")??"";
