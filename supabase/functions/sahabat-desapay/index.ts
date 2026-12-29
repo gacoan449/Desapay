@@ -448,7 +448,7 @@ async function generateWithFallback(opts: {
   }
   return { ok: false, status: 502, detail: "upstream_error", text: "" };
 }
-let cachedConfig: { row: Record<string, unknown>; health: Array<{ model_id: string; circuit_state?: string; cooldown_until?: string | null }>; expiresAt: number } | null = null;
+let cachedConfig: { row: Record<string, unknown>; health: Array<{ model_id: string; state: string; cooldown_until?: string | null }>; expiresAt: number } | null = null;
 
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
@@ -468,7 +468,7 @@ Deno.serve(async (request) => {
   }
 
   let configRow: Record<string, unknown> | null = null;
-  let healthRows: Array<{ model_id: string; circuit_state?: string; cooldown_until?: string | null }> = [];
+  let healthRows: Array<{ model_id: string; state: string; cooldown_until?: string | null }> = [];
   if (cachedConfig && cachedConfig.expiresAt > Date.now()) {
     configRow = cachedConfig.row;
     healthRows = cachedConfig.health;
@@ -492,7 +492,13 @@ Deno.serve(async (request) => {
       }, { status: 503, headers: CORS_HEADERS });
     }
     configRow = cfgRes.data as Record<string, unknown> | null;
-    healthRows = Array.isArray(healthRes.data) ? healthRes.data as typeof healthRows : [];
+    healthRows = Array.isArray(healthRes.data)
+      ? healthRes.data.map((row) => ({
+        model_id: String(row.model_id),
+        state: String(row.circuit_state ?? "closed"),
+        cooldown_until: typeof row.cooldown_until === "string" ? row.cooldown_until : null,
+      }))
+      : [];
     if (configRow) {
       cachedConfig = { row: configRow, health: healthRows, expiresAt: Date.now() + CONFIG_CACHE_TTL_MS };
     }
