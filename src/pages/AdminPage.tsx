@@ -980,8 +980,8 @@ export const AdminPage: React.FC = () => {
                   </div>
                   <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
                     <p className="text-[11px] font-medium text-slate-500">Model Utama (Produksi)</p>
-                    <p className="text-sm font-bold text-[#125BC3] mt-1.5 font-mono">
-                      gemini-2.5-flash-lite
+                    <p className="text-sm font-bold text-[#125BC3] mt-1.5">
+                      Dinamis (Admin Control Plane)
                     </p>
                   </div>
                   <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
