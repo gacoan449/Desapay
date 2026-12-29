@@ -36,6 +36,9 @@ Deno.serve(async req=>{
     const bearer=req.headers.get("authorization")?.replace(/^Bearer\s+/i,"")??"";
     const claims=await verifyFirebaseIdToken(bearer);
     if(!claims?.sub)return reply({error:"unauthorized"},401);
+    const requiredEnv=["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","GOOGLE_TOKEN_ENCRYPTION_KEY","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET"];
+    const missingEnv=requiredEnv.filter(name=>!(Deno.env.get(name)||"").trim());
+    if(missingEnv.length)return reply({ok:false,plugin:"google",code:"missing_env",message:"Integrasi Google belum dikonfigurasi lengkap di Supabase Secrets.",missing_env:missingEnv},503);
     const body=await req.json() as Obj;
     const service=typeof body.service==="string"?body.service:"";
     if(!["drive","calendar","gmail"].includes(service))return reply({error:"unsupported_google_service"},400);
@@ -45,7 +48,7 @@ Deno.serve(async req=>{
     if(error)throw error;
     if(row?.is_active!==true||typeof row.access_token!=="string"){
       if(body.action==="status")return reply({connected:false,service,email:null,scopes:[]});
-      return reply({error:"google_not_connected",service},403);
+      return reply({ok:false,plugin:"google",error:"google_not_connected",code:"plugin_not_connected",message:"Hubungkan akun Google terlebih dahulu di Plugin Hub.",service},403);
     }
     const encryptionKey=Deno.env.get("GOOGLE_TOKEN_ENCRYPTION_KEY")??"";
     if(!encryptionKey)return reply({error:"google_encryption_not_configured"},503);
@@ -99,7 +102,12 @@ Deno.serve(async req=>{
     }else{return reply({error:"unsupported_google_action"},400);}
     return reply({connected:true,service,result});
   }catch(error){
-    console.error("google-executor",error);
-    return reply({error:"google_operation_failed",message:safeErrorMessage(error,"request_failed")},400);
+    const message=safeErrorMessage(error,"request_failed");
+    const match=message.match(/google_api_(\\d{3})/);
+    const upstreamStatus=match?Number(match[1]):0;
+    const status=upstreamStatus===401?401:upstreamStatus===403?403:upstreamStatus===429?429:upstreamStatus>=500?502:/(timeout|abort)/i.test(message)?504:502;
+    const code=status===401?"reauth_required":status===403?"google_permission_denied":status===429?"rate_limited":status===504?"upstream_timeout":"google_upstream_error";
+    console.error("google-executor",{status,code});
+    return reply({ok:false,plugin:"google",error:"google_operation_failed",code,message,retryable:status===429||status>=500},status);
   }
 });
