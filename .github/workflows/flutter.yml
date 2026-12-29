@@ -337,3 +337,5 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-f7-layout-publish.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-foundation.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-pin-withdrawal.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261230100000_restore_free_daily_quota.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/free_quota_test.sql
