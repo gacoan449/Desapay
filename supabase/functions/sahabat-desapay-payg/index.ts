@@ -258,7 +258,7 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
   if (!db) throw new Error("backend_not_configured");
   const update: Json = {
     enabled: value.enabled === true,
-    daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
+    daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500),
     max_context_messages: int(value.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
     max_output_tokens: int(value.max_output_tokens, 640, 32, 1024),
     free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1024),
@@ -1016,7 +1016,7 @@ if (import.meta.main) Deno.serve(async (request) => {
         return response(request, { config: {
           ...defaults, ...cfg,
           enabled: cfg.enabled === true,
-          daily_limit: int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
+          daily_limit: int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500),
           max_context_messages: int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
           max_output_tokens: int(cfg.max_output_tokens, 640, 32, 1000000),
           free_max_output_tokens: int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1024),
@@ -1225,12 +1225,12 @@ if (import.meta.main) Deno.serve(async (request) => {
     let quotaUsed: number | null = null;
     const holdRp = isPaid ? Math.max(0, int(tier.hold_rp, tier.flat_price_rp ?? 100, 0, 100000)) : 0;
     // The administrator's per-tier token cap is authoritative for every user and mode.
-    let outputLimit = Math.min(1024_000, int(
+    let outputLimit = int(
       tier.max_output_tokens,
       int(cfg.max_output_tokens, 1024, 64, 1000000),
       64,
       1000000,
-    ));
+    );
     if (!isPaid) outputLimit = Math.min(outputLimit, 1024);
     if (!isPaid) {
       const dailyLimit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500);
