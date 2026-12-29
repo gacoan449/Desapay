@@ -249,7 +249,7 @@ jobs:
           PY
       - name: Build Admin Web
         run: |
-          flutter build web --release -t lib/main_admin.dart --no-wasm-dry-run --base-href /Desapay/ \
+          flutter build web --release -t lib/main_admin.dart --no-wasm-dry-run --base-href /desapay-pages/ \
             --dart-define=FIREBASE_WEB_API_KEY="${{ secrets.FIREBASE_WEB_API_KEY }}" \
             --dart-define=FIREBASE_WEB_APP_ID="${{ secrets.FIREBASE_WEB_APP_ID }}" \
             --dart-define=FIREBASE_AUTH_DOMAIN="${{ secrets.FIREBASE_AUTH_DOMAIN }}" \
@@ -266,17 +266,23 @@ jobs:
           path: build/web/
           if-no-files-found: error
           retention-days: 14
-      - name: Upload GitHub Pages artifact
+      - name: Publish admin ke desapay-pages
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
+        uses: peaceiris/actions-gh-pages@v4
         with:
-          path: build/web/
+          personal_token: ${{ secrets.PAGES_TOKEN }}
+          external_repository: gacoan449/desapay-pages
+          publish_branch: gh-pages
+          publish_dir: build/web
       - name: Build APK Release
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ADMIN_WEB_URL: ${{ vars.ADMIN_WEB_URL }}
         run: |
+          # Buang spasi/baris baru yang ikut tersimpan di variabel.
+          ADMIN_URL="$(printf '%s' "$ADMIN_WEB_URL" | tr -d '[:space:]')"
           flutter build apk --release --no-tree-shake-icons \
             --dart-define=FIREBASE_API_KEY="${{ secrets.FIREBASE_API_KEY }}" \
             --dart-define=FIREBASE_APP_ID_ANDROID="${{ secrets.FIREBASE_APP_ID_ANDROID }}" \
@@ -285,7 +291,7 @@ jobs:
             --dart-define=FIREBASE_STORAGE_BUCKET="${{ secrets.STORAGE_BUCKET }}" \
             --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}" \
-            --dart-define=ADMIN_WEB_URL="${{ secrets.ADMIN_WEB_URL }}" \
+            --dart-define=ADMIN_WEB_URL="$ADMIN_URL" \
             --dart-define=DESAPAY_ALLOWED_LINK_HOSTS="${{ secrets.DESAPAY_ALLOWED_LINK_HOSTS }}"
       - name: Check APK
         run: |
@@ -299,21 +305,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  deploy-pages:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-      actions: read
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy Admin Portal to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
   postgres-layout-tests:
     runs-on: ubuntu-latest
     services:
