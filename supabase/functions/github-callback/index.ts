@@ -22,6 +22,10 @@ const redirect = (status: string, reason?: string) => {
   return new Response(html, {
     status: 200,
     headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Vary": "Origin",
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
