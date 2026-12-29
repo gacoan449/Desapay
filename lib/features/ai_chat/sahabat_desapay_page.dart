@@ -473,7 +473,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             : _pendingRunPrompt).toString();
         if (mounted && prompt.isNotEmpty) {
           _snack('Mutasi disetujui. Sahabat melanjutkan tugas…');
-          await _send('Lanjutkan tugas setelah perubahan GitHub yang disetujui. Periksa hasilnya dan selesaikan langkah berikutnya.', resumeRunId: runId);
+          await _send(starter: 'Lanjutkan tugas setelah perubahan GitHub yang disetujui. Periksa hasilnya dan selesaikan langkah berikutnya.', resumeRunId: runId);
         }
       }
     } catch (error) {
@@ -512,13 +512,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     try {
       await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
         body: {'action': 'resume_run', 'run_id': runId});
-      await _send(prompt, resumeRunId: runId);
+      await _send(starter: prompt, resumeRunId: runId);
     } catch (error) {
       if (mounted) _snack('Tidak dapat melanjutkan tugas: $error');
     }
   }
 
-  Future<void> _send([String? starter], {String? resumeRunId}) async {
+  Future<void> _send({String? starter, String? resumeRunId}) async {
     final rawMessage = (starter ?? _input.text).trim();
     final hasAttachments = starter == null && _pendingAttachments.isNotEmpty;
     final message = rawMessage.isNotEmpty
@@ -1121,7 +1121,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
 
   void _repeatLast() {
     final previous = _messages.where((x) => x['role'] == 'user').toList();
-    if (previous.isNotEmpty) _send(previous.last['text']?.toString());
+    if (previous.isNotEmpty) _send(starter: previous.last['text']?.toString());
   }
 
   void _queueStreamDelta(int index, String piece) {
@@ -2273,7 +2273,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                         tooltip: 'Kirim ulang',
                                         visualDensity: VisualDensity.compact,
                                         constraints: const BoxConstraints(minWidth: 34, minHeight: 30),
-                                        onPressed: _sending ? null : () => _send(content),
+                                        onPressed: _sending ? null : () => _send(starter: content),
                                         icon: Icon(Icons.refresh_rounded, size: 17, color: muted),
                                       ),
                                     ]),
@@ -3137,7 +3137,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                       qColor = const Color(0xFF2563EB);
                     }
                     return InkWell(
-                      onTap: () => _send(p),
+                      onTap: () => _send(starter: p),
                       borderRadius: BorderRadius.circular(18),
                       child: Container(
                         padding: const EdgeInsets.all(14),
