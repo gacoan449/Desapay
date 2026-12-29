@@ -25,6 +25,54 @@ async function decryptToken(value: string, secret: string): Promise<string> {
 }
 const GH_TIMEOUT_MS = 18_000;
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
+const MUTATING_TOOLS = new Set([
+  "github_create_or_update_file", "github_create_pr", "github_trigger_workflow", "github_create_branch",
+]);
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+export function hasApprovalCredentials(name: string, body: Record<string, unknown>): boolean {
+  if (!MUTATING_TOOLS.has(name)) return true;
+  return typeof body.approval_id === "string" && body.approval_id.length > 0 &&
+    typeof body.approval_token === "string" && body.approval_token.length >= 24;
+}
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return "{" + Object.keys(record).sort().map((key) => JSON.stringify(key) + ":" + stableJson(record[key])).join(",") + "}";
+  }
+  return JSON.stringify(value) ?? "null";
+}
+export function matchesApprovalPayload(
+  name: string,
+  approvedPayload: Record<string, unknown>,
+  requestedArgs: unknown,
+): boolean {
+  const approvedArgs = approvedPayload.args && typeof approvedPayload.args === "object"
+    ? approvedPayload.args : {};
+  const suppliedArgs = requestedArgs && typeof requestedArgs === "object" ? requestedArgs : {};
+  return approvedPayload.tool_name === name && stableJson(approvedArgs) === stableJson(suppliedArgs);
+}
+async function consumeApproval(admin: any, userId: string, name: string, body: Record<string, unknown>): Promise<boolean> {
+  const approvalId = typeof body.approval_id === "string" ? body.approval_id : "";
+  const approvalToken = typeof body.approval_token === "string" ? body.approval_token : "";
+  if (!approvalId || !approvalToken || approvalToken.length < 24) return false;
+  const actionType = name.replace(/^github_/, "");
+  const { data, error } = await admin.rpc("consume_agent_approval", {
+    p_approval_id: approvalId,
+    p_user_id: userId,
+    p_action_type: actionType,
+    p_token_hash: await sha256Hex(approvalToken),
+  });
+  if (error) {
+    console.error("github-executor approval lookup unavailable", error.code || "db_error");
+    return false;
+  }
+  if (!data || typeof data !== "object") return false;
+  return matchesApprovalPayload(name, data as Record<string, unknown>, body.args);
+}
 
 interface StructuredGhError {
   ok: false;
@@ -237,7 +285,7 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
     default: throw new Error("unknown_github_tool");
   }
 }
-Deno.serve(async req => {
+if (import.meta.main) Deno.serve(async req => {
   if(req.method==="OPTIONS") return new Response("ok",{headers:cors});
   if(req.method!=="POST") return reply({error:"method_not_allowed"},405);
   try {
@@ -280,6 +328,13 @@ Deno.serve(async req => {
     const token=await decryptToken(integration.access_token,encryptionKey);
     const name=String(body.name||""); const args=(body.args||{}) as Args;
     if(!tools.some(t=>t.name===name)) return reply({ok:false,status:400,code:"unknown_tool",message:`Tool '${name}' tidak dikenal.`,retryable:false,hint:"Gunakan salah satu tool GitHub yang tersedia."},400);
+    if (MUTATING_TOOLS.has(name)) {
+      if (!hasApprovalCredentials(name, body as Record<string, unknown>)) {
+        return reply({ok:false,status:403,code:"approval_required_or_invalid",message:"Persetujuan wajib, kedaluwarsa, sudah digunakan, atau bukan milik akun ini.",retryable:false,hint:"Minta persetujuan baru dari kartu Approval Sahabat."},403);
+      }
+      const approved = await consumeApproval(admin, String(claims.sub), name, body as Record<string, unknown>);
+      if (!approved) return reply({ok:false,status:403,code:"approval_required_or_invalid",message:"Persetujuan wajib, kedaluwarsa, sudah digunakan, atau bukan milik akun ini.",retryable:false,hint:"Minta persetujuan baru dari kartu Approval Sahabat."},403);
+    }
     const result=await execute(token,name,args);
     return reply({ok:true,tool:name,result});
   } catch(error) {
@@ -287,7 +342,6 @@ Deno.serve(async req => {
     if (error instanceof GithubToolError) {
       return reply(error.payload, error.payload.status >= 400 && error.payload.status < 600 ? error.payload.status : 400);
     }
-    const message=error instanceof Error?error.message:"request_failed";
-    return reply({ok:false,status:400,code:"github_operation_failed",message,retryable:false,hint:"Periksa parameter tool dan coba lagi."},400);
+    return reply({ok:false,status:500,code:"github_operation_failed",message:"Operasi GitHub gagal karena kesalahan internal.",retryable:false,hint:"Periksa koneksi dan log server; detail internal tidak dikirim ke aplikasi."},500);
   }
 });

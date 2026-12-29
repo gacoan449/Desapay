@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/hybrid_backend_service.dart';
 import '../home/models/home_banner.dart';
@@ -17,6 +18,7 @@ import 'widgets/sahabat_task_card.dart';
 import 'widgets/sahabat_artifact_card.dart';
 import 'widgets/slim_chat_promo_strip.dart';
 import 'sahabat_plugin_hub_page.dart';
+import 'models/sahabat_agent_run_state.dart';
 
 const _blue = Color(0xFF125BC3);
 const _sky = Color(0xFF08A7E8);
@@ -36,7 +38,7 @@ class SahabatDesaPayPage extends StatefulWidget {
   State<SahabatDesaPayPage> createState() => _SahabatDesaPayPageState();
 }
 
-class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
+class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final HomeBannerRepository _bannerRepository = HomeBannerRepository();
@@ -59,6 +61,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   String _chatMode = 'auto';
   String _activeRepo = '';
   String _activeBranch = '';
+  String _autonomyMode = 'ask';
+  String _activeRunId = '';
+  String _activeThreadId = '';
+  String _pendingRunPrompt = '';
+  bool _resyncingAgentRun = false;
+  RealtimeChannel? _agentRunChannel;
+  final Map<String, String> _agentApprovalTokens = {};
   String _lastModelUsed = '';
   String _lastFallbackFrom = '';
   String _reasoningEffort = 'minimal';
@@ -98,8 +107,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   void initState() {
     super.initState();
     _chatBanners = _bannerRepository.watchBanners(includeDefaults: false, placement: 'chat_ai');
+    WidgetsBinding.instance.addObserver(this);
     _loadLocal();
     _refresh();
+    _setupAgentRunRealtime();
   }
 
   @override
@@ -110,6 +121,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     final abort = _activeAbort;
     if (abort != null && !abort.isCompleted) abort.complete();
     _activeAbort = null;
+    WidgetsBinding.instance.removeObserver(this);
+    final channel = _agentRunChannel;
+    if (channel != null) unawaited(Supabase.instance.client.removeChannel(channel).then<void>((_) {}));
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -129,6 +143,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
             .toList();
       } catch (_) {}
     }
+    final active = _threads.where((item) => item['active'] == true).toList();
+    if (active.isNotEmpty) _activeThreadId = (active.first['id'] ?? '').toString();
+    _syncActiveRunIdFromMessages();
     if (mounted) setState(() {});
   }
 
@@ -217,7 +234,291 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     _maintenance = (d['maintenanceMessage'] ?? '').toString();
   }
 
-  Future<void> _send([String? starter]) async {
+  void _syncActiveRunIdFromMessages() {
+    for (final message in _messages.reversed) {
+      final id = (message['run_id'] ?? '').toString();
+      if (id.isNotEmpty) {
+        _activeRunId = id;
+        return;
+      }
+    }
+    _activeRunId = '';
+  }
+
+  void _applyAgentRunRecord(Map<String, dynamic> record) {
+    final id = (record['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final recordThreadId = (record['thread_id'] ?? '').toString();
+    if (_activeThreadId.isNotEmpty && id != _activeRunId && recordThreadId != _activeThreadId) return;
+    if (!mounted) return;
+    setState(() {
+      _activeRunId = id;
+      for (final message in _messages) {
+        if ((message['run_id'] ?? '').toString() == id) {
+          message['runStatus'] = (record['status'] ?? '').toString();
+          message['cancelRequested'] = record['cancel_requested'] == true;
+          if (record['active_repo'] is String) _activeRepo = record['active_repo'].toString();
+          if (record['active_branch'] is String) _activeBranch = record['active_branch'].toString();
+        }
+      }
+    });
+  }
+
+  void _applyAgentStepRecord(Map<String, dynamic> record) {
+    final runId = (record['run_id'] ?? '').toString();
+    if (runId.isEmpty || !mounted) return;
+    setState(() {
+      for (final message in _messages) {
+        if ((message['run_id'] ?? '').toString() != runId) continue;
+        final rawSteps = message['tool_steps'];
+        final steps = rawSteps is List
+            ? rawSteps.whereType<Map>().map((step) => Map<String, dynamic>.from(step)).toList()
+            : <Map<String, dynamic>>[];
+        final stepIndex = (record['step_index'] as num?)?.toInt() ?? -1;
+        final next = <String, dynamic>{
+          'id': (record['id'] ?? '$runId-$stepIndex').toString(),
+          'step_index': stepIndex,
+          'title': (record['tool_name'] ?? 'Agent step').toString(),
+          'tool': (record['tool_name'] ?? '').toString(),
+          'status': (record['status'] ?? 'running').toString(),
+          'ok': record['status'] == 'done',
+          'elapsed_ms': (record['elapsed_ms'] as num?)?.toInt() ?? 0,
+          'summary': (record['summary'] ?? '').toString(),
+        };
+        final existing = steps.indexWhere((step) => step['step_index'] == stepIndex);
+        if (existing >= 0) {
+          steps[existing] = next;
+        } else {
+          steps.add(next);
+        }
+        steps.sort((a, b) => ((a['step_index'] as num?)?.toInt() ?? 0)
+            .compareTo((b['step_index'] as num?)?.toInt() ?? 0));
+        message['tool_steps'] = steps;
+      }
+    });
+  }
+
+  void _applyAgentApprovalRecord(Map<String, dynamic> record) {
+    final id = (record['id'] ?? '').toString();
+    if (id.isEmpty || !mounted) return;
+    setState(() {
+      for (final message in _messages) {
+        final approval = message['agentApproval'];
+        if (approval is Map && (approval['approval_id'] ?? '').toString() == id) {
+          message['agentApprovalStatus'] = (record['status'] ?? '').toString();
+        }
+      }
+    });
+  }
+
+  Future<void> _setupAgentRunRealtime() async {
+    try {
+      final previous = _agentRunChannel;
+      _agentRunChannel = null;
+      if (previous != null) await Supabase.instance.client.removeChannel(previous);
+      final token = await _requireAuthToken();
+      if (!mounted) return;
+      final client = Supabase.instance.client;
+      await client.realtime.setAuth(token);
+      _agentRunChannel = client.channel('sahabat-agent-runs-$_uid')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'agent_runs',
+          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: _uid),
+          callback: (payload) {
+            if (payload.newRecord.isNotEmpty) _applyAgentRunRecord(payload.newRecord);
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'agent_steps',
+          callback: (payload) {
+            if (payload.newRecord.isNotEmpty) _applyAgentStepRecord(payload.newRecord);
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'agent_approvals',
+          select: const ['id', 'run_id', 'user_id', 'action_type', 'payload', 'expires_at', 'status', 'created_at', 'decided_at'],
+          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: _uid),
+          callback: (payload) {
+            if (payload.newRecord.isNotEmpty) _applyAgentApprovalRecord(payload.newRecord);
+          },
+        )
+        .subscribe();
+    } catch (_) {
+      // Keep REST synchronization available when Realtime is not initialized.
+    }
+    await _resyncActiveAgentRun();
+  }
+
+  Future<void> _resyncActiveAgentRun() async {
+    if (_resyncingAgentRun || !mounted || FirebaseAuth.instance.currentUser == null) return;
+    _resyncingAgentRun = true;
+    try {
+      final token = await _requireAuthToken();
+      final query = <String, String>{
+        'select': 'id,status,cancel_requested,active_repo,active_branch,updated_at',
+        'user_id': 'eq.$_uid',
+        'order': 'updated_at.desc',
+        'limit': '1',
+        if (_activeRunId.isNotEmpty) 'id': 'eq.$_activeRunId',
+        if (_activeRunId.isEmpty) 'status': 'in.(queued,running,needs_approval)',
+      };
+      final uri = Uri.parse('$_supabaseUrl/rest/v1/agent_runs').replace(queryParameters: query);
+      final response = await http.get(uri, headers: {
+        'apikey': _supabaseKey,
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      });
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+          final record = Map<String, dynamic>.from(decoded.first as Map);
+          _applyAgentRunRecord(record);
+          final runId = (record['id'] ?? '').toString();
+          if (runId.isNotEmpty) {
+            final approvalsUri = Uri.parse('$_supabaseUrl/rest/v1/agent_approvals').replace(queryParameters: {
+              'select': 'id,run_id,status,expires_at',
+              'user_id': 'eq.$_uid',
+              'run_id': 'eq.$runId',
+              'order': 'created_at.desc',
+              'limit': '1',
+            });
+            final approvalResponse = await http.get(approvalsUri, headers: {
+              'apikey': _supabaseKey,
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+            });
+            if (approvalResponse.statusCode == 200) {
+              final approvalData = jsonDecode(approvalResponse.body);
+              if (approvalData is List && approvalData.isNotEmpty && approvalData.first is Map) {
+                _applyAgentApprovalRecord(Map<String, dynamic>.from(approvalData.first as Map));
+              }
+            }
+            final stepsUri = Uri.parse('$_supabaseUrl/rest/v1/agent_steps').replace(queryParameters: {
+              'select': 'id,run_id,step_index,tool_name,status,elapsed_ms,summary,error_code,created_at',
+              'run_id': 'eq.$runId',
+              'order': 'step_index.asc',
+            });
+            final stepsResponse = await http.get(stepsUri, headers: {
+              'apikey': _supabaseKey,
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+            });
+            if (stepsResponse.statusCode == 200) {
+              final stepsData = jsonDecode(stepsResponse.body);
+              if (stepsData is List) {
+                for (final step in stepsData.whereType<Map>()) {
+                  _applyAgentStepRecord(Map<String, dynamic>.from(step));
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Missing migration is a supported legacy state; chat continues without run history.
+    } finally {
+      _resyncingAgentRun = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (shouldResyncAgentRunOnLifecycle(state)) {
+      _setupAgentRunRealtime();
+    }
+  }
+
+  Future<void> _handleAgentApproval(int messageIndex, {required bool approve}) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final raw = _messages[messageIndex]['agentApproval'];
+    if (raw is! Map) return;
+    final approval = Map<String, dynamic>.from(raw);
+    final approvalId = (approval['approval_id'] ?? '').toString();
+    final token = (approval['approval_token'] ?? _agentApprovalTokens[approvalId] ?? '').toString();
+    if (approvalId.isEmpty || token.isEmpty) {
+      _snack('Token persetujuan tidak tersedia. Minta Sahabat membuat approval baru.');
+      return;
+    }
+    try {
+      final result = await _invokeJson('POST', functionName: 'sahabat-desapay-payg', body: {
+        'action': 'approval_decision',
+        'approval_id': approvalId,
+        'approval_token': token,
+        'decision': approve ? 'approve' : 'reject',
+      });
+      if (!mounted) return;
+      _agentApprovalTokens.remove(approvalId);
+      setState(() {
+        _messages[messageIndex]['agentApprovalStatus'] = approve ? 'approved' : 'rejected';
+        if (approve) _messages[messageIndex]['agentApprovalResult'] = result['result'];
+        _messages[messageIndex]['runStatus'] = approve ? 'completed' : 'failed';
+      });
+      await _saveThread();
+      if (!approve) {
+        _snack('Persetujuan ditolak. Tidak ada mutasi GitHub yang dijalankan.');
+        return;
+      }
+      final runId = (result['run_id'] ?? approval['run_id'] ?? _activeRunId).toString();
+      if (runId.isNotEmpty) {
+        await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+          body: {'action': 'resume_run', 'run_id': runId});
+        final prompt = (messageIndex < _messages.length
+            ? (_messages[messageIndex]['runPrompt'] ?? _pendingRunPrompt)
+            : _pendingRunPrompt).toString();
+        if (mounted && prompt.isNotEmpty) {
+          _snack('Mutasi disetujui. Sahabat melanjutkan tugas…');
+          await _send(starter: 'Lanjutkan tugas setelah perubahan GitHub yang disetujui. Periksa hasilnya dan selesaikan langkah berikutnya.', resumeRunId: runId);
+        }
+      }
+    } catch (error) {
+      if (mounted) _snack('Approval gagal diproses: $error');
+    }
+  }
+
+  Future<void> _cancelAgentRun(int messageIndex) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final runId = (_messages[messageIndex]['run_id'] ?? _activeRunId).toString();
+    if (runId.isEmpty) return;
+    try {
+      await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+        body: {'action': 'cancel_run', 'run_id': runId});
+      if (!mounted) return;
+      setState(() {
+        _messages[messageIndex]['runStatus'] = 'cancelled';
+        _messages[messageIndex]['agentApprovalStatus'] = 'cancelled';
+      });
+      await _saveThread();
+      _snack('Run dibatalkan. Approval yang masih tertunda ikut dicabut.');
+    } catch (error) {
+      if (mounted) _snack('Tidak dapat membatalkan run: $error');
+    }
+  }
+
+  Future<void> _resumeAgentRun(int messageIndex) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final message = _messages[messageIndex];
+    final runId = (message['run_id'] ?? _activeRunId).toString();
+    final prompt = (message['runPrompt'] ?? _pendingRunPrompt).toString();
+    if (runId.isEmpty || prompt.isEmpty) {
+      _snack('Konteks tugas untuk dilanjutkan tidak tersedia.');
+      return;
+    }
+    try {
+      await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+        body: {'action': 'resume_run', 'run_id': runId});
+      await _send(starter: prompt, resumeRunId: runId);
+    } catch (error) {
+      if (mounted) _snack('Tidak dapat melanjutkan tugas: $error');
+    }
+  }
+
+  Future<void> _send({String? starter, String? resumeRunId}) async {
     final rawMessage = (starter ?? _input.text).trim();
     final hasAttachments = starter == null && _pendingAttachments.isNotEmpty;
     final message = rawMessage.isNotEmpty
@@ -235,6 +536,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
         ? List<Map<String, dynamic>>.from(_pendingAttachments)
         : <Map<String, dynamic>>[];
 
+    if (_activeThreadId.isEmpty) _activeThreadId = DateTime.now().microsecondsSinceEpoch.toString();
+    _activeRunId = resumeRunId ?? '';
+    _pendingRunPrompt = message;
     final generation = ++_requestGeneration;
     final abort = Completer<void>();
     _activeAbort = abort;
@@ -254,6 +558,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       'role': 'ai',
       'text': '',
       'streaming': true,
+      'runPrompt': message,
+      if (resumeRunId != null) 'run_id': resumeRunId,
       'time': DateTime.now().toIso8601String(),
     };
 
@@ -315,6 +621,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
           if (_chatMode != 'auto') 'mode': _chatMode,
           if (_activeRepo.isNotEmpty) 'active_repo': _activeRepo,
           if (_activeBranch.isNotEmpty) 'active_branch': _activeBranch,
+          'autonomy_mode': _autonomyMode,
+          'thread_id': _activeThreadId,
+          if (resumeRunId != null) 'run_id': resumeRunId,
           'refId': 'ai_${_uid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random.secure().nextInt(1 << 32)}',
         });
         final paidResponse = await client.send(paidRequest);
@@ -373,6 +682,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
             }
             if (payload['partial'] == true) _messages[aiIndex]['partial'] = true;
+            if (payload['run_id'] is String && payload['run_id'].toString().isNotEmpty) {
+              _activeRunId = payload['run_id'].toString();
+              _messages[aiIndex]['run_id'] = _activeRunId;
+            }
+            if (payload['approval'] is Map) {
+              _messages[aiIndex]['agentApproval'] = Map<String, dynamic>.from(payload['approval'] as Map);
+            }
             if (payload['model_used'] is String) _lastModelUsed = payload['model_used'].toString();
             _lastFallbackFrom = (payload['fallback_from'] ?? _lastFallbackFrom).toString();
             if (payload['active_repo'] is String && payload['active_repo'].toString().isNotEmpty) {
@@ -414,7 +730,26 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
               }
               if (generation != _requestGeneration) break;
 
-              if (currentEvent == 'status') {
+              if (currentEvent == 'run') {
+                final runId = (payload['id'] ?? '').toString();
+                if (runId.isNotEmpty) {
+                  _activeRunId = runId;
+                  setState(() {
+                    _messages[aiIndex]['run_id'] = runId;
+                    _messages[aiIndex]['runStatus'] = (payload['status'] ?? 'running').toString();
+                  });
+                }
+              } else if (currentEvent == 'approval') {
+                final approvalId = (payload['approval_id'] ?? '').toString();
+                final approvalToken = (payload['approval_token'] ?? '').toString();
+                if (approvalId.isNotEmpty && approvalToken.isNotEmpty) _agentApprovalTokens[approvalId] = approvalToken;
+                setState(() {
+                  _messages[aiIndex]['agentApproval'] = payload;
+                  _messages[aiIndex]['run_id'] = (payload['run_id'] ?? _activeRunId).toString();
+                  _messages[aiIndex]['runStatus'] = 'needs_approval';
+                  _streamStatus = 'Menunggu persetujuanmu';
+                });
+              } else if (currentEvent == 'status') {
                 setState(() => _streamStatus = (payload['message'] ?? payload['status'] ?? '').toString());
               } else if (currentEvent == 'delta') {
                 final piece = (payload['text'] ?? '').toString();
@@ -445,6 +780,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                 finalPayload = payload;
                 applyPaidPayload(payload);
                 final fullReply = (payload['reply'] ?? '').toString();
+                if (payload['run_id'] is String && payload['run_id'].toString().isNotEmpty) {
+                  _activeRunId = payload['run_id'].toString();
+                  _messages[aiIndex]['run_id'] = _activeRunId;
+                }
+                if (payload['approval'] is Map) _messages[aiIndex]['agentApproval'] = Map<String, dynamic>.from(payload['approval'] as Map);
                 if (fullReply.isNotEmpty) _messages[aiIndex]['text'] = fullReply;
                 setState(() {
                   _streamStatus = '';
@@ -710,12 +1050,24 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
   Future<void> _saveThread() async {
     if (_messages.isEmpty) return;
-    final id = DateTime.now().millisecondsSinceEpoch.toString();
+    final id = _activeThreadId.isNotEmpty
+        ? _activeThreadId
+        : DateTime.now().microsecondsSinceEpoch.toString();
+    _activeThreadId = id;
     final old = _threads.indexWhere((t) => t['active'] == true);
+    final safeMessages = _messages.map((message) {
+      final copy = Map<String, dynamic>.from(message);
+      if (copy['agentApproval'] is Map) {
+        final approval = Map<String, dynamic>.from(copy['agentApproval'] as Map);
+        approval.remove('approval_token');
+        copy['agentApproval'] = approval;
+      }
+      return copy;
+    }).toList();
     final thread = {
       'id': id,
       'title': (_messages.first['text'] ?? 'Obrolan baru').toString(),
-      'messages': _messages.map((m) => Map<String, dynamic>.from(m)).toList(),
+      'messages': safeMessages,
       'updated': DateTime.now().toIso8601String(),
       'pinned': false,
       'active': true,
@@ -726,6 +1078,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
   }
 
   void _newChat() {
+    _activeThreadId = '';
+    _activeRunId = '';
     for (final thread in _threads) {
       thread['active'] = false;
     }
@@ -733,8 +1087,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
     _persist();
   }
 
-  void _stop() {
+  Future<void> _stop() async {
     if (!_sending) return;
+    if (_activeRunId.isNotEmpty) {
+      try {
+        await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+          body: {'action': 'cancel_run', 'run_id': _activeRunId});
+      } catch (_) { /* local stream is still stopped below */ }
+    }
     _streamUpdateTimer?.cancel();
     _streamUpdateTimer = null;
     _pendingStreamDelta = '';
@@ -747,6 +1107,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       _sending = false;
       _streamStatus = '';
       if (_messages.isNotEmpty && _messages.last['role'] == 'ai') {
+        _messages.last['runStatus'] = _activeRunId.isNotEmpty ? 'cancelled' : _messages.last['runStatus'];
         _messages.last['streaming'] = false;
         final txt = (_messages.last['text'] ?? '').toString().trim();
         if (txt.isEmpty) {
@@ -760,7 +1121,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
   void _repeatLast() {
     final previous = _messages.where((x) => x['role'] == 'user').toList();
-    if (previous.isNotEmpty) _send(previous.last['text']?.toString());
+    if (previous.isNotEmpty) _send(starter: previous.last['text']?.toString());
   }
 
   void _queueStreamDelta(int index, String piece) {
@@ -1138,6 +1499,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
 
   Future<void> _history() async {
     final search = TextEditingController();
+    String historyFilter = 'all';
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1173,21 +1535,56 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                   onChanged: (_) => refreshSheet(() {}),
                 ),
                 const SizedBox(height: 10),
+                Wrap(spacing: 7, children: [
+                  for (final option in const [('all', 'Semua'), ('needs_you', 'Needs you'), ('running', 'Running')])
+                    ChoiceChip(
+                      label: Text(option.$2),
+                      selected: historyFilter == option.$1,
+                      onSelected: (_) => refreshSheet(() => historyFilter = option.$1),
+                    ),
+                ]),
+                const SizedBox(height: 8),
                 Expanded(
                   child: ListView(
                     children: [
-                      for (final thread in _threads.where((item) =>
-                        (item['title'] ?? '').toString().toLowerCase().contains(search.text.toLowerCase())))
+                      for (final thread in _threads.where((item) {
+                        if (!(item['title'] ?? '').toString().toLowerCase().contains(search.text.toLowerCase())) return false;
+                        final messages = (item['messages'] as List? ?? []).whereType<Map>().toList();
+                        final needsYou = messages.any((message) {
+                          final approval = message['agentApproval'];
+                          final status = (message['agentApprovalStatus'] ?? (approval is Map ? approval['status'] : 'pending')).toString();
+                          return approval is Map && status == 'pending';
+                        });
+                        final running = messages.any((message) =>
+                          message['streaming'] == true ||
+                          ['queued', 'running'].contains((message['runStatus'] ?? '').toString()));
+                        return historyFilter == 'all' ||
+                          (historyFilter == 'needs_you' && needsYou) ||
+                          (historyFilter == 'running' && running);
+                      }))
                         InkWell(
                           onTap: () {
                             setState(() {
                               for (final item in _threads) { item['active'] = false; }
                               thread['active'] = true;
+                              _activeThreadId = (thread['id'] ?? '').toString();
                               _messages
                                 ..clear()
                                 ..addAll((thread['messages'] as List? ?? [])
                                   .whereType<Map>()
-                                  .map((item) => Map<String, dynamic>.from(item)));
+                                  .map((item) {
+                                    final message = Map<String, dynamic>.from(item);
+                                    final approval = message['agentApproval'];
+                                    if (approval is Map) {
+                                      final copy = Map<String, dynamic>.from(approval);
+                                      final approvalId = (copy['approval_id'] ?? '').toString();
+                                      if (_agentApprovalTokens.containsKey(approvalId)) {
+                                        copy['approval_token'] = _agentApprovalTokens[approvalId];
+                                      }
+                                      message['agentApproval'] = copy;
+                                    }
+                                    return message;
+                                  }));
                             });
                             _persist();
                             Navigator.pop(sheetContext);
@@ -1876,7 +2273,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                         tooltip: 'Kirim ulang',
                                         visualDensity: VisualDensity.compact,
                                         constraints: const BoxConstraints(minWidth: 34, minHeight: 30),
-                                        onPressed: _sending ? null : () => _send(content),
+                                        onPressed: _sending ? null : () => _send(starter: content),
                                         icon: Icon(Icons.refresh_rounded, size: 17, color: muted),
                                       ),
                                     ]),
@@ -1955,6 +2352,26 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                       () => _runSupabaseApproval(i),
                                       () => _runSupabaseApproval(i, always: true),
                                       surface, border, ink, muted, accent,
+                                    ),
+                                  if (m['agentApproval'] is Map)
+                                    _buildAgentApprovalCard(
+                                      {
+                                        ...Map<String, dynamic>.from(m['agentApproval'] as Map),
+                                        'status': m['agentApprovalStatus'] ?? (m['agentApproval'] as Map)['status'] ?? 'pending',
+                                      },
+                                      () => _handleAgentApproval(i, approve: true),
+                                      () => _handleAgentApproval(i, approve: false),
+                                      () => _cancelAgentRun(i),
+                                      surface, border, ink, muted, accent,
+                                    ),
+                                  if ((m['runStatus'] ?? '').toString() == 'cancelled')
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: OutlinedButton.icon(
+                                        onPressed: _sending ? null : () => _resumeAgentRun(i),
+                                        icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                                        label: const Text('Lanjutkan tugas'),
+                                      ),
                                     ),
                                 ],
                                 if (m['billing'] is Map && (m['billing'] as Map)['amountRp'] is num)
@@ -2093,7 +2510,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                             ]),
                           ),
                         ),
-                      if (_isAgentMode || _chatMode == 'coding')
+                      if (_isAgentMode)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 7),
                           child: Align(alignment: Alignment.centerLeft, child: Wrap(spacing: 6, runSpacing: 5, children: [
@@ -2110,6 +2527,23 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                               onPressed: _sending || _activeRepo.isEmpty ? null : () => _editActiveContext(repository: false),
                             ),
                           ])),
+                        ),
+                      if (_isAgentMode || _chatMode == 'coding')
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(spacing: 6, runSpacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                              Text('Autonomy', style: TextStyle(fontSize: 10.5, color: muted, fontWeight: FontWeight.w700)),
+                              for (final option in const [('ask', 'Ask'), ('auto', 'Auto'), ('review', 'Review')])
+                                ChoiceChip(
+                                  label: Text(option.$2, style: const TextStyle(fontSize: 10.5)),
+                                  selected: _autonomyMode == option.$1,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: _sending ? null : (_) => setState(() => _autonomyMode = option.$1),
+                                ),
+                            ]),
+                          ),
                         ),
                       TextField(
                         controller: _input,
@@ -2181,7 +2615,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                                 backgroundColor: _sending ? const Color(0xFFDC3D43) : accent,
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
                               ),
-                              onPressed: _sending ? _stop : () => _send(),
+                              onPressed: _sending ? () => _stop() : () => _send(),
                               child: Icon(_sending ? Icons.stop_rounded : Icons.arrow_upward_rounded,
                                   color: Colors.white, size: 20),
                             ),
@@ -2335,6 +2769,101 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
       icon: Icon(icon, size: 17, color: color),
       onPressed: onTap,
+    );
+  }
+
+  Widget _buildAgentApprovalCard(
+    Map<String, dynamic> approval,
+    VoidCallback approve,
+    VoidCallback reject,
+    VoidCallback cancel,
+    Color surface,
+    Color border,
+    Color ink,
+    Color muted,
+    Color accent,
+  ) {
+    final status = (approval['status'] ?? 'pending').toString();
+    final action = (approval['action_type'] ?? 'mutasi GitHub').toString().replaceAll('_', ' ');
+    final details = approval['payload'] is Map
+        ? Map<String, dynamic>.from(approval['payload'] as Map)
+        : <String, dynamic>{};
+    final pending = status == 'pending';
+    final expired = status == 'expired';
+    final canDecide = pending &&
+        ((approval['approval_token'] ?? _agentApprovalTokens[(approval['approval_id'] ?? '').toString()] ?? '').toString().isNotEmpty);
+    final statusLabel = switch (status) {
+      'approved' => 'Disetujui',
+      'rejected' => 'Ditolak',
+      'cancelled' => 'Dibatalkan',
+      'expired' => 'Kedaluwarsa',
+      _ when pending && !canDecide => 'Token tidak tersedia',
+      _ => 'Menunggu persetujuan',
+    };
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: pending ? accent.withOpacity(.55) : border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.verified_user_outlined, color: pending ? accent : muted, size: 19),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Approval GitHub', style: TextStyle(color: ink, fontWeight: FontWeight.w800))),
+          Text(statusLabel, style: TextStyle(color: pending ? accent : muted, fontSize: 11, fontWeight: FontWeight.w700)),
+        ]),
+        const SizedBox(height: 8),
+        Text('Aksi: $action', style: TextStyle(color: ink, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        if (details['repo'] != null)
+          Text('Repo: ${details['repo']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (details['path'] != null)
+          Text('File: ${details['path']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (details['branch'] != null)
+          Text('Branch: ${details['branch']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (details['title'] != null)
+          Text('Judul: ${details['title']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (details['workflow'] != null)
+          Text('Workflow: ${details['workflow']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if ((details['content_preview'] ?? '').toString().isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0B1220) : const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(9)),
+            child: Text((details['content_preview']).toString(), maxLines: 10, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontFamily: 'monospace', fontSize: 10.5, height: 1.35, color: ink)),
+          ),
+        if (expired) Text('Buat permintaan baru untuk memperoleh token approval yang masih berlaku.', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (pending && !canDecide)
+          Text('Token approval tidak tersedia pada perangkat ini. Kamu tetap bisa membatalkan run atau mengirim ulang tugas.', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (pending) ...[
+          if (canDecide) ...[
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: OutlinedButton(
+                onPressed: reject,
+                child: const Text('Reject'),
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: FilledButton.icon(
+                onPressed: approve,
+                icon: const Icon(Icons.check_rounded, size: 16),
+                label: const Text('Approve & run'),
+              )),
+            ]),
+            const SizedBox(height: 5),
+            Text('Persetujuan sekali pakai berlaku maksimal 10 menit.', style: TextStyle(color: muted, fontSize: 10.5)),
+          ],
+          SizedBox(width: double.infinity, child: TextButton.icon(
+            onPressed: cancel,
+            icon: const Icon(Icons.stop_circle_outlined, size: 15),
+            label: const Text('Batalkan run'),
+          )),
+        ],
+      ]),
     );
   }
 
@@ -2608,7 +3137,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> {
                       qColor = const Color(0xFF2563EB);
                     }
                     return InkWell(
-                      onTap: () => _send(p),
+                      onTap: () => _send(starter: p),
                       borderRadius: BorderRadius.circular(18),
                       child: Container(
                         padding: const EdgeInsets.all(14),

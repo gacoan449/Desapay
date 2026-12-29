@@ -65,6 +65,7 @@ jobs:
           deno check supabase/functions/github-oauth-start/index.ts
           deno check supabase/functions/github-callback/index.ts
           deno check supabase/functions/github-executor/index.ts
+          deno test supabase/functions/github-executor/index_test.ts
           deno check supabase/functions/google-oauth-start/index.ts
           deno check supabase/functions/google-callback/index.ts
           deno check supabase/functions/google-executor/index.ts
@@ -337,6 +338,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;"
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -c "CREATE SCHEMA auth; CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS \$\$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb \$\$; GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role; GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;"
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612290002_agent_runs.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/agent_runs_rls_test.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-f7-layout-publish.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-foundation.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-wallet-pin-withdrawal.sql

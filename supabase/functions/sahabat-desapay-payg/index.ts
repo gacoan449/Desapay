@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { sendFcmPayload } from "../_shared/fcm.ts";
 // Unit tests import this module without environment permissions. Treat unavailable env access as unset.
 const readEnv = (name: string): string => {
   try { return Deno.env.get(name) ?? ""; } catch { return ""; }
@@ -35,6 +36,135 @@ type TierConfig = {
 const db = SUPABASE_URL && SERVICE_KEY
   ? createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
   : null;
+
+const AGENT_MUTATING_TOOLS = new Set([
+  "github_create_or_update_file", "github_create_pr", "github_trigger_workflow", "github_create_branch",
+]);
+function isMissingAgentSchema(error: unknown): boolean {
+  const value = error && typeof error === "object" ? error as Record<string, unknown> : {};
+  const code = String(value.code || "");
+  const message = String(value.message || error || "").toLowerCase();
+  return code === "42P01" || code === "PGRST205" ||
+    (message.includes("agent_runs") && (message.includes("does not exist") || message.includes("schema cache")));
+}
+async function hashAgentToken(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function notifyAgentRun(uid: string, runId: string, status: string): Promise<void> {
+  const serviceAccount = readEnv("FIREBASE_CS_SERVICE_ACCOUNT_JSON") || readEnv("FIREBASE_SERVICE_ACCOUNT_JSON");
+  if (!db || !serviceAccount) return;
+  const title = status === "needs_approval" ? "Sahabat perlu persetujuanmu"
+    : status === "completed" ? "Tugas Sahabat selesai" : "Tugas Sahabat mengalami kendala";
+  const body = status === "needs_approval" ? "Ada perubahan GitHub yang menunggu persetujuan."
+    : status === "completed" ? "Proses agen sudah selesai." : "Proses agen gagal. Buka Sahabat untuk melihat detail.";
+  try {
+    const { data, error } = await db.from("push_tokens").select("token").eq("user_id", uid).limit(20);
+    if (error) return;
+    await Promise.all((data || []).map(async (row) => {
+      const token = text((row as Json).token, 4096);
+      if (!token) return;
+      try {
+        const result = await sendFcmPayload(serviceAccount, token, title, body, {
+          type: "agent_run", runId, status, route: "sahabat",
+        });
+        if (result.unregistered) {
+          await db.from("push_tokens").delete().eq("token", token).eq("user_id", uid);
+        }
+      } catch { /* push delivery is best-effort */ }
+    }));
+  } catch { /* optional notification must not fail the agent run */ }
+}
+async function updateAgentRun(
+  uid: string, runId: string, values: Record<string, unknown>,
+): Promise<void> {
+  if (!db || !runId) return;
+  const { error } = await db.from("agent_runs").update({ ...values, updated_at: new Date().toISOString() })
+    .eq("id", runId).eq("user_id", uid);
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent run update failed", error.code || "db_error");
+    return;
+  }
+  const status = typeof values.status === "string" ? values.status : "";
+  if (["needs_approval", "completed", "failed"].includes(status)) await notifyAgentRun(uid, runId, status);
+}
+async function createAgentRun(
+  uid: string, threadId: string, autonomyMode: string, repo: string, branch: string, resumeId = "",
+): Promise<string> {
+  if (!db) return "";
+  const id = resumeId || crypto.randomUUID();
+  const values = {
+    user_id: uid, thread_id: threadId || null,
+    status: "running", autonomy_mode: autonomyMode,
+    active_repo: repo || null, active_branch: branch || null,
+    cancel_requested: false, last_error: null, updated_at: new Date().toISOString(),
+  };
+  const result = resumeId
+    ? await db.from("agent_runs").update(values).eq("id", id).eq("user_id", uid).select("id").maybeSingle()
+    : await db.from("agent_runs").insert({ id, ...values }).select("id").single();
+  if (result.error) {
+    if (!isMissingAgentSchema(result.error)) console.error("agent run create failed", result.error.code || "db_error");
+    return "";
+  }
+  return result.data?.id ? id : "";
+}
+async function agentRunCancelled(uid: string, runId: string): Promise<boolean> {
+  if (!db || !runId) return false;
+  const { data, error } = await db.from("agent_runs").select("cancel_requested,status")
+    .eq("id", runId).eq("user_id", uid).maybeSingle();
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent run poll failed", error.code || "db_error");
+    return false;
+  }
+  return data?.cancel_requested === true || data?.status === "cancelled";
+}
+async function nextAgentStepIndex(runId: string): Promise<number> {
+  if (!db || !runId) return 0;
+  const { data, error } = await db.from("agent_steps").select("step_index")
+    .eq("run_id", runId).order("step_index", { ascending: false }).limit(1).maybeSingle();
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent step cursor failed", error.code || "db_error");
+    return 0;
+  }
+  return data ? Number(data.step_index || 0) + 1 : 0;
+}
+async function recordAgentStep(runId: string, stepIndex: number, step: ToolStepTrace): Promise<void> {
+  if (!db || !runId) return;
+  const { error } = await db.from("agent_steps").insert({
+    run_id: runId, step_index: stepIndex, tool_name: step.tool || "unknown",
+    status: step.status || "running", elapsed_ms: step.elapsedMs ?? null,
+    summary: text(step.summary, 500), error_code: step.status === "error" ? "tool_failed" : null,
+  });
+  if (error && !isMissingAgentSchema(error)) console.error("agent step persist failed", error.code || "db_error");
+}
+async function recordAgentArtifact(runId: string, artifact: SahabatArtifact): Promise<void> {
+  if (!db || !runId) return;
+  const { error } = await db.from("agent_artifacts").insert({
+    run_id: runId, type: artifact.type, title: artifact.title,
+    content: artifact.content, metadata: artifact.metadata || null,
+  });
+  if (error && !isMissingAgentSchema(error)) console.error("agent artifact persist failed", error.code || "db_error");
+}
+async function createAgentApproval(
+  uid: string, runId: string, toolName: string, args: Json, autoApprove: boolean,
+): Promise<{ id: string; token: string } | null> {
+  if (!db || !runId) return null;
+  const actionType = toolName.replace(/^github_/, "");
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  const { data, error } = await db.from("agent_approvals").insert({
+    run_id: runId, user_id: uid, action_type: actionType,
+    payload: { tool_name: toolName, args },
+    token_hash: await hashAgentToken(token),
+    expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    status: autoApprove ? "approved" : "pending",
+    decided_at: autoApprove ? new Date().toISOString() : null,
+  }).select("id").single();
+  if (error || !data?.id) {
+    if (error && !isMissingAgentSchema(error)) console.error("agent approval create failed", error.code || "db_error");
+    return null;
+  }
+  return { id: String(data.id), token };
+}
 
 function response(request: Request, data: unknown, status = 200): Response {
   const origin = request.headers.get("origin");
@@ -260,15 +390,17 @@ function summarizeToolStep(name: string, args: Json, ok: boolean, result?: Json)
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
-  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean } = {},
+  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; userId?: string; runId?: string; autonomyMode?: string } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
-):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string }>{
+  onApproval?: (approval: Json) => void,
+):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string; approval?: Json; approvalBlocked?: boolean }>{
   const contents:Json[]=[...history,{role:"user",parts:[{text:prompt}]}];
   const thinking=reasoningConfig(model,reasoningEffort);
   if(!thinking)throw new Error("reasoning_not_supported_for_selected_model");
   const startedAt = Date.now();
   const steps: ToolStepTrace[] = [];
+  const stepIndexBase = await nextAgentStepIndex(contextOpts.runId || "");
   let activeRepo = contextOpts.activeRepo || "";
   let activeBranch = contextOpts.activeBranch || "";
   const repoContext = activeRepo
@@ -282,6 +414,11 @@ async function geminiPluginLoop(
     " Never claim an action succeeded unless the tool result confirms it. If a plugin is disconnected or permission is missing, explain how to connect it in Plugin Hub.";
 
   for(let i=0;i<PLUGIN_LOOP_MAX_ITERATIONS;i++){
+    if (contextOpts.userId && contextOpts.runId && await agentRunCancelled(contextOpts.userId, contextOpts.runId)) {
+      await updateAgentRun(contextOpts.userId, contextOpts.runId, { status: "cancelled", cancel_requested: true });
+      return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+        payload: { candidates: [{ content: { parts: [{ text: "Proses agen dihentikan sesuai permintaan." }] } }], usageMetadata: {} } };
+    }
     if (Date.now() - startedAt > PLUGIN_LOOP_BUDGET_MS) {
       const doneText = steps.map((s, idx) => `${idx + 1}. ${s.summary}`).join("\n");
       return {
@@ -335,14 +472,56 @@ async function geminiPluginLoop(
       const stepId = "tool-" + (i + 1) + "-" + (callIndex + 1);
       const stepTitle = name.replace(/_/g," ").replace(/\b\w/g,(c)=>c.toUpperCase());
       const stepStartedAt = Date.now();
+      let approvalCredentials: { id: string; token: string } | null = null;
       onToolStep?.({ id: stepId, title: stepTitle, status: "running", elapsedMs: 0, tool: name, ok: false, summary: stepTitle + " sedang dijalankan" });
+      if (AGENT_MUTATING_TOOLS.has(name)) {
+        const autoApprove = contextOpts.autonomyMode === "auto";
+        const approval = await createAgentApproval(
+          contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove,
+        );
+        if (!approval) {
+          const failed: ToolStepTrace = { id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: "Persetujuan tidak dapat disimpan; mutasi diblokir." };
+          steps.push(failed);
+          onToolStep?.(failed);
+          await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failed);
+          await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "failed", last_error: "approval_storage_unavailable" });
+          return { partial: true, approvalBlocked: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+            payload: { candidates: [{ content: { parts: [{ text: "Mutasi GitHub diblokir karena layanan approval belum tersedia. Tidak ada perubahan yang dijalankan." }] } }], usageMetadata: data.usageMetadata || {} } };
+        }
+        if (!autoApprove) {
+          const approvalStep: ToolStepTrace = { id: stepId, title: stepTitle, status: "running", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: "Menunggu persetujuan pengguna." };
+          steps.push(approvalStep);
+          onToolStep?.(approvalStep);
+          await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, approvalStep);
+          await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "needs_approval" });
+          const approvalPayload = {
+            approval_id: approval.id, approval_token: approval.token,
+            action_type: name.replace(/^github_/, ""), tool_name: name,
+            payload: {
+              repo: args.repo, path: args.path, branch: args.branch,
+              title: args.title, workflow: args.workflow,
+              content_preview: typeof args.content === "string" ? args.content.slice(0, 1800) : "",
+            },
+            expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+            run_id: contextOpts.runId || "",
+          };
+          onApproval?.(approvalPayload);
+          return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+            approval: approvalPayload,
+            payload: { candidates: [{ content: { parts: [{ text: "Saya menyiapkan perubahan GitHub. Menunggu persetujuanmu sebelum mutasi dijalankan." }] } }], usageMetadata: data.usageMetadata || {} } };
+        }
+        approvalCredentials = approval;
+      }
       if (typeof args.repo === "string" && args.repo.includes("/")) activeRepo = text(args.repo, 120);
       if (typeof args.branch === "string" && args.branch.trim()) activeBranch = text(args.branch, 80);
       else if (typeof args.ref === "string" && args.ref.trim()) activeBranch = text(args.ref, 80);
       const google=name.startsWith("google_");
       const supabase=name.startsWith("supabase_");
       const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-user-connector":"github-executor");
-      let requestBody:Json={name,args};
+      let requestBody:Json={
+        name, args,
+        ...(approvalCredentials ? { approval_id: approvalCredentials.id, approval_token: approvalCredentials.token } : {}),
+      };
       if(supabase){
         requestBody={action:name==="supabase_list_tables"?"list_tables":"execute_sql",...(args||{})};
       } else if(google){
@@ -353,11 +532,15 @@ async function geminiPluginLoop(
       try{
         const toolRes=await fetch(endpoint,{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
         const result=await toolRes.json().catch(()=>({})) as Json;
-        for (const artifact of extractSahabatArtifacts(JSON.stringify(result).replace(/\\n/g, "\n"))) onArtifact?.(artifact);
+        for (const artifact of extractSahabatArtifacts(JSON.stringify(result).replace(/\\n/g, "\n"))) {
+          onArtifact?.(artifact);
+          await recordAgentArtifact(contextOpts.runId || "", artifact);
+        }
         const ok = toolRes.ok && result.ok !== false;
         const completedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: ok ? "done" : "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok, summary: summarizeToolStep(name, args, ok, result) };
         steps.push(completedStep);
         onToolStep?.(completedStep);
+        await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, completedStep);
         functionResponses.push({
           functionResponse:{
             name,
@@ -379,6 +562,7 @@ async function geminiPluginLoop(
         const failedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: summarizeToolStep(name, args, false, { code: "network_or_timeout" }) };
         steps.push(failedStep);
         onToolStep?.(failedStep);
+        await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failedStep);
         functionResponses.push({functionResponse:{name,response:{ok:false,status:504,code:"network_or_timeout",message,retryable:true,hint:"Coba ulangi langkah ini."}}});
       }
     }
@@ -721,6 +905,7 @@ if (import.meta.main) Deno.serve(async (request) => {
   const uid = text(claims.sub, 128);
   if (!uid) return response(request, { error: "unauthorized" }, 401);
   let activePaidRef = "";
+  let agentRunId = "";
 
   try {
     const cfg = await config();
@@ -779,6 +964,92 @@ if (import.meta.main) Deno.serve(async (request) => {
     let body: Json;
     try { body = await request.json() as Json; } catch { return response(request, { error: "invalid_json" }, 400); }
 
+    if (body.action === "cancel_run" || body.action === "resume_run") {
+      const runId = text(body.run_id ?? body.runId, 64);
+      if (!db || !runId) return response(request, { error: "agent_run_unavailable" }, 503);
+      const values = body.action === "cancel_run"
+        ? { cancel_requested: true, status: "cancelled", updated_at: new Date().toISOString() }
+        : { cancel_requested: false, status: "queued", last_error: null, updated_at: new Date().toISOString() };
+      const { data, error } = await db.from("agent_runs").update(values)
+        .eq("id", runId).eq("user_id", uid).select("id,status,cancel_requested").maybeSingle();
+      if (error) return response(request, { error: isMissingAgentSchema(error) ? "agent_runs_migration_required" : "agent_run_update_failed" }, 503);
+      if (!data) return response(request, { error: "agent_run_not_found" }, 404);
+      if (body.action === "cancel_run") {
+        await db.from("agent_approvals").update({ status: "rejected", token_hash: null, decided_at: new Date().toISOString() })
+          .eq("run_id", runId).eq("user_id", uid).in("status", ["pending", "approved"]).not("token_hash", "is", null);
+        await db.from("agent_steps").update({ status: "skipped", summary: "Run dibatalkan pengguna.", error_code: "run_cancelled" })
+          .eq("run_id", runId).eq("status", "running");
+      }
+      return response(request, { ok: true, run: data });
+    }
+
+    if (body.action === "approval_decision") {
+      const approvalId = text(body.approval_id, 64);
+      const approvalToken = text(body.approval_token, 128);
+      const decision = text(body.decision, 16).toLowerCase();
+      if (!db || !approvalId || !approvalToken || !["approve", "reject"].includes(decision)) {
+        return response(request, { error: "invalid_approval_request" }, 400);
+      }
+      const { data: approval, error: approvalError } = await db.from("agent_approvals")
+        .select("id,run_id,user_id,action_type,payload,token_hash,expires_at,status")
+        .eq("id", approvalId).eq("user_id", uid).maybeSingle();
+      if (approvalError) return response(request, { error: isMissingAgentSchema(approvalError) ? "agent_runs_migration_required" : "approval_lookup_failed" }, 503);
+      if (!approval || approval.status !== "pending" || !approval.token_hash ||
+          new Date(approval.expires_at).getTime() <= Date.now() ||
+          await hashAgentToken(approvalToken) !== approval.token_hash) {
+        if (approval && new Date(approval.expires_at).getTime() <= Date.now()) {
+          await db.from("agent_approvals").update({ status: "expired", token_hash: null }).eq("id", approvalId).eq("user_id", uid);
+        }
+        return response(request, { error: "approval_invalid_expired_or_used" }, 409);
+      }
+      if (decision === "approve") {
+        const { data: runState, error: runStateError } = await db.from("agent_runs")
+          .select("status,cancel_requested").eq("id", String(approval.run_id)).eq("user_id", uid).maybeSingle();
+        if (runStateError || !runState || runState.cancel_requested === true || runState.status !== "needs_approval") {
+          return response(request, { error: "agent_run_cancelled_or_not_waiting" }, 409);
+        }
+      }
+      if (decision === "reject") {
+        await db.from("agent_approvals").update({ status: "rejected", token_hash: null, decided_at: new Date().toISOString() })
+          .eq("id", approvalId).eq("user_id", uid).eq("status", "pending");
+        await db.from("agent_steps").update({ status: "skipped", summary: "Pengguna menolak persetujuan.", error_code: "approval_rejected" })
+          .eq("run_id", String(approval.run_id)).eq("status", "running");
+        await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approval_rejected" });
+        return response(request, { ok: true, decision: "rejected" });
+      }
+      const { data: changed, error: decideError } = await db.from("agent_approvals")
+        .update({ status: "approved", decided_at: new Date().toISOString() })
+        .eq("id", approvalId).eq("user_id", uid).eq("status", "pending")
+        .gt("expires_at", new Date().toISOString()).select("id").maybeSingle();
+      if (decideError || !changed) return response(request, { error: "approval_decision_conflict" }, 409);
+      const savedPayload = approval.payload && typeof approval.payload === "object" ? approval.payload as Json : {};
+      const toolName = text(savedPayload.tool_name, 80);
+      const toolArgs = savedPayload.args && typeof savedPayload.args === "object" ? savedPayload.args as Json : {};
+      if (!AGENT_MUTATING_TOOLS.has(toolName)) return response(request, { error: "approval_action_invalid" }, 400);
+      const executor = await fetch(SUPABASE_URL + "/functions/v1/github-executor", {
+        method: "POST",
+        headers: { "content-type": "application/json", "authorization": "Bearer " + bearer },
+        body: JSON.stringify({ name: toolName, args: toolArgs, approval_id: approvalId, approval_token: approvalToken }),
+      });
+      const executorResult = await executor.json().catch(() => ({})) as Json;
+      if (!executor.ok || executorResult.ok !== true) {
+        const wasCancelled = await agentRunCancelled(uid, String(approval.run_id));
+        await db.from("agent_steps").update({
+          status: wasCancelled ? "skipped" : "error",
+          summary: wasCancelled ? "Run dibatalkan sebelum mutasi dijalankan." : "Mutasi GitHub gagal setelah persetujuan.",
+          error_code: wasCancelled ? "run_cancelled" : "github_executor_failed",
+        }).eq("run_id", String(approval.run_id)).eq("status", "running");
+        if (!wasCancelled) {
+          await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approved_github_action_failed" });
+        }
+        return response(request, { error: wasCancelled ? "agent_run_cancelled" : "approved_github_action_failed", detail: executorResult.code || "github_executor_error" }, 502);
+      }
+      await db.from("agent_steps").update({ status: "done", elapsed_ms: 0, summary: "Persetujuan diberikan dan mutasi GitHub berhasil." })
+        .eq("run_id", String(approval.run_id)).eq("status", "running");
+      await updateAgentRun(uid, String(approval.run_id), { status: "completed", last_error: null });
+      return response(request, { ok: true, decision: "approved", result: executorResult.result, run_id: approval.run_id });
+    }
+
     if (body.action === "admin_config") {
       if (!adminAllowed(claims as Json)) return response(request, { error: "forbidden" }, 403);
       const updated = await adminConfigUpdate(body.config && typeof body.config === "object" ? body.config as Json : {});
@@ -826,6 +1097,10 @@ if (import.meta.main) Deno.serve(async (request) => {
     }
 
     const requestedMode = text(body.mode, 16).toLowerCase();
+    const autonomyCandidate = text(body.autonomy_mode ?? body.autonomyMode, 16).toLowerCase();
+    const autonomyMode = ["ask", "auto", "review"].includes(autonomyCandidate) ? autonomyCandidate : "ask";
+    const requestedRunId = text(body.run_id ?? body.runId, 64);
+    const threadId = text(body.thread_id ?? body.threadId, 128);
     const clientActiveRepo = text(body.active_repo ?? body.activeRepo, 120);
     const clientActiveBranch = text(body.active_branch ?? body.activeBranch, 80);
     let githubConnected = body.githubConnected === true;
@@ -949,6 +1224,10 @@ if (import.meta.main) Deno.serve(async (request) => {
       quotaUsed = quota.used_count;
     }
 
+    if (agentMode) {
+      agentRunId = await createAgentRun(uid, threadId, autonomyMode, clientActiveRepo, clientActiveBranch, requestedRunId);
+    }
+
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
     const requestedReasoningEffort = ["minimal", "low", "high"].includes(text(body.reasoningEffort, 12).toLowerCase())
       ? text(body.reasoningEffort, 12).toLowerCase()
@@ -961,6 +1240,8 @@ if (import.meta.main) Deno.serve(async (request) => {
     let lastModelStatus = 0;
     let toolSteps: ToolStepTrace[] = [];
     let partialRun = false;
+    let pendingApprovalPayload: Json | null = null;
+    let approvalBlocked = false;
     let nextActiveRepo = clientActiveRepo || undefined;
     let nextActiveBranch = clientActiveBranch || undefined;
 
@@ -993,6 +1274,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
         return sseResponse(request, async (emit, streamSignal) => {
           emit("status", { status: "started", model: selectedModel });
+          if (agentRunId) emit("run", { id: agentRunId, status: "running" });
           try {
           let emittedAnyDelta = false;
           let streamedPayload: Json | null = null;
@@ -1000,6 +1282,8 @@ if (import.meta.main) Deno.serve(async (request) => {
           let streamedFallback: string | undefined;
           let streamedSteps: ToolStepTrace[] = [];
           let streamedPartial = false;
+          let streamedApproval: Json | null = null;
+          let streamedApprovalBlocked = false;
           let streamedRepo = clientActiveRepo || undefined;
           let streamedBranch = clientActiveBranch || undefined;
           let lastStatus = 0;
@@ -1009,14 +1293,17 @@ if (import.meta.main) Deno.serve(async (request) => {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
-                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode },
+                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
                     emit("thought_summary", { summary: step.status === "running" ? "Memproses " + (step.title || step.tool) : step.status === "error" ? "Langkah mengalami kendala; memeriksa hasilnya." : "Selesai: " + (step.title || step.tool) });
                   },
-                  (artifact) => emit("artifact", artifact as unknown as Json),
+                  (artifact) => { emit("artifact", artifact as unknown as Json); void recordAgentArtifact(agentRunId, artifact); },
+                  (approval) => emit("approval", approval),
                 );
                 streamedPayload = loopResult.payload;
+                streamedApproval = loopResult.approval || null;
+                streamedApprovalBlocked = loopResult.approvalBlocked === true;
                 streamedSteps = loopResult.steps;
                 streamedPartial = loopResult.partial;
                 streamedRepo = loopResult.activeRepo || streamedRepo;
@@ -1050,7 +1337,10 @@ if (import.meta.main) Deno.serve(async (request) => {
             return;
           }
           const rawAnswer = visibleAnswer(streamedPayload);
-          for (const artifact of extractSahabatArtifacts(rawAnswer)) emit("artifact", artifact as unknown as Json);
+          for (const artifact of extractSahabatArtifacts(rawAnswer)) {
+            emit("artifact", artifact as unknown as Json);
+            await recordAgentArtifact(agentRunId, artifact);
+          }
           const answer = rawAnswer.replace(/(Catatan penting:\s*sebelum kirim kode[^\n]*\n?)\s*\1+/gi, "$1").trim();
           if (!answer) {
             if (isPaid && refId) { await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "empty_stream_response" }); activePaidRef = ""; }
@@ -1096,18 +1386,30 @@ if (import.meta.main) Deno.serve(async (request) => {
           } else {
             await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
           }
+          if (agentRunId && !streamedApproval) {
+            const cancelled = await agentRunCancelled(uid, agentRunId);
+            await updateAgentRun(uid, agentRunId, {
+              status: streamedApprovalBlocked ? "failed" : cancelled ? "cancelled" : streamedPartial ? "running" : "completed",
+              active_repo: streamedRepo || null, active_branch: streamedBranch || null,
+            });
+          }
           emit("done", {
-            reply: answer, remaining: quotaRemaining, used: quotaUsed, action: detectAction(prompt), billing,
+            reply: answer, remaining: quotaRemaining, used: quotaUsed, action: detectAction(prompt), billing, run_id: agentRunId,
             usage: { inputTokens, outputTokens }, mode: codingMode ? "coding" : "santai",
             contextUsed: history.length, maxOutputTokens: outputLimit, model_used: streamedModel,
             ...(streamedFallback ? { fallback_from: streamedFallback } : {}),
             ...(streamedRepo ? { active_repo: streamedRepo } : {}),
             ...(streamedBranch ? { active_branch: streamedBranch } : {}),
             ...(streamedSteps.length ? { tool_steps: streamedSteps } : {}),
+            ...(streamedApproval ? { approval: streamedApproval } : {}),
+            ...(streamedApprovalBlocked ? { approval_blocked: true } : {}),
             artifacts: extractSahabatArtifacts(answer),
             ...(streamedPartial ? { partial: true } : {}),
           });
           } catch (streamError) {
+            if (agentRunId && !(await agentRunCancelled(uid, agentRunId))) {
+              await updateAgentRun(uid, agentRunId, { status: "failed", last_error: "stream_processing_error" });
+            }
             if (isPaid && refId && activePaidRef) {
               await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "stream_processing_error" });
               activePaidRef = "";
@@ -1123,10 +1425,12 @@ if (import.meta.main) Deno.serve(async (request) => {
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
-              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode },
+              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode },
             );
             candidatePayload = loopResult.payload;
             toolSteps = loopResult.steps;
+            if (loopResult.approval) pendingApprovalPayload = loopResult.approval;
+            if (loopResult.approvalBlocked) approvalBlocked = true;
             partialRun = loopResult.partial;
             if (loopResult.activeRepo) nextActiveRepo = loopResult.activeRepo;
             if (loopResult.activeBranch) nextActiveBranch = loopResult.activeBranch;
@@ -1169,6 +1473,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     const rawAnswer = visibleAnswer(payload);
     // Idempotent deduplication for consecutive security reminder sentences.
     const answer = rawAnswer.replace(/(Catatan penting:\s*sebelum kirim kode[^\n]*\n?)\s*\1+/gi, "$1").trim();
+    for (const artifact of extractSahabatArtifacts(answer)) await recordAgentArtifact(agentRunId, artifact);
     if (!answer) {
       if (isPaid && refId) {
         await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "empty_response" });
@@ -1219,6 +1524,16 @@ if (import.meta.main) Deno.serve(async (request) => {
       await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
     }
 
+    if (agentRunId) {
+      const cancelled = await agentRunCancelled(uid, agentRunId);
+      if (!pendingApprovalPayload) {
+        await updateAgentRun(uid, agentRunId, {
+          status: approvalBlocked ? "failed" : cancelled ? "cancelled" : partialRun ? "running" : "completed",
+          active_repo: nextActiveRepo || null, active_branch: nextActiveBranch || null,
+        });
+      }
+    }
+
     return response(request, {
       reply: answer,
       remaining: quotaRemaining,
@@ -1238,8 +1553,14 @@ if (import.meta.main) Deno.serve(async (request) => {
       ...(toolSteps.length > 0 ? { tool_steps: toolSteps } : {}),
       artifacts: extractSahabatArtifacts(answer),
       ...(partialRun ? { partial: true } : {}),
+      ...(agentRunId ? { run_id: agentRunId } : {}),
+      ...(pendingApprovalPayload ? { approval: pendingApprovalPayload } : {}),
+      ...(approvalBlocked ? { approval_blocked: true } : {}),
     });
   } catch (error) {
+    if (typeof agentRunId === "string" && agentRunId) {
+      await updateAgentRun(uid, agentRunId, { status: "failed", last_error: "request_processing_error" });
+    }
     if (activePaidRef) {
       await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: activePaidRef, p_reason: "unexpected_processing_error" });
     }
