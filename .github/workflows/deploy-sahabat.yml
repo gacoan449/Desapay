@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "supabase/functions/sahabat-desapay-payg/**"
+      - "supabase/functions/sahabat-desapay/**"
+      - "supabase/functions/github-executor/**"
+      - "supabase/functions/_shared/admin_client.ts"
       - "supabase/functions/_shared/fcm.ts"
       - "supabase/functions/_shared/firebase_jwt.ts"
       - ".github/workflows/deploy-sahabat.yml"
@@ -23,5 +26,8 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.58.5
-      - name: Deploy sahabat-desapay-payg
-        run: supabase functions deploy sahabat-desapay-payg --project-ref sukqrxsolvukqunrurfw --yes
+      - name: Deploy Sahabat DesaPay functions
+        run: |
+          for fn in sahabat-desapay sahabat-desapay-payg github-executor; do
+            supabase functions deploy "$fn" --project-ref sukqrxsolvukqunrurfw --yes
+          done
