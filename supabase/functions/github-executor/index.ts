@@ -271,16 +271,54 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
         branch,
       };
       if (sha) payload.sha = sha;
-      return await gh(token, `/repos/${repo}/contents/${enc(path)}`, "PUT", payload);
+      const result = await gh(token, `/repos/${repo}/contents/${enc(path)}`, "PUT", payload) as Record<string, unknown>;
+      const contentObj = result?.content && typeof result.content === "object" ? result.content as Record<string, unknown> : {};
+      const commitObj = result?.commit && typeof result.commit === "object" ? result.commit as Record<string, unknown> : {};
+      return {
+        ...result,
+        commit_meta: {
+          repo,
+          branch,
+          path,
+          action: sha ? "updated" : "created",
+          message: String(a.message),
+          commit_sha: typeof commitObj.sha === "string" ? commitObj.sha : null,
+          file_sha: typeof contentObj.sha === "string" ? contentObj.sha : null,
+          html_url: typeof commitObj.html_url === "string" ? commitObj.html_url : (typeof contentObj.html_url === "string" ? contentObj.html_url : null),
+        },
+      };
     }
     case "github_create_branch": {
       const base = String(a.base || "main");
       const newBranch = assertWritableBranch(a.branch ? String(a.branch) : undefined);
       const ref = await gh(token, `/repos/${repo}/git/ref/heads/${encodeURIComponent(base)}`) as Record<string, unknown>;
       const object = ref.object as Record<string, unknown>;
-      return await gh(token, `/repos/${repo}/git/refs`, "POST", { ref: `refs/heads/${newBranch}`, sha: object.sha });
+      const result = await gh(token, `/repos/${repo}/git/refs`, "POST", { ref: `refs/heads/${newBranch}`, sha: object.sha }) as Record<string, unknown>;
+      return {
+        ...result,
+        branch_meta: {
+          repo,
+          branch: newBranch,
+          base,
+          sha: typeof object.sha === "string" ? object.sha : null,
+        },
+      };
     }
-    case "github_create_pr": return await gh(token,`/repos/${repo}/pulls`,"POST",{title:a.title,body:a.body||"",head:a.head,base:a.base});
+    case "github_create_pr": {
+      const result = await gh(token, `/repos/${repo}/pulls`, "POST", { title: a.title, body: a.body || "", head: a.head, base: a.base }) as Record<string, unknown>;
+      return {
+        ...result,
+        pr_meta: {
+          repo,
+          number: typeof result?.number === "number" ? result.number : null,
+          title: typeof result?.title === "string" ? result.title : String(a.title || ""),
+          head: String(a.head || ""),
+          base: String(a.base || ""),
+          state: typeof result?.state === "string" ? result.state : "open",
+          html_url: typeof result?.html_url === "string" ? result.html_url : null,
+        },
+      };
+    }
     case "github_trigger_workflow": return await gh(token,`/repos/${repo}/actions/workflows/${encodeURIComponent(String(a.workflow))}/dispatches`,"POST",{ref:a.ref,inputs:a.inputs||{}});
     default: throw new Error("unknown_github_tool");
   }

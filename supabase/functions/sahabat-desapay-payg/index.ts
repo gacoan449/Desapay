@@ -557,6 +557,13 @@ async function geminiPluginLoop(
           await recordAgentArtifact(contextOpts.runId || "", artifact);
         }
         const ok = toolRes.ok && result.ok !== false;
+        if (ok) {
+          const structured = buildStructuredToolArtifact(name, args, result);
+          if (structured) {
+            onArtifact?.(structured);
+            await recordAgentArtifact(contextOpts.runId || "", structured);
+          }
+        }
         const completedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: ok ? "done" : "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok, summary: summarizeToolStep(name, args, ok, result) };
         steps.push(completedStep);
         onToolStep?.(completedStep);
@@ -858,6 +865,75 @@ function visibleAnswer(payload: Json): string {
 }
 
 export type SahabatArtifact = { id: string; type: "plan" | "checklist" | "diff" | "walkthrough"; title: string; content: string; metadata?: Json };
+
+export function buildStructuredToolArtifact(name: string, args: Json, result: Json): SahabatArtifact | null {
+  const payload = result && typeof result.result === "object" && result.result !== null
+    ? result.result as Json
+    : result;
+  if (name === "github_create_or_update_file") {
+    const meta = payload.commit_meta && typeof payload.commit_meta === "object" ? payload.commit_meta as Json : null;
+    if (!meta) return null;
+    const repo = text(meta.repo || args.repo, 120);
+    const branch = text(meta.branch || args.branch, 80);
+    const path = text(meta.path || args.path, 160);
+    const action = text(meta.action, 20) || "updated";
+    const sha = text(meta.commit_sha, 40);
+    const shortSha = sha ? sha.slice(0, 7) : "";
+    return {
+      id: `commit-${shortSha || path.replace(/[^a-zA-Z0-9_-]/g, "-")}`,
+      type: "walkthrough",
+      title: `${action === "created" ? "File dibuat" : "File diperbarui"}: ${path}`,
+      content: `${text(meta.message || args.message, 240)}\nRepo: ${repo} · Branch: ${branch}${shortSha ? ` · Commit: ${shortSha}` : ""}`,
+      metadata: {
+        source: "tool",
+        kind: "commit",
+        repo,
+        branch,
+        path,
+        action,
+        commit_sha: sha || null,
+        html_url: text(meta.html_url, 300) || null,
+      },
+    };
+  }
+  if (name === "github_create_pr") {
+    const meta = payload.pr_meta && typeof payload.pr_meta === "object" ? payload.pr_meta as Json : null;
+    if (!meta) return null;
+    const repo = text(meta.repo || args.repo, 120);
+    const num = typeof meta.number === "number" ? meta.number : null;
+    const title = text(meta.title || args.title, 180);
+    return {
+      id: `pr-${num ?? "new"}`,
+      type: "walkthrough",
+      title: num ? `PR #${num}: ${title}` : `PR dibuat: ${title}`,
+      content: `Repo: ${repo} · ${text(meta.head || args.head, 80)} → ${text(meta.base || args.base, 80)}`,
+      metadata: {
+        source: "tool",
+        kind: "pr",
+        repo,
+        number: num,
+        head: text(meta.head || args.head, 80),
+        base: text(meta.base || args.base, 80),
+        html_url: text(meta.html_url, 300) || null,
+      },
+    };
+  }
+  if (name === "github_create_branch") {
+    const meta = payload.branch_meta && typeof payload.branch_meta === "object" ? payload.branch_meta as Json : null;
+    if (!meta) return null;
+    const repo = text(meta.repo || args.repo, 120);
+    const branch = text(meta.branch || args.branch, 80);
+    const base = text(meta.base || args.base, 80) || "main";
+    return {
+      id: `branch-${branch.replace(/[^a-zA-Z0-9_-]/g, "-")}`,
+      type: "walkthrough",
+      title: `Branch baru: ${branch}`,
+      content: `Repo: ${repo} · Dari ${base} → ${branch}`,
+      metadata: { source: "tool", kind: "branch", repo, branch, base },
+    };
+  }
+  return null;
+}
 
 export function extractSahabatArtifacts(source: string): SahabatArtifact[] {
   const value = source.slice(0, 24000);
