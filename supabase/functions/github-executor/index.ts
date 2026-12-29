@@ -331,6 +331,9 @@ if (import.meta.main) Deno.serve(async req => {
     const claims=await verifyFirebaseIdToken(bearer);
     if(!claims?.sub) return reply({error:"unauthorized"},401);
     const body=await req.json();
+    const requiredEnv=["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","GITHUB_TOKEN_ENCRYPTION_KEY"];
+    const missingEnv=requiredEnv.filter(name=>!(Deno.env.get(name)||"").trim());
+    if(missingEnv.length) return reply({ok:false,plugin:"github",code:"missing_env",message:"Integrasi GitHub belum dikonfigurasi lengkap di Supabase Secrets.",missing_env:missingEnv},503);
     const supabaseUrl=Deno.env.get("SUPABASE_URL")!, serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, encryptionKey=Deno.env.get("GITHUB_TOKEN_ENCRYPTION_KEY")!;
     const admin=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
     const {data:integration,error}=await admin.from("user_integrations").select("access_token,github_username,scopes,is_active").eq("user_id",claims.sub).eq("provider","github").maybeSingle();
