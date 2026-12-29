@@ -215,7 +215,7 @@ function parseTiers(raw: unknown): TierConfig[] {
       paid: t.paid === true,
       agent_mode: t.agent_mode === true,
       pricing_mode: t.paid === true
-        ? (pm === "flat" ? "flat" : (pm === "payg" || pm === "metered" ? "metered" : "metered"))
+        ? (pm === "payg" ? "metered" : pm === "flat" ? "flat" : "metered")
         : "free",
       flat_price_rp: int(t.flat_price_rp, 0, 0, 1000000),
       min_charge_rp: int(t.min_charge_rp, 0, 0, 1000000),
