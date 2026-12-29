@@ -2602,7 +2602,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                             icon: Icon(Icons.mic_none_rounded, size: 20, color: muted),
                           ),
                           Expanded(child: Text(
-                            '${_input.text.length}/${_isPaidMode ? 4000 : 600} · $_context konteks${_activeRepo.isNotEmpty ? ' · $_activeRepo' : ''}${_activeBranch.isNotEmpty ? ' · $_activeBranch' : ''}',
+                            '${_input.text.length}/${_isPaidMode ? 4000 : 600} · ${(_chatMode == 'coding' || _activeRepo.isNotEmpty) ? math.max(_context, 12) : _context} konteks${_activeRepo.isNotEmpty ? ' · $_activeRepo' : ''}${_activeBranch.isNotEmpty ? ' · $_activeBranch' : ''}',
                             maxLines: 1, overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.end, style: TextStyle(fontSize: 10.5, color: muted),
                           )),

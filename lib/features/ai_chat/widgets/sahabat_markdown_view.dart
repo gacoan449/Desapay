@@ -37,23 +37,24 @@ class SahabatMarkdownView extends StatelessWidget {
   }
 
   List<_MdBlock> _parseBlocksIncremental(String raw) {
-    final normalized = raw.replaceAll('\\r\\n', '\\n');
+    final normalized = raw.replaceAll('\r\n', '\n');
     final boundary = _lastSafeBlockBoundary(normalized);
     if (boundary < 0) return _parseBlocks(normalized);
-    final stablePrefix = normalized.substring(0, boundary + 2);
+    final stablePrefix = normalized.substring(0, boundary + 1);
     final cached = _markdownPrefixCache[stablePrefix];
-    if (cached != null) return <_MdBlock>[...cached, ..._parseBlocks(normalized.substring(boundary + 2))];
+    final tail = normalized.substring(boundary + 1);
+    if (cached != null) return <_MdBlock>[...cached, ..._parseBlocks(tail)];
     final blocks = _parseBlocks(stablePrefix);
     if (_markdownPrefixCache.length >= 24) _markdownPrefixCache.remove(_markdownPrefixCache.keys.first);
     _markdownPrefixCache[stablePrefix] = blocks;
-    return <_MdBlock>[...blocks, ..._parseBlocks(normalized.substring(boundary + 2))];
+    return <_MdBlock>[...blocks, ..._parseBlocks(tail)];
   }
 
   int _lastSafeBlockBoundary(String raw) {
     var offset = 0;
     var boundary = -1;
     var insideFence = false;
-    for (final line in raw.split('\\n')) {
+    for (final line in raw.split('\n')) {
       final trimmed = line.trimLeft();
       if (trimmed.startsWith('```')) insideFence = !insideFence;
       if (!insideFence && line.trim().isEmpty) boundary = offset - 1;
@@ -258,44 +259,166 @@ class _CodeBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
+    return _CodeBlockWidget(code: code, language: language, view: v);
+  }
+}
+
+class _CodeBlockWidget extends StatefulWidget {
+  const _CodeBlockWidget({required this.code, required this.language, required this.view});
+  final String code;
+  final String language;
+  final SahabatMarkdownView view;
+
+  @override
+  State<_CodeBlockWidget> createState() => _CodeBlockWidgetState();
+}
+
+class _CodeBlockWidgetState extends State<_CodeBlockWidget> {
+  bool _copied = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.code));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  TextSpan _highlight(String code, String lang, bool isDark, TextStyle base) {
+    final lower = lang.toLowerCase();
+    final isDiff = lower == 'diff' || lower == 'patch';
+    if (isDiff) {
+      final spans = <TextSpan>[];
+      final lines = code.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        final line = lines[i];
+        final suffix = i < lines.length - 1 ? '\n' : '';
+        Color color = base.color ?? Colors.black87;
+        if (line.startsWith('+') && !line.startsWith('+++')) {
+          color = isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D);
+        } else if (line.startsWith('-') && !line.startsWith('---')) {
+          color = isDark ? const Color(0xFFF87171) : const Color(0xFFB91C1C);
+        } else if (line.startsWith('@@')) {
+          color = isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8);
+        }
+        spans.add(TextSpan(text: '$line$suffix', style: base.copyWith(color: color)));
+      }
+      return TextSpan(children: spans, style: base);
+    }
+
+    final commentColor = isDark ? const Color(0xFF64748B) : const Color(0xFF64748B);
+    final stringColor = isDark ? const Color(0xFF86EFAC) : const Color(0xFF15803D);
+    final keywordColor = isDark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8);
+    final numberColor = isDark ? const Color(0xFFFCD34D) : const Color(0xFFB45309);
+    final typeColor = isDark ? const Color(0xFFC4B5FD) : const Color(0xFF6D28D9);
+
+    final pattern = RegExp(
+      r'''(//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/)|('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)|\b(abstract|as|async|await|break|case|catch|class|const|continue|default|defer|do|else|enum|export|extends|false|final|finally|for|from|func|function|if|implements|import|in|interface|is|late|let|match|new|null|override|package|private|protected|public|return|select|static|super|switch|this|throw|true|try|type|typedef|var|void|where|while|with|yield)\b|\b([A-Z][a-zA-Z0-9_]*)\b|\b(\d+(?:\.\d+)?)\b''',
+    );
+
+    final spans = <TextSpan>[];
+    var last = 0;
+    for (final match in pattern.allMatches(code)) {
+      if (match.start > last) {
+        spans.add(TextSpan(text: code.substring(last, match.start), style: base));
+      }
+      final token = match.group(0)!;
+      Color color = base.color ?? Colors.black87;
+      FontWeight? weight;
+      FontStyle? fontStyle;
+      if (match.group(1) != null) {
+        color = commentColor;
+        fontStyle = FontStyle.italic;
+      } else if (match.group(2) != null) {
+        color = stringColor;
+      } else if (match.group(3) != null) {
+        color = keywordColor;
+        weight = FontWeight.w600;
+      } else if (match.group(4) != null) {
+        color = typeColor;
+      } else if (match.group(5) != null) {
+        color = numberColor;
+      }
+      spans.add(TextSpan(
+        text: token,
+        style: base.copyWith(color: color, fontWeight: weight, fontStyle: fontStyle),
+      ));
+      last = match.end;
+    }
+    if (last < code.length) {
+      spans.add(TextSpan(text: code.substring(last), style: base));
+    }
+    return TextSpan(children: spans, style: base);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = widget.view;
+    final isDark = v.textColor.computeLuminance() > 0.5;
+    final baseStyle = TextStyle(
+      color: v.textColor,
+      fontFamily: 'monospace',
+      fontSize: 13.0,
+      height: 1.5,
+    );
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: v.codeBgColor,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: v.borderColor),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              if (language.isNotEmpty)
-                Expanded(child: Text(language, style: TextStyle(color: v.mutedColor, fontSize: 11, fontWeight: FontWeight.w600)))
-              else
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: v.borderColor.withOpacity(0.6))),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  widget.language.isNotEmpty ? widget.language : 'code',
+                  style: TextStyle(color: v.mutedColor, fontSize: 11, fontWeight: FontWeight.w600),
+                ),
                 const Spacer(),
-              IconButton(
-                tooltip: 'Salin kode',
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                padding: EdgeInsets.zero,
-                onPressed: () => Clipboard.setData(ClipboardData(text: code)),
-                icon: Icon(Icons.copy_rounded, size: 15, color: v.mutedColor),
-              ),
-            ],
+                InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: _copy,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _copied ? Icons.check_rounded : Icons.copy_rounded,
+                          size: 13,
+                          color: _copied ? v.accentColor : v.mutedColor,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _copied ? 'Tersalin' : 'Salin',
+                          style: TextStyle(
+                            color: _copied ? v.accentColor : v.mutedColor,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 4),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: SelectableText(
-              code,
-              style: TextStyle(
-                color: v.textColor,
-                fontFamily: 'monospace',
-                fontSize: 13.5,
-                height: 1.5,
-              ),
+            padding: const EdgeInsets.all(12),
+            child: SelectableText.rich(
+              _highlight(widget.code, widget.language, isDark, baseStyle),
             ),
           ),
         ],
