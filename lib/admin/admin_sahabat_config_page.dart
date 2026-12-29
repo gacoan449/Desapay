@@ -205,7 +205,7 @@ class _AdminSahabatConfigPageState extends State<AdminSahabatConfigPage> {
       if (mounted) {
         setState(() {
           _enabled = c['enabled'] == true;
-          _limit.text = '${c['daily_limit'] ?? 20}';
+          _limit.text = '${c['daily_limit'] ?? 15}';
           _context.text = '${c['max_context_messages'] ?? 6}';
           _freeOutput.text = '${c['free_max_output_tokens'] ?? c['max_output_tokens'] ?? 1024}';
           _paidOutput.text = '${c['paid_max_output_tokens'] ?? 4096}';
@@ -258,7 +258,7 @@ class _AdminSahabatConfigPageState extends State<AdminSahabatConfigPage> {
       }
       final configPayload = <String, dynamic>{
         'enabled': _enabled,
-        'daily_limit': int.tryParse(_limit.text.trim()) ?? 20,
+        'daily_limit': int.tryParse(_limit.text.trim()) ?? 15,
         'max_context_messages': int.tryParse(_context.text.trim()) ?? 6,
         'max_output_tokens': int.tryParse(_freeOutput.text.trim()) ?? 1024,
         'free_max_output_tokens': int.tryParse(_freeOutput.text.trim()) ?? 1024,
