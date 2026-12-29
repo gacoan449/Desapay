@@ -400,6 +400,25 @@ async function geminiPluginLoop(
   if(!thinking)throw new Error("reasoning_not_supported_for_selected_model");
   const startedAt = Date.now();
   const steps: ToolStepTrace[] = [];
+  let totalPromptTokens = 0;
+  let totalCandidatesTokens = 0;
+  let hasUsageMetadata = false;
+  const accumulateUsage = (raw: unknown) => {
+    if (!raw || typeof raw !== "object") return;
+    const u = raw as Json;
+    if (typeof u.promptTokenCount === "number" && Number.isFinite(u.promptTokenCount)) {
+      totalPromptTokens += Math.max(0, Math.floor(u.promptTokenCount));
+      hasUsageMetadata = true;
+    }
+    if (typeof u.candidatesTokenCount === "number" && Number.isFinite(u.candidatesTokenCount)) {
+      totalCandidatesTokens += Math.max(0, Math.floor(u.candidatesTokenCount));
+      hasUsageMetadata = true;
+    }
+  };
+  const aggregatedUsage = (): Json =>
+    hasUsageMetadata
+      ? { promptTokenCount: totalPromptTokens, candidatesTokenCount: totalCandidatesTokens }
+      : {};
   const stepIndexBase = await nextAgentStepIndex(contextOpts.runId || "");
   let activeRepo = contextOpts.activeRepo || "";
   let activeBranch = contextOpts.activeBranch || "";
@@ -417,7 +436,7 @@ async function geminiPluginLoop(
     if (contextOpts.userId && contextOpts.runId && await agentRunCancelled(contextOpts.userId, contextOpts.runId)) {
       await updateAgentRun(contextOpts.userId, contextOpts.runId, { status: "cancelled", cancel_requested: true });
       return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
-        payload: { candidates: [{ content: { parts: [{ text: "Proses agen dihentikan sesuai permintaan." }] } }], usageMetadata: {} } };
+        payload: { candidates: [{ content: { parts: [{ text: "Proses agen dihentikan sesuai permintaan." }] } }], usageMetadata: aggregatedUsage() } };
     }
     if (Date.now() - startedAt > PLUGIN_LOOP_BUDGET_MS) {
       const doneText = steps.map((s, idx) => `${idx + 1}. ${s.summary}`).join("\n");
@@ -428,7 +447,7 @@ async function geminiPluginLoop(
         activeBranch: activeBranch || undefined,
         payload: {
           candidates: [{ content: { parts: [{ text: `Batas waktu langkah agen hampir habis. Langkah yang sudah selesai:\n${doneText || "(belum ada)"}\n\nTekan **Coba Lagi** atau kirim "lanjut" untuk melanjutkan.` }] } }],
-          usageMetadata: {},
+          usageMetadata: aggregatedUsage(),
         },
       };
     }
@@ -453,6 +472,7 @@ async function geminiPluginLoop(
       });
       if(!res.ok)throw new Error("gemini_plugin_tool_http_"+res.status);
       data=await res.json() as Json;
+      accumulateUsage(data.usageMetadata);
     } finally {
       clearTimeout(callTimeout);
       signal.removeEventListener("abort", abortFromParent);
@@ -461,7 +481,7 @@ async function geminiPluginLoop(
     const content=cand?.content as Json|undefined;
     const parts=Array.isArray(content?.parts)?content.parts as Json[]:[];
     const calls=parts.filter(part=>!!(part as Json).functionCall) as Json[];
-    if(!calls.length) return { payload: data, steps, partial: false, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined };
+    if(!calls.length) return { payload: { ...data, usageMetadata: aggregatedUsage() }, steps, partial: false, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined };
     contents.push(content!);
     const functionResponses:Json[]=[];
     for(let callIndex=0; callIndex<calls.length; callIndex++){
@@ -576,7 +596,7 @@ async function geminiPluginLoop(
     activeBranch: activeBranch || undefined,
     payload: {
       candidates: [{ content: { parts: [{ text: `Batas ${PLUGIN_LOOP_MAX_ITERATIONS} langkah agen tercapai. Langkah yang sudah dijalankan:\n${doneText || "(belum ada)"}\n\nKirim **"lanjut"** untuk melanjutkan proses.` }] } }],
-      usageMetadata: {},
+      usageMetadata: aggregatedUsage(),
     },
   };
 }
@@ -1348,16 +1368,17 @@ if (import.meta.main) Deno.serve(async (request) => {
             return;
           }
           const usage = streamedPayload.usageMetadata && typeof streamedPayload.usageMetadata === "object" ? streamedPayload.usageMetadata as Json : {};
-          if (isPaid && (typeof usage.promptTokenCount !== "number" || typeof usage.candidatesTokenCount !== "number")) {
+          const hasCompleteUsage = typeof usage.promptTokenCount === "number" && typeof usage.candidatesTokenCount === "number";
+          if (isPaid && !hasCompleteUsage && !streamedPartial) {
             await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "stream_usage_metadata_missing" });
             activePaidRef = "";
             emit("error", { error: "usage_metadata_missing", message: "Metadata pemakaian model belum diterima. Reservasi saldo dilepas dan tidak ada biaya yang dipotong." });
             return;
           }
-          const inputTokens = isPaid
+          const inputTokens = isPaid && hasCompleteUsage
             ? int(usage.promptTokenCount, inputEstimate, 1, 1000000)
             : Math.max(inputEstimate, int(usage.promptTokenCount, inputEstimate, 1, 1000000));
-          const outputTokens = isPaid
+          const outputTokens = isPaid && hasCompleteUsage
             ? int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000)
             : Math.max(estimateTokens(answer), int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000));
           if (isPaid && streamSignal.aborted && refId) {
@@ -1365,7 +1386,10 @@ if (import.meta.main) Deno.serve(async (request) => {
             activePaidRef = ""; return;
           }
           let billing: Json | null = null;
-          if (isPaid && refId) {
+          if (isPaid && refId && !hasCompleteUsage && streamedPartial) {
+            await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "partial_run_without_usage" });
+            activePaidRef = "";
+          } else if (isPaid && refId) {
             const amountRp = computeChargeRp(tier, inputTokens, outputTokens);
             const { data: settleData, error: settleErr } = await db!.rpc("settle_ai_usage", {
               p_user_id: uid, p_ref_id: refId, p_amount_rp: amountRp,
