@@ -58,13 +58,13 @@ Deno.serve(async req => {
 
     const redirectUri="https://sukqrxsolvukqunrurfw.supabase.co/functions/v1/google-callback";
     const form=new URLSearchParams({code,client_id:clientId,client_secret:clientSecret,redirect_uri:redirectUri,grant_type:"authorization_code"});
-    const tokenResponse=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:form.toString()});
+    const tokenResponse=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:form.toString(),signal:AbortSignal.timeout(15_000)});
     const tokenData=await tokenResponse.json() as Record<string,unknown>;
     if(!tokenResponse.ok||typeof tokenData.access_token!=="string") {
       console.error("google_token_exchange_failed",tokenData.error??tokenResponse.status);
       return appReturn(provider,"error","token_exchange_failed");
     }
-    const userResponse=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{authorization:"Bearer "+tokenData.access_token}});
+    const userResponse=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{authorization:"Bearer "+tokenData.access_token},signal:AbortSignal.timeout(15_000)});
     if(!userResponse.ok) return appReturn(provider,"error","google_profile_failed");
     const profile=await userResponse.json() as Record<string,unknown>;
     const email=typeof profile.email==="string"?profile.email:"";
