@@ -81,6 +81,52 @@ begin
 end $$;
 reset role;
 
+-- Firebase tokens without a role claim are mapped to anon. Keep this role read-only
+-- and apply the same UID, issuer, and audience isolation as authenticated clients.
+do $
+begin
+  if has_table_privilege('anon','public.agent_runs','INSERT')
+     or has_table_privilege('anon','public.agent_runs','UPDATE')
+     or has_table_privilege('anon','public.agent_runs','DELETE')
+     or has_table_privilege('anon','public.agent_steps','INSERT')
+     or has_table_privilege('anon','public.agent_approvals','UPDATE') then
+    raise exception 'anon role unexpectedly has agent mutation privileges';
+  end if;
+  if has_column_privilege('anon','public.agent_approvals','token_hash','SELECT')
+     or not has_column_privilege('anon','public.agent_approvals','action_type','SELECT') then
+    raise exception 'approval token hash must remain server-only for anon';
+  end if;
+end $;
+
+set role anon;
+select set_config('request.jwt.claims',
+  '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"uid-agent-owner"}',false);
+do $
+begin
+  if (select count(*) from public.agent_runs) <> 1 then
+    raise exception 'Firebase anon role cannot read only its own run';
+  end if;
+  if (select count(*) from public.agent_steps) <> 1 then
+    raise exception 'Firebase anon role cannot read only its own steps';
+  end if;
+  if (select count(id) from public.agent_approvals) <> 3 then
+    raise exception 'Firebase anon role cannot read only its own approvals';
+  end if;
+  if (select count(*) from public.agent_artifacts) <> 1 then
+    raise exception 'Firebase anon role cannot read only its own artifacts';
+  end if;
+end $;
+
+select set_config('request.jwt.claims',
+  '{"iss":"https://wrong-issuer.example","aud":"desapay-9918f","sub":"uid-agent-owner"}',false);
+do $
+begin
+  if (select count(*) from public.agent_runs) <> 0 then
+    raise exception 'wrong Firebase issuer passed anon agent run RLS';
+  end if;
+end $;
+reset role;
+
 set role service_role;
 do $agent_test$
 declare first_use jsonb; second_use jsonb; expired_use jsonb; wrong_owner jsonb; wrong_action jsonb; cancelled_use jsonb;
