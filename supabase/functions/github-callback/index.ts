@@ -70,12 +70,14 @@ Deno.serve(async (req) => {
       method: "POST",
       headers: {"Accept": "application/json", "Content-Type": "application/json"},
       body: JSON.stringify({client_id: clientId, client_secret: clientSecret, code}),
+      signal: AbortSignal.timeout(15_000),
     });
     const oauth = await exchange.json();
     if (!exchange.ok || typeof oauth.access_token !== "string") return redirect("error", "token_exchange_failed");
 
     const profileResponse = await fetch("https://api.github.com/user", {
       headers: {Authorization: `Bearer ${oauth.access_token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+      signal: AbortSignal.timeout(15_000),
     });
     if (!profileResponse.ok) return redirect("error", "github_profile_failed");
     const profile = await profileResponse.json();
