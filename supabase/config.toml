@@ -74,6 +74,8 @@ verify_jwt = false
 verify_jwt = false
 
 # Firebase RS256 ID tokens are validated inside each Sahabat handler.
+# Keep Gateway JWT verification disabled for these Firebase-authenticated routes;
+# each handler must verify the forwarded Authorization: Bearer token itself.
 [functions.sahabat-desapay]
 verify_jwt = false
 
