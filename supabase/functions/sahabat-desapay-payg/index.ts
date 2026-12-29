@@ -350,12 +350,14 @@ const PLUGIN_FUNCTIONS = [
 
 export function filterPluginFunctions(
   prompt: string,
-  context: { activeRepo?: string; codingMode?: boolean } = {},
+  context: { activeRepo?: string; codingMode?: boolean; allowMutations?: boolean } = {},
 ) {
   const github = context.codingMode === true || !!context.activeRepo || asksForGithubAction(prompt);
   const google = requestedGoogleService(prompt);
   const supabase = asksForSupabase(prompt);
   return PLUGIN_FUNCTIONS.filter((tool) => {
+    // Free and non-agent paid tiers may use read-only integrations; mutations remain Pro/agent-only.
+    if (!context.allowMutations && AGENT_MUTATING_TOOLS.has(tool.name)) return false;
     if (tool.name.startsWith("github_")) return github;
     if (tool.name.startsWith("google_drive_")) return google === "drive";
     if (tool.name.startsWith("google_calendar_")) return google === "calendar";
@@ -390,7 +392,7 @@ function summarizeToolStep(name: string, args: Json, ok: boolean, result?: Json)
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
-  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; userId?: string; runId?: string; autonomyMode?: string } = {},
+  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; userId?: string; runId?: string; autonomyMode?: string; allowMutations?: boolean } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
   onApproval?: (approval: Json) => void,
@@ -1356,7 +1358,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       const googleService = agentMode ? requestedGoogleService(prompt) : "";
       const supabaseRequest = agentMode && asksForSupabase(prompt);
       // Keep GitHub tools enabled whenever GitHub is connected (no brittle keyword gate).
-      const usePluginTools = agentMode && (githubConnected || asksForGithubAction(prompt) || googleService.length > 0 || supabaseRequest);
+      const usePluginTools = githubConnected || asksForGithubAction(prompt) || googleService.length > 0 || supabaseRequest;
       const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
@@ -1381,7 +1383,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
-                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode },
+                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode, allowMutations: agentMode },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
                     emit("thought_summary", { summary: step.status === "running" ? "Memproses " + (step.title || step.tool) : step.status === "error" ? "Langkah mengalami kendala; memeriksa hasilnya." : "Selesai: " + (step.title || step.tool) });
@@ -1517,7 +1519,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
-              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode },
+              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode, allowMutations: agentMode },
             );
             candidatePayload = loopResult.payload;
             toolSteps = loopResult.steps;
