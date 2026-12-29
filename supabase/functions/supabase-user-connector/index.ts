@@ -17,7 +17,7 @@ async function verifyFirebaseIdToken(token: string): Promise<{sub:string}|null> 
       claims.exp <= now || typeof claims.iat !== "number" || claims.iat > now+60 ||
       claims.exp <= claims.iat || typeof claims.auth_time !== "number" ||
       claims.auth_time > now+60 || claims.auth_time > claims.iat+60) return null;
-  const response = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+  const response = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com", {signal: AbortSignal.timeout(8_000)});
   if (!response.ok) return null;
   const jwks = await response.json();
   const jwk = (jwks.keys||[]).find((k:any)=>k.kid===h.kid && k.kty==="RSA" && (k.alg===undefined||k.alg==="RS256") && (k.use===undefined||k.use==="sig"));
