@@ -16,7 +16,7 @@ const GEMINI_API_KEY = readEnv("GEMINI_API_KEY") || "";
 const MAX_CONTEXT_MESSAGES = 6;
 const FREE_MAX_OUTPUT_TOKENS_DEFAULT = 1024;
 const PAID_MAX_OUTPUT_TOKENS_DEFAULT = 4096;
-const DAILY_LIMIT_DEFAULT = 20;
+const DAILY_LIMIT_DEFAULT = 15;
 const DAILY_SPEND_LIMIT_DEFAULT = 5000;
 
 type Json = Record<string, unknown>;
@@ -215,13 +215,13 @@ function parseTiers(raw: unknown): TierConfig[] {
       paid: t.paid === true,
       agent_mode: t.agent_mode === true,
       pricing_mode: t.paid === true
-        ? (pm === "flat" ? "flat" : "metered")
+        ? (pm === "flat" ? "flat" : (pm === "payg" || pm === "metered" ? "metered" : "metered"))
         : "free",
       flat_price_rp: int(t.flat_price_rp, 0, 0, 1000000),
       min_charge_rp: int(t.min_charge_rp, 0, 0, 1000000),
       rate_per_1k_tokens_rp: int(t.rate_per_1k_tokens_rp, 0, 0, 1000000),
       hold_rp: int(t.hold_rp, 0, 0, 1000000),
-      max_output_tokens: int(t.max_output_tokens, t.paid === true ? PAID_MAX_OUTPUT_TOKENS_DEFAULT : FREE_MAX_OUTPUT_TOKENS_DEFAULT, t.paid === true ? 256 : 64, 1000000),
+      max_output_tokens: int(t.max_output_tokens, t.paid === true ? PAID_MAX_OUTPUT_TOKENS_DEFAULT : FREE_MAX_OUTPUT_TOKENS_DEFAULT, t.paid === true ? 256 : 64, t.paid === true ? 1000000 : 1024),
       models,
     });
   }
@@ -261,7 +261,7 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
     daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
     max_context_messages: int(value.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
     max_output_tokens: int(value.max_output_tokens, 640, 32, 1024),
-    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
+    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1024),
     paid_max_output_tokens: int(value.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000),
     default_daily_spend_limit_rp: int(value.default_daily_spend_limit_rp, DAILY_SPEND_LIMIT_DEFAULT, 0, 1000000),
     default_tone: ["santai", "seimbang", "solutif"].includes(text(value.default_tone, 20)) ? text(value.default_tone, 20) : "santai",
@@ -1019,7 +1019,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           daily_limit: int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 0, 500),
           max_context_messages: int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
           max_output_tokens: int(cfg.max_output_tokens, 640, 32, 1000000),
-          free_max_output_tokens: int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
+          free_max_output_tokens: int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1024),
           paid_max_output_tokens: int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000),
           default_tone: text(cfg.default_tone, 20) || "santai",
           maintenance_message: text(cfg.maintenance_message, 240),
@@ -1225,12 +1225,30 @@ if (import.meta.main) Deno.serve(async (request) => {
     let quotaUsed: number | null = null;
     const holdRp = isPaid ? Math.max(0, int(tier.hold_rp, tier.flat_price_rp ?? 100, 0, 100000)) : 0;
     // The administrator's per-tier token cap is authoritative for every user and mode.
-    let outputLimit = int(
+    let outputLimit = Math.min(1024_000, int(
       tier.max_output_tokens,
       int(cfg.max_output_tokens, 1024, 64, 1000000),
       64,
       1000000,
-    );
+    ));
+    if (!isPaid) outputLimit = Math.min(outputLimit, 1024);
+    if (!isPaid) {
+      const dailyLimit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500);
+      const { data: quotaData, error: quotaError } = await db!.rpc("consume_ai_chat_quota", {
+        p_user_id: uid,
+        p_daily_limit: dailyLimit,
+      });
+      if (quotaError || !quotaData) throw new Error("free_quota_service_unavailable");
+      quotaUsed = int(quotaData.used_count, 0, 0, 1000000);
+      quotaRemaining = int(quotaData.remaining, 0, 0, 500);
+      if (quotaData.ok !== true) {
+        return response(request, {
+          error: "daily_limit_reached",
+          message: `Kuota gratis hari ini sudah habis (${dailyLimit} pesan). Coba lagi besok atau pilih tier Hemat untuk melanjutkan dengan saldo.`,
+          dailyLimit, usedCount: quotaUsed, remaining: 0,
+        }, 429);
+      }
+    }
 
     const minimumChargeRp = tier.pricing_mode === "flat"
       ? int(tier.flat_price_rp, 0, 0, 1000000)
