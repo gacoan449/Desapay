@@ -325,6 +325,18 @@ jobs:
           external_repository: gacoan449/desapay-pages
           publish_branch: gh-pages
           publish_dir: build/web
+      - name: Free Admin Web build output before APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Disk usage before cleanup:"
+          df -h "$GITHUB_WORKSPACE"
+          du -sh build/web 2>/dev/null || true
+          # The web artifact has already been uploaded and, on main, published to Pages.
+          # Remove only generated web output; keep Flutter/Gradle caches and Android inputs.
+          rm -rf build/web
+          echo "Disk usage after cleanup:"
+          df -h "$GITHUB_WORKSPACE"
       - name: Build APK Release
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
