@@ -27,7 +27,7 @@ Deno.serve(async (request) => {
     headers: corsHeaders,
   });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, { status: 405 });
-  const actorUid = firebaseUidFromVerifiedRequest(request);
+  const actorUid = await firebaseUidFromVerifiedRequest(request);
   const claims = claimsFromRequest(request);
   if (!actorUid || !claims) return json({ error: "unauthorized" }, { status: 401 });
   const role = claims.adminRole;

@@ -3,7 +3,7 @@ import { createAdminClient } from "../_shared/admin_client.ts";
 
 Deno.serve(async (request) => {
   if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
-  const uid = firebaseUidFromVerifiedRequest(request);
+  const uid = await firebaseUidFromVerifiedRequest(request);
   if (!uid) return Response.json({ error: "unauthorized" }, { status: 401 });
   let input: Record<string, unknown>;
   try { input = await request.json(); } catch { return Response.json({ error: "invalid_json" }, { status: 400 }); }
