@@ -103,7 +103,7 @@ Deno.serve(async req=>{
     return reply({connected:true,service,result});
   }catch(error){
     const message=safeErrorMessage(error,"request_failed");
-    const match=message.match(/google_api_(\\d{3})/);
+    const match=message.match(/google_api_(\d{3})/);
     const upstreamStatus=match?Number(match[1]):0;
     const status=upstreamStatus===401?401:upstreamStatus===403?403:upstreamStatus===429?429:upstreamStatus>=500?502:/(timeout|abort)/i.test(message)?504:502;
     const code=status===401?"reauth_required":status===403?"google_permission_denied":status===429?"rate_limited":status===504?"upstream_timeout":"google_upstream_error";
