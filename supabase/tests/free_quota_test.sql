@@ -1,3 +1,14 @@
+create table if not exists public.ai_chat_quotas (
+  user_id text not null,
+  quota_date date not null default ((now() at time zone 'Asia/Jakarta')::date),
+  used_count integer not null default 0,
+  input_tokens_est integer not null default 0,
+  output_tokens_est integer not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, quota_date)
+);
+grant select, insert, update, delete on public.ai_chat_quotas to service_role;
+
 -- Regression test: free quota accepts exactly the configured daily count.
 begin;
 set local role service_role;
