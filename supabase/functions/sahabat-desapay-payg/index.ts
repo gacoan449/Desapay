@@ -1225,7 +1225,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     let quotaUsed: number | null = null;
     const holdRp = isPaid ? Math.max(0, int(tier.hold_rp, tier.flat_price_rp ?? 100, 0, 100000)) : 0;
     // The administrator's per-tier token cap is authoritative for every user and mode.
-    const outputLimit = int(
+    let outputLimit = int(
       tier.max_output_tokens,
       int(cfg.max_output_tokens, 1024, 64, 1000000),
       64,
