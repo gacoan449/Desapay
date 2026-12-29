@@ -450,6 +450,17 @@ async function geminiPluginLoop(
         },
       };
     }
+    const remainingOutputTokens = maxTokens - totalCandidatesTokens;
+    if (remainingOutputTokens < 64) {
+      const doneText = steps.map((step, idx) => `${idx + 1}. ${step.summary}`).join("\n");
+      return {
+        partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+        payload: {
+          candidates: [{ content: { parts: [{ text: "Batas output token tier tercapai. Langkah yang sudah selesai:\n" + (doneText || "(belum ada)") + "\n\nKirim lanjut untuk meneruskan dengan kuota berikutnya." }] } }],
+          usageMetadata: aggregatedUsage(),
+        },
+      };
+    }
     const remainingBudget = pluginCallTimeoutMs(startedAt);
     if (remainingBudget <= 0) throw new Error("plugin_loop_budget_exhausted");
     const callController = new AbortController();
@@ -466,7 +477,7 @@ async function geminiPluginLoop(
           systemInstruction:{parts:[{text:systemText}]},
           contents,
           ...(filterPluginFunctions(prompt, contextOpts).length ? { tools: [{ functionDeclarations: filterPluginFunctions(prompt, contextOpts) }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
-          generationConfig:{temperature:0.3,maxOutputTokens:maxTokens,...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
+          generationConfig:{temperature:0.3,maxOutputTokens:Math.min(maxTokens, remainingOutputTokens),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
         }),
       });
       if(!res.ok)throw new Error("gemini_plugin_tool_http_"+res.status);
