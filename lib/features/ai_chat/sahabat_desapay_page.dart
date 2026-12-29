@@ -1151,15 +1151,25 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     _toBottom();
   }
 
-  void _toBottom() {
-    _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 80), () {
+  void _toBottom({bool force = false}) {
+    final shouldForce = force;
+    _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 50), () {
       _scrollThrottleTimer = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!_scroll.hasClients) return;
         final position = _scroll.position;
-        if (position.maxScrollExtent - position.pixels > 180) return;
-        _scroll.animateTo(position.maxScrollExtent,
-            duration: const Duration(milliseconds: 100), curve: Curves.easeOut);
+        final distance = position.maxScrollExtent - position.pixels;
+        if (distance <= 2) return;
+        if (!shouldForce && !_sending && distance > 480) return;
+        if (shouldForce || distance > 240) {
+          _scroll.jumpTo(position.maxScrollExtent);
+        } else {
+          _scroll.animateTo(
+            position.maxScrollExtent,
+            duration: const Duration(milliseconds: 90),
+            curve: Curves.easeOut,
+          );
+        }
       });
     });
   }
