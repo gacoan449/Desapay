@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 
 async function verifyFirebaseIdToken(token: string): Promise<{sub:string}|null> {
   const project = "desapay-9918f";
@@ -33,7 +34,8 @@ const OAUTH_CLIENT_ID = Deno.env.get("OAUTH_CLIENT_ID") || "";
 const OAUTH_CLIENT_SECRET = Deno.env.get("OAUTH_CLIENT_SECRET") || "";
 const OAUTH_REDIRECT_URI = Deno.env.get("OAUTH_REDIRECT_URI") || "";
 const store = STORE_URL && STORE_KEY ? createClient(STORE_URL,STORE_KEY,{auth:{persistSession:false,autoRefreshToken:false}}) : null;
-const reply = (d:unknown,s=200)=>Response.json(d,{status:s,headers:{"cache-control":"no-store"}});
+const corsHeaders={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"GET, POST, OPTIONS","cache-control":"no-store"};
+const reply = (d:unknown,s=200)=>Response.json(d,{status:s,headers:corsHeaders});
 const enc = (s:string)=>new TextEncoder().encode(s);
 const b64 = (b:Uint8Array)=>btoa(String.fromCharCode(...b));
 const unb64 = (s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -261,13 +263,13 @@ async function oauthCallback(url:URL) {
     return redirectResult("success");
   } catch(e) {
     console.error("[supabase-oauth] callback completion failed",e instanceof Error?e.name:"unknown_error");
-    return redirectResult("error",e instanceof Error?e.message:"token_exchange_failed");
+    return redirectResult("error",safeErrorMessage(e,"token_exchange_failed"));
   }
 }
 
 Deno.serve(async(req:Request)=>{
   const url=new URL(req.url);
-  if(req.method==="OPTIONS") return reply({ok:true});
+  if(req.method==="OPTIONS") return new Response("ok",{headers:corsHeaders});
   if(req.method==="GET") return await oauthCallback(url);
   if(req.method!=="POST") return reply({error:"method_not_allowed"},405);
   try {
@@ -384,7 +386,7 @@ Deno.serve(async(req:Request)=>{
     }
     return reply({error:"unsupported_action"},400);
   } catch(e) {
-    const message=e instanceof Error?e.message:"connector_failed";
+    const message=safeErrorMessage(e,"connector_failed");
     return reply({error:"supabase_connector_error",message},400);
   }
 });

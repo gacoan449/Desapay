@@ -1,5 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { escapeDriveQueryTerm, fetchWithTimeout } from "../_shared/plugins/http.ts";
+import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 
 type Obj = Record<string,unknown>;
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
@@ -22,7 +24,7 @@ async function encryptBundle(value:Obj,secret:string):Promise<string>{
   return "v1."+b64(iv)+"."+b64(cipher);
 }
 async function googleRequest(token:string,url:string):Promise<Obj>{
-  const res=await fetch(url,{headers:{authorization:"Bearer "+token}});
+  const res=await fetchWithTimeout(url,{headers:{authorization:"Bearer "+token}});
   const data=await res.json() as Obj;
   if(!res.ok){const e=data.error;const detail=typeof e==="object"&&e!==null?(e as Obj).message:e;throw new Error("google_api_"+res.status+":"+(detail??"request_failed"));}
   return data;
@@ -54,12 +56,13 @@ Deno.serve(async req=>{
 
     if(typeof bundle.expires_at!=="number"||bundle.expires_at<Date.now()+60000){
       const form=new URLSearchParams({client_id:Deno.env.get("GOOGLE_CLIENT_ID")??"",client_secret:Deno.env.get("GOOGLE_CLIENT_SECRET")??"",refresh_token:refreshToken,grant_type:"refresh_token"});
-      const refresh=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:form.toString()});
+      const refresh=await fetchWithTimeout("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:form.toString()});
       const refreshed=await refresh.json() as Obj;
       if(!refresh.ok||typeof refreshed.access_token!=="string"){
         if(refreshed.error==="invalid_grant"){
           await admin.from("user_integrations").update({is_active:false,updated_at:new Date().toISOString()}).eq("user_id",claims.sub).eq("provider",provider);
-          return reply({connected:false,service,email:null,reason:"google_reauthorization_required"});
+          if(body.action==="status")return reply({connected:false,service,email:null,reason:"google_reauthorization_required"});
+          return reply({ok:false,connected:false,code:"reauth_required",reason:"google_reauthorization_required",retryable:false},401);
         }
         throw new Error("google_token_refresh_failed");
       }
@@ -77,7 +80,7 @@ Deno.serve(async req=>{
     let result:Obj;
     if(service==="drive"&&body.action==="list_files"){
       const url=new URL("https://www.googleapis.com/drive/v3/files");
-      url.searchParams.set("pageSize","30");url.searchParams.set("orderBy","modifiedTime desc");const driveQuery=typeof body.query==="string"&&body.query.trim()?body.query.trim().slice(0,160):"";
+      url.searchParams.set("pageSize","30");url.searchParams.set("orderBy","modifiedTime desc");const driveQuery=typeof body.query==="string"&&body.query.trim()?escapeDriveQueryTerm(body.query.trim().slice(0,160)):"";
       url.searchParams.set("q",driveQuery?("trashed = false and ("+driveQuery+")"):"trashed = false");
       url.searchParams.set("fields","files(id,name,mimeType,modifiedTime,webViewLink),nextPageToken");
       result=await googleRequest(accessToken,url.toString());
@@ -97,6 +100,6 @@ Deno.serve(async req=>{
     return reply({connected:true,service,result});
   }catch(error){
     console.error("google-executor",error);
-    return reply({error:"google_operation_failed",message:error instanceof Error?error.message:"request_failed"},400);
+    return reply({error:"google_operation_failed",message:safeErrorMessage(error,"request_failed")},400);
   }
 });
