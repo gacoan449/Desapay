@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 
 async function verifyFirebaseIdToken(token: string): Promise<{sub:string}|null> {
@@ -68,7 +68,7 @@ function missing() {
     !OAUTH_CLIENT_SECRET?"OAUTH_CLIENT_SECRET":null,!OAUTH_REDIRECT_URI?"OAUTH_REDIRECT_URI":null].filter(Boolean);
 }
 async function oauthStart(uid:string) {
-  if(!configured()) return reply({error:"connector_not_configured",missing},503);
+  if(!configured()) return reply({ok:false,plugin:"supabase",code:"missing_env",error:"connector_not_configured",message:"Integrasi Supabase belum dikonfigurasi lengkap di Supabase Secrets.",missing_env:missing()},503);
   const state=randomToken(32), verifier=randomToken(48);
   const challenge=b64(new Uint8Array(await crypto.subtle.digest("SHA-256",enc(verifier)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");
   const verifierBox=await seal(verifier);
@@ -90,7 +90,8 @@ async function exchangeCode(code:string,verifier:string) {
   const basic=btoa(OAUTH_CLIENT_ID+":"+OAUTH_CLIENT_SECRET);
   const response=await fetch("https://api.supabase.com/v1/oauth/token",{
     method:"POST",headers:{authorization:"Basic "+basic,"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
-    body:new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:OAUTH_REDIRECT_URI,code_verifier:verifier})
+    body:new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:OAUTH_REDIRECT_URI,code_verifier:verifier}),
+    signal:AbortSignal.timeout(15_000)
   });
   const raw=await response.text();
   let data:Record<string,unknown>={};
@@ -108,7 +109,8 @@ async function refreshTokens(tokens:Record<string,unknown>) {
   if(typeof tokens.refresh_token!=="string" || !tokens.refresh_token) throw new Error("supabase_reauthorization_required");
   const response=await fetch("https://api.supabase.com/v1/oauth/token",{
     method:"POST",headers:{authorization:"Basic "+btoa(OAUTH_CLIENT_ID+":"+OAUTH_CLIENT_SECRET),"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
-    body:new URLSearchParams({grant_type:"refresh_token",refresh_token:tokens.refresh_token})
+    body:new URLSearchParams({grant_type:"refresh_token",refresh_token:tokens.refresh_token}),
+    signal:AbortSignal.timeout(15_000)
   });
   const data=await response.json();
   if(!response.ok) throw new Error("oauth_refresh_failed_"+response.status);
@@ -138,7 +140,8 @@ async function saveConnection(uid:string,tokens:Record<string,unknown>) {
 }
 async function management(accessToken:string,path:string,init:RequestInit={}) {
   const response=await fetch("https://api.supabase.com"+path,{
-    ...init,headers:{authorization:"Bearer "+accessToken,accept:"application/json",...(init.body?{"content-type":"application/json"}:{}),...(init.headers||{})}
+    ...init,headers:{authorization:"Bearer "+accessToken,accept:"application/json",...(init.body?{"content-type":"application/json"}:{}),...(init.headers||{})},
+    signal:init.signal||AbortSignal.timeout(15_000)
   });
   const raw=await response.text();
   let data:any={};try{data=raw?JSON.parse(raw):{}}catch{data={message:raw.slice(0,300)}}
@@ -276,7 +279,7 @@ Deno.serve(async(req:Request)=>{
     const bearer=req.headers.get("authorization")?.replace(/^Bearer\s+/i,"")||"";
     const claims=await verifyFirebaseIdToken(bearer);
     if(!claims?.sub) return reply({error:"authentication_required"},401);
-    if(!store||!ENC_KEY) return reply({error:"connector_vault_not_configured",missing:missing()},503);
+    if(!store||!ENC_KEY) return reply({ok:false,plugin:"supabase",code:"missing_env",error:"connector_vault_not_configured",message:"Penyimpanan koneksi Supabase belum dikonfigurasi.",missing_env:missing().filter((name)=>name==="CONNECTOR_STORE_URL"||name==="CONNECTOR_STORE_SERVICE_ROLE_KEY"||name==="CONNECTOR_TOKEN_ENCRYPTION_KEY")},503);
     const uid=claims.sub,body=await req.json() as Record<string,unknown>,action=String(body.action||"");
     if(action==="oauth_start") return await oauthStart(uid);
     if(action==="status") {
@@ -387,6 +390,11 @@ Deno.serve(async(req:Request)=>{
     return reply({error:"unsupported_action"},400);
   } catch(e) {
     const message=safeErrorMessage(e,"connector_failed");
-    return reply({error:"supabase_connector_error",message},400);
+    const match=message.match(/supabase_api_(\\d{3})/);
+    const upstreamStatus=match?Number(match[1]):0;
+    const status=upstreamStatus===401?401:upstreamStatus===403?403:upstreamStatus===429?429:upstreamStatus>=500?502:/(timeout|abort)/i.test(message)?504:500;
+    const code=status===401?"oauth_reauthorization_required":status===403?"supabase_permission_denied":status===429?"rate_limited":status===504?"upstream_timeout":"supabase_connector_error";
+    console.error("[supabase-connector] request failed",{status,code});
+    return reply({ok:false,plugin:"supabase",error:"supabase_connector_error",code,message,retryable:status===429||status>=500},status);
   }
 });
