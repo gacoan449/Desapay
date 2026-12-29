@@ -236,6 +236,7 @@ small{display:block;color:#9eaaa2;margin-top:18px;line-height:1.5}
 </body>
 </html>`;
   return new Response(html,{status:200,headers:{
+    ...corsHeaders,
     "Content-Type":"text/html; charset=UTF-8",
     "Cache-Control":"no-store, max-age=0",
     "Content-Disposition":"inline",
