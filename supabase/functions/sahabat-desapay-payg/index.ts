@@ -1172,7 +1172,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     }
 
     if (cfg.enabled !== true) return response(request, { error: "maintenance", message: text(cfg.maintenance_message, 240) }, 503);
-    if (!GEMINI_API_KEY) return response(request, { error: "ai_not_configured", message: "Layanan AI belum dikonfigurasi oleh admin." }, 503);
+    if (!GEMINI_API_KEY) return response(request, { ok: false, plugin: "sahabat", error: "ai_not_configured", code: "missing_env", message: "Layanan AI belum dikonfigurasi oleh admin.", missing_env: ["GEMINI_API_KEY"] }, 503);
 
     const requestedTierId = text(body.tier, 32).toLowerCase() || (body.agentMode === true ? "pro" : "gratis");
     const tier = tiers.find((t) => t.id === requestedTierId) || tiers[0];
