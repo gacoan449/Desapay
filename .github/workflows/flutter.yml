@@ -279,7 +279,10 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ADMIN_WEB_URL: ${{ vars.ADMIN_WEB_URL }}
         run: |
+          # Buang spasi/baris baru yang ikut tersimpan di variabel.
+          ADMIN_URL="$(printf '%s' "$ADMIN_WEB_URL" | tr -d '[:space:]')"
           flutter build apk --release --no-tree-shake-icons \
             --dart-define=FIREBASE_API_KEY="${{ secrets.FIREBASE_API_KEY }}" \
             --dart-define=FIREBASE_APP_ID_ANDROID="${{ secrets.FIREBASE_APP_ID_ANDROID }}" \
@@ -288,7 +291,7 @@ jobs:
             --dart-define=FIREBASE_STORAGE_BUCKET="${{ secrets.STORAGE_BUCKET }}" \
             --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}" \
-            --dart-define=ADMIN_WEB_URL="${{ vars.ADMIN_WEB_URL }}" \
+            --dart-define=ADMIN_WEB_URL="$ADMIN_URL" \
             --dart-define=DESAPAY_ALLOWED_LINK_HOSTS="${{ secrets.DESAPAY_ALLOWED_LINK_HOSTS }}"
       - name: Check APK
         run: |
