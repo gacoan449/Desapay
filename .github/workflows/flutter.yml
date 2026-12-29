@@ -247,10 +247,14 @@ jobs:
               sys.exit("FIREBASE_WEB_APP_ID project number tidak cocok dengan FIREBASE_SENDER_ID.")
           print("Firebase Android & Web release configuration consistency verified.")
           PY
+      - name: Set up Python for PWA icon generation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Generate PWA icons from DesaPay logo
         run: |
-          python3 -m pip install --quiet Pillow
-          python3 - <<'PY'
+          python -m pip install --quiet Pillow
+          python - <<'PY'
           from pathlib import Path
           from PIL import Image
 
@@ -289,6 +293,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s build/web/manifest.json
+          # Flutter's current output includes its legacy-worker cleanup stub, not offline caching.
           test -s build/web/flutter_service_worker.js
           test -s build/web/icons/Icon-192.png
           test -s build/web/icons/Icon-512.png
@@ -303,7 +308,7 @@ jobs:
           assert manifest["name"] == "DesaPay Admin"
           assert manifest["start_url"] == "/desapay-pages/"
           assert manifest["scope"] == "/desapay-pages/"
-          print("PWA manifest, icons, and Flutter service worker verified.")
+          print("PWA manifest, install icons, and Flutter worker compatibility file verified.")
           PY
       - name: Upload Admin Web Artifact
         uses: actions/upload-artifact@v4
