@@ -1248,11 +1248,12 @@ if (import.meta.main) Deno.serve(async (request) => {
       const { data: quotaData, error: quotaError } = await db!.rpc("consume_ai_chat_quota", {
         p_user_id: uid,
         p_daily_limit: dailyLimit,
+        p_input_tokens_est: inputEstimate,
       });
       if (quotaError || !quotaData) throw new Error("free_quota_service_unavailable");
       quotaUsed = int(quotaData.used_count, 0, 0, 1000000);
       quotaRemaining = int(quotaData.remaining, 0, 0, 500);
-      if (quotaData.ok !== true) {
+      if (quotaData.allowed !== true) {
         return response(request, {
           error: "daily_limit_reached",
           message: `Kuota gratis hari ini sudah habis (${dailyLimit} pesan). Coba lagi besok atau pilih tier Hemat untuk melanjutkan dengan saldo.`,
