@@ -199,31 +199,37 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   }
 
   Future<void> _refresh() async {
-    try {
-      final d = await _invokeJson('GET');
-      if (mounted) setState(() => _applyStatus(d));
-      try {
-        final payg = await _invokeJson('GET', functionName: 'sahabat-desapay-payg');
-        if (mounted) setState(() {
-          _walletBalance = (payg['walletBalance'] as num?)?.toInt() ?? _walletBalance;
-          _dailySpendLimitRp = (payg['dailySpendLimitRp'] as num?)?.toInt() ?? _dailySpendLimitRp;
-          _dailySpentRp = (payg['dailySpentRp'] as num?)?.toInt() ?? _dailySpentRp;
-          final rawTiers = payg['tiers'];
-          if (rawTiers is List && rawTiers.isNotEmpty) {
-            _tiers = rawTiers.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
-            if (!_tiers.any((tier) => tier['id'] == _selectedTierId)) _selectedTierId = _tiers.first['id'].toString();
-            final models = _activeModels;
-            if (models.isNotEmpty && !models.any((model) => model['id'] == _selectedModelId)) {
-              _selectedModelId = models.first['id'].toString();
-            }
-          }
-        });
-      } catch (_) {
-        // PAYG endpoint can be deployed independently; free streaming remains available.
+    final freeFuture = _invokeJson('GET').then<Map<String, dynamic>?>((v) => v).catchError((Object e) {
+      if (mounted) {
+        setState(() => _maintenance = 'Gagal memuat status Sahabat. Coba beberapa saat lagi.');
       }
-    } catch (e) {
-      if (mounted) setState(() => _maintenance = e.toString());
-    }
+      return null;
+    });
+    final paygFuture = _invokeJson('GET', functionName: 'sahabat-desapay-payg')
+        .then<Map<String, dynamic>?>((v) => v)
+        .catchError((_) => null);
+
+    final results = await Future.wait([freeFuture, paygFuture]);
+    if (!mounted) return;
+    final d = results[0];
+    final payg = results[1];
+    setState(() {
+      if (d != null) _applyStatus(d);
+      if (payg != null) {
+        _walletBalance = (payg['walletBalance'] as num?)?.toInt() ?? _walletBalance;
+        _dailySpendLimitRp = (payg['dailySpendLimitRp'] as num?)?.toInt() ?? _dailySpendLimitRp;
+        _dailySpentRp = (payg['dailySpentRp'] as num?)?.toInt() ?? _dailySpentRp;
+        final rawTiers = payg['tiers'];
+        if (rawTiers is List && rawTiers.isNotEmpty) {
+          _tiers = rawTiers.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+          if (!_tiers.any((tier) => tier['id'] == _selectedTierId)) _selectedTierId = _tiers.first['id'].toString();
+          final models = _activeModels;
+          if (models.isNotEmpty && !models.any((model) => model['id'] == _selectedModelId)) {
+            _selectedModelId = models.first['id'].toString();
+          }
+        }
+      }
+    });
   }
 
   void _applyStatus(Map<String, dynamic> d) {
