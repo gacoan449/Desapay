@@ -19,8 +19,8 @@ declare
   i integer;
 begin
   for i in 1..15 loop
-    result := public.consume_ai_chat_quota(test_uid, 15);
-    if (result->>'ok')::boolean is not true then
+    result := public.consume_ai_chat_quota(test_uid, 15, 0);
+    if (result->>'allowed')::boolean is not true then
       raise exception 'free quota rejected request %: %', i, result;
     end if;
   end loop;
