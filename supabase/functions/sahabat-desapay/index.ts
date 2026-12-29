@@ -605,6 +605,7 @@ Deno.serve(async (request) => {
   const { data: quotaData, error: quotaError } = await supabase.rpc("consume_ai_chat_quota", {
     p_user_id: uid,
     p_daily_limit: dailyLimit,
+    p_input_tokens_est: estimateTokens(message),
   });
   if (quotaError || !quotaData) {
     return Response.json({ error: "quota_service_unavailable", message: "Kuota gratis belum bisa diperiksa. Coba lagi sebentar ya." }, { status: 503, headers: CORS_HEADERS });
@@ -613,7 +614,7 @@ Deno.serve(async (request) => {
     used_count: Number(quotaData.used_count ?? 0),
     remaining: Number(quotaData.remaining ?? 0),
   };
-  if (quotaData.ok !== true) {
+  if (quotaData.allowed !== true) {
     return Response.json({
       error: "daily_limit_reached",
       message: `Kuota gratis hari ini sudah habis (${dailyLimit} pesan). Coba lagi besok atau pilih tier Hemat untuk melanjutkan dengan saldo.`,
