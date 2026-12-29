@@ -1,5 +1,7 @@
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { resolveReasoningConfig } from "../_shared/sahabat/router.ts";
+import { createSseHeartbeat, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 
 // Gateway verify_jwt is off for this function, so the RS256 signature is checked here.
 async function firebaseUidFromVerifiedRequest(request: Request): Promise<string | null> {
@@ -271,6 +273,13 @@ async function generateWithGithub(opts: {
       { role: "user", parts: [{ text: opts.message }] },
     ];
     try {
+      const reasoning = resolveReasoningConfig(model, "low");
+      const generationConfig: Record<string, unknown> = { maxOutputTokens: opts.maxOutputTokens };
+      if (reasoning.mode === "thinking_budget") {
+        generationConfig.thinkingConfig = { thinkingBudget: reasoning.thinkingBudget };
+      } else if (reasoning.mode === "thinking_level") {
+        generationConfig.thinkingConfig = { thinkingLevel: reasoning.thinkingLevel.toUpperCase() };
+      }
       for (let step = 0; step < 6; step++) {
         const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
           method: "POST",
@@ -280,7 +289,7 @@ async function generateWithGithub(opts: {
             system_instruction: { parts: [{ text: opts.systemInstruction + GITHUB_RULES }] },
             contents,
             tools: [{ functionDeclarations: GITHUB_READ_TOOLS }],
-            generationConfig: { maxOutputTokens: opts.maxOutputTokens, thinkingConfig: { thinkingLevel: "LOW" } },
+            generationConfig,
           }),
         });
         if (!res.ok) {
@@ -534,7 +543,10 @@ Deno.serve(async (request) => {
   if (!quotaDate) {
     return Response.json({ error: "quota_date_missing" }, { status: 500, headers: CORS_HEADERS });
   }
+  let refunded = false;
   const refundQuota = async () => {
+    if (refunded) return;
+    refunded = true;
     const { error: refundError } = await supabase.rpc("refund_ai_chat_quota", {
       p_user_id: uid, p_quota_date: quotaDate,
     });
@@ -565,7 +577,7 @@ Deno.serve(async (request) => {
       if (result.status !== 499) await refundQuota();
       return Response.json({ ...failurePayload, status: result.status }, { status: 502, headers: CORS_HEADERS });
     }
-    const replyText = result.text
+    const replyText = sanitizeAssistantText(result.text)
       .replace(/(Catatan penting:\s*sebelum kirim kode[^\n]*\n?)\s*\1+/gi, "$1")
       .trim();
     return Response.json({
@@ -580,38 +592,49 @@ Deno.serve(async (request) => {
   const encoder = new TextEncoder();
   const encodeEvent = (event: string, payload: unknown) =>
     encoder.encode("event: " + event + "\ndata: " + JSON.stringify(payload) + "\n\n");
+  let stopHeartbeat: (() => void) | null = null;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      stopHeartbeat = createSseHeartbeat(controller, encoder);
       void (async () => {
-        if (useGithub) controller.enqueue(encodeEvent("status", { message: "Membaca GitHub..." }));
-        const result = await generate((delta) => {
-          if (clientCancelled) return;
-          try { controller.enqueue(encodeEvent("delta", { text: delta })); } catch { /* client disconnected */ }
-        });
-        if (clientCancelled) return;
-        if (!result.ok) {
-          if (result.status !== 499) await refundQuota();
-          try { controller.enqueue(encodeEvent("error", failurePayload)); controller.close(); } catch { /* already closed */ }
-          return;
-        }
         try {
-          controller.enqueue(encodeEvent("done", {
-            model: result.model, dailyLimit: config.dailyLimit, usedCount: quota.used_count,
-            remaining: quota.remaining, action: detectActionSuggestion(message + " " + result.text) ?? null,
-            contextUsed: history.length,
-          }));
-          controller.close();
-        } catch { /* client disconnected */ }
-      })().catch(async (error) => {
-        if (!clientCancelled) {
-          await refundQuota();
-          try { controller.enqueue(encodeEvent("error", failurePayload)); controller.close(); } catch { /* already closed */ }
+          if (useGithub) controller.enqueue(encodeEvent("status", { message: "Membaca GitHub..." }));
+          let emittedAny = false;
+          const result = await generate((delta) => {
+            if (clientCancelled) return;
+            const clean = emittedAny ? delta : sanitizeAssistantText(delta);
+            if (!clean) return;
+            emittedAny = true;
+            try { controller.enqueue(encodeEvent("delta", { text: clean })); } catch { /* client disconnected */ }
+          });
+          if (clientCancelled) return;
+          if (!result.ok) {
+            if (result.status !== 499) await refundQuota();
+            try { controller.enqueue(encodeEvent("error", failurePayload)); controller.close(); } catch { /* already closed */ }
+            return;
+          }
+          try {
+            controller.enqueue(encodeEvent("done", {
+              model: result.model, dailyLimit: config.dailyLimit, usedCount: quota.used_count,
+              remaining: quota.remaining, action: detectActionSuggestion(message + " " + result.text) ?? null,
+              contextUsed: history.length,
+            }));
+            controller.close();
+          } catch { /* client disconnected */ }
+        } catch (error) {
+          if (!clientCancelled) {
+            await refundQuota();
+            try { controller.enqueue(encodeEvent("error", failurePayload)); controller.close(); } catch { /* already closed */ }
+          }
+          console.error("Sahabat DesaPay stream failed", error instanceof Error ? error.message : "unknown");
+        } finally {
+          stopHeartbeat?.();
         }
-        console.error("Sahabat DesaPay stream failed", error instanceof Error ? error.message : "unknown");
-      });
+      })();
     },
     cancel() {
       clientCancelled = true;
+      stopHeartbeat?.();
       abortController.abort();
     },
   });
