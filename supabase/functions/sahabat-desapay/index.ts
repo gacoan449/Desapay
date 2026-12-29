@@ -522,9 +522,9 @@ Deno.serve(async (request) => {
     : undefined;
   const config = {
     enabled: configRow?.enabled ?? true,
-    dailyLimit: Number(configRow?.daily_limit ?? 20),
+    dailyLimit: Number(configRow?.daily_limit ?? 15),
     maxContextMessages: Math.min(Number(configRow?.max_context_messages ?? 6), MAX_HISTORY_HARD_CAP),
-    maxOutputTokens: Math.min(Math.max(Number(freeTier?.max_output_tokens ?? configRow?.free_max_output_tokens ?? configRow?.max_output_tokens ?? DEFAULT_OUTPUT_TOKENS), 64), MAX_OUTPUT_TOKENS_CAP),
+    maxOutputTokens: Math.min(Math.max(Number(freeTier?.max_output_tokens ?? configRow?.free_max_output_tokens ?? configRow?.max_output_tokens ?? DEFAULT_OUTPUT_TOKENS), 64), 1024),
     defaultTone: String(configRow?.default_tone ?? "santai"),
     maintenanceMessage: String(
       configRow?.maintenance_message ??
@@ -601,8 +601,25 @@ Deno.serve(async (request) => {
     : config.defaultTone;
   const systemInstruction = `${BASE_SYSTEM_INSTRUCTION} ${TONE_ADDONS[requestedTone] || TONE_ADDONS.santai}`;
 
-  // No daily request quota. Model access and per-response token ceilings are admin-controlled.
-  const quota = { used_count: 0, remaining: 0 };
+  const dailyLimit = Math.max(1, Math.min(Number(config.dailyLimit) || 15, 500));
+  const { data: quotaData, error: quotaError } = await supabase.rpc("consume_ai_chat_quota", {
+    p_user_id: uid,
+    p_daily_limit: dailyLimit,
+  });
+  if (quotaError || !quotaData) {
+    return Response.json({ error: "quota_service_unavailable", message: "Kuota gratis belum bisa diperiksa. Coba lagi sebentar ya." }, { status: 503, headers: CORS_HEADERS });
+  }
+  const quota = {
+    used_count: Number(quotaData.used_count ?? 0),
+    remaining: Number(quotaData.remaining ?? 0),
+  };
+  if (quotaData.ok !== true) {
+    return Response.json({
+      error: "daily_limit_reached",
+      message: `Kuota gratis hari ini sudah habis (${dailyLimit} pesan). Coba lagi besok atau pilih tier Hemat untuk melanjutkan dengan saldo.`,
+      dailyLimit, usedCount: quota.used_count, remaining: 0,
+    }, { status: 429, headers: CORS_HEADERS });
+  }
   const refundQuota = async () => {};
   const wantsStream = body.stream === true;
   const abortController = new AbortController();
