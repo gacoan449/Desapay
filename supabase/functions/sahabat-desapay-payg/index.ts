@@ -1358,7 +1358,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       const googleService = agentMode ? requestedGoogleService(prompt) : "";
       const supabaseRequest = agentMode && asksForSupabase(prompt);
       // Keep GitHub tools enabled whenever GitHub is connected (no brittle keyword gate).
-      const usePluginTools = githubConnected || asksForGithubAction(prompt) || googleService.length > 0 || supabaseRequest;
+      const usePluginTools = asksForGithubAction(prompt) || (agentMode && githubConnected) || googleService.length > 0 || supabaseRequest;
       const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
