@@ -317,80 +317,6 @@ jobs:
           path: build/web/
           if-no-files-found: error
           retention-days: 14
-      - name: Build Consumer PWA
-        run: |
-          flutter build web --release -t lib/main.dart --no-wasm-dry-run --output build/web-consumer --base-href /desapay-pages/app/ \
-            --dart-define=FIREBASE_WEB_API_KEY="${{ secrets.FIREBASE_WEB_API_KEY }}" \
-            --dart-define=FIREBASE_WEB_APP_ID="${{ secrets.FIREBASE_WEB_APP_ID }}" \
-            --dart-define=FIREBASE_AUTH_DOMAIN="${{ secrets.FIREBASE_AUTH_DOMAIN }}" \
-            --dart-define=FIREBASE_SENDER_ID="${{ secrets.FIREBASE_SENDER_ID }}" \
-            --dart-define=FIREBASE_PROJECT_ID="${{ secrets.FIREBASE_PROJECT_ID }}" \
-            --dart-define=FIREBASE_STORAGE_BUCKET="${{ secrets.STORAGE_BUCKET }}" \
-            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}" \
-            --dart-define=DESAPAY_ALLOWED_LINK_HOSTS="${{ secrets.DESAPAY_ALLOWED_LINK_HOSTS }}"
-      - name: Configure and verify Consumer PWA
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-
-          root = Path("build/web-consumer")
-          manifest_path = root / "manifest.json"
-          manifest = json.loads(manifest_path.read_text())
-          manifest.update({
-              "name": "DesaPay",
-              "short_name": "DesaPay",
-              "description": "DesaPay - layanan digital dan pembayaran dalam satu aplikasi",
-              "start_url": "/desapay-pages/app/",
-              "scope": "/desapay-pages/app/",
-              "display": "standalone",
-              "orientation": "portrait",
-              "background_color": "#FFFFFF",
-              "theme_color": "#087E70",
-              "categories": ["finance", "shopping", "utilities"],
-          })
-          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n")
-          index_path = root / "index.html"
-          html = index_path.read_text()
-          html = html.replace('<base href="/">', '<base href="/desapay-pages/app/">')
-          html = html.replace('<base href="/desapay-pages/">', '<base href="/desapay-pages/app/">')
-          html = html.replace('DesaPay Admin', 'DesaPay')
-          html = html.replace('DesaPay Admin Command Center', 'DesaPay - layanan digital dan pembayaran')
-          index_path.write_text(html)
-          assert manifest["start_url"] == "/desapay-pages/app/"
-          assert manifest["scope"] == "/desapay-pages/app/"
-          assert '<base href="/desapay-pages/app/">' in html
-          for icon in manifest["icons"]:
-              path = root / icon["src"]
-              if not path.is_file() or path.stat().st_size == 0:
-                  raise SystemExit(f"Consumer PWA icon missing: {path}")
-          if not (root / "main.dart.js").is_file():
-              raise SystemExit("Consumer Flutter entrypoint output is missing")
-          print("Consumer PWA manifest, base href, icons, and Flutter entrypoint verified.")
-          PY
-      - name: Upload Consumer PWA Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: desapay-consumer-pwa
-          path: build/web-consumer/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Assemble Admin and Consumer Pages
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s build/web/index.html
-          test -s build/web-consumer/index.html
-          rm -rf build/pages-root
-          mkdir -p build/pages-root/app
-          cp -a build/web/. build/pages-root/
-          cp -a build/web-consumer/. build/pages-root/app/
-          test -s build/pages-root/manifest.json
-          test -s build/pages-root/app/manifest.json
-          test -s build/pages-root/app/index.html
       - name: Publish admin ke desapay-pages
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: peaceiris/actions-gh-pages@v4
@@ -398,17 +324,17 @@ jobs:
           personal_token: ${{ secrets.PAGES_TOKEN }}
           external_repository: gacoan449/desapay-pages
           publish_branch: gh-pages
-          publish_dir: build/pages-root
+          publish_dir: build/web
       - name: Free web build outputs before APK
         shell: bash
         run: |
           set -euo pipefail
           echo "Disk usage before cleanup:"
           df -h "$GITHUB_WORKSPACE"
-          du -sh build/web build/web-consumer build/pages-root 2>/dev/null || true
+          du -sh build/web 2>/dev/null || true
           # The web artifact has already been uploaded and, on main, published to Pages.
           # Remove only generated web output; keep Flutter/Gradle caches and Android inputs.
-          rm -rf build/web build/web-consumer build/pages-root
+          rm -rf build/web
           echo "Disk usage after cleanup:"
           df -h "$GITHUB_WORKSPACE"
       - name: Build APK Release
