@@ -24,10 +24,103 @@ async function decryptToken(value: string, secret: string): Promise<string> {
   return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv},key,data));
 }
 const GH_TIMEOUT_MS = 18_000;
+const MAX_WRITE_CONTENT_BYTES = 512_000;
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
 const MUTATING_TOOLS = new Set([
   "github_create_or_update_file", "github_create_pr", "github_trigger_workflow", "github_create_branch",
 ]);
+
+function assertSafeRepoPath(rawPath: unknown, required = false): string {
+  const cleaned = String(rawPath ?? "").trim().replaceAll("\\", "/");
+  if (!cleaned) {
+    if (required) {
+      throw new GithubToolError({
+        ok: false,
+        status: 400,
+        code: "path_required",
+        message: "Path file wajib diisi.",
+        retryable: false,
+        hint: "Gunakan github_list_files untuk melihat struktur folder terlebih dahulu.",
+      });
+    }
+    return "";
+  }
+  const segments = cleaned.split("/").filter(Boolean);
+  if (segments.some((seg) => seg === ".." || seg === ".")) {
+    throw new GithubToolError({
+      ok: false,
+      status: 400,
+      code: "invalid_path",
+      message: "Path mengandung segmen tidak valid ('..' atau '.').",
+      retryable: false,
+      hint: "Gunakan path relatif bersih dari root repository.",
+    });
+  }
+  return segments.join("/");
+}
+
+function encodeBase64Utf8(content: string): string {
+  const bytes = new TextEncoder().encode(content);
+  if (bytes.byteLength > MAX_WRITE_CONTENT_BYTES) {
+    throw new GithubToolError({
+      ok: false,
+      status: 413,
+      code: "file_too_large",
+      message: `Ukuran file melebihi batas ${Math.floor(MAX_WRITE_CONTENT_BYTES / 1024)} KB.`,
+      retryable: false,
+      hint: "Pecah perubahan ke file lebih kecil atau edit bagian yang diperlukan saja.",
+    });
+  }
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function assertWritableBranch(branch: string | undefined, token?: string, repo?: string): Promise<string> {
+  const clean = (branch ?? "").trim();
+  if (!clean) {
+    throw new GithubToolError({
+      ok: false,
+      status: 400,
+      code: "protected_branch_required",
+      message: "Target branch wajib ditentukan dan tidak boleh main/master.",
+      retryable: false,
+      hint: "Buat branch baru terlebih dahulu dengan github_create_branch (mis. ai/<topik>) lalu commit ke branch tersebut.",
+    });
+  }
+  if (PROTECTED_BRANCHES.has(clean.toLowerCase())) {
+    throw new GithubToolError({
+      ok: false,
+      status: 403,
+      code: "protected_branch_blocked",
+      message: `Commit atau edit langsung ke branch '${clean}' diblokir demi keamanan.`,
+      retryable: false,
+      hint: "Buat branch baru (mis. ai/<topik>) dengan github_create_branch, commit perubahan di sana, lalu buka Pull Request ke main.",
+    });
+  }
+  if (token && repo) {
+    try {
+      const repoInfo = await gh(token, `/repos/${repo}`) as Record<string, unknown>;
+      const defaultBranch = typeof repoInfo?.default_branch === "string" ? repoInfo.default_branch.trim() : "";
+      if (defaultBranch && clean.toLowerCase() === defaultBranch.toLowerCase()) {
+        throw new GithubToolError({
+          ok: false,
+          status: 403,
+          code: "protected_branch_blocked",
+          message: `Commit atau edit langsung ke default branch '${defaultBranch}' diblokir demi keamanan.`,
+          retryable: false,
+          hint: `Buat branch baru (mis. ai/<topik>) dari '${defaultBranch}', commit di sana, lalu buka Pull Request.`,
+        });
+      }
+    } catch (e) {
+      if (e instanceof GithubToolError && e.payload.code === "protected_branch_blocked") throw e;
+    }
+  }
+  return clean;
+}
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -131,31 +224,6 @@ function classifyGhError(status: number, message: string): StructuredGhError {
   };
 }
 
-function assertWritableBranch(branch: string | undefined): string {
-  const clean = (branch ?? "").trim();
-  if (!clean) {
-    throw new GithubToolError({
-      ok: false,
-      status: 400,
-      code: "protected_branch_required",
-      message: "Target branch wajib ditentukan dan tidak boleh main/master.",
-      retryable: false,
-      hint: "Buat branch baru terlebih dahulu dengan github_create_branch (mis. ai/<topik>) lalu commit ke branch tersebut.",
-    });
-  }
-  if (PROTECTED_BRANCHES.has(clean.toLowerCase())) {
-    throw new GithubToolError({
-      ok: false,
-      status: 403,
-      code: "protected_branch_blocked",
-      message: `Commit atau edit langsung ke branch '${clean}' diblokir demi keamanan.`,
-      retryable: false,
-      hint: "Buat branch baru (mis. ai/<topik>) dengan github_create_branch, commit perubahan di sana, lalu buka Pull Request ke main.",
-    });
-  }
-  return clean;
-}
-
 async function gh(token: string, path: string, method = "GET", body?: unknown) {
   let res: Response;
   try {
@@ -202,7 +270,7 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
   switch(name) {
     case "github_list_repos": return await gh(token, `/user/repos?per_page=${Math.min(100,Math.max(1,Number(a.per_page)||30))}&visibility=${encodeURIComponent(String(a.visibility||"all"))}&sort=updated`);
     case "github_list_files": {
-      const path = String(a.path ?? "").trim().split("/").filter(Boolean).join("/");
+      const path = assertSafeRepoPath(a.path, false);
       const query = a.ref ? "?ref=" + encodeURIComponent(String(a.ref)) : "";
       const result = await gh(token, `/repos/${repo}/contents${path ? "/" + enc(path) : ""}${query}`);
       const entries = (Array.isArray(result) ? result : [result]) as Record<string,unknown>[];
@@ -219,8 +287,7 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
       };
     }
     case "github_read_file": {
-      const path = String(a.path ?? "").trim().split("/").filter(Boolean).join("/");
-      if (!path) throw new Error("github_path_required_use_github_list_files_for_root");
+      const path = assertSafeRepoPath(a.path, true);
       const result = await gh(token, `/repos/${repo}/contents/${enc(path)}${a.ref ? "?ref="+encodeURIComponent(String(a.ref)) : ""}`);
       if (Array.isArray(result)) {
         const entries = (result as Record<string,unknown>[]).slice(0,200).map((entry) => ({
@@ -231,13 +298,20 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
         return {type:"directory",path,entries};
       }
       if (!result || typeof result !== "object" || (result as Record<string,unknown>).type !== "file") {
-        throw new Error("github_path_is_not_a_file_use_github_list_files");
+        throw new GithubToolError({
+          ok: false, status: 400, code: "path_not_a_file",
+          message: "Path bukan file teks.", retryable: false,
+          hint: "Gunakan github_list_files untuk melihat isi folder.",
+        });
       }
       const data = result as Record<string,unknown>;
       if (data.encoding !== "base64" || typeof data.content !== "string" || !data.content.trim()) {
-        throw new Error(typeof data.size === "number" && data.size > 0
-          ? "github_file_content_unavailable_or_too_large"
-          : "github_file_content_empty");
+        throw new GithubToolError({
+          ok: false, status: 400,
+          code: typeof data.size === "number" && data.size > 0 ? "file_too_large" : "file_empty",
+          message: typeof data.size === "number" && data.size > 0 ? "File terlalu besar atau isi tidak tersedia." : "File kosong.",
+          retryable: false, hint: "Pilih file teks yang lebih kecil atau cek path lain.",
+        });
       }
       let bytes: Uint8Array;
       try {
@@ -245,19 +319,26 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
         const decoded = atob(encoded);
         bytes = Uint8Array.from(decoded, c=>c.charCodeAt(0));
       } catch {
-        throw new Error("github_file_base64_invalid");
+        throw new GithubToolError({
+          ok: false, status: 400, code: "invalid_base64",
+          message: "Encoding base64 file tidak valid.", retryable: false, hint: "Periksa file di GitHub.",
+        });
       }
       let content: string;
       try {
         content = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
       } catch {
-        throw new Error("github_binary_file_not_supported_use_github_list_files");
+        throw new GithubToolError({
+          ok: false, status: 400, code: "binary_file_not_supported",
+          message: "File biner tidak dapat dibaca sebagai teks.", retryable: false,
+          hint: "Gunakan github_list_files untuk memilih file teks/kode.",
+        });
       }
       return {path:data.path,sha:data.sha,encoding:data.encoding,size:data.size,content};
     }
     case "github_create_or_update_file": {
-      const path = String(a.path || "").trim();
-      const branch = assertWritableBranch(a.branch ? String(a.branch) : undefined);
+      const path = assertSafeRepoPath(a.path, true);
+      const branch = await assertWritableBranch(a.branch ? String(a.branch) : undefined, token, repo);
       let sha: string | undefined;
       try {
         const old = await gh(token, `/repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(branch)}`) as Record<string, unknown>;
@@ -267,7 +348,7 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
       }
       const payload: Record<string, unknown> = {
         message: String(a.message),
-        content: btoa(Array.from(new TextEncoder().encode(String(a.content)), (b) => String.fromCharCode(b)).join("")),
+        content: encodeBase64Utf8(String(a.content)),
         branch,
       };
       if (sha) payload.sha = sha;
@@ -290,7 +371,7 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
     }
     case "github_create_branch": {
       const base = String(a.base || "main");
-      const newBranch = assertWritableBranch(a.branch ? String(a.branch) : undefined);
+      const newBranch = await assertWritableBranch(a.branch ? String(a.branch) : undefined, token, repo);
       const ref = await gh(token, `/repos/${repo}/git/ref/heads/${encodeURIComponent(base)}`) as Record<string, unknown>;
       const object = ref.object as Record<string, unknown>;
       const result = await gh(token, `/repos/${repo}/git/refs`, "POST", { ref: `refs/heads/${newBranch}`, sha: object.sha }) as Record<string, unknown>;
@@ -320,7 +401,11 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
       };
     }
     case "github_trigger_workflow": return await gh(token,`/repos/${repo}/actions/workflows/${encodeURIComponent(String(a.workflow))}/dispatches`,"POST",{ref:a.ref,inputs:a.inputs||{}});
-    default: throw new Error("unknown_github_tool");
+    default: throw new GithubToolError({
+      ok: false, status: 400, code: "unknown_tool",
+      message: `Tool '${name}' tidak dikenal.`, retryable: false,
+      hint: "Gunakan salah satu tool GitHub yang tersedia.",
+    });
   }
 }
 if (import.meta.main) Deno.serve(async req => {
@@ -330,7 +415,10 @@ if (import.meta.main) Deno.serve(async req => {
     const bearer=req.headers.get("authorization")?.replace(/^Bearer\s+/i,"")||"";
     const claims=await verifyFirebaseIdToken(bearer);
     if(!claims?.sub) return reply({error:"unauthorized"},401);
-    const body=await req.json();
+    let body: Record<string, unknown>;
+    try { body = await req.json() as Record<string, unknown>; } catch {
+      return reply({ok:false,status:400,code:"invalid_json",message:"Body JSON tidak valid.",retryable:false,hint:"Periksa format permintaan."},400);
+    }
     const supabaseUrl=Deno.env.get("SUPABASE_URL")!, serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, encryptionKey=Deno.env.get("GITHUB_TOKEN_ENCRYPTION_KEY")!;
     const admin=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
     const {data:integration,error}=await admin.from("user_integrations").select("access_token,github_username,scopes,is_active").eq("user_id",claims.sub).eq("provider","github").maybeSingle();
