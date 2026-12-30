@@ -1,9 +1,17 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
-import { resolveReasoningConfig } from "../_shared/sahabat/router.ts";
-import { createSseHeartbeat, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
+import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
+import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
+import { PLUGIN_SECURITY_RULES, resolveServerAutonomyMode } from "../_shared/sahabat/plugins/policy.ts";
+import {
+  describeToolResult,
+  describeToolStart,
+  projectAndTruncateToolResult,
+  selectToolsForTurn,
+} from "../_shared/sahabat/plugins/registry.ts";
+import type { ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
 // Unit tests import this module without environment permissions. Treat unavailable env access as unset.
 const readEnv = (name: string): string => {
   try { return Deno.env.get(name) ?? ""; } catch { return ""; }
@@ -14,7 +22,8 @@ const SERVICE_KEY = readEnv("SUPABASE_SERVICE_ROLE_KEY") || "";
 const GEMINI_API_KEY = readEnv("GEMINI_API_KEY") || "";
 
 const MAX_CONTEXT_MESSAGES = 6;
-const FREE_MAX_OUTPUT_TOKENS_DEFAULT = 1024;
+const FREE_MAX_OUTPUT_TOKENS_DEFAULT = 2048;
+const FREE_MAX_OUTPUT_TOKENS_CEILING = 4096;
 const PAID_MAX_OUTPUT_TOKENS_DEFAULT = 4096;
 const DAILY_LIMIT_DEFAULT = 15;
 const DAILY_SPEND_LIMIT_DEFAULT = 5000;
@@ -260,8 +269,8 @@ async function adminConfigUpdate(value: Json): Promise<Json> {
     enabled: value.enabled === true,
     daily_limit: int(value.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500),
     max_context_messages: int(value.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
-    max_output_tokens: int(value.max_output_tokens, 640, 32, 1024),
-    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1024),
+    max_output_tokens: int(value.max_output_tokens, 2048, 32, FREE_MAX_OUTPUT_TOKENS_CEILING),
+    free_max_output_tokens: int(value.free_max_output_tokens ?? value.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, FREE_MAX_OUTPUT_TOKENS_CEILING),
     paid_max_output_tokens: int(value.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000),
     default_daily_spend_limit_rp: int(value.default_daily_spend_limit_rp, DAILY_SPEND_LIMIT_DEFAULT, 0, 1000000),
     default_tone: ["santai", "seimbang", "solutif"].includes(text(value.default_tone, 20)) ? text(value.default_tone, 20) : "santai",
@@ -371,20 +380,96 @@ const PLUGIN_LOOP_BUDGET_MS = 110_000;
 export function pluginCallTimeoutMs(startedAt: number, now = Date.now()): number {
   return Math.max(0, Math.min(25_000, PLUGIN_LOOP_BUDGET_MS - (now - startedAt)));
 }
-type ToolStepTrace = { id?: string; title?: string; status?: "running" | "done" | "error"; elapsedMs?: number; tool: string; ok: boolean; summary: string };
 
 function summarizeToolStep(name: string, args: Json, ok: boolean, result?: Json): string {
-  const repo = text(args.repo, 80);
-  const path = text(args.path, 80);
-  const branch = text(args.branch || args.head, 60);
-  const status = ok ? "OK" : `gagal (${text(result?.code || result?.error, 40) || "error"})`;
-  if (name === "github_list_repos") return `list repos → ${status}`;
-  if (name === "github_list_files") return `list ${repo}${path ? `/${path}` : "/"} → ${status}`;
-  if (name === "github_read_file") return `read ${repo}/${path} → ${status}`;
-  if (name === "github_create_branch") return `create branch ${branch} → ${status}`;
-  if (name === "github_create_or_update_file") return `write ${repo}/${path} (${branch || "?"}) → ${status}`;
-  if (name === "github_create_pr") return `create PR ${branch} → ${status}`;
-  return `${name} → ${status}`;
+  return describeToolResult(name, args, ok, result).summary;
+}
+
+async function readPaygPluginStreamTurn(
+  response: Response,
+  onDelta?: (delta: string) => void,
+): Promise<{
+  ok: boolean;
+  status: number;
+  parts: Json[];
+  functionCalls: Json[];
+  usage: Json;
+  text: string;
+  finishReason?: string;
+}> {
+  if (!response.ok) {
+    throw new Error("gemini_plugin_tool_http_" + response.status);
+  }
+  if (!response.body) throw new Error("gemini_plugin_stream_body_missing");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const sanitizer = createStreamSanitizer();
+  let buffer = "";
+  let text = "";
+  let finishReason = "";
+  let usage: Json = {};
+  const parts: Json[] = [];
+  const functionCalls: Json[] = [];
+
+  const consumeEvent = (raw: string) => {
+    const dataText = extractSseData(raw);
+    if (!dataText || dataText === "[DONE]") return;
+    let chunk: Json;
+    try { chunk = JSON.parse(dataText) as Json; } catch { return; }
+    if (chunk.usageMetadata && typeof chunk.usageMetadata === "object") {
+      usage = chunk.usageMetadata as Json;
+    }
+    const candidates = Array.isArray(chunk.candidates) ? chunk.candidates as Json[] : [];
+    const first = candidates[0];
+    if (typeof first?.finishReason === "string" && first.finishReason) {
+      finishReason = first.finishReason;
+    }
+    const content = first?.content && typeof first.content === "object" ? first.content as Json : {};
+    const chunkParts = Array.isArray(content.parts) ? content.parts as Json[] : [];
+    for (const part of chunkParts) {
+      if (part?.functionCall && typeof part.functionCall === "object") {
+        parts.push(part);
+        functionCalls.push(part.functionCall as Json);
+      } else if (part?.thought === true) {
+        continue;
+      } else if (typeof part?.text === "string" && part.text) {
+        parts.push(part);
+        const clean = sanitizer.push(part.text);
+        if (clean) {
+          text += clean;
+          onDelta?.(clean);
+        }
+      }
+    }
+  };
+
+  try {
+    while (true) {
+      const read = await reader.read();
+      if (read.done) break;
+      buffer += decoder.decode(read.value, { stream: true }).replace(/\r\n/g, "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        consumeEvent(buffer.slice(0, boundary));
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) consumeEvent(buffer);
+    const tail = sanitizer.flush();
+    if (tail && functionCalls.length === 0) {
+      text += tail;
+      onDelta?.(tail);
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch { /* ignore */ }
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+
+  return { ok: true, status: response.status, parts, functionCalls, usage, text, finishReason: finishReason || undefined };
 }
 
 async function geminiPluginLoop(
@@ -394,13 +479,17 @@ async function geminiPluginLoop(
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
   onApproval?: (approval: Json) => void,
-):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string; approval?: Json; approvalBlocked?: boolean }>{
+  onDelta?: (delta: string) => void,
+):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string; approval?: Json; approvalBlocked?: boolean; finishReason?: string; truncated?: boolean; streamedText?: boolean }>{
+  const safeModel = sanitizeModelId(model);
+  if (!safeModel) throw new Error("invalid_model_id");
   const contents:Json[]=[...history,{role:"user",parts:[{text:prompt}]}];
-  const thinking=reasoningConfig(model,reasoningEffort);
+  const thinking=reasoningConfig(safeModel,reasoningEffort);
   const startedAt = Date.now();
   const steps: ToolStepTrace[] = [];
   let totalPromptTokens = 0;
   let totalCandidatesTokens = 0;
+  let totalThoughtsTokens = 0;
   let hasUsageMetadata = false;
   const accumulateUsage = (raw: unknown) => {
     if (!raw || typeof raw !== "object") return;
@@ -413,10 +502,18 @@ async function geminiPluginLoop(
       totalCandidatesTokens += Math.max(0, Math.floor(u.candidatesTokenCount));
       hasUsageMetadata = true;
     }
+    if (typeof u.thoughtsTokenCount === "number" && Number.isFinite(u.thoughtsTokenCount)) {
+      totalThoughtsTokens += Math.max(0, Math.floor(u.thoughtsTokenCount));
+      hasUsageMetadata = true;
+    }
   };
   const aggregatedUsage = (): Json =>
     hasUsageMetadata
-      ? { promptTokenCount: totalPromptTokens, candidatesTokenCount: totalCandidatesTokens }
+      ? {
+          promptTokenCount: totalPromptTokens,
+          candidatesTokenCount: totalCandidatesTokens + totalThoughtsTokens,
+          ...(totalThoughtsTokens > 0 ? { thoughtsTokenCount: totalThoughtsTokens } : {}),
+        }
       : {};
   const stepIndexBase = await nextAgentStepIndex(contextOpts.runId || "");
   let activeRepo = contextOpts.activeRepo || "";
@@ -428,8 +525,14 @@ async function geminiPluginLoop(
     ? " Mode Coding aktif: selalu inspect tree (github_list_files) dan baca file asli (github_read_file) sebelum mengusulkan perubahan kode. Jangan minta pengguna paste file manual jika akses GitHub aktif. Jangan pernah commit langsung ke main/master; buat branch baru (ai/<topik>) lalu buat PR."
     : "";
   const systemText = buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true) +
-    repoContext + codingRules +
-    " Never claim an action succeeded unless the tool result confirms it. If a plugin is disconnected or permission is missing, explain how to connect it in Plugin Hub.";
+    repoContext + codingRules + PLUGIN_SECURITY_RULES;
+  const prevUserTexts = history.filter((h) => h.role === "user").map((h) => h.parts[0]?.text || "").filter(Boolean);
+  const availableTools = selectToolsForTurn(prompt, {
+    activeRepo: contextOpts.activeRepo,
+    codingMode: contextOpts.codingMode,
+    allowWriteTools: true,
+    historyTexts: prevUserTexts,
+  });
 
   for(let i=0;i<PLUGIN_LOOP_MAX_ITERATIONS;i++){
     if (contextOpts.userId && contextOpts.runId && await agentRunCancelled(contextOpts.userId, contextOpts.runId)) {
@@ -450,11 +553,12 @@ async function geminiPluginLoop(
         },
       };
     }
-    const remainingOutputTokens = maxTokens - totalCandidatesTokens;
+    const remainingOutputTokens = maxTokens - (totalCandidatesTokens + totalThoughtsTokens);
     if (remainingOutputTokens < 64) {
       const doneText = steps.map((step, idx) => `${idx + 1}. ${step.summary}`).join("\n");
       return {
         partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+        truncated: true, finishReason: "MAX_TOKENS",
         payload: {
           candidates: [{ content: { parts: [{ text: "Batas output token tier tercapai. Langkah yang sudah selesai:\n" + (doneText || "(belum ada)") + "\n\nKirim lanjut untuk meneruskan dengan kuota berikutnya." }] } }],
           usageMetadata: aggregatedUsage(),
@@ -467,59 +571,93 @@ async function geminiPluginLoop(
     const abortFromParent = () => callController.abort(signal.reason || "client_aborted");
     if (signal.aborted) abortFromParent();
     else signal.addEventListener("abort", abortFromParent, { once: true });
-    const callTimeout = setTimeout(() => callController.abort("plugin_loop_call_timeout"), pluginCallTimeoutMs(startedAt));
-    let data: Json;
+    const callTimeout = setTimeout(() => callController.abort("plugin_loop_call_timeout"), remainingBudget);
+    let streamedAnyThisTurn = false;
+    let turnResult: Awaited<ReturnType<typeof readPaygPluginStreamTurn>>;
     try {
-      const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
-        method:"POST",signal:callController.signal,
-        headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
-        body:JSON.stringify({
-          systemInstruction:{parts:[{text:systemText}]},
-          contents,
-          ...(filterPluginFunctions(prompt, contextOpts).length ? { tools: [{ functionDeclarations: filterPluginFunctions(prompt, contextOpts) }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
-          generationConfig:{temperature:0.3,maxOutputTokens:Math.min(maxTokens, remainingOutputTokens),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
-        }),
+      const res=await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(safeModel)+":streamGenerateContent?alt=sse",
+        {
+          method:"POST",signal:callController.signal,
+          headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
+          body:JSON.stringify({
+            systemInstruction:{parts:[{text:systemText}]},
+            contents,
+            ...(availableTools.length ? { tools: [{ functionDeclarations: availableTools }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
+            generationConfig:{temperature:0.3,maxOutputTokens:Math.min(maxTokens, remainingOutputTokens),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
+          }),
+        },
+      );
+      turnResult = await readPaygPluginStreamTurn(res, (delta) => {
+        streamedAnyThisTurn = true;
+        onDelta?.(delta);
       });
-      if(!res.ok)throw new Error("gemini_plugin_tool_http_"+res.status);
-      data=await res.json() as Json;
-      accumulateUsage(data.usageMetadata);
+      accumulateUsage(turnResult.usage);
     } finally {
       clearTimeout(callTimeout);
       signal.removeEventListener("abort", abortFromParent);
     }
-    const cand=(Array.isArray(data.candidates)?data.candidates[0]:null) as Json|null;
-    const content=cand?.content as Json|undefined;
-    const parts=Array.isArray(content?.parts)?content.parts as Json[]:[];
-    const calls=parts.filter(part=>!!(part as Json).functionCall) as Json[];
-    if(!calls.length) return { payload: { ...data, usageMetadata: aggregatedUsage() }, steps, partial: false, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined };
-    contents.push(content!);
+    const calls = turnResult.functionCalls;
+    if(!calls.length) {
+      return {
+        payload: {
+          candidates: [{
+            content: { parts: [{ text: turnResult.text }] },
+            ...(turnResult.finishReason ? { finishReason: turnResult.finishReason } : {}),
+          }],
+          usageMetadata: aggregatedUsage(),
+        },
+        steps,
+        partial: false,
+        activeRepo: activeRepo || undefined,
+        activeBranch: activeBranch || undefined,
+        finishReason: turnResult.finishReason,
+        truncated: turnResult.finishReason === "MAX_TOKENS",
+        streamedText: streamedAnyThisTurn,
+      };
+    }
+    // Preserve original model parts (including thought_signature for Gemini 3!)
+    contents.push({ role: "model", parts: turnResult.parts });
     const functionResponses:Json[]=[];
     for(let callIndex=0; callIndex<calls.length; callIndex++){
-      const item=calls[callIndex];
-      const call=item.functionCall as Json;
+      const call=calls[callIndex];
       const name=text(call.name,80);
       const args=call.args&&typeof call.args==="object"?call.args as Json:{};
       const stepId = "tool-" + (i + 1) + "-" + (callIndex + 1);
-      const stepTitle = name.replace(/_/g," ").replace(/\b\w/g,(c)=>c.toUpperCase());
+      const startMeta = describeToolStart(name, args);
+      const stepTitle = startMeta.title;
       const stepStartedAt = Date.now();
       let approvalCredentials: { id: string; token: string } | null = null;
-      onToolStep?.({ id: stepId, title: stepTitle, status: "running", elapsedMs: 0, tool: name, ok: false, summary: stepTitle + " sedang dijalankan" });
+      onToolStep?.({
+        id: stepId, title: stepTitle, status: "running", elapsedMs: 0,
+        tool: name, provider: startMeta.provider, target: startMeta.target,
+        ok: false, summary: startMeta.summary,
+      });
       if (AGENT_MUTATING_TOOLS.has(name)) {
         const autoApprove = contextOpts.autonomyMode === "auto";
         const approval = await createAgentApproval(
           contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove,
         );
         if (!approval) {
-          const failed: ToolStepTrace = { id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: "Persetujuan tidak dapat disimpan; mutasi diblokir." };
+          const failed: ToolStepTrace = {
+            id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt,
+            tool: name, provider: startMeta.provider, target: startMeta.target,
+            ok: false, summary: "Persetujuan tidak dapat disimpan; mutasi diblokir.",
+            code: "approval_storage_unavailable",
+          };
           steps.push(failed);
           onToolStep?.(failed);
           await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failed);
           await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "failed", last_error: "approval_storage_unavailable" });
           return { partial: true, approvalBlocked: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
-            payload: { candidates: [{ content: { parts: [{ text: "Mutasi GitHub diblokir karena layanan approval belum tersedia. Tidak ada perubahan yang dijalankan." }] } }], usageMetadata: data.usageMetadata || {} } };
+            payload: { candidates: [{ content: { parts: [{ text: "Mutasi GitHub diblokir karena layanan approval belum tersedia. Tidak ada perubahan yang dijalankan." }] } }], usageMetadata: aggregatedUsage() } };
         }
         if (!autoApprove) {
-          const approvalStep: ToolStepTrace = { id: stepId, title: stepTitle, status: "running", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: "Menunggu persetujuan pengguna." };
+          const approvalStep: ToolStepTrace = {
+            id: stepId, title: stepTitle, status: "awaiting_approval", elapsedMs: Date.now() - stepStartedAt,
+            tool: name, provider: startMeta.provider, target: startMeta.target,
+            ok: false, summary: "Menunggu persetujuan pengguna.",
+          };
           steps.push(approvalStep);
           onToolStep?.(approvalStep);
           await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, approvalStep);
@@ -538,7 +676,7 @@ async function geminiPluginLoop(
           onApproval?.(approvalPayload);
           return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
             approval: approvalPayload,
-            payload: { candidates: [{ content: { parts: [{ text: "Saya menyiapkan perubahan GitHub. Menunggu persetujuanmu sebelum mutasi dijalankan." }] } }], usageMetadata: data.usageMetadata || {} } };
+            payload: { candidates: [{ content: { parts: [{ text: "Saya menyiapkan perubahan GitHub. Menunggu persetujuanmu sebelum mutasi dijalankan." }] } }], usageMetadata: aggregatedUsage() } };
         }
         approvalCredentials = approval;
       }
@@ -559,48 +697,66 @@ async function geminiPluginLoop(
         const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
         requestBody={service,action,...args};
       }
+      const stepBudget = pluginCallTimeoutMs(startedAt);
+      const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1000, stepBudget))]);
       try{
-        const toolRes=await fetch(endpoint,{method:"POST",signal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
-        const result=await toolRes.json().catch(()=>({})) as Json;
-        for (const artifact of extractSahabatArtifacts(JSON.stringify(result).replace(/\\n/g, "\n"))) {
-          onArtifact?.(artifact);
-          await recordAgentArtifact(contextOpts.runId || "", artifact);
-        }
-        const ok = toolRes.ok && result.ok !== false;
+        const toolRes=await fetch(endpoint,{method:"POST",signal:toolSignal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
+        const rawResult=await toolRes.json().catch(()=>({})) as Json;
+        const ok = toolRes.ok && rawResult.ok !== false;
+        const projected = projectAndTruncateToolResult(name, rawResult);
+        const result = projected.payload;
         if (ok) {
-          const structured = buildStructuredToolArtifact(name, args, result);
+          const structured = buildStructuredToolArtifact(name, args, rawResult);
           if (structured) {
             onArtifact?.(structured);
             await recordAgentArtifact(contextOpts.runId || "", structured);
           }
         }
-        const completedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: ok ? "done" : "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok, summary: summarizeToolStep(name, args, ok, result) };
+        const resMeta = describeToolResult(name, args, ok, rawResult);
+        const completedStep: ToolStepTrace = {
+          id: stepId, title: resMeta.title, status: ok ? "done" : "error",
+          elapsedMs: Date.now() - stepStartedAt, tool: name, provider: startMeta.provider,
+          target: startMeta.target, ok, summary: resMeta.summary,
+          bytesReturned: projected.bytesReturned, truncated: projected.truncated,
+          ...(!ok ? {
+            code: text(rawResult.code ?? rawResult.error, 60) || (google ? "google_tool_failed" : "github_tool_failed"),
+            message: safeErrorMessage(rawResult.message ?? rawResult.error, "Tool gagal dijalankan."),
+            hint: text(rawResult.hint, 200) || undefined,
+          } : {}),
+        };
         steps.push(completedStep);
         onToolStep?.(completedStep);
         await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, completedStep);
         functionResponses.push({
           functionResponse:{
+            ...(call.id ? { id: call.id } : {}),
             name,
             response: ok
               ? result
               : {
                   ok: false,
-                  status: result.status ?? toolRes.status,
-                  code: result.code ?? result.error ?? (google ? "google_tool_failed" : "github_tool_failed"),
-                  message: result.message ?? result.error ?? "Tool gagal dijalankan.",
-                  retryable: result.retryable === true,
-                  hint: result.hint ?? "",
+                  status: rawResult.status ?? toolRes.status,
+                  code: rawResult.code ?? rawResult.error ?? (google ? "google_tool_failed" : "github_tool_failed"),
+                  message: safeErrorMessage(rawResult.message ?? rawResult.error, "Tool gagal dijalankan."),
+                  retryable: rawResult.retryable === true,
+                  hint: rawResult.hint ?? "",
                 },
           },
         });
       }catch(error){
         if (signal.aborted) throw error;
         const message = safeErrorMessage(error, "plugin_tool_failed");
-        const failedStep: ToolStepTrace = { id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt, tool: name, ok: false, summary: summarizeToolStep(name, args, false, { code: "network_or_timeout" }) };
+        const failedStep: ToolStepTrace = {
+          id: stepId, title: `Gagal: ${stepTitle}`, status: "error",
+          elapsedMs: Date.now() - stepStartedAt, tool: name, provider: startMeta.provider,
+          target: startMeta.target, ok: false,
+          summary: summarizeToolStep(name, args, false, { code: "network_or_timeout" }),
+          code: "network_or_timeout", message, hint: "Coba ulangi langkah ini.",
+        };
         steps.push(failedStep);
         onToolStep?.(failedStep);
         await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failedStep);
-        functionResponses.push({functionResponse:{name,response:{ok:false,status:504,code:"network_or_timeout",message,retryable:true,hint:"Coba ulangi langkah ini."}}});
+        functionResponses.push({functionResponse:{...(call.id ? { id: call.id } : {}),name,response:{ok:false,status:504,code:"network_or_timeout",message,retryable:true,hint:"Coba ulangi langkah ini."}}});
       }
     }
     contents.push({role:"user",parts:functionResponses});
@@ -628,15 +784,17 @@ async function gemini(
   signal?: AbortSignal,
   reasoningEffort = "minimal",
 ) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const safeModel = sanitizeModelId(model);
+  if (!safeModel) throw new Error("invalid_model_id");
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent`;
   const contents = [...history, { role: "user", parts: [{ text: prompt }] }];
   const systemText = buildSystemPrompt(tone, tier, agentMode);
   const baseConfig = { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens };
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort("model_timeout"), 12000);
+  const timeout = setTimeout(() => controller.abort("model_timeout"), 20000);
   const onAbort = () => controller.abort("client_aborted");
   signal?.addEventListener("abort", onAbort, { once: true });
-  const thinking = reasoningConfig(model, reasoningEffort);
+  const thinking = reasoningConfig(safeModel, reasoningEffort);
   try {
     return await fetch(url, {
       method: "POST",
@@ -662,11 +820,12 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
   const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
   const encoder = new TextEncoder();
   const abortController = new AbortController();
+  let seq = 0;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const stopHeartbeat = createSseHeartbeat(controller, encoder);
       const emit = (event: string, data: Json) => {
-        try { controller.enqueue(encoder.encode("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n")); } catch { /* disconnected */ }
+        try { controller.enqueue(formatSseEvent(encoder, event, data, ++seq)); } catch { /* disconnected */ }
       };
       void run(emit, abortController.signal).catch((error) => {
         emit("error", { error: "stream_failed", message: safeErrorMessage(error, "stream_failed") });
@@ -686,54 +845,61 @@ async function geminiStream(
   model: string, prompt: string, history: Array<{ role: string; parts: Array<{ text: string }> }>,
   tone: string, maxOutputTokens: number, tier: TierConfig, agentMode: boolean, signal: AbortSignal,
   reasoningEffort: string, onDelta: (delta: string) => void,
-): Promise<{ payload: Json; status: number }> {
+): Promise<{ payload: Json; status: number; finishReason?: string; truncated?: boolean }> {
+  const safeModel = sanitizeModelId(model);
+  if (!safeModel) throw new Error("invalid_model_id");
   const startedAt = Date.now();
   const controller = new AbortController();
   let firstText = false;
   const onAbort = () => controller.abort("client_aborted");
   signal.addEventListener("abort", onAbort, { once: true });
-  const timeout = setTimeout(() => { if (!firstText) controller.abort("model_ttft_timeout"); }, 12000);
-  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":streamGenerateContent?alt=sse";
+  const timeout = setTimeout(() => { if (!firstText) controller.abort("model_ttft_timeout"); }, 15000);
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(safeModel) + ":streamGenerateContent?alt=sse";
   const contents = [...history, { role: "user", parts: [{ text: prompt }] }];
-  const thinking = reasoningConfig(model, reasoningEffort);
+  const thinking = reasoningConfig(safeModel, reasoningEffort);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   try {
     const response = await fetch(url, {
       method: "POST", signal: controller.signal,
       headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: buildSystemPrompt(tone, tier, agentMode) }] }, contents,
-        generationConfig: { temperature: 0.8, maxOutputTokens, ...(thinking.mode !== "none" ? { thinkingConfig: thinking } : {}) },
+        generationConfig: { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens, ...(thinking.mode !== "none" ? {thinkingConfig: thinking} : {}) },
       }),
     });
     if (!response.ok) {
-      console.error(JSON.stringify({ model, status: response.status, category: response.status === 429 ? "rate_limited" : response.status === 401 || response.status === 403 ? "auth_or_access" : "upstream_http_error", elapsedMs: Date.now() - startedAt }));
+      console.error(JSON.stringify({ model: safeModel, status: response.status, category: response.status === 429 ? "rate_limited" : response.status === 401 || response.status === 403 ? "auth_or_access" : "upstream_http_error", elapsedMs: Date.now() - startedAt }));
       throw new Error("model_http_" + response.status);
     }
     if (!response.body) throw new Error("model_stream_body_missing");
-    const reader = response.body.getReader();
+    reader = response.body.getReader();
     const decoder = new TextDecoder();
+    const sanitizer = createStreamSanitizer();
     let buffer = "";
     let answer = "";
+    let finishReason = "";
     let usage: Json = {};
     const processEvent = (raw: string) => {
-      const dataLines = raw.split(/\r?\n/).filter((line) => line.startsWith("data:"));
-      if (!dataLines.length) return;
-      const dataText = dataLines.map((line) => line.slice(5).trim()).join("\n");
+      const dataText = extractSseData(raw);
       if (!dataText || dataText === "[DONE]") return;
       let chunk: Json;
       try { chunk = JSON.parse(dataText) as Json; } catch { return; }
       if (chunk.error) throw new Error("model_stream_provider_error");
       if (chunk.usageMetadata && typeof chunk.usageMetadata === "object") usage = chunk.usageMetadata as Json;
       const candidates = Array.isArray(chunk.candidates) ? chunk.candidates as Json[] : [];
-      const content = candidates[0]?.content && typeof candidates[0].content === "object" ? candidates[0].content as Json : {};
+      const first = candidates[0];
+      if (typeof first?.finishReason === "string" && first.finishReason) {
+        finishReason = first.finishReason;
+      }
+      const content = first?.content && typeof first.content === "object" ? first.content as Json : {};
       const parts = Array.isArray(content.parts) ? content.parts as Json[] : [];
       for (const part of parts) {
         if (part && typeof part.text === "string" && !(part as Json).thought) {
-          const delta = part.text as string;
-          if (delta) {
+          const clean = sanitizer.push(part.text as string);
+          if (clean) {
             if (!firstText) { firstText = true; clearTimeout(timeout); }
-            answer += delta;
-            onDelta(delta);
+            answer += clean;
+            onDelta(clean);
           }
         }
       }
@@ -741,27 +907,47 @@ async function geminiStream(
     while (true) {
       const read = await reader.read();
       if (read.done) break;
-      buffer += decoder.decode(read.value, { stream: true });
-      const events = buffer.split(/\r?\n\r?\n/);
-      buffer = events.pop() || "";
-      for (const event of events) processEvent(event);
+      buffer += decoder.decode(read.value, { stream: true }).replace(/\r\n/g, "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        processEvent(buffer.slice(0, boundary));
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf("\n\n");
+      }
     }
     buffer += decoder.decode();
     if (buffer.trim()) processEvent(buffer);
+    const tail = sanitizer.flush();
+    if (tail) {
+      if (!firstText) { firstText = true; clearTimeout(timeout); }
+      answer += tail;
+      onDelta(tail);
+    }
     clearTimeout(timeout);
-    console.info(JSON.stringify({ model, status: response.status, category: answer.trim() ? "success" : "empty_response", elapsedMs: Date.now() - startedAt }));
-    return { payload: { candidates: [{ content: { parts: [{ text: answer }] } }], usageMetadata: usage }, status: response.status };
+    const truncated = finishReason === "MAX_TOKENS";
+    console.info(JSON.stringify({ model: safeModel, status: response.status, category: answer.trim() ? "success" : "empty_response", finishReason, elapsedMs: Date.now() - startedAt }));
+    return {
+      payload: {
+        candidates: [{ content: { parts: [{ text: answer }] }, ...(finishReason ? { finishReason } : {}) }],
+        usageMetadata: usage,
+      },
+      status: response.status,
+      finishReason: finishReason || undefined,
+      truncated,
+    };
   } catch (error) {
     clearTimeout(timeout);
+    if (reader) { try { await reader.cancel(); } catch { /* ignore */ } }
     const reason = controller.signal.reason;
     const errorMessage = error instanceof Error ? error.message : "";
     const statusMatch = errorMessage.match(/^model_http_(\d+)$/);
     const status = statusMatch ? Number(statusMatch[1]) : 0;
     const category = reason === "model_ttft_timeout" ? "ttft_timeout" : signal.aborted ? "client_aborted" : status > 0 ? (status === 429 ? "rate_limited" : status === 401 || status === 403 ? "auth_or_access" : "upstream_http_error") : "stream_error";
-    console.error(JSON.stringify({ model, status, category, elapsedMs: Date.now() - startedAt }));
+    console.error(JSON.stringify({ model: safeModel, status, category, elapsedMs: Date.now() - startedAt }));
     throw error;
   } finally {
     clearTimeout(timeout);
+    if (reader) { try { reader.releaseLock(); } catch { /* ignore */ } }
     signal.removeEventListener("abort", onAbort);
   }
 }
@@ -1030,7 +1216,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           daily_limit: int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500),
           max_context_messages: int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 12),
           max_output_tokens: int(cfg.max_output_tokens, 640, 32, 1000000),
-          free_max_output_tokens: int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1024),
+          free_max_output_tokens: int(cfg.free_max_output_tokens ?? cfg.max_output_tokens, FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, FREE_MAX_OUTPUT_TOKENS_CEILING),
           paid_max_output_tokens: int(cfg.paid_max_output_tokens, PAID_MAX_OUTPUT_TOKENS_DEFAULT, 256, 1000000),
           default_tone: text(cfg.default_tone, 20) || "santai",
           maintenance_message: text(cfg.maintenance_message, 240),
@@ -1183,7 +1369,8 @@ if (import.meta.main) Deno.serve(async (request) => {
     if (!GEMINI_API_KEY) return response(request, { ok: false, plugin: "sahabat", error: "ai_not_configured", code: "missing_env", message: "Layanan AI belum dikonfigurasi oleh admin.", missing_env: ["GEMINI_API_KEY"] }, 503);
 
     const requestedTierId = text(body.tier, 32).toLowerCase() || (body.agentMode === true ? "pro" : "gratis");
-    const tier = tiers.find((t) => t.id === requestedTierId) || tiers[0];
+    const freeFallbackTier = tiers.find((t) => !t.paid) || tiers[0];
+    const tier = tiers.find((t) => t.id === requestedTierId) || freeFallbackTier;
     const isPaid = tier.paid === true;
     // Agent capability follows the configured model tier, not the user's payment plan.
     const agentMode = tier.agent_mode === true;
@@ -1197,13 +1384,14 @@ if (import.meta.main) Deno.serve(async (request) => {
 
     const requestedMode = text(body.mode, 16).toLowerCase();
     const autonomyCandidate = text(body.autonomy_mode ?? body.autonomyMode, 16).toLowerCase();
-    const autonomyMode = ["ask", "auto", "review"].includes(autonomyCandidate) ? autonomyCandidate : "ask";
+    // Never allow raw client request to silently bypass GitHub mutation approval.
+    const autonomyMode = resolveServerAutonomyMode(autonomyCandidate, false);
     const requestedRunId = text(body.run_id ?? body.runId, 64);
     const threadId = text(body.thread_id ?? body.threadId, 128);
     const clientActiveRepo = text(body.active_repo ?? body.activeRepo, 120);
     const clientActiveBranch = text(body.active_branch ?? body.activeBranch, 80);
-    let githubConnected = body.githubConnected === true;
-    if (!githubConnected && db) {
+    let githubConnected = false;
+    if (db) {
       const { data: ghRow } = await db
         .from("user_integrations")
         .select("is_active")
@@ -1220,16 +1408,27 @@ if (import.meta.main) Deno.serve(async (request) => {
     const historyRaw = Array.isArray(body.history) ? body.history.slice(-maxContext) : [];
     const history = historyRaw.flatMap((item) => {
       if (!item || typeof item !== "object") return [];
-      const role = (item as Json).role === "model" ? "model" : "user";
-      const content = text((item as Json).text, isPaid || codingMode ? 4000 : 1200);
+      const rec = item as Json;
+      const role = rec.role === "model" || rec.role === "assistant" ? "model" : "user";
+      const content = text(rec.text ?? rec.content, isPaid || codingMode ? 4000 : 1200);
       return content ? [{ role, parts: [{ text: content }] }] : [];
     });
     const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt].join("\n"));
 
-    const requestedModel = text(body.model, 80);
+    const requestedModel = sanitizeModelId(text(body.model, 80));
     const selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || "";
     if (!selectedModel) return response(request, { error: "ai_model_not_configured", message: "Tier ini belum memiliki model dari Admin Dashboard." }, 503);
-    const modelChain = Array.from(new Set([selectedModel, ...tier.models.map((m) => m.id)]));
+    const rawModelChain = Array.from(new Set([selectedModel, ...tier.models.map((m) => m.id)]));
+    let modelChain = rawModelChain;
+    if (db) {
+      try {
+        const { data: healthData } = await db.from("ai_provider_health").select("model_id, circuit_state, cooldown_until");
+        if (Array.isArray(healthData) && healthData.length > 0) {
+          const healthy = rawModelChain.filter((m) => isModelHealthy(m, healthData as Array<{ model_id: string; circuit_state?: string; cooldown_until?: string | null }>));
+          if (healthy.length > 0) modelChain = healthy;
+        }
+      } catch { /* health lookup is best-effort */ }
+    }
 
     let refId = "";
     let quotaRemaining: number | null = null;
@@ -1238,11 +1437,11 @@ if (import.meta.main) Deno.serve(async (request) => {
     // The administrator's per-tier token cap is authoritative for every user and mode.
     let outputLimit = int(
       tier.max_output_tokens,
-      int(cfg.max_output_tokens, 1024, 64, 1000000),
+      int(cfg.max_output_tokens, isPaid ? PAID_MAX_OUTPUT_TOKENS_DEFAULT : FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
       64,
       1000000,
     );
-    if (!isPaid) outputLimit = Math.min(outputLimit, 1024);
+    if (!isPaid) outputLimit = Math.min(outputLimit, FREE_MAX_OUTPUT_TOKENS_CEILING);
     if (!isPaid) {
       const dailyLimit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500);
       const { data: quotaData, error: quotaError } = await db!.rpc("consume_ai_chat_quota", {
@@ -1383,6 +1582,8 @@ if (import.meta.main) Deno.serve(async (request) => {
           let streamedPartial = false;
           let streamedApproval: Json | null = null;
           let streamedApprovalBlocked = false;
+          let streamedFinishReason: string | undefined;
+          let streamedTruncated = false;
           let streamedRepo = clientActiveRepo || undefined;
           let streamedBranch = clientActiveBranch || undefined;
           let lastStatus = 0;
@@ -1395,27 +1596,43 @@ if (import.meta.main) Deno.serve(async (request) => {
                   { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
-                    emit("thought_summary", { summary: step.status === "running" ? "Memproses " + (step.title || step.tool) : step.status === "error" ? "Langkah mengalami kendala; memeriksa hasilnya." : "Selesai: " + (step.title || step.tool) });
+                    emit("thought_summary", {
+                      summary: step.status === "running"
+                        ? (step.title || "Memproses " + step.tool)
+                        : step.status === "awaiting_approval"
+                        ? "Menunggu persetujuanmu sebelum melanjutkan."
+                        : step.status === "error"
+                        ? "Langkah mengalami kendala; memeriksa hasilnya."
+                        : "Selesai: " + (step.title || step.tool),
+                    });
                   },
                   (artifact) => { emit("artifact", artifact as unknown as Json); void recordAgentArtifact(agentRunId, artifact); },
                   (approval) => emit("approval", approval),
+                  (delta) => { emittedAnyDelta = true; emit("delta", { text: delta }); },
                 );
                 streamedPayload = loopResult.payload;
                 streamedApproval = loopResult.approval || null;
                 streamedApprovalBlocked = loopResult.approvalBlocked === true;
                 streamedSteps = loopResult.steps;
                 streamedPartial = loopResult.partial;
+                streamedFinishReason = loopResult.finishReason;
+                streamedTruncated = loopResult.truncated === true;
                 streamedRepo = loopResult.activeRepo || streamedRepo;
                 streamedBranch = loopResult.activeBranch || streamedBranch;
                 lastStatus = 200;
                 const agentAnswer = visibleAnswer(loopResult.payload);
-                if (agentAnswer) emit("delta", { text: agentAnswer });
+                if (agentAnswer && !loopResult.streamedText) {
+                  emittedAnyDelta = true;
+                  emit("delta", { text: agentAnswer });
+                }
               } else {
                 const result = await geminiStream(
                   model, prompt, history, tone, outputLimit, tier, agentMode || codingMode, streamSignal, reasoningEffort,
                   (delta) => { emittedAnyDelta = true; emit("delta", { text: delta }); },
                 );
                 streamedPayload = result.payload;
+                streamedFinishReason = result.finishReason;
+                streamedTruncated = result.truncated === true;
                 lastStatus = result.status;
               }
               if (!streamedPayload || !visibleAnswer(streamedPayload)) { streamedPayload = null; continue; }
@@ -1431,26 +1648,29 @@ if (import.meta.main) Deno.serve(async (request) => {
             }
           }
           if (!streamedPayload) {
-            if (isPaid && refId) { await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "model_unavailable_before_text" }); activePaidRef = ""; }
+            if (isPaid && refId && activePaidRef) { await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "model_unavailable_before_text" }); activePaidRef = ""; }
             emit("error", { error: "model_unavailable", message: "Sahabat sedang sulit tersambung. Saldo tidak dipotong.", modelStatus: lastStatus || undefined });
             return;
           }
           const rawAnswer = visibleAnswer(streamedPayload);
-          for (const artifact of extractSahabatArtifacts(rawAnswer)) {
+          const answerArtifacts = extractSahabatArtifacts(rawAnswer);
+          for (const artifact of answerArtifacts) {
             emit("artifact", artifact as unknown as Json);
             await recordAgentArtifact(agentRunId, artifact);
           }
           const answer = sanitizeAssistantText(rawAnswer.replace(/(Catatan penting:\s*sebelum kirim kode[^\n]*\n?)\s*\1+/gi, "$1")).trim();
           if (!answer) {
-            if (isPaid && refId) { await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "empty_stream_response" }); activePaidRef = ""; }
+            if (isPaid && refId && activePaidRef) { await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "empty_stream_response" }); activePaidRef = ""; }
             emit("error", { error: "empty_model_response", message: "Jawaban kosong. Saldo tidak dipotong." });
             return;
           }
           const usage = streamedPayload.usageMetadata && typeof streamedPayload.usageMetadata === "object" ? streamedPayload.usageMetadata as Json : {};
           const hasCompleteUsage = typeof usage.promptTokenCount === "number" && typeof usage.candidatesTokenCount === "number";
           if (isPaid && !hasCompleteUsage && !streamedPartial) {
-            await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "stream_usage_metadata_missing" });
-            activePaidRef = "";
+            if (activePaidRef) {
+              await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "stream_usage_metadata_missing" });
+              activePaidRef = "";
+            }
             emit("error", { error: "usage_metadata_missing", message: "Metadata pemakaian model belum diterima. Reservasi saldo dilepas dan tidak ada biaya yang dipotong." });
             return;
           }
@@ -1460,14 +1680,16 @@ if (import.meta.main) Deno.serve(async (request) => {
           const outputTokens = isPaid && hasCompleteUsage
             ? int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000)
             : Math.max(estimateTokens(answer), int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000));
-          if (isPaid && streamSignal.aborted && refId) {
+          if (isPaid && streamSignal.aborted && refId && activePaidRef) {
             await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted_before_stream_settlement" });
             activePaidRef = ""; return;
           }
           let billing: Json | null = null;
           if (isPaid && refId && !hasCompleteUsage && streamedPartial) {
-            await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "partial_run_without_usage" });
-            activePaidRef = "";
+            if (activePaidRef) {
+              await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "partial_run_without_usage" });
+              activePaidRef = "";
+            }
           } else if (isPaid && refId) {
             const amountRp = computeChargeRp(tier, inputTokens, outputTokens);
             const { data: settleData, error: settleErr } = await db!.rpc("settle_ai_usage", {
@@ -1477,8 +1699,10 @@ if (import.meta.main) Deno.serve(async (request) => {
               p_meta: { served_model: streamedModel, fallback_from: streamedFallback ?? null },
             });
             if (settleErr || !settleData?.ok) {
-              await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "stream_settlement_rejected" });
-              activePaidRef = "";
+              if (activePaidRef) {
+                await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "stream_settlement_rejected" });
+                activePaidRef = "";
+              }
               emit("error", { error: "billing_settlement_failed", message: "Biaya belum bisa diselesaikan. Reservasi saldo dilepas." });
               return;
             }
@@ -1506,7 +1730,9 @@ if (import.meta.main) Deno.serve(async (request) => {
             ...(streamedSteps.length ? { tool_steps: streamedSteps } : {}),
             ...(streamedApproval ? { approval: streamedApproval } : {}),
             ...(streamedApprovalBlocked ? { approval_blocked: true } : {}),
-            artifacts: extractSahabatArtifacts(answer),
+            ...(streamedFinishReason ? { finish_reason: streamedFinishReason } : {}),
+            ...(streamedTruncated ? { truncated: true } : {}),
+            artifacts: answerArtifacts,
             ...(streamedPartial ? { partial: true } : {}),
           });
           } catch (streamError) {
@@ -1517,8 +1743,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "stream_processing_error" });
               activePaidRef = "";
             }
-            const safeMessage = streamError instanceof Error ? streamError.message.slice(0, 160) : "stream_processing_error";
-            emit("error", { error: "stream_processing_error", message: safeMessage });
+            emit("error", { error: "stream_processing_error", message: safeErrorMessage(streamError, "Aliran jawaban terhenti. Saldo tidak dipotong.") });
           }
         });
       }
@@ -1551,7 +1776,10 @@ if (import.meta.main) Deno.serve(async (request) => {
           break;
         } catch (error) {
           if (request.signal.aborted) {
-            if (isPaid && refId) await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted" });
+            if (isPaid && refId && activePaidRef) {
+              await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted" });
+              activePaidRef = "";
+            }
             throw error;
           }
           if (error instanceof Error && error.message.includes("gemini_plugin_tool_http_")) {

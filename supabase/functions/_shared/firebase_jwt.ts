@@ -21,7 +21,8 @@ type VerifyOptions = {
 };
 
 type JwkSet = { keys?: JsonWebKey[] };
-let cachedJwks: { keys: JsonWebKey[]; expiresAt: number } | null = null;
+const JWKS_REFRESH_COOLDOWN_MS = 60_000;
+let cachedJwks: { keys: JsonWebKey[]; expiresAt: number; fetchedAt: number } | null = null;
 
 function decodeBase64Url(segment: string): Uint8Array | null {
   if (!segment || !/^[A-Za-z0-9_-]+$/.test(segment)) return null;
@@ -61,7 +62,9 @@ async function loadJwks(fetcher: typeof fetch, useCache: boolean): Promise<JsonW
   const cacheControl = response.headers.get("cache-control") || "";
   const match = cacheControl.match(/max-age=(\d+)/i);
   const ttlSeconds = match ? Math.min(Math.max(Number(match[1]), 60), 21_600) : 3600;
-  if (fetcher === fetch) cachedJwks = {keys: data.keys, expiresAt: now + ttlSeconds * 1000};
+  if (fetcher === fetch) {
+    cachedJwks = { keys: data.keys, expiresAt: now + ttlSeconds * 1000, fetchedAt: now };
+  }
   return data.keys;
 }
 
@@ -110,10 +113,13 @@ export async function verifyFirebaseIdToken(
     );
     let keys = await loadJwks(fetcher, fetcher === fetch);
     let jwk = findKey(keys);
-    // Refresh once when a token references a key not present in the cached set.
+    // Refresh once when a token references a key not present in the cached set, respecting cooldown.
     if (!jwk) {
-      keys = await loadJwks(fetcher, false);
-      jwk = findKey(keys);
+      const canRefresh = fetcher !== fetch || !cachedJwks || (Date.now() - cachedJwks.fetchedAt) >= JWKS_REFRESH_COOLDOWN_MS;
+      if (canRefresh) {
+        keys = await loadJwks(fetcher, false);
+        jwk = findKey(keys);
+      }
     }
     if (!jwk) return null;
 

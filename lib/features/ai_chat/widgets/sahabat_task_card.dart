@@ -151,22 +151,37 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
     final status = (step['status'] ?? (step['ok'] == true ? 'done' : 'pending')).toString();
     final done = status == 'done' || status == 'success' || step['ok'] == true;
     final active = status == 'running';
-    final failed = status == 'error' || step['ok'] == false;
+    final waitingApproval = status == 'awaiting_approval';
+    final failed = status == 'error' || (step['ok'] == false && !active && !waitingApproval);
     final title = (step['title'] ?? step['tool'] ?? 'Langkah').toString();
     final summary = (step['summary'] ?? '').toString();
     final errorMessage = (step['message'] ?? step['error'] ?? step['hint'] ?? '').toString().trim();
     final errorCode = (step['code'] ?? '').toString().trim();
+    final targetLabel = _formatTargetLabel(step);
+    final targetIcon = _targetIcon(step);
+    final bytes = step['bytesReturned'];
+    final sizeLabel = bytes is num && bytes > 0
+        ? (bytes >= 1024 ? '${(bytes / 1024).toStringAsFixed(1)} KB' : '${bytes.toInt()} B')
+        : '';
+
     Widget marker;
     if (done) {
       marker = const Icon(Icons.check_circle_rounded, color: Color(0xFF16A36A), size: 17);
     } else if (active) {
       marker = const SizedBox(width: 16, height: 16,
           child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF3B82F6)));
+    } else if (waitingApproval) {
+      marker = const Icon(Icons.hourglass_top_rounded, color: Color(0xFFD97706), size: 17);
     } else if (failed) {
       marker = const Icon(Icons.error_rounded, color: Color(0xFFDC2626), size: 17);
     } else {
       marker = Icon(Icons.radio_button_unchecked_rounded, color: muted, size: 17);
     }
+
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final chipBg = dark ? const Color(0xFF1B2638) : const Color(0xFFF1F5F9);
+    final chipBorder = dark ? const Color(0xFF2E3F57) : const Color(0xFFDDE3EC);
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -175,8 +190,50 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, style: TextStyle(fontSize: 12, height: 1.25,
-                fontWeight: active || failed ? FontWeight.w700 : FontWeight.w500,
-                color: failed ? const Color(0xFFDC2626) : (active ? const Color(0xFF3B82F6) : ink))),
+                fontWeight: active || failed || waitingApproval ? FontWeight.w700 : FontWeight.w500,
+                color: failed
+                    ? const Color(0xFFDC2626)
+                    : (waitingApproval
+                        ? const Color(0xFFD97706)
+                        : (active ? const Color(0xFF3B82F6) : ink)))),
+            if (targetLabel.isNotEmpty) Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: chipBg,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: chipBorder),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(targetIcon, size: 12, color: active ? const Color(0xFF3B82F6) : muted),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        targetLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w600,
+                          color: ink,
+                        ),
+                      ),
+                    ),
+                    if (sizeLabel.isNotEmpty && done) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        sizeLabel,
+                        style: TextStyle(fontSize: 9.5, color: muted, fontFeatures: const [FontFeature.tabularFigures()]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
             if (failed) Padding(
               padding: const EdgeInsets.only(top: 3),
               child: Text('Gagal${errorCode.isNotEmpty ? ' · $errorCode' : ''}${errorMessage.isNotEmpty ? ': $errorMessage' : ''}',
@@ -191,8 +248,52 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
         ),
         if (step['elapsedMs'] is num)
           Text('${((step['elapsedMs'] as num) / 1000).toStringAsFixed(1)}s',
-              style: TextStyle(fontSize: 10.5, color: muted)),
+              style: TextStyle(fontSize: 10.5, color: muted, fontFeatures: const [FontFeature.tabularFigures()])),
       ],
     );
+  }
+
+  String _formatTargetLabel(Map<String, dynamic> step) {
+    final target = step['target'];
+    if (target is! Map) return '';
+    final repo = (target['repo'] ?? '').toString().trim();
+    final path = (target['path'] ?? '').toString().trim();
+    final branch = (target['branch'] ?? '').toString().trim();
+    final query = (target['query'] ?? '').toString().trim();
+    final workflow = (target['workflow'] ?? '').toString().trim();
+    final service = (target['service'] ?? '').toString().trim();
+
+    if (repo.isNotEmpty && path.isNotEmpty) {
+      return '$repo · $path${branch.isNotEmpty ? ' ($branch)' : ''}';
+    }
+    if (repo.isNotEmpty && workflow.isNotEmpty) {
+      return '$repo · $workflow';
+    }
+    if (repo.isNotEmpty && branch.isNotEmpty) {
+      return '$repo ($branch)';
+    }
+    if (repo.isNotEmpty) return repo;
+    if (path.isNotEmpty) return path;
+    if (query.isNotEmpty) {
+      return service.isNotEmpty ? '$service · $query' : query;
+    }
+    return service;
+  }
+
+  IconData _targetIcon(Map<String, dynamic> step) {
+    final tool = (step['tool'] ?? '').toString();
+    if (tool.contains('read_file') || tool.contains('create_or_update_file')) {
+      return Icons.description_outlined;
+    }
+    if (tool.contains('list_files')) return Icons.folder_outlined;
+    if (tool.contains('branch') || tool.contains('create_pr')) {
+      return Icons.account_tree_rounded;
+    }
+    if (tool.contains('workflow')) return Icons.play_circle_outline_rounded;
+    if (tool.contains('gmail')) return Icons.email_outlined;
+    if (tool.contains('calendar')) return Icons.calendar_today_rounded;
+    if (tool.contains('drive')) return Icons.cloud_outlined;
+    if (tool.contains('supabase')) return Icons.storage_rounded;
+    return Icons.code_rounded;
   }
 }

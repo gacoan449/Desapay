@@ -8,7 +8,7 @@ type ServiceAccount = {
   token_uri?: string;
 };
 
-let cachedAccessToken: { value: string; expiresAt: number } | null = null;
+const cachedAccessTokens = new Map<string, { value: string; expiresAt: number }>();
 
 function base64Url(bytes: Uint8Array): string {
   let binary = "";
@@ -22,8 +22,10 @@ function pemToBytes(pem: string): Uint8Array {
 }
 
 async function getAccessToken(account: ServiceAccount): Promise<string> {
-  if (cachedAccessToken && cachedAccessToken.expiresAt > Date.now() + 60_000) {
-    return cachedAccessToken.value;
+  const cacheKey = account.client_email;
+  const cached = cachedAccessTokens.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now() + 60_000) {
+    return cached.value;
   }
 
   const now = Math.floor(Date.now() / 1000);
@@ -59,7 +61,10 @@ async function getAccessToken(account: ServiceAccount): Promise<string> {
   if (!response.ok) throw new Error("FCM OAuth token request failed");
   const tokenResponse = await response.json();
   if (typeof tokenResponse.access_token !== "string") throw new Error("FCM OAuth token missing");
-  cachedAccessToken = { value: tokenResponse.access_token, expiresAt: Date.now() + Number(tokenResponse.expires_in || 3600) * 1000 };
+  cachedAccessTokens.set(cacheKey, {
+    value: tokenResponse.access_token,
+    expiresAt: Date.now() + Number(tokenResponse.expires_in || 3600) * 1000,
+  });
   return tokenResponse.access_token;
 }
 

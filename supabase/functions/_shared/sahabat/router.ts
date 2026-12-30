@@ -8,12 +8,26 @@ export type ReasoningConfig =
 
 export interface ModelHealthRow {
   model_id: string;
-  state: "closed" | "open" | "half_open" | string;
+  state?: "closed" | "open" | "half_open" | string;
+  circuit_state?: "closed" | "open" | "half_open" | string;
   cooldown_until?: string | null;
+}
+
+const MODEL_ID_RE = /^[a-z0-9][a-z0-9._-]{2,79}$/i;
+
+export function isValidModelId(modelId: string): boolean {
+  const clean = (modelId ?? "").trim();
+  return MODEL_ID_RE.test(clean);
+}
+
+export function sanitizeModelId(modelId: string): string {
+  const clean = (modelId ?? "").trim().slice(0, 80);
+  return isValidModelId(clean) ? clean : "";
 }
 
 const THINKING_BUDGET_MAP: Record<string, number> = {
   none: 0,
+  minimal: 0,
   low: 1024,
   medium: 4096,
   high: 8192,
@@ -21,8 +35,11 @@ const THINKING_BUDGET_MAP: Record<string, number> = {
 
 function normalizeLevel(effort: ReasoningEffort): "low" | "medium" | "high" {
   const normalized = effort.toLowerCase();
-  if (normalized === "low" || normalized === "high") {
-    return normalized;
+  if (normalized === "minimal" || normalized === "low") {
+    return "low";
+  }
+  if (normalized === "high") {
+    return "high";
   }
   return "medium";
 }
@@ -77,6 +94,21 @@ export function resolveReasoningConfig(
   return { mode: "none" };
 }
 
+export function toGeminiThinkingConfig(
+  modelId: string,
+  effort: ReasoningEffort,
+  registryMode?: ReasoningMode | null,
+): Record<string, unknown> {
+  const reasoning = resolveReasoningConfig(modelId, effort, registryMode);
+  if (reasoning.mode === "thinking_budget") {
+    return { thinkingConfig: { thinkingBudget: reasoning.thinkingBudget } };
+  }
+  if (reasoning.mode === "thinking_level") {
+    return { thinkingConfig: { thinkingLevel: reasoning.thinkingLevel.toUpperCase() } };
+  }
+  return {};
+}
+
 export function isModelHealthy(
   modelId: string,
   healthRows: readonly ModelHealthRow[],
@@ -86,10 +118,11 @@ export function isModelHealthy(
   if (!row) {
     return true;
   }
-  if (row.state === "closed" || row.state === "half_open") {
+  const state = row.state ?? row.circuit_state ?? "closed";
+  if (state === "closed" || state === "half_open") {
     return true;
   }
-  if (row.state === "open") {
+  if (state === "open") {
     if (!row.cooldown_until) {
       return false;
     }

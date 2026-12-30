@@ -676,6 +676,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                   .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
             }
             if (payload['partial'] == true) _messages[aiIndex]['partial'] = true;
+            if (payload['truncated'] == true || payload['finish_reason'] == 'MAX_TOKENS') {
+              _messages[aiIndex]['truncated'] = true;
+            }
             if (payload['run_id'] is String && payload['run_id'].toString().isNotEmpty) {
               _activeRunId = payload['run_id'].toString();
               _messages[aiIndex]['run_id'] = _activeRunId;
@@ -707,13 +710,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                 currentEvent = 'message';
                 continue;
               }
-              if (line.startsWith(':')) continue;
+              if (line.startsWith(':') || line.startsWith('id:')) continue;
               if (line.startsWith('event:')) {
                 currentEvent = line.substring(6).trim();
                 continue;
               }
               if (!line.startsWith('data:')) continue;
-              final rawData = line.substring(5).trim();
+              final rawData = line.startsWith('data: ') ? line.substring(6) : line.substring(5);
               if (rawData.isEmpty) continue;
               Map<String, dynamic> payload = {};
               try {
@@ -752,9 +755,23 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                 final id = (payload['id'] ?? payload['tool'] ?? DateTime.now().microsecondsSinceEpoch).toString();
                 final index = paidSteps.indexWhere((step) => (step['id'] ?? step['tool']).toString() == id);
                 if (index >= 0) {
-                  paidSteps[index] = {...paidSteps[index], ...payload};
+                  final prevTarget = paidSteps[index]['target'];
+                  final nextTarget = payload['target'];
+                  paidSteps[index] = {
+                    ...paidSteps[index],
+                    ...payload,
+                    if (prevTarget is Map && nextTarget is Map)
+                      'target': {...Map<String, dynamic>.from(prevTarget), ...Map<String, dynamic>.from(nextTarget)},
+                  };
                 } else {
                   paidSteps.add({...payload, 'id': id});
+                }
+                final targetMap = payload['target'];
+                if (targetMap is Map) {
+                  final r = (targetMap['repo'] ?? '').toString();
+                  final b = (targetMap['branch'] ?? '').toString();
+                  if (r.isNotEmpty && r.contains('/')) _activeRepo = r;
+                  if (b.isNotEmpty) _activeBranch = b;
                 }
                 setState(() {
                   _messages[aiIndex]['tool_steps'] = paidSteps.map((step) => Map<String, dynamic>.from(step)).toList();
@@ -848,6 +865,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
           _messages[aiIndex]['text'] =
               (data['reply'] ?? 'Maaf, belum ada jawaban.').toString();
           if (data['imageData'] is String) _messages[aiIndex]['imageData'] = data['imageData'];
+          if (data['tool_steps'] is List) _messages[aiIndex]['tool_steps'] = data['tool_steps'];
+          if (data['truncated'] == true || data['finish_reason'] == 'MAX_TOKENS') {
+            _messages[aiIndex]['truncated'] = true;
+          }
           _messages[aiIndex]['action'] = data['action'];
           _messages[aiIndex]['sources'] = data['sources'];
           _messages[aiIndex]['streaming'] = false;
@@ -857,9 +878,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         return;
       }
 
-      // Parser SSE real-time
+      // Parser SSE real-time (termasuk tool_step agar file/repo/service selalu terbaca)
       String buffer = '';
       String currentEvent = 'message';
+      final freeSteps = <Map<String, dynamic>>[];
       await for (final chunk in streamed.stream.transform(utf8.decoder)) {
         if (generation != _requestGeneration) break;
         buffer += chunk;
@@ -872,13 +894,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             currentEvent = 'message';
             continue;
           }
-          if (line.startsWith(':')) continue; // keep-alive comment
+          if (line.startsWith(':') || line.startsWith('id:')) continue; // keep-alive / sequence id
           if (line.startsWith('event:')) {
             currentEvent = line.substring(6).trim();
             continue;
           }
           if (line.startsWith('data:')) {
-            final dataStr = line.substring(5).trim();
+            final dataStr = line.startsWith('data: ') ? line.substring(6) : line.substring(5);
             if (dataStr.isEmpty) continue;
             Map<String, dynamic> payload = {};
             try {
@@ -893,6 +915,34 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               setState(() {
                 _streamStatus = (payload['message'] ?? '').toString();
               });
+            } else if (currentEvent == 'tool_step') {
+              final id = (payload['id'] ?? payload['tool'] ?? DateTime.now().microsecondsSinceEpoch).toString();
+              final idx = freeSteps.indexWhere((step) => (step['id'] ?? step['tool']).toString() == id);
+              if (idx >= 0) {
+                final prevTarget = freeSteps[idx]['target'];
+                final nextTarget = payload['target'];
+                freeSteps[idx] = {
+                  ...freeSteps[idx],
+                  ...payload,
+                  if (prevTarget is Map && nextTarget is Map)
+                    'target': {...Map<String, dynamic>.from(prevTarget), ...Map<String, dynamic>.from(nextTarget)},
+                };
+              } else {
+                freeSteps.add({...payload, 'id': id});
+              }
+              setState(() {
+                _messages[aiIndex]['tool_steps'] = freeSteps.map((step) => Map<String, dynamic>.from(step)).toList();
+                _streamStatus = (payload['title'] ?? payload['summary'] ?? _streamStatus).toString();
+              });
+            } else if (currentEvent == 'thought_summary') {
+              setState(() => _messages[aiIndex]['thought_summary'] = (payload['summary'] ?? '').toString());
+            } else if (currentEvent == 'artifact') {
+              final artifacts = (_messages[aiIndex]['artifacts'] is List
+                  ? (_messages[aiIndex]['artifacts'] as List).whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
+                  : <Map<String, dynamic>>[]);
+              final artifactId = (payload['id'] ?? '').toString();
+              if (artifactId.isEmpty || !artifacts.any((item) => item['id'] == artifactId)) artifacts.add(payload);
+              setState(() => _messages[aiIndex]['artifacts'] = artifacts);
             } else if (currentEvent == 'delta') {
               final piece = (payload['text'] ?? '').toString();
               if (piece.isNotEmpty) _queueStreamDelta(aiIndex, piece);
@@ -902,7 +952,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                 _streamStatus = '';
               });
             } else if (currentEvent == 'done') {
-                _flushStreamDelta();
+              _flushStreamDelta();
               setState(() {
                 _streamStatus = '';
                 _remaining = (payload['remaining'] as num?)?.toInt() ?? _remaining;
@@ -910,7 +960,12 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                 if (fullReply.isNotEmpty) {
                   _messages[aiIndex]['text'] = fullReply;
                 }
+                if (payload['model_used'] is String) _lastModelUsed = payload['model_used'].toString();
                 if (payload['imageData'] is String) _messages[aiIndex]['imageData'] = payload['imageData'];
+                if (payload['tool_steps'] is List) _messages[aiIndex]['tool_steps'] = payload['tool_steps'];
+                if (payload['truncated'] == true || payload['finish_reason'] == 'MAX_TOKENS') {
+                  _messages[aiIndex]['truncated'] = true;
+                }
                 _messages[aiIndex]['action'] = payload['action'];
                 _messages[aiIndex]['sources'] = payload['sources'];
                 _messages[aiIndex]['streaming'] = false;
@@ -2374,6 +2429,18 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                         onPressed: _sending ? null : () => _resumeAgentRun(i),
                                         icon: const Icon(Icons.play_arrow_rounded, size: 16),
                                         label: const Text('Lanjutkan tugas'),
+                                      ),
+                                    ),
+                                  if (m['truncated'] == true && !isStreaming)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 10),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: OutlinedButton.icon(
+                                          onPressed: _sending ? null : () => _send(starter: 'Lanjutkan jawaban sebelumnya tepat dari bagian yang terpotong.'),
+                                          icon: const Icon(Icons.auto_stories_outlined, size: 16),
+                                          label: const Text('Lanjutkan jawaban'),
+                                        ),
                                       ),
                                     ),
                                 ],
