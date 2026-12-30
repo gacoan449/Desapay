@@ -458,6 +458,20 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         _messages[messageIndex]['agentApprovalStatus'] = approve ? 'approved' : 'rejected';
         if (approve) _messages[messageIndex]['agentApprovalResult'] = result['result'];
         _messages[messageIndex]['runStatus'] = approve ? 'completed' : 'failed';
+        final rawSteps = _messages[messageIndex]['agentSteps'];
+        if (rawSteps is List) {
+          _messages[messageIndex]['agentSteps'] = rawSteps.map((s) {
+            if (s is Map && s['status']?.toString() == 'awaiting_approval') {
+              return {
+                ...Map<String, dynamic>.from(s),
+                'status': approve ? 'done' : 'skipped',
+                'ok': approve,
+                'summary': approve ? 'Disetujui & dieksekusi.' : 'Ditolak oleh pengguna.',
+              };
+            }
+            return s;
+          }).toList();
+        }
       });
       await _saveThread();
       if (!approve) {
@@ -473,7 +487,21 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             : _pendingRunPrompt).toString();
         if (mounted && prompt.isNotEmpty) {
           _snack('Mutasi disetujui. Sahabat melanjutkan tugas…');
-          await _send(starter: 'Lanjutkan tugas setelah perubahan GitHub yang disetujui. Periksa hasilnya dan selesaikan langkah berikutnya.', resumeRunId: runId);
+          final actionType = (approval['action_type'] ?? approval['tool_name'] ?? 'mutasi GitHub').toString();
+          final payloadMap = approval['payload'] is Map ? Map<String, dynamic>.from(approval['payload'] as Map) : const <String, dynamic>{};
+          final repo = (payloadMap['repo'] ?? '').toString();
+          final branch = (payloadMap['branch'] ?? '').toString();
+          final path = (payloadMap['path'] ?? '').toString();
+          final targetDetails = [
+            if (repo.isNotEmpty) 'repo: $repo',
+            if (branch.isNotEmpty) 'branch: $branch',
+            if (path.isNotEmpty) 'path: $path',
+          ].join(', ');
+          final resultNote = result['result'] != null ? ' Hasil server: ${result['result']}.' : '';
+          await _send(
+            starter: 'Mutasi GitHub "$actionType"${targetDetails.isNotEmpty ? ' ($targetDetails)' : ''} sudah DISETUJUI dan SELESAI dieksekusi.$resultNote Jangan minta persetujuan lagi untuk aksi ini; langsung lanjutkan langkah berikutnya.',
+            resumeRunId: runId,
+          );
         }
       }
     } catch (error) {
@@ -492,6 +520,20 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
       setState(() {
         _messages[messageIndex]['runStatus'] = 'cancelled';
         _messages[messageIndex]['agentApprovalStatus'] = 'cancelled';
+        final rawSteps = _messages[messageIndex]['agentSteps'];
+        if (rawSteps is List) {
+          _messages[messageIndex]['agentSteps'] = rawSteps.map((s) {
+            if (s is Map && s['status']?.toString() == 'awaiting_approval') {
+              return {
+                ...Map<String, dynamic>.from(s),
+                'status': 'skipped',
+                'ok': false,
+                'summary': 'Dibatalkan oleh pengguna.',
+              };
+            }
+            return s;
+          }).toList();
+        }
       });
       await _saveThread();
       _snack('Run dibatalkan. Approval yang masih tertunda ikut dicabut.');

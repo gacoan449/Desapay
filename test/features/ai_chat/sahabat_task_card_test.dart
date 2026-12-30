@@ -67,5 +67,27 @@ void main() {
     ], running: true));
     final icon = tester.widget<Icon>(find.byIcon(Icons.hourglass_top_rounded));
     expect(icon.color, const Color(0xFFD97706));
+    expect(find.byIcon(Icons.error_rounded), findsNothing);
+  });
+
+  testWidgets('hides duplicate raw tool name row when localized row exists', (tester) async {
+    await tester.pumpWidget(_host([
+      {
+        'id': '1',
+        'tool': 'github_list_files',
+        'title': 'Folder / dibuka',
+        'status': 'done',
+        'target': {'repo': 'gacoan449/Desapay', 'path': '/'},
+      },
+      {
+        'id': '2',
+        'tool': 'github_list_files',
+        'title': 'github_list_files',
+        'status': 'done',
+      },
+    ]));
+    expect(find.text('Folder / dibuka'), findsOneWidget);
+    expect(find.text('github_list_files'), findsNothing);
+    expect(find.text('1/1'), findsOneWidget);
   });
 }

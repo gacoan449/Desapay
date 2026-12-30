@@ -374,7 +374,20 @@ export function filterPluginFunctions(
   });
 }
 
-const PLUGIN_LOOP_MAX_ITERATIONS = 6;
+const PLUGIN_LOOP_MAX_ITERATIONS = Math.max(
+  1,
+  Math.min(12, Number(Deno.env.get("SAHABAT_MAX_TOOL_STEPS") || "8") || 8),
+);
+const PLUGIN_LOOP_CODING_MAX_ITERATIONS = Math.max(PLUGIN_LOOP_MAX_ITERATIONS, 10);
+const DEDUP_READ_TOOLS = new Set(["github_read_file", "github_list_files"]);
+
+function canonicalToolCacheKey(name: string, args: Json): string {
+  const entries = Object.keys(args)
+    .sort()
+    .map((k) => [k, args[k]]);
+  return `${name}:${JSON.stringify(entries)}`;
+}
+
 const PLUGIN_LOOP_BUDGET_MS = 110_000;
 
 export function pluginCallTimeoutMs(startedAt: number, now = Date.now()): number {
@@ -522,8 +535,8 @@ async function geminiPluginLoop(
     ? ` Konteks repo aktif: ${activeRepo}${activeBranch ? ` (branch: ${activeBranch})` : ""}. Jangan suruh pengguna mengulang nama repo jika masih relevan.`
     : "";
   const codingRules = contextOpts.codingMode
-    ? " Mode Coding aktif: selalu inspect tree (github_list_files) dan baca file asli (github_read_file) sebelum mengusulkan perubahan kode. Jangan minta pengguna paste file manual jika akses GitHub aktif. Jangan pernah commit langsung ke main/master; buat branch baru (ai/<topik>) lalu buat PR."
-    : "";
+    ? " Mode Coding aktif: fokus hanya pada file yang relevan dengan pertanyaan pengguna; jangan membuka file perencanaan lama seperti PR40_PLAN.md jika tidak diminta. Gunakan hasil tool yang sudah dibaca dan jangan memanggil github_read_file atau github_list_files berulang kali untuk path/branch yang sama. Jangan minta pengguna paste file manual jika akses GitHub aktif. Jangan pernah commit langsung ke main/master; buat branch baru (ai/<topik>) lalu buat PR. Jika konteks pesan menyatakan mutasi GitHub (mis. create_branch) sudah disetujui dan dijalankan, anggap langkah itu SELESAI dan jangan kembali meminta konfirmasi/persetujuan untuk aksi yang sama."
+    : " Fokus hanya pada file/data yang relevan dengan pertanyaan pengguna. Jangan mengulang pembacaan file/folder yang sudah ada di konteks.";
   const systemText = buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true) +
     repoContext + codingRules + PLUGIN_SECURITY_RULES;
   const prevUserTexts = history.filter((h) => h.role === "user").map((h) => h.parts[0]?.text || "").filter(Boolean);
@@ -533,8 +546,10 @@ async function geminiPluginLoop(
     allowWriteTools: true,
     historyTexts: prevUserTexts,
   });
+  const maxIterations = contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS;
+  const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
 
-  for(let i=0;i<PLUGIN_LOOP_MAX_ITERATIONS;i++){
+  for(let i=0;i<maxIterations;i++){
     if (contextOpts.userId && contextOpts.runId && await agentRunCancelled(contextOpts.userId, contextOpts.runId)) {
       await updateAgentRun(contextOpts.userId, contextOpts.runId, { status: "cancelled", cancel_requested: true });
       return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
@@ -628,6 +643,22 @@ async function geminiPluginLoop(
       const stepTitle = startMeta.title;
       const stepStartedAt = Date.now();
       let approvalCredentials: { id: string; token: string } | null = null;
+      const cacheKey = DEDUP_READ_TOOLS.has(name) ? canonicalToolCacheKey(name, args) : "";
+      if (cacheKey && readCache.has(cacheKey)) {
+        const cached = readCache.get(cacheKey)!;
+        functionResponses.push({
+          functionResponse: {
+            ...(call.id ? { id: call.id } : {}),
+            name,
+            response: {
+              ok: true,
+              cached: true,
+              message: `Sudah dibaca sebelumnya (${cached.summary}). Gunakan data di atas untuk langsung mengambil kesimpulan/aksi tanpa membaca ulang.`,
+            },
+          },
+        });
+        continue;
+      }
       onToolStep?.({
         id: stepId, title: stepTitle, status: "running", elapsedMs: 0,
         tool: name, provider: startMeta.provider, target: startMeta.target,
@@ -713,6 +744,9 @@ async function geminiPluginLoop(
           }
         }
         const resMeta = describeToolResult(name, args, ok, rawResult);
+        if (ok && cacheKey) {
+          readCache.set(cacheKey, { ok: true, cachedAt: Date.now(), summary: resMeta.summary });
+        }
         const completedStep: ToolStepTrace = {
           id: stepId, title: resMeta.title, status: ok ? "done" : "error",
           elapsedMs: Date.now() - stepStartedAt, tool: name, provider: startMeta.provider,
@@ -768,7 +802,7 @@ async function geminiPluginLoop(
     activeRepo: activeRepo || undefined,
     activeBranch: activeBranch || undefined,
     payload: {
-      candidates: [{ content: { parts: [{ text: `Batas ${PLUGIN_LOOP_MAX_ITERATIONS} langkah agen tercapai. Langkah yang sudah dijalankan:\n${doneText || "(belum ada)"}\n\nKirim **"lanjut"** untuk melanjutkan proses.` }] } }],
+      candidates: [{ content: { parts: [{ text: `Batas ${maxIterations} langkah agen tercapai. Langkah yang sudah dijalankan:\n${doneText || "(belum ada)"}\n\nKirim **"lanjut"** untuk melanjutkan proses dengan langsung memakai hasil yang sudah dibaca.` }] } }],
       usageMetadata: aggregatedUsage(),
     },
   };

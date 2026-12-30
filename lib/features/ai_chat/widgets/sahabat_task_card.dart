@@ -58,8 +58,32 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
     return (values.reduce((a, b) => a > b ? a : b) / 1000).round();
   }
 
-  bool get _hasError => widget.steps.any((step) =>
-      step['status']?.toString() == 'error' || step['ok'] == false);
+  bool get _hasError => widget.steps.any((step) {
+        final status = step['status']?.toString() ?? '';
+        if (status == 'awaiting_approval' || status == 'skipped' || status == 'running') {
+          return false;
+        }
+        return status == 'error' || step['ok'] == false;
+      });
+
+  /// Deduplicates raw tool-name rows (e.g. `github_list_files`) when a
+  /// localized Indonesian step for the same tool is present.
+  List<Map<String, dynamic>> get _visibleSteps {
+    final localizedTools = <String>{};
+    for (final step in widget.steps) {
+      final tool = (step['tool'] ?? '').toString().trim();
+      final title = (step['title'] ?? '').toString().trim();
+      if (tool.isNotEmpty && title.isNotEmpty && title != tool) {
+        localizedTools.add(tool);
+      }
+    }
+    return widget.steps.where((step) {
+      final tool = (step['tool'] ?? '').toString().trim();
+      final title = (step['title'] ?? '').toString().trim();
+      final isRawToolRow = tool.isNotEmpty && (title.isEmpty || title == tool);
+      return !(isRawToolRow && localizedTools.contains(tool));
+    }).toList(growable: false);
+  }
 
   String get _activeTitle {
     for (final step in widget.steps.reversed) {
@@ -74,6 +98,7 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
 
   @override
   Widget build(BuildContext context) {
+    final visibleSteps = _visibleSteps;
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final border = dark ? const Color(0xFF29364A) : const Color(0xFFE3E8EF);
@@ -106,7 +131,7 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
                     child: Text(_activeTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: ink)),
                   ),
-                  if (widget.steps.isNotEmpty) ...[
+                  if (visibleSteps.isNotEmpty) ...[
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
@@ -114,7 +139,7 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        '${widget.steps.where((s) => (s['status']?.toString() == 'done') || s['ok'] == true).length}/${widget.steps.length}',
+                        '${visibleSteps.where((s) => (s['status']?.toString() == 'done') || s['ok'] == true).length}/${visibleSteps.length}',
                         style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: muted, fontFeatures: const [FontFeature.tabularFigures()]),
                       ),
                     ),
@@ -128,15 +153,15 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
               ),
             ),
           ),
-          if (_expanded && widget.steps.isNotEmpty) ...[
+          if (_expanded && visibleSteps.isNotEmpty) ...[
             Divider(height: 1, color: border),
             Padding(
               padding: const EdgeInsets.fromLTRB(13, 10, 13, 12),
               child: Column(
                 children: [
-                  for (int i = 0; i < widget.steps.length; i++) ...[
+                  for (int i = 0; i < visibleSteps.length; i++) ...[
                     if (i > 0) const SizedBox(height: 10),
-                    _stepRow(widget.steps[i], muted, ink),
+                    _stepRow(visibleSteps[i], muted, ink),
                   ],
                 ],
               ),
