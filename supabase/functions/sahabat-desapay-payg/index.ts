@@ -380,7 +380,6 @@ const PLUGIN_LOOP_BUDGET_MS = 110_000;
 export function pluginCallTimeoutMs(startedAt: number, now = Date.now()): number {
   return Math.max(0, Math.min(25_000, PLUGIN_LOOP_BUDGET_MS - (now - startedAt)));
 }
-type ToolStepTrace = { id?: string; title?: string; status?: "running" | "done" | "error"; elapsedMs?: number; tool: string; ok: boolean; summary: string };
 
 function summarizeToolStep(name: string, args: Json, ok: boolean, result?: Json): string {
   return describeToolResult(name, args, ok, result).summary;
