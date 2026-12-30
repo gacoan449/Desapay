@@ -792,13 +792,15 @@ Deno.serve(async (request) => {
   let clientCancelled = false;
   const usePlugins = attachmentParts.length === 0 && wantsPlugin(message, history);
   const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
-    const task = supabase.rpc("record_model_health_outcome", {
-      p_model_id: model,
-      p_ok: ok,
-      p_error_class: errorClass,
-      p_ttft_ms: ttftMs,
-      p_cooldown_seconds: 60,
-    }).then(() => {}, () => {});
+    const task = Promise.resolve(
+      supabase.rpc("record_model_health_outcome", {
+        p_model_id: model,
+        p_ok: ok,
+        p_error_class: errorClass,
+        p_ttft_ms: ttftMs,
+        p_cooldown_seconds: 60,
+      }).then(() => {}, () => {}),
+    );
     const rt = (globalThis as unknown as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
     if (rt?.waitUntil) rt.waitUntil(task);
   };
