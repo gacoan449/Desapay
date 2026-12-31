@@ -6,7 +6,7 @@ function json(body: unknown, status = 200): Response {
   return Response.json(body, {
     status,
     headers: { "cache-control": "no-store", "access-control-allow-origin": "*",
-      "access-control-allow-headers": "authorization, apikey, content-type",
+      "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
       "access-control-allow-methods": "GET, POST, OPTIONS" },
   });
 }
