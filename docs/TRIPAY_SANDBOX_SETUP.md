@@ -32,7 +32,7 @@ The Firebase project ID is already configured in `supabase/config.toml`; the Edg
 
 ## Endpoints
 
-- `POST /functions/v1/tripay-channels` (Firebase bearer token): returns active payment channels.
+- `GET /functions/v1/tripay-channels` (Firebase bearer token): returns active payment channels.
 - `POST /functions/v1/tripay-create-topup` with `method`, `amount`, and `idempotency_key`: creates or reuses an invoice.
 - `POST /functions/v1/tripay-create-topup` with `action: "status"` and `merchant_ref`: checks the caller-owned invoice against Tripay and persists status through `record_payment_callback`.
 - `POST /functions/v1/payment-webhook`: public provider callback; validates `X-Callback-Signature` using `TRIPAY_PRIVATE_KEY` over the exact raw body, then settles the wallet idempotently.
