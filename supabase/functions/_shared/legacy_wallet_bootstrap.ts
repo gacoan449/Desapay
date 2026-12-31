@@ -27,8 +27,8 @@ async function accountExists(uid: string): Promise<boolean> {
 }
 
 /**
- * Lazily imports the authenticated user's exact legacy Firestore Rupiah balance.
- * Existing PostgreSQL accounts are never overwritten. Missing/corrupt balances fail closed.
+ * Creates a missing PostgreSQL wallet account using the one-time legacy profile snapshot.
+ * Existing PostgreSQL accounts are never overwritten; profiles without a legacy balance start at zero.
  */
 export async function bootstrapLegacyWalletAccount(uid: string): Promise<Json> {
   const cleanUid = uid.trim();
@@ -38,7 +38,7 @@ export async function bootstrapLegacyWalletAccount(uid: string): Promise<Json> {
   const doc = await getDocument(`users/${encodeURIComponent(cleanUid)}`);
   if (!doc) throw new Error("legacy_wallet_user_not_found");
   const user = decodeDocument(doc);
-  const balance = user.balance;
+  const balance = user.balance === undefined || user.balance === null ? 0 : user.balance;
   if (typeof balance !== "number" || !Number.isSafeInteger(balance) || balance < 0 || balance > 9_000_000_000_000_000) {
     throw new Error("legacy_wallet_balance_invalid");
   }
