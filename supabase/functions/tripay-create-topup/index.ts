@@ -204,18 +204,18 @@ Deno.serve(async (request) => {
     const signature = await hmac(`${merchantCode}${row.provider_ref}${amount}`, privateKey);
     const callbackUrl = Deno.env.get("TRIPAY_CALLBACK_URL") ||
       `${Deno.env.get("SUPABASE_URL")}/functions/v1/payment-webhook`;
-    const form = new URLSearchParams({
-      method, merchant_ref: row.provider_ref, amount: String(amount),
-      customer_name: String(auth.claims.name || auth.claims.email || "Pelanggan DesaPay").slice(0, 100),
-      customer_email: customerEmail,
-      order_items: JSON.stringify([{ sku: "DESAPAY-TOPUP", name: "Top Up Saldo DesaPay", price: amount, quantity: 1 }]),
-      callback_url: callbackUrl, expired_time: String(Math.floor(Date.now() / 1000) + 86400),
-      signature,
-    });
     const response = await fetch(`${baseUrl()}/transaction/create`, {
       method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-      body: form, signal: AbortSignal.timeout(25000),
+      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        method, merchant_ref: row.provider_ref, amount,
+        customer_name: String(auth.claims.name || "Pelanggan DesaPay").slice(0, 100),
+        customer_email: customerEmail,
+        order_items: [{ sku: "DESAPAY-TOPUP", name: "Top Up Saldo DesaPay", price: amount, quantity: 1 }],
+        callback_url: callbackUrl, expired_time: Math.floor(Date.now() / 1000) + 86400,
+        signature,
+      }),
+      signal: AbortSignal.timeout(25000),
     });
     const payload = await response.json().catch(() => null);
     if (!response.ok || payload?.success !== true || !payload?.data?.reference) {
