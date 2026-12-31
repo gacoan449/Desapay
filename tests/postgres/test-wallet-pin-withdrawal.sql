@@ -14,6 +14,7 @@ grant execute on function auth.jwt() to authenticated, anon;
 
 \ir ../../supabase/migrations/202612200003_wallet_foundation_staging.sql
 \ir ../../supabase/migrations/202612200004_wallet_pin_withdrawal.sql
+\ir ../../supabase/migrations/202612220004_admin_wallet_operations.sql
 
 -- New privileged RPCs must have an empty search_path and service_role-only EXECUTE.
 do $$
@@ -356,8 +357,6 @@ end $$;
 
 select 'PPOB wallet reservation and Digiflazz deposit PostgreSQL tests passed' as result;
 
-\ir ../../supabase/migrations/202612220004_admin_wallet_operations.sql
-
 -- Finance balance adjustments append one ledger row and one audit row atomically.
 insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
 values ('adjust-user-a',20000,0,'active'),('adjust-user-b',20000,15000,'active');
@@ -394,11 +393,13 @@ insert into public.withdrawal_requests(
  ('adjust-user-b',10000,'bank','Bank Test','123456','User B',repeat('b',64),repeat('c',64),'withdraw-admin-key-0001','REQUESTED');
 select public.review_wallet_withdrawal(
  (select id from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0001'),
- 'APPROVE','finance-admin','finance','review-key-approve-0001',repeat('d',64),'Approved in isolated test'
+ 'APPROVE','finance-admin','finance','review-key-approve-0001',repeat('d',64),
+ 'Approved in isolated test',null,'BANK-APPROVAL-ADMIN-1'
 );
 select public.review_wallet_withdrawal(
  (select id from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0001'),
- 'APPROVE','finance-admin','finance','review-key-approve-0001',repeat('d',64),'Approved in isolated test'
+ 'APPROVE','finance-admin','finance','review-key-approve-0001',repeat('d',64),
+ 'Approved in isolated test',null,'BANK-APPROVAL-ADMIN-1'
 );
 do $$ begin
   if (select status from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0001') <> 'APPROVED'
@@ -417,12 +418,13 @@ insert into public.withdrawal_requests(
 update public.accounts set reserved_balance=7000 where user_id='adjust-user-c';
 select public.review_wallet_withdrawal(
  (select id from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0002'),
- 'REJECT','finance-admin','finance','review-key-reject-0001',repeat('1',64),'Rejected in isolated test'
+ 'REJECT','finance-admin','finance','review-key-reject-0001',repeat('1',64),
+ 'Rejected in isolated test',null,null
 );
 do $$ begin
   if (select status from public.withdrawal_requests where idempotency_key='withdraw-admin-key-0002') <> 'REJECTED'
     or (select reserved_balance from public.accounts where user_id='adjust-user-c') <> 0
-    or (select count(*) from public.wallet_admin_audit_logs where action='WITHDRAWAL_REVIEW' and idempotency_key='review-key-reject-0001') <> 1 then
+    or (select count(*) from public.wallet_admin_audit_logs where action='WITHDRAWAL_TRANSITION' and idempotency_key='review-key-reject-0001') <> 1 then
     raise exception 'withdrawal rejection did not release reservation and audit once';
   end if;
 end $$;
