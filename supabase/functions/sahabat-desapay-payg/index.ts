@@ -8,6 +8,7 @@ import { PLUGIN_SECURITY_RULES, resolveServerAutonomyMode } from "../_shared/sah
 import {
   describeToolResult,
   describeToolStart,
+  isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
 } from "../_shared/sahabat/plugins/registry.ts";
@@ -401,20 +402,9 @@ const PLUGIN_FUNCTIONS = [
 
 export function filterPluginFunctions(
   prompt: string,
-  context: { activeRepo?: string; codingMode?: boolean; googleConnected?: boolean } = {},
+  context: { activeRepo?: string; codingMode?: boolean; googleConnected?: boolean; allowWriteTools?: boolean; historyTexts?: string[] } = {},
 ) {
-  const github = context.codingMode === true || !!context.activeRepo || asksForGithubAction(prompt);
-  const google = requestedGoogleService(prompt);
-  const includeAllGoogle = context.googleConnected === true;
-  const supabase = asksForSupabase(prompt);
-  return PLUGIN_FUNCTIONS.filter((tool) => {
-    if (tool.name.startsWith("github_")) return github;
-    if (tool.name.startsWith("google_drive_")) return includeAllGoogle || google === "drive";
-    if (tool.name.startsWith("google_calendar_")) return includeAllGoogle || google === "calendar";
-    if (tool.name.startsWith("google_gmail_")) return includeAllGoogle || google === "gmail";
-    if (tool.name.startsWith("supabase_")) return supabase;
-    return false;
-  });
+  return selectToolsForTurn(prompt, context);
 }
 
 const PLUGIN_LOOP_MAX_ITERATIONS = Math.max(
@@ -1367,7 +1357,7 @@ if (import.meta.main) Deno.serve(async (request) => {
         await db.from("agent_approvals").update({ status: "rejected", token_hash: null, decided_at: new Date().toISOString() })
           .eq("run_id", runId).eq("user_id", uid).in("status", ["pending", "approved"]).not("token_hash", "is", null);
         await db.from("agent_steps").update({ status: "skipped", summary: "Run dibatalkan pengguna.", error_code: "run_cancelled" })
-          .eq("run_id", runId).eq("status", "running");
+          .eq("run_id", runId).in("status", ["running", "awaiting_approval"]);
       }
       return response(request, { ok: true, run: data });
     }
@@ -1388,6 +1378,8 @@ if (import.meta.main) Deno.serve(async (request) => {
           await hashAgentToken(approvalToken) !== approval.token_hash) {
         if (approval && new Date(approval.expires_at).getTime() <= Date.now()) {
           await db.from("agent_approvals").update({ status: "expired", token_hash: null }).eq("id", approvalId).eq("user_id", uid);
+          await db.from("agent_steps").update({ status: "skipped", summary: "Persetujuan kedaluwarsa.", error_code: "approval_expired" })
+            .eq("run_id", String(approval.run_id)).in("status", ["running", "awaiting_approval"]);
         }
         return response(request, { error: "approval_invalid_expired_or_used" }, 409);
       }
@@ -1402,7 +1394,7 @@ if (import.meta.main) Deno.serve(async (request) => {
         await db.from("agent_approvals").update({ status: "rejected", token_hash: null, decided_at: new Date().toISOString() })
           .eq("id", approvalId).eq("user_id", uid).eq("status", "pending");
         await db.from("agent_steps").update({ status: "skipped", summary: "Pengguna menolak persetujuan.", error_code: "approval_rejected" })
-          .eq("run_id", String(approval.run_id)).eq("status", "running");
+          .eq("run_id", String(approval.run_id)).in("status", ["running", "awaiting_approval"]);
         await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approval_rejected" });
         return response(request, { ok: true, decision: "rejected" });
       }
@@ -1427,14 +1419,14 @@ if (import.meta.main) Deno.serve(async (request) => {
           status: wasCancelled ? "skipped" : "error",
           summary: wasCancelled ? "Run dibatalkan sebelum mutasi dijalankan." : "Mutasi GitHub gagal setelah persetujuan.",
           error_code: wasCancelled ? "run_cancelled" : "github_executor_failed",
-        }).eq("run_id", String(approval.run_id)).eq("status", "running");
+        }).eq("run_id", String(approval.run_id)).in("status", ["running", "awaiting_approval"]);
         if (!wasCancelled) {
           await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approved_github_action_failed" });
         }
         return response(request, { error: wasCancelled ? "agent_run_cancelled" : "approved_github_action_failed", detail: executorResult.code || "github_executor_error" }, 502);
       }
       await db.from("agent_steps").update({ status: "done", elapsed_ms: 0, summary: "Persetujuan diberikan dan mutasi GitHub berhasil." })
-        .eq("run_id", String(approval.run_id)).eq("status", "running");
+        .eq("run_id", String(approval.run_id)).in("status", ["running", "awaiting_approval"]);
       await updateAgentRun(uid, String(approval.run_id), { status: "completed", last_error: null });
       return response(request, { ok: true, decision: "approved", result: executorResult.result, run_id: approval.run_id });
     }
@@ -1520,7 +1512,8 @@ if (import.meta.main) Deno.serve(async (request) => {
       const rec = item as Json;
       const role = rec.role === "model" || rec.role === "assistant" ? "model" : "user";
       const content = text(rec.text ?? rec.content, isPaid || codingMode ? 4000 : 1200);
-      return content ? [{ role, parts: [{ text: content }] }] : [];
+      if (!content || (role === "user" && isInternalContinuationMessage(content))) return [];
+      return [{ role, parts: [{ text: content }] }];
     });
     const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt].join("\n"));
 

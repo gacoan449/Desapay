@@ -172,6 +172,25 @@ export function asksForGithub(input: string): boolean {
   ) || /\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|buat|ubah|edit|perbarui|hapus|perbaiki|deploy)\b.{0,80}\b(github|repo|repository|branch|pull request|workflow)\b/.test(value);
 }
 
+export function asksForGithubWrite(input: string): boolean {
+  const value = input.toLowerCase().replace(/\s+/g, " ").trim();
+  if (/\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not)\b.{0,55}\b(ubah|edit|perbarui|buat|hapus|commit|push|merge|branch|pr|pull request|workflow|deploy)\b/.test(value)) {
+    return false;
+  }
+  const hasMutationVerb = /\b(buat(?:in)?|bikin(?:in)?|ubah|edit|perbarui|update|create|modify|write|tulis|hapus|delete|commit|push|merge|perbaiki|fix|implementasi|implement|refactor|tambah|tambahkan|add|deploy|jalankan|trigger|dispatch)\b/.test(value);
+  const hasGithubTarget = /\b(github|repo|reponya|repository|branch|pull request|pr|workflow|commit|push|merge|file|kode|code|bug|fitur|feature)\b/.test(value);
+  return hasMutationVerb && hasGithubTarget;
+}
+
+export function isInternalContinuationMessage(content: string): boolean {
+  const value = content.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!value) return false;
+  return (
+    value.includes("langsung lanjutkan langkah berikutnya") ||
+    (value.includes("sudah disetujui dan selesai dieksekusi") && value.includes("jangan minta persetujuan lagi"))
+  );
+}
+
 export function asksForSupabase(input: string): boolean {
   const s = input.toLowerCase();
   return /\b(supabase|database|basis data|tabel|table|query sql|sql|postgres|postgre|log database)\b/.test(s);
@@ -202,16 +221,28 @@ export function selectToolsForTurn(
     : "";
   const combined = `${prompt} ${recentUserText}`.trim();
 
-  const wantsGithub = context.codingMode === true || !!context.activeRepo || asksForGithub(combined);
   const googleServices = new Set<ToolProvider>(requestedGoogleServices(combined));
   const includeAllGoogle = context.googleConnected === true;
   const wantsSupabase = asksForSupabase(combined);
   const allowWrite = context.allowWriteTools !== false;
 
+  const asksGithubNow = asksForGithub(combined);
+  const hasExplicitNonGithubIntent = (googleServices.size > 0 || wantsSupabase) && !asksGithubNow;
+  const wantsGithubRead = asksGithubNow ||
+    (!hasExplicitNonGithubIntent && (context.codingMode === true || !!context.activeRepo));
+  const wantsGithubWrite = allowWrite && (
+    asksForGithubWrite(prompt) ||
+    (followUpRef &&
+      /\b(lanjut|terapkan|eksekusi|kirim|commit|push|buat|ubah|edit|perbarui|pr|branch)\b/i.test(prompt) &&
+      asksForGithub(recentUserText))
+  );
+
   return ALL_PLUGIN_TOOLS
     .filter((tool) => {
       if (!allowWrite && tool.riskLevel !== "read") return false;
-      if (tool.provider === "github") return wantsGithub;
+      if (tool.provider === "github") {
+        return tool.riskLevel === "read" ? wantsGithubRead : wantsGithubWrite;
+      }
       if (tool.provider === "supabase") return wantsSupabase;
       return includeAllGoogle || googleServices.has(tool.provider);
     })

@@ -7,6 +7,7 @@ import { PLUGIN_READ_ONLY_RULES } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
+  isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
 } from "../_shared/sahabat/plugins/registry.ts";
@@ -114,6 +115,7 @@ function sanitizeHistory(raw: unknown, maxMessages: number): ClientHistoryItem[]
     const raw_ = rec.content ?? rec.text;
     const content = typeof raw_ === "string" ? raw_.trim().slice(0, MAX_SINGLE_MESSAGE_CHARS) : "";
     if (!content) continue;
+    if (role === "user" && isInternalContinuationMessage(content)) continue;
     cleaned.push({ role, content });
   }
   return cleaned.slice(-cap);
