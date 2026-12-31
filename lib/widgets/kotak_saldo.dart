@@ -38,7 +38,7 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
     super.dispose();
   }
 
-  /// Membangun koneksi pipa data reaktif ke Firestore berdasarkan ID pengguna aktif
+  /// Membangun koneksi saldo langsung dari PostgreSQL/Supabase.
   void _inisialisasiStreamSaldo() {
     final User? currentUser = _auth.currentUser;
     if (currentUser != null) {
@@ -180,15 +180,19 @@ class _KotakSaldoState extends State<KotakSaldo> with SingleTickerProviderStateM
                         const SizedBox(height: 14),
                         StreamBuilder<int>(
                           stream: _saldoStream,
-                          initialData: 0,
                           builder: (context, snapshot) {
-                            final int saldoAktif = snapshot.data ?? 0;
+                            final saldoAktif = snapshot.data;
+                            final display = snapshot.hasError
+                                ? 'Saldo gagal dimuat'
+                                : saldoAktif == null
+                                    ? 'Memuat saldo...'
+                                    : _formatKeRupiah(saldoAktif);
 
                             return FittedBox(
                               fit: BoxFit.scaleDown,
                               alignment: Alignment.centerLeft,
                               child: Text(
-                                _formatKeRupiah(saldoAktif),
+                                display,
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 27,
