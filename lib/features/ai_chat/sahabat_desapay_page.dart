@@ -1173,13 +1173,16 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
       }
       return copy;
     }).toList();
+    final wasPinned = old >= 0 && _threads[old]['pinned'] == true;
     final thread = {
       'id': id,
       'title': (_messages.first['text'] ?? 'Obrolan baru').toString(),
       'messages': safeMessages,
       'updated': DateTime.now().toIso8601String(),
-      'pinned': false,
+      'pinned': wasPinned,
       'active': true,
+      if (_activeRepo.isNotEmpty) 'active_repo': _activeRepo,
+      if (_activeBranch.isNotEmpty) 'active_branch': _activeBranch,
     };
     if (old >= 0) _threads.removeAt(old);
     _threads.insert(0, thread);
@@ -2666,7 +2669,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                             alignment: Alignment.centerLeft,
                             child: Wrap(spacing: 6, runSpacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
                               Text('Otonomi', style: TextStyle(fontSize: 10.5, color: muted, fontWeight: FontWeight.w700)),
-                              for (final option in const [('ask', 'Ask'), ('auto', 'Auto'), ('review', 'Review')])
+                              for (final option in const [('ask', 'Tanya'), ('review', 'Tinjau')])
                                 ChoiceChip(
                                   label: Text(option.$2, style: const TextStyle(fontSize: 10.5)),
                                   selected: _autonomyMode == option.$1,
@@ -2678,7 +2681,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                         ),
                       TextField(
                         controller: _input,
-                        maxLength: 4000,
                         minLines: 1,
                         maxLines: 5,
                         enabled: _enabled && !_sending,
@@ -2733,7 +2735,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                             icon: Icon(Icons.mic_none_rounded, size: 20, color: muted),
                           ),
                           Expanded(child: Text(
-                            '${_input.text.length}/${_isPaidMode ? 4000 : 600} · ${(_chatMode == 'coding' || _activeRepo.isNotEmpty) ? math.max(_context, 12) : _context} konteks${_activeRepo.isNotEmpty ? ' · $_activeRepo' : ''}${_activeBranch.isNotEmpty ? ' · $_activeBranch' : ''}',
+                            '${(_chatMode == 'coding' || _activeRepo.isNotEmpty) ? math.max(_context, 12) : _context} konteks${_activeRepo.isNotEmpty ? ' · $_activeRepo' : ''}${_activeBranch.isNotEmpty ? ' · $_activeBranch' : ''}',
                             maxLines: 1, overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.end, style: TextStyle(fontSize: 10.5, color: muted),
                           )),
