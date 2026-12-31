@@ -71,7 +71,7 @@ class SaldoService implements ISaldoService {
       } else {
         final ledger = _toInt(row['ledger_balance']);
         final reserved = _toInt(row['reserved_balance']);
-        yield (ledger - reserved).clamp(0, 0x1FFFFFFFFFFFFF);
+        yield (ledger - reserved).clamp(0, 0x1FFFFFFFFFFFFF).toInt();
       }
       await Future<void>.delayed(const Duration(seconds: 10));
     }
