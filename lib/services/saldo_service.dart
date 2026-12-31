@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/mutasi_saldo.dart';
+import 'wallet_account_service.dart';
 
 /// Hasil operasi perubahan saldo.
 class SaldoUpdateResult {
@@ -59,6 +60,7 @@ class SaldoService implements ISaldoService {
       return;
     }
 
+    await WalletAccountService.ensureCurrentUserAccount(expectedUid: userId);
     while (true) {
       final row = await _db
           .from('accounts')
@@ -86,6 +88,7 @@ class SaldoService implements ISaldoService {
       return;
     }
 
+    await WalletAccountService.ensureCurrentUserAccount(expectedUid: userId);
     while (true) {
       final rows = await _db
           .from('wallet_ledger')
