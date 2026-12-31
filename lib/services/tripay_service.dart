@@ -74,6 +74,8 @@ abstract class ITriPayService {
 
 class TriPayService implements ITriPayService {
   SupabaseClient get _client => Supabase.instance.client;
+  String? _retryFingerprint;
+  String? _retryIdempotencyKey;
 
   Future<String> _authorizationToken(String expectedUid) async {
     final user = FirebaseAuth.instance.currentUser;
@@ -122,13 +124,18 @@ class TriPayService implements ITriPayService {
 
     try {
       final token = await _authorizationToken(uid);
+      final fingerprint = '$uid|' + method.trim().toUpperCase() + '|$amount';
+      if (_retryFingerprint != fingerprint || _retryIdempotencyKey == null) {
+        _retryFingerprint = fingerprint;
+        _retryIdempotencyKey = _newIdempotencyKey();
+      }
       final response = await _client.functions.invoke(
         'tripay-create-topup',
         headers: {'Authorization': 'Bearer $token'},
         body: {
           'method': method.trim().toUpperCase(),
           'amount': amount,
-          'idempotency_key': _newIdempotencyKey(),
+          'idempotency_key': _retryIdempotencyKey,
         },
       );
       final data = response.data;
@@ -137,8 +144,14 @@ class TriPayService implements ITriPayService {
       }
       final result = TriPayInvoiceResult.fromJson(Map<String, dynamic>.from(data));
       if (response.status < 200 || response.status >= 300 || !result.isSukses) {
+        if (response.status >= 400 && response.status < 500) {
+          _retryFingerprint = null;
+          _retryIdempotencyKey = null;
+        }
         return TriPayInvoiceResult(isSukses: false, pesan: result.pesan);
       }
+      _retryFingerprint = null;
+      _retryIdempotencyKey = null;
       return result;
     } catch (error) {
       return TriPayInvoiceResult(isSukses: false, pesan: _friendlyError(error));
