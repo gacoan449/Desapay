@@ -522,6 +522,7 @@ create table if not exists public.provider_callback_events (
 );
 
 \ir ../../supabase/migrations/202612220006_tripay_wallet_ledger.sql
+\ir ../../supabase/migrations/202701010001_tripay_topup_invoice.sql
 
 -- TriPay SUCCESS callbacks credit accounts and append the ledger exactly once.
 insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
@@ -543,3 +544,22 @@ do $$ begin
 end $$;
 
 select 'TriPay callback ledger idempotency tests passed' as result;
+
+-- Invoice persistence and request idempotency schema are additive.
+insert into public.transactions(user_id,provider_ref,amount,status,idempotency_key,invoice_state,payment_method)
+values('tripay-user-a','tripay-idem-001',20000,'PENDING','test-idempotency-key-0001','READY','QRIS');
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='transactions'
+      and column_name='checkout_url'
+  ) then raise exception 'Tripay checkout URL column missing'; end if;
+  begin
+    insert into public.transactions(user_id,provider_ref,amount,status,idempotency_key,payment_method)
+    values('tripay-user-a','tripay-idem-002',20000,'PENDING','test-idempotency-key-0001','QRIS');
+    raise exception 'duplicate user idempotency key was accepted';
+  exception when unique_violation then null;
+  end;
+end
+$$;
