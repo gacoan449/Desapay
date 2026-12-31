@@ -1,11 +1,10 @@
-// lib/services/tripay_service.dart
-//
-// PENTING:
-// File Flutter TIDAK lagi menyimpan PRIVATE KEY.
-// Pembuatan transaksi harus dilakukan oleh backend/server.
+// TriPay integration through authenticated Supabase Edge Functions only.
+// Provider credentials never leave Supabase.
+import 'dart:math';
 
-import 'dart:convert';
-import 'package:http/http.dart' as http;
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../models/payment_channel.dart';
 
 class TriPayInvoiceResult {
@@ -17,6 +16,8 @@ class TriPayInvoiceResult {
   final String? paymentCode;
   final String? qrUrl;
   final String? qrString;
+  final String? checkoutUrl;
+  final String? status;
   final int? totalAmount;
   final int? feeAdmin;
   final int? expiredTimeTimestamp;
@@ -30,6 +31,8 @@ class TriPayInvoiceResult {
     this.paymentCode,
     this.qrUrl,
     this.qrString,
+    this.checkoutUrl,
+    this.status,
     this.totalAmount,
     this.feeAdmin,
     this.expiredTimeTimestamp,
@@ -38,15 +41,17 @@ class TriPayInvoiceResult {
   factory TriPayInvoiceResult.fromJson(Map<String, dynamic> json) {
     return TriPayInvoiceResult(
       isSukses: json['success'] == true,
-      pesan: json['message']?.toString() ?? 'Tidak ada informasi.',
+      pesan: json['message']?.toString() ?? json['error']?.toString() ?? 'Tidak ada informasi.',
       reference: json['reference']?.toString(),
       merchantRef: json['merchant_ref']?.toString(),
-      paymentMethod: json['payment_method']?.toString(),
-      paymentCode: json['payment_code']?.toString(),
+      paymentMethod: (json['payment_method'] ?? json['payment_name'])?.toString(),
+      paymentCode: (json['payment_code'] ?? json['pay_code'])?.toString(),
       qrUrl: json['qr_url']?.toString(),
       qrString: json['qr_string']?.toString(),
-      totalAmount: _toInt(json['total_amount']),
-      feeAdmin: _toInt(json['fee_admin']),
+      checkoutUrl: json['checkout_url']?.toString(),
+      status: json['status']?.toString(),
+      totalAmount: _toInt(json['total_amount'] ?? json['amount']),
+      feeAdmin: _toInt(json['fee_customer'] ?? json['fee_merchant']),
       expiredTimeTimestamp: _toInt(json['expired_time']),
     );
   }
@@ -68,7 +73,38 @@ abstract class ITriPayService {
 }
 
 class TriPayService implements ITriPayService {
-  static const String _backendBaseUrl = 'https://DOMAIN-BACKEND-ANDA';
+  SupabaseClient get _client => Supabase.instance.client;
+  String? _retryFingerprint;
+  String? _retryIdempotencyKey;
+
+  Future<String> _authorizationToken(String expectedUid) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.uid != expectedUid) {
+      throw StateError('Sesi login tidak valid. Silakan login kembali.');
+    }
+    final token = await user.getIdToken(true);
+    if (token == null || token.isEmpty) {
+      throw StateError('Token login tidak tersedia. Silakan login kembali.');
+    }
+    return token;
+  }
+
+  String _friendlyError(Object error) {
+    final raw = error.toString();
+    if (raw.contains('401') || raw.contains('unauthorized')) {
+      return 'Sesi login berakhir. Silakan login kembali.';
+    }
+    if (raw.contains('timeout') || raw.contains('SocketException')) {
+      return 'Koneksi sedang bermasalah. Periksa internet lalu coba lagi.';
+    }
+    return raw.replaceFirst('Exception: ', '').replaceFirst('FunctionException: ', '');
+  }
+
+  String _newIdempotencyKey() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(24, (_) => random.nextInt(256));
+    return bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+  }
 
   @override
   Future<TriPayInvoiceResult> buatTagihanClosedPayment({
@@ -87,43 +123,84 @@ class TriPayService implements ITriPayService {
     }
 
     try {
-      final response = await http.post(
-        Uri.parse('$_backendBaseUrl/api/topup/create'),
-        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-        body: jsonEncode({'uid': uid, 'method': method.trim().toUpperCase(), 'amount': amount}),
-      ).timeout(const Duration(seconds: 30));
-
-      final decoded = jsonDecode(response.body);
-      if (decoded is! Map<String, dynamic>) {
-        return const TriPayInvoiceResult(isSukses: false, pesan: 'Respons server tidak valid.');
+      final token = await _authorizationToken(uid);
+      final fingerprint = '$uid|' + method.trim().toUpperCase() + '|$amount';
+      if (_retryFingerprint != fingerprint || _retryIdempotencyKey == null) {
+        _retryFingerprint = fingerprint;
+        _retryIdempotencyKey = _newIdempotencyKey();
       }
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return TriPayInvoiceResult(isSukses: false, pesan: decoded['message']?.toString() ?? 'Gagal membuat tagihan pembayaran.');
+      final response = await _client.functions.invoke(
+        'tripay-create-topup',
+        headers: {'Authorization': 'Bearer $token'},
+        body: {
+          'method': method.trim().toUpperCase(),
+          'amount': amount,
+          'idempotency_key': _retryIdempotencyKey,
+        },
+      );
+      final data = response.data;
+      if (data is! Map) {
+        return const TriPayInvoiceResult(isSukses: false, pesan: 'Respons layanan pembayaran tidak valid.');
       }
-      return TriPayInvoiceResult.fromJson(decoded);
-    } catch (_) {
-      return const TriPayInvoiceResult(isSukses: false, pesan: 'Tidak dapat menghubungi server pembayaran.');
+      final result = TriPayInvoiceResult.fromJson(Map<String, dynamic>.from(data));
+      if (response.status < 200 || response.status >= 300 || !result.isSukses) {
+        if (response.status >= 400 && response.status < 500) {
+          _retryFingerprint = null;
+          _retryIdempotencyKey = null;
+        }
+        return TriPayInvoiceResult(isSukses: false, pesan: result.pesan);
+      }
+      _retryFingerprint = null;
+      _retryIdempotencyKey = null;
+      return result;
+    } catch (error) {
+      return TriPayInvoiceResult(isSukses: false, pesan: _friendlyError(error));
     }
   }
 
   Future<List<PaymentChannel>> getPaymentChannels() async {
     try {
-      final response = await http.get(
-        Uri.parse('$_backendBaseUrl/api/payment/channels'),
-        headers: const {'Accept': 'application/json'},
-      ).timeout(const Duration(seconds: 30));
-
-      if (response.statusCode < 200 || response.statusCode >= 300) return <PaymentChannel>[];
-      final decoded = jsonDecode(response.body);
-      if (decoded is Map && decoded['data'] is List) {
-        return (decoded['data'] as List)
-            .whereType<Map>()
-            .map((item) => PaymentChannel.fromJson(Map<String, dynamic>.from(item)))
-            .toList();
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) throw StateError('Silakan login untuk melihat metode pembayaran.');
+      final token = await _authorizationToken(user.uid);
+      final response = await _client.functions.invoke(
+        'tripay-channels',
+        method: HttpMethod.get,
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.status < 200 || response.status >= 300 || response.data is! Map) {
+        throw StateError('Daftar metode pembayaran belum tersedia.');
       }
-      return <PaymentChannel>[];
-    } catch (_) {
-      return <PaymentChannel>[];
+      final payload = Map<String, dynamic>.from(response.data as Map);
+      final rows = payload['data'];
+      if (payload['success'] != true || rows is! List) {
+        throw StateError(payload['error']?.toString() ?? 'Daftar metode pembayaran belum tersedia.');
+      }
+      return rows.whereType<Map>().map((row) =>
+        PaymentChannel.fromJson(Map<String, dynamic>.from(row))).toList(growable: false);
+    } catch (error) {
+      throw StateError(_friendlyError(error));
+    }
+  }
+
+  Future<TriPayInvoiceResult> cekStatusInvoice(String merchantRef) async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) throw StateError('Silakan login kembali.');
+      final token = await _authorizationToken(user.uid);
+      final response = await _client.functions.invoke(
+        'tripay-create-topup',
+        headers: {'Authorization': 'Bearer $token'},
+        body: {'action': 'status', 'merchant_ref': merchantRef},
+      );
+      if (response.data is! Map) throw StateError('Status invoice tidak valid.');
+      final result = TriPayInvoiceResult.fromJson(Map<String, dynamic>.from(response.data as Map));
+      if (response.status < 200 || response.status >= 300 || !result.isSukses) {
+        throw StateError(result.pesan);
+      }
+      return result;
+    } catch (error) {
+      throw StateError(_friendlyError(error));
     }
   }
 }

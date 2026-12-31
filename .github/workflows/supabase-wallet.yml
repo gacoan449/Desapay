@@ -5,6 +5,9 @@ on:
     paths:
       - "supabase/functions/pin/**"
       - "supabase/functions/request-withdrawal/**"
+      - "supabase/functions/tripay-channels/**"
+      - "supabase/functions/tripay-create-topup/**"
+      - "supabase/functions/payment-webhook/**"
       - "supabase/functions/wallet-account/**"
       - "supabase/functions/publish-notification/**"
       - "supabase/functions/_shared/notification_publish_auth.ts"
@@ -48,6 +51,9 @@ jobs:
           deno check supabase/functions/admin-wallet-operations/index.ts
           deno check supabase/functions/pin/index.ts
           deno check supabase/functions/request-withdrawal/index.ts
+          deno check supabase/functions/tripay-channels/index.ts
+          deno check supabase/functions/tripay-create-topup/index.ts
+          deno check supabase/functions/payment-webhook/index.ts
           deno check supabase/functions/wallet-account/index.ts
           deno check supabase/functions/_shared/scrypt_test.ts
           deno check supabase/functions/_shared/firebase_request_auth.ts

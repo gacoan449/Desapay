@@ -23,8 +23,18 @@ class PaymentChannel {
       group: (json["group"] ?? "").toString(),
       icon: (json["icon_url"] ?? "").toString(),
       // DIKOREKSI: Mengamankan tipe data int dari potensi crash double/string dari API Tripay
-      fee: int.tryParse(json["total_fee"].toString()) ?? 0,
+      fee: _feeValue(json["total_fee"]),
     );
+  }
+
+  static int _feeValue(dynamic value) {
+    if (value is num) return value.toInt();
+    if (value is Map) {
+      final flat = value["flat"];
+      if (flat is num) return flat.toInt();
+      return int.tryParse(flat?.toString() ?? "") ?? 0;
+    }
+    return int.tryParse(value?.toString() ?? "") ?? 0;
   }
 
   // ===================================================

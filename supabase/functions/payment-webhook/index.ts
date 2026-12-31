@@ -40,10 +40,10 @@ async function validSignature(rawBody: string, supplied: string, secret: string)
 
 function normalizeStatus(value: unknown): "PENDING" | "PROCESSING" | "SUCCESS" | "FAILED" | null {
   const status = String(value || "").trim().toUpperCase();
-  if (["PENDING", "WAITING"].includes(status)) return "PENDING";
+  if (["PENDING", "WAITING", "UNPAID"].includes(status)) return "PENDING";
   if (["PROCESSING", "IN_PROGRESS"].includes(status)) return "PROCESSING";
   if (["SUCCESS", "SUCCEEDED", "PAID", "SETTLED"].includes(status)) return "SUCCESS";
-  if (["FAILED", "FAIL", "CANCELLED", "CANCELED", "EXPIRED"].includes(status)) return "FAILED";
+  if (["FAILED", "FAIL", "CANCELLED", "CANCELED", "EXPIRED", "REFUND"].includes(status)) return "FAILED";
   return null;
 }
 
@@ -51,7 +51,7 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return jsonResponse(405, { error: "method_not_allowed" });
 
-  const webhookSecret = Deno.env.get("PAYMENT_WEBHOOK_SECRET");
+  const webhookSecret = Deno.env.get("TRIPAY_PRIVATE_KEY") || Deno.env.get("PAYMENT_WEBHOOK_SECRET");
   if (!webhookSecret) {
     console.error("Webhook secret is missing");
     return jsonResponse(503, { error: "service_unavailable" });
@@ -78,7 +78,12 @@ Deno.serve(async (request) => {
   const tripayReference = String(payload.reference || "").trim();
   const status = normalizeStatus(payload.status);
   const totalAmount = Number(payload.total_amount);
-  if (!providerRef || providerRef.length > 128 || !tripayReference || tripayReference.length > 128 || !status || !Number.isSafeInteger(totalAmount) || totalAmount <= 0) {
+  const customerFee = Number(payload.fee_customer ?? 0);
+  const creditedAmount = totalAmount - customerFee;
+  if (!providerRef || providerRef.length > 128 || !tripayReference || tripayReference.length > 128 ||
+      !status || !Number.isSafeInteger(totalAmount) || totalAmount <= 0 ||
+      !Number.isSafeInteger(customerFee) || customerFee < 0 ||
+      !Number.isSafeInteger(creditedAmount) || creditedAmount <= 0) {
     return jsonResponse(400, { error: "invalid_callback_fields" });
   }
   const eventDigest = await crypto.subtle.digest(
@@ -95,7 +100,7 @@ Deno.serve(async (request) => {
     p_status: status,
     p_message: String(payload.note || "").slice(0, 500),
     p_sn: tripayReference.slice(0, 180),
-    p_amount: totalAmount,
+    p_amount: creditedAmount,
   });
 
   if (updateError) {

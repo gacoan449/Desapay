@@ -58,6 +58,8 @@ jobs:
           deno check supabase/functions/send-announcement/index.ts
           deno check supabase/functions/publish-notification/index.ts
           deno check supabase/functions/payment-webhook/index.ts
+          deno check supabase/functions/tripay-channels/index.ts
+          deno check supabase/functions/tripay-create-topup/index.ts
           deno test --allow-env --allow-net supabase/functions/publish-notification/index_test.ts
           deno check supabase/functions/register-device/index.ts
           deno check supabase/functions/unregister-device/index.ts

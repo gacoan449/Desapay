@@ -49,6 +49,8 @@ jobs:
             digiflazz-webhook
             health
             payment-webhook
+            tripay-channels
+            tripay-create-topup
             pin
             ppob
             ppob-reconcile
