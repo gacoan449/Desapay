@@ -204,6 +204,7 @@ export function selectToolsForTurn(
 
   const wantsGithub = context.codingMode === true || !!context.activeRepo || asksForGithub(combined);
   const googleServices = new Set<ToolProvider>(requestedGoogleServices(combined));
+  const includeAllGoogle = context.googleConnected === true;
   const wantsSupabase = asksForSupabase(combined);
   const allowWrite = context.allowWriteTools !== false;
 
@@ -212,7 +213,7 @@ export function selectToolsForTurn(
       if (!allowWrite && tool.riskLevel !== "read") return false;
       if (tool.provider === "github") return wantsGithub;
       if (tool.provider === "supabase") return wantsSupabase;
-      return googleServices.has(tool.provider);
+      return includeAllGoogle || googleServices.has(tool.provider);
     })
     .map(({ name, description, parameters }) => ({ name, description, parameters }));
 }

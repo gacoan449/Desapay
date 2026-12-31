@@ -144,7 +144,22 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
       } catch (_) {}
     }
     final active = _threads.where((item) => item['active'] == true).toList();
-    if (active.isNotEmpty) _activeThreadId = (active.first['id'] ?? '').toString();
+    if (active.isNotEmpty) {
+      final activeThread = active.first;
+      _activeThreadId = (activeThread['id'] ?? '').toString();
+      final savedMessages = activeThread['messages'];
+      if (savedMessages is List) {
+        _messages
+          ..clear()
+          ..addAll(savedMessages
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m)));
+      }
+      final savedRepo = (activeThread['active_repo'] ?? '').toString();
+      final savedBranch = (activeThread['active_branch'] ?? '').toString();
+      if (savedRepo.isNotEmpty) _activeRepo = savedRepo;
+      if (savedBranch.isNotEmpty) _activeBranch = savedBranch;
+    }
     _syncActiveRunIdFromMessages();
     if (mounted) setState(() {});
   }
@@ -458,19 +473,21 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         _messages[messageIndex]['agentApprovalStatus'] = approve ? 'approved' : 'rejected';
         if (approve) _messages[messageIndex]['agentApprovalResult'] = result['result'];
         _messages[messageIndex]['runStatus'] = approve ? 'completed' : 'failed';
-        final rawSteps = _messages[messageIndex]['agentSteps'];
-        if (rawSteps is List) {
-          _messages[messageIndex]['agentSteps'] = rawSteps.map((s) {
-            if (s is Map && s['status']?.toString() == 'awaiting_approval') {
-              return {
-                ...Map<String, dynamic>.from(s),
-                'status': approve ? 'done' : 'skipped',
-                'ok': approve,
-                'summary': approve ? 'Disetujui & dieksekusi.' : 'Ditolak oleh pengguna.',
-              };
-            }
-            return s;
-          }).toList();
+        for (final key in const ['tool_steps', 'agentSteps']) {
+          final rawSteps = _messages[messageIndex][key];
+          if (rawSteps is List) {
+            _messages[messageIndex][key] = rawSteps.map((s) {
+              if (s is Map && s['status']?.toString() == 'awaiting_approval') {
+                return {
+                  ...Map<String, dynamic>.from(s),
+                  'status': approve ? 'done' : 'skipped',
+                  'ok': approve,
+                  'summary': approve ? 'Disetujui & dieksekusi.' : 'Ditolak oleh pengguna.',
+                };
+              }
+              return s;
+            }).toList();
+          }
         }
       });
       await _saveThread();
@@ -520,19 +537,21 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
       setState(() {
         _messages[messageIndex]['runStatus'] = 'cancelled';
         _messages[messageIndex]['agentApprovalStatus'] = 'cancelled';
-        final rawSteps = _messages[messageIndex]['agentSteps'];
-        if (rawSteps is List) {
-          _messages[messageIndex]['agentSteps'] = rawSteps.map((s) {
-            if (s is Map && s['status']?.toString() == 'awaiting_approval') {
-              return {
-                ...Map<String, dynamic>.from(s),
-                'status': 'skipped',
-                'ok': false,
-                'summary': 'Dibatalkan oleh pengguna.',
-              };
-            }
-            return s;
-          }).toList();
+        for (final key in const ['tool_steps', 'agentSteps']) {
+          final rawSteps = _messages[messageIndex][key];
+          if (rawSteps is List) {
+            _messages[messageIndex][key] = rawSteps.map((s) {
+              if (s is Map && s['status']?.toString() == 'awaiting_approval') {
+                return {
+                  ...Map<String, dynamic>.from(s),
+                  'status': 'skipped',
+                  'ok': false,
+                  'summary': 'Dibatalkan oleh pengguna.',
+                };
+              }
+              return s;
+            }).toList();
+          }
         }
       });
       await _saveThread();
@@ -1636,7 +1655,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                 ),
                 const SizedBox(height: 10),
                 Wrap(spacing: 7, children: [
-                  for (final option in const [('all', 'Semua'), ('needs_you', 'Needs you'), ('running', 'Running')])
+                  for (final option in const [('all', 'Semua'), ('needs_you', 'Perlu Anda'), ('running', 'Berjalan')])
                     ChoiceChip(
                       label: Text(option.$2),
                       selected: historyFilter == option.$1,
@@ -1908,7 +1927,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                         ),
                         SizedBox(width: 2),
                         Text(
-                          'PRO & MEDIA',
+                          'Lampiran',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 9.5,
@@ -2646,7 +2665,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: Wrap(spacing: 6, runSpacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                              Text('Autonomy', style: TextStyle(fontSize: 10.5, color: muted, fontWeight: FontWeight.w700)),
+                              Text('Otonomi', style: TextStyle(fontSize: 10.5, color: muted, fontWeight: FontWeight.w700)),
                               for (final option in const [('ask', 'Ask'), ('auto', 'Auto'), ('review', 'Review')])
                                 ChoiceChip(
                                   label: Text(option.$2, style: const TextStyle(fontSize: 10.5)),
@@ -2957,13 +2976,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             Row(children: [
               Expanded(child: OutlinedButton(
                 onPressed: reject,
-                child: const Text('Reject'),
+                child: const Text('Tolak'),
               )),
               const SizedBox(width: 8),
               Expanded(child: FilledButton.icon(
                 onPressed: approve,
                 icon: const Icon(Icons.check_rounded, size: 16),
-                label: const Text('Approve & run'),
+                label: const Text('Setujui & jalankan'),
               )),
             ]),
             const SizedBox(height: 5),
@@ -3122,7 +3141,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                               ),
                               SizedBox(width: 5),
                               Text(
-                                'Smart AI v4.0 · Corporate Ready',
+                                'Asisten DesaPay',
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 10.5,
