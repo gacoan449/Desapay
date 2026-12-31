@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/transaksi.dart';
+import 'wallet_account_service.dart';
 
 /// Riwayat transaksi resmi dibaca langsung dari ledger PostgreSQL.
 /// Aplikasi tidak memiliki izin untuk membuat atau mengubah riwayat keuangan.
@@ -32,6 +33,7 @@ class RiwayatService implements IRiwayatService {
       return;
     }
 
+    await WalletAccountService.ensureCurrentUserAccount(expectedUid: userId);
     while (true) {
       final rows = await _loadRows(userId);
       final ordered = rows
