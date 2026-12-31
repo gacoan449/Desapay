@@ -70,7 +70,7 @@ class RiwayatService implements IRiwayatService {
     // Provider transactions contain the most complete PPOB display data.
     final providerRows = await _db
         .from('wallet_provider_transactions')
-        .select('id,user_id,ref_id,sku,customer_no,product_name,amount,status,provider_reference,provider_message,created_at,completed_at')
+        .select('id,user_id,ref_id,sku,customer_no,product_name,amount,status,provider_reference,provider_message,created_at')
         .eq('user_id', uid)
         .order('created_at', ascending: false)
         .limit(100);
