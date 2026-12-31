@@ -2955,6 +2955,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
       _ when pending && !canDecide => 'Token tidak tersedia',
       _ => 'Menunggu persetujuan',
     };
+    final isBundle = action == 'github_submit_pr_bundle' || action == 'submit_pr_bundle';
+    final bundleBase = (details['base'] ?? 'main').toString();
+    final bundleHead = (details['head'] ?? details['branch'] ?? '').toString();
+    final bundleFiles = details['files'] is List ? (details['files'] as List) : const [];
     return Container(
       margin: const EdgeInsets.only(top: 14),
       padding: const EdgeInsets.all(14),
@@ -2967,19 +2971,28 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         Row(children: [
           Icon(Icons.verified_user_outlined, color: pending ? accent : muted, size: 19),
           const SizedBox(width: 8),
-          Expanded(child: Text('Approval GitHub', style: TextStyle(color: ink, fontWeight: FontWeight.w800))),
+          Expanded(child: Text(isBundle ? 'Bundle Perubahan GitHub' : 'Approval GitHub', style: TextStyle(color: ink, fontWeight: FontWeight.w800))),
           Text(statusLabel, style: TextStyle(color: pending ? accent : muted, fontSize: 11, fontWeight: FontWeight.w700)),
         ]),
         const SizedBox(height: 8),
         Text('Aksi: $action', style: TextStyle(color: ink, fontSize: 12.5, fontWeight: FontWeight.w600)),
         if (details['repo'] != null)
           Text('Repo: ${details['repo']}', style: TextStyle(color: muted, fontSize: 11.5)),
-        if (details['path'] != null)
+        if (isBundle && bundleHead.isNotEmpty)
+          Text('Branch: $bundleBase -> $bundleHead', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (!isBundle && details['path'] != null)
           Text('File: ${details['path']}', style: TextStyle(color: muted, fontSize: 11.5)),
-        if (details['branch'] != null)
+        if (!isBundle && details['branch'] != null)
           Text('Branch: ${details['branch']}', style: TextStyle(color: muted, fontSize: 11.5)),
         if (details['title'] != null)
-          Text('Judul: ${details['title']}', style: TextStyle(color: muted, fontSize: 11.5)),
+          Text('Judul PR: ${details['title']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (isBundle && bundleFiles.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text('Daftar file (${bundleFiles.length}):', style: TextStyle(color: ink, fontSize: 11.5, fontWeight: FontWeight.w600)),
+          for (final f in bundleFiles.take(10))
+            Text('• ${f is Map ? (f['path'] ?? '').toString() : f.toString()}',
+              style: TextStyle(color: muted, fontSize: 11, fontFamily: 'monospace')),
+        ],
         if (details['workflow'] != null)
           Text('Workflow: ${details['workflow']}', style: TextStyle(color: muted, fontSize: 11.5)),
         if ((details['content_preview'] ?? '').toString().isNotEmpty)

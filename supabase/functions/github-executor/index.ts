@@ -28,6 +28,7 @@ const MAX_WRITE_CONTENT_BYTES = 512_000;
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
 const MUTATING_TOOLS = new Set([
   "github_create_or_update_file", "github_create_pr", "github_trigger_workflow", "github_create_branch",
+  "github_submit_pr_bundle",
 ]);
 
 function assertSafeRepoPath(rawPath: unknown, required = false): string {

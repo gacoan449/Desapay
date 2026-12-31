@@ -92,6 +92,35 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
     },
   },
   {
+    name: "github_submit_pr_bundle",
+    provider: "github",
+    riskLevel: "write",
+    description: "Submit a single approval bundle to idempotently create a non-protected branch (ai/*) if missing, commit/update one or more UTF-8 files, and open a pull request if none exists yet.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        repo: { type: "STRING" },
+        base: { type: "STRING" },
+        head: { type: "STRING" },
+        title: { type: "STRING" },
+        body: { type: "STRING" },
+        files: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              path: { type: "STRING" },
+              content: { type: "STRING" },
+              message: { type: "STRING" },
+            },
+            required: ["path", "content"],
+          },
+        },
+      },
+      required: ["repo", "head", "title", "files"],
+    },
+  },
+  {
     name: "github_trigger_workflow",
     provider: "github",
     riskLevel: "dispatch",
