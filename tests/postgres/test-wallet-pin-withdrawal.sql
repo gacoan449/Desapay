@@ -23,7 +23,7 @@ begin
     'public.record_pin_attempt(text,boolean)',
     'public.save_user_pin(text,text,text,bigint,boolean)',
     'public.reserve_withdrawal(text,bigint,text,text,text,text,text,text,text,text)',
-    'public.resolve_withdrawal(uuid,text,text,text,text)'
+    'public.review_wallet_withdrawal(uuid,text,text,text,text,text,text,text,text)'
   ] loop
     if has_function_privilege('anon', fn, 'EXECUTE')
       or has_function_privilege('authenticated', fn, 'EXECUTE')
@@ -129,23 +129,117 @@ begin
   exception when insufficient_privilege then null; end;
 end $$;
 
--- Settling once atomically debits the ledger and appends exactly one immutable ledger entry.
-select public.resolve_withdrawal(
- (select id from public.withdrawal_requests where user_id='withdraw-user-a'),
- 'PAID','trusted-admin-uid','withdraw-ledger-000001','test settlement'
-);
-do $$
+-- PAID is forbidden before Finance approval.
+do $
 begin
-  if (select ledger_balance from public.accounts where user_id='withdraw-user-a') <> 900
+  begin
+    perform public.review_wallet_withdrawal(
+      (select id from public.withdrawal_requests where user_id='withdraw-user-a'),
+      'PAID','trusted-admin-uid','finance','withdraw-paid-before-approve',
+      repeat('7',64),'must not skip approval',null,'TRANSFER-NOT-YET'
+    );
+    raise exception 'withdrawal was paid directly from REQUESTED';
+  exception when object_not_in_prerequisite_state then null; end;
+end $;
+
+-- Approval stores mandatory transfer evidence but keeps the reservation locked.
+select public.review_wallet_withdrawal(
+  (select id from public.withdrawal_requests where user_id='withdraw-user-a'),
+  'APPROVE','trusted-admin-uid','finance','withdraw-approve-a-001',
+  repeat('8',64),'approved for transfer',null,'BANK-APPROVAL-A-001'
+);
+select public.review_wallet_withdrawal(
+  (select id from public.withdrawal_requests where user_id='withdraw-user-a'),
+  'APPROVE','trusted-admin-uid','finance','withdraw-approve-a-001',
+  repeat('8',64),'approved for transfer',null,'BANK-APPROVAL-A-001'
+);
+do $
+begin
+  if (select status from public.withdrawal_requests where user_id='withdraw-user-a') <> 'APPROVED'
+    or (select reserved_balance from public.accounts where user_id='withdraw-user-a') <> 100
+    or (select ledger_balance from public.accounts where user_id='withdraw-user-a') <> 1000
+    or (select transfer_reference from public.withdrawal_requests where user_id='withdraw-user-a') <> 'BANK-APPROVAL-A-001' then
+    raise exception 'approval changed balance or failed to retain reservation/evidence';
+  end if;
+end $;
+
+-- PAID is allowed only after APPROVED; debit, ledger append and reservation release are atomic.
+select public.review_wallet_withdrawal(
+  (select id from public.withdrawal_requests where user_id='withdraw-user-a'),
+  'PAID','trusted-admin-uid','finance','withdraw-paid-a-0001',
+  repeat('9',64),'bank transfer completed','https://proof.example/withdraw-a','BANK-TRANSFER-A-001'
+);
+select public.review_wallet_withdrawal(
+  (select id from public.withdrawal_requests where user_id='withdraw-user-a'),
+  'PAID','trusted-admin-uid','finance','withdraw-paid-a-0001',
+  repeat('9',64),'bank transfer completed','https://proof.example/withdraw-a','BANK-TRANSFER-A-001'
+);
+do $
+begin
+  if (select status from public.withdrawal_requests where user_id='withdraw-user-a') <> 'PAID'
+    or (select ledger_balance from public.accounts where user_id='withdraw-user-a') <> 900
     or (select reserved_balance from public.accounts where user_id='withdraw-user-a') <> 0
-    or (select count(*) from public.wallet_ledger where idempotency_key='withdraw-ledger-000001') <> 1 then
-    raise exception 'withdrawal settlement or ledger append failed';
+    or (select count(*) from public.wallet_ledger where reference_type='withdrawal'
+        and reference_id=(select id::text from public.withdrawal_requests where user_id='withdraw-user-a')
+        and entry_type='WITHDRAWAL_PAID') <> 1 then
+    raise exception 'withdrawal PAID transition or idempotent ledger append failed';
+  end if;
+  if (select metadata->>'transfer_reference' from public.wallet_ledger
+      where reference_id=(select id::text from public.withdrawal_requests where user_id='withdraw-user-a')
+        and entry_type='WITHDRAWAL_PAID') <> 'BANK-TRANSFER-A-001' then
+    raise exception 'transfer evidence missing from immutable ledger';
   end if;
   begin
-    update public.wallet_ledger set metadata='{"tampered":true}' where idempotency_key='withdraw-ledger-000001';
+    update public.wallet_ledger
+    set metadata='{"tampered":true}'
+    where reference_id=(select id::text from public.withdrawal_requests where user_id='withdraw-user-a')
+      and entry_type='WITHDRAWAL_PAID';
     raise exception 'wallet_ledger UPDATE unexpectedly succeeded';
   exception when sqlstate '55000' then null; end;
-end $$;
+end $;
+
+-- REJECT from REQUESTED releases the reservation without debiting the ledger.
+select public.review_wallet_withdrawal(
+  (select id from public.withdrawal_requests where user_id='withdraw-user-b'),
+  'REJECT','trusted-admin-uid','finance','withdraw-reject-b-001',
+  repeat('a',64),'test rejection',null,null
+);
+do $
+begin
+  if (select status from public.withdrawal_requests where user_id='withdraw-user-b') <> 'REJECTED'
+    or (select ledger_balance from public.accounts where user_id='withdraw-user-b') <> 1000
+    or (select reserved_balance from public.accounts where user_id='withdraw-user-b') <> 0 then
+    raise exception 'REJECT from REQUESTED did not release reservation safely';
+  end if;
+end $;
+
+-- REJECT from APPROVED also releases its still-held reservation.
+insert into public.accounts(user_id,ledger_balance,reserved_balance,account_status)
+values ('withdraw-user-c',1000,0,'active');
+insert into public.pin_authorizations(token_hash,user_id,purpose,amount,destination_fingerprint,expires_at)
+values (repeat('b',64),'withdraw-user-c','withdrawal',50,repeat('c',64),now()+interval '2 minutes');
+select public.reserve_withdrawal(
+ 'withdraw-user-c',50,'bank','Bank C','123456','C User',repeat('c',64),repeat('d',64),
+ 'withdraw-key-c-00001',repeat('b',64)
+);
+select public.review_wallet_withdrawal(
+ (select id from public.withdrawal_requests where user_id='withdraw-user-c'),
+ 'APPROVE','trusted-admin-uid','finance','withdraw-approve-c-001',
+ repeat('c',64),'approved before rejection',null,'BANK-APPROVAL-C-001'
+);
+select public.review_wallet_withdrawal(
+ (select id from public.withdrawal_requests where user_id='withdraw-user-c'),
+ 'REJECT','trusted-admin-uid','finance','withdraw-reject-c-001',
+ repeat('d',64),'cancel after approval',null,null
+);
+do $
+begin
+  if (select status from public.withdrawal_requests where user_id='withdraw-user-c') <> 'REJECTED'
+    or (select ledger_balance from public.accounts where user_id='withdraw-user-c') <> 1000
+    or (select reserved_balance from public.accounts where user_id='withdraw-user-c') <> 0 then
+    raise exception 'REJECT from APPROVED did not release reservation safely';
+  end if;
+end $;
 
 select 'PR37 PIN and withdrawal PostgreSQL tests passed' as result;
 
