@@ -2199,7 +2199,7 @@ class _AdminDashboardScreenState
                 : 'Penarikan disetujui. Reservasi saldo tetap ditahan hingga transfer selesai.',
       );
     } on StateError catch (error) {
-      _msg(error.message);
+      _msg(error.message.toString());
     } catch (error) {
       _msg(UserFacingError.message(
         error,
