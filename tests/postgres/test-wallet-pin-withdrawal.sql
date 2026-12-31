@@ -15,6 +15,7 @@ grant execute on function auth.jwt() to authenticated, anon;
 \ir ../../supabase/migrations/202612200003_wallet_foundation_staging.sql
 \ir ../../supabase/migrations/202612200004_wallet_pin_withdrawal.sql
 \ir ../../supabase/migrations/202612220004_admin_wallet_operations.sql
+\ir ../../supabase/migrations/20261231230000_wallet_withdrawal_state_machine.sql
 
 -- New privileged RPCs must have an empty search_path and service_role-only EXECUTE.
 do $$
