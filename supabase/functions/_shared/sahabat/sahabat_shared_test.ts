@@ -3,7 +3,12 @@ import { isModelHealthy, isValidModelId, resolveReasoningConfig } from "./router
 import { createStreamSanitizer, extractSseData, sanitizeAssistantText } from "./sse.ts";
 import { safeErrorMessage } from "./errors.ts";
 import { dynamicRedirectUri, escapeDriveQueryTerm } from "../plugins/http.ts";
-import { describeToolStart, projectAndTruncateToolResult, selectToolsForTurn } from "./plugins/registry.ts";
+import {
+  describeToolStart,
+  isInternalContinuationMessage,
+  projectAndTruncateToolResult,
+  selectToolsForTurn,
+} from "./plugins/registry.ts";
 
 Deno.test("resolveReasoningConfig supports gemma, minimal effort, and unknown models without throwing", () => {
   assertEquals(resolveReasoningConfig("gemma-4-26b-a4b-it", "high").mode, "none");
@@ -74,4 +79,44 @@ Deno.test("plugin http helpers sanitize drive query and build dynamic redirect U
     dynamicRedirectUri("https://example.supabase.co/", "google-callback"),
     "https://example.supabase.co/functions/v1/google-callback",
   );
+});
+
+Deno.test("selectToolsForTurn closes GitHub write tools for cek gmail saya while codingMode and activeRepo are active", () => {
+  const tools = selectToolsForTurn("cek gmail saya", {
+    activeRepo: "gacoan449/Flowa",
+    codingMode: true,
+    googleConnected: true,
+    allowWriteTools: true,
+  });
+  const names = tools.map((t) => t.name);
+  assertEquals(names.includes("google_gmail_list_messages"), true);
+  assertEquals(names.includes("google_gmail_get_message"), true);
+  assertEquals(names.includes("github_create_or_update_file"), false);
+  assertEquals(names.includes("github_create_branch"), false);
+  assertEquals(names.includes("github_create_pr"), false);
+  assertEquals(names.includes("github_trigger_workflow"), false);
+});
+
+Deno.test("isInternalContinuationMessage filters legacy post-approval continuation prompts", () => {
+  assertEquals(
+    isInternalContinuationMessage(
+      'Mutasi GitHub "github_create_branch" (repo: gacoan449/Flowa) sudah DISETUJUI dan SELESAI dieksekusi. Jangan minta persetujuan lagi untuk aksi ini; langsung lanjutkan langkah berikutnya.',
+    ),
+    true,
+  );
+  assertEquals(isInternalContinuationMessage("cek gmail saya"), false);
+  assertEquals(isInternalContinuationMessage("buat branch baru di repo Flowa"), false);
+});
+
+Deno.test("selectToolsForTurn opens GitHub write tools for natural action phrases", () => {
+  for (const phrase of ["bisa buatin PR sekarang?", "gas buat branch ai/fix"]) {
+    const tools = selectToolsForTurn(phrase, {
+      activeRepo: "gacoan449/Flowa",
+      codingMode: true,
+      allowWriteTools: true,
+    });
+    const names = tools.map((t) => t.name);
+    assertEquals(names.includes("github_create_pr"), true, `expected write tools for: ${phrase}`);
+    assertEquals(names.includes("github_create_branch"), true, `expected write tools for: ${phrase}`);
+  }
 });

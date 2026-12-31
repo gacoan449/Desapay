@@ -2,13 +2,25 @@ import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { buildStructuredToolArtifact, extractSahabatArtifacts, filterPluginFunctions, pluginCallTimeoutMs } from "./index.ts";
 
 Deno.test("tool filter keeps GitHub tools for coding/repository intent only", () => {
-  const github = filterPluginFunctions("Tolong periksa repository saya", {});
-  assertEquals(github.length, 7);
-  assertEquals(github.every((tool) => tool.name.startsWith("github_")), true);
+  const githubRead = filterPluginFunctions("Tolong periksa repository saya", {});
+  assertEquals(githubRead.some((tool) => tool.name === "github_list_files"), true);
+  assertEquals(githubRead.some((tool) => tool.name === "github_create_or_update_file"), false);
 
-  const coding = filterPluginFunctions("Tolong bantu implementasi fitur", { codingMode: true });
-  assertEquals(coding.length, 7);
-  assertEquals(coding.every((tool) => tool.name.startsWith("github_")), true);
+  const githubWrite = filterPluginFunctions("Buat branch ai/fix dan ubah file lib/main.dart", { codingMode: true });
+  assertEquals(githubWrite.some((tool) => tool.name === "github_create_branch"), true);
+  assertEquals(githubWrite.some((tool) => tool.name === "github_create_or_update_file"), true);
+
+  const gmailWhileCoding = filterPluginFunctions("cek gmail saya", {
+    codingMode: true,
+    activeRepo: "gacoan449/Flowa",
+    googleConnected: true,
+    allowWriteTools: true,
+  });
+  assertEquals(gmailWhileCoding.some((tool) => tool.name.startsWith("google_gmail_")), true);
+  assertEquals(gmailWhileCoding.some((tool) => tool.name === "github_create_or_update_file"), false);
+  assertEquals(gmailWhileCoding.some((tool) => tool.name === "github_create_branch"), false);
+  assertEquals(gmailWhileCoding.some((tool) => tool.name === "github_create_pr"), false);
+  assertEquals(gmailWhileCoding.some((tool) => tool.name === "github_trigger_workflow"), false);
 });
 
 Deno.test("tool filter includes Google and Supabase only for matching intent", () => {

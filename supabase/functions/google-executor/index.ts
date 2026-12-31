@@ -29,15 +29,46 @@ async function googleRequest(token:string,url:string):Promise<Obj>{
   if(!res.ok){const e=data.error;const detail=typeof e==="object"&&e!==null?(e as Obj).message:e;throw new Error("google_api_"+res.status+":"+(detail??"request_failed"));}
   return data;
 }
+function hasGmailReadScope(scopes: unknown): boolean {
+  if (!Array.isArray(scopes)) return false;
+  return scopes.some((s) =>
+    s === "https://www.googleapis.com/auth/gmail.readonly" ||
+    s === "https://www.googleapis.com/auth/gmail.modify" ||
+    s === "https://mail.google.com/"
+  );
+}
+
+function friendlyGoogleError(error: unknown, service: string): { code: string; message: string; status: number; reauth_required?: boolean } {
+  const raw = error instanceof Error ? error.message : String(error ?? "");
+  if (raw.startsWith("google_api_403:") || /insufficient authentication scopes|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(raw)) {
+    const isGmail = service === "gmail";
+    return {
+      code: "google_insufficient_scope",
+      status: 403,
+      reauth_required: true,
+      message: isGmail
+        ? "Izin baca Gmail (gmail.readonly) belum aktif atau belum dicentang. Silakan hubungkan ulang akun Gmail di menu Integrasi lalu izinkan akses baca email."
+        : "Izin akses layanan Google belum mencukupi. Silakan hubungkan ulang akun Google Anda di menu Integrasi.",
+    };
+  }
+  return {
+    code: "google_operation_failed",
+    status: 400,
+    message: safeErrorMessage(error, "request_failed"),
+  };
+}
+
 Deno.serve(async req=>{
   if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
   if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
+  let requestedService="";
   try{
     const bearer=req.headers.get("authorization")?.replace(/^Bearer\s+/i,"")??"";
     const claims=await verifyFirebaseIdToken(bearer);
     if(!claims?.sub)return reply({error:"unauthorized"},401);
     const body=await req.json() as Obj;
     const service=typeof body.service==="string"?body.service:"";
+    requestedService=service;
     if(!["drive","calendar","gmail"].includes(service))return reply({error:"unsupported_google_service"},400);
     const provider="google_"+service;
     const admin=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
@@ -75,7 +106,20 @@ Deno.serve(async req=>{
 
     if(body.action==="status"){
       const profile=await googleRequest(accessToken,"https://openidconnect.googleapis.com/v1/userinfo");
-      return reply({connected:true,service,email:profile.email??row.github_username??null,scopes:row.scopes??[]});
+      const scopes=Array.isArray(row.scopes)?row.scopes:[];
+      const missing_scope=service==="gmail"&&!hasGmailReadScope(scopes)?"https://www.googleapis.com/auth/gmail.readonly":null;
+      return reply({connected:true,service,email:profile.email??row.github_username??null,scopes,...(missing_scope?{missing_scope,reauth_required:true}:{})});
+    }
+    if(service==="gmail"&&!hasGmailReadScope(row.scopes)){
+      return reply({
+        ok:false,
+        error:"google_insufficient_scope",
+        code:"google_insufficient_scope",
+        service,
+        reauth_required:true,
+        retryable:false,
+        message:"Izin baca Gmail (gmail.readonly) belum aktif atau belum dicentang. Silakan hubungkan ulang akun Gmail di menu Integrasi lalu izinkan akses baca email.",
+      },403);
     }
     let result:Obj;
     if(service==="drive"&&body.action==="list_files"){
@@ -102,6 +146,12 @@ Deno.serve(async req=>{
     return reply({connected:true,service,result});
   }catch(error){
     console.error("google-executor",error);
-    return reply({error:"google_operation_failed",message:safeErrorMessage(error,"request_failed")},400);
+    const friendly=friendlyGoogleError(error,requestedService);
+    return reply({
+      error:friendly.code,
+      code:friendly.code,
+      message:friendly.message,
+      ...(friendly.reauth_required?{reauth_required:true,retryable:false}:{}),
+    },friendly.status);
   }
 });

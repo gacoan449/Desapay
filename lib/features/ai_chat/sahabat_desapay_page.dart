@@ -655,9 +655,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     try {
       final token = await _requireAuthToken();
       final uri = Uri.parse('$_supabaseUrl/functions/v1/sahabat-desapay');
-      final history = _messages.length > 2
+      final historyTailOffset = hidden ? 1 : 2;
+      final history = _messages.length > historyTailOffset
           ? _messages
-              .sublist(0, _messages.length - 2)
+              .sublist(0, _messages.length - historyTailOffset)
               .skip(math.max(0, _messages.length - 2 - _context))
               .map((m) => {
                     'role': m['role'] == 'ai' ? 'model' : 'user',
@@ -769,8 +770,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             if (payload['active_branch'] is String && payload['active_branch'].toString().isNotEmpty) {
               _activeBranch = payload['active_branch'].toString();
             }
-            if (payload['mode'] is String && payload['mode'].toString().isNotEmpty && _chatMode == 'auto') {
-              _chatMode = payload['mode'].toString();
+            if (payload['mode'] is String && payload['mode'].toString().isNotEmpty) {
+              _messages[aiIndex]['mode'] = payload['mode'].toString();
             }
           }
 
