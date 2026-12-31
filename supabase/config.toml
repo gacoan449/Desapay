@@ -126,3 +126,10 @@ verify_jwt = false
 # Legacy stub.
 [functions.supabase-executor]
 verify_jwt = false
+
+# Firebase RS256 ID tokens are verified inside the TriPay user-facing handlers.
+[functions.tripay-channels]
+verify_jwt = false
+
+[functions.tripay-create-topup]
+verify_jwt = false
