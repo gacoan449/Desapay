@@ -61,6 +61,7 @@ jobs:
             sahabat-desapay
             sahabat-desapay-payg
             unregister-device
+            wallet-account
             vouchers
           )
           for fn in "${functions[@]}"; do
