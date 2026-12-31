@@ -263,7 +263,7 @@ class AuthService implements IAuthService {
       //
       // users/{uid}
       //
-      // balance = saldo utama DesaPay.
+      // Saldo dan ledger hanya disimpan di PostgreSQL/Supabase.
       //
       // role = user
       // ===========================================================
@@ -283,8 +283,6 @@ class AuthService implements IAuthService {
         "email": emailTrim,
 
         "phone": formattedPhone,
-
-        "balance": 0,
 
         "poin": 0,
 
