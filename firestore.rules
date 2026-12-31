@@ -129,12 +129,11 @@ service cloud.firestore {
       allow create: if isOwner(uid)
         && request.resource.data.keys().hasOnly([
           "uid", "nama", "name", "displayName", "email", "phone",
-          "balance", "poin", "member", "role", "fotoProfil", "fotoKtp",
+          "poin", "member", "role", "fotoProfil", "fotoKtp",
           "fotoSelfie", "photoUrl", "ktpUrl", "selfieUrl", "kycStatus",
           "status", "createdAt", "updatedAt"
         ])
         && request.resource.data.uid == uid
-        && request.resource.data.balance == 0
         && request.resource.data.poin == 0
         && request.resource.data.member == "Silver"
         && request.resource.data.role == "user"
