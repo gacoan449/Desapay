@@ -1,5 +1,6 @@
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
+import { bootstrapLegacyWalletAccount } from "../_shared/legacy_wallet_bootstrap.ts";
 
 const FIREBASE_PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
 const encoder = new TextEncoder();
@@ -8,7 +9,7 @@ function json(body: unknown, status = 200): Response {
   return Response.json(body, {
     status,
     headers: { "cache-control": "no-store", "access-control-allow-origin": "*",
-      "access-control-allow-headers": "authorization, apikey, content-type",
+      "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
       "access-control-allow-methods": "POST, OPTIONS" },
   });
 }
@@ -68,7 +69,13 @@ Deno.serve(async (request) => {
   } catch { return json({ error: "Format permintaan tidak valid." }, 400); }
 
   let db: ReturnType<typeof createAdminClient>;
-  try { db = createAdminClient(); } catch { return json({ error: "Layanan dompet sedang tidak tersedia." }, 503); }
+  try {
+    await bootstrapLegacyWalletAccount(uid);
+    db = createAdminClient();
+  } catch (error) {
+    console.error("Wallet bootstrap failed", error instanceof Error ? error.message : "unknown");
+    return json({ error: "Dompet belum siap. Silakan coba lagi atau hubungi admin." }, 503);
+  }
 
   // Authenticated status refresh. A paid status is settled only through the
   // existing idempotent record_payment_callback RPC, never by direct balance writes.
@@ -177,13 +184,24 @@ Deno.serve(async (request) => {
       return json({ error: "Metode pembayaran sedang tidak aktif. Pilih kanal lain." }, 422);
     }
 
+    const channelMin = asInt(channel.minimum_amount, minAmount);
+    const channelMax = asInt(channel.maximum_amount, maxAmount);
+    if (amount < channelMin || amount > channelMax) {
+      await db.from("transactions").update({ invoice_state: "FAILED", provider_message: "amount_outside_channel_limits" }).eq("id", row.id);
+      return json({ error: `Nominal untuk kanal ini harus antara Rp ${channelMin.toLocaleString("id-ID")} dan Rp ${channelMax.toLocaleString("id-ID")}.` }, 422);
+    }
+    const customerEmail = String(auth.claims.email || "").trim();
+    if (!customerEmail || !customerEmail.includes("@")) {
+      await db.from("transactions").update({ invoice_state: "FAILED", provider_message: "customer_email_required" }).eq("id", row.id);
+      return json({ error: "Email akun belum tersedia. Lengkapi email akun sebelum top up." }, 422);
+    }
     const signature = await hmac(`${merchantCode}${row.provider_ref}${amount}`, privateKey);
     const callbackUrl = Deno.env.get("TRIPAY_CALLBACK_URL") ||
       `${Deno.env.get("SUPABASE_URL")}/functions/v1/payment-webhook`;
     const form = new URLSearchParams({
       method, merchant_ref: row.provider_ref, amount: String(amount),
       customer_name: String(auth.claims.name || auth.claims.email || "Pelanggan DesaPay").slice(0, 100),
-      customer_email: String(auth.claims.email || `user-${uid.slice(0, 12)}@desapay.invalid`),
+      customer_email: customerEmail,
       order_items: JSON.stringify([{ sku: "DESAPAY-TOPUP", name: "Top Up Saldo DesaPay", price: amount, quantity: 1 }]),
       callback_url: callbackUrl, expired_time: String(Math.floor(Date.now() / 1000) + 86400),
       signature,
