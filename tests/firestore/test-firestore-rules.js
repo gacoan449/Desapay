@@ -215,6 +215,43 @@ test("Super Admin with TOTP cannot directly write products or pricing rules", as
   ));
 });
 
+test("Firestore profile creation and updates cannot write wallet balances", async () => {
+  const user = env.authenticatedContext("wallet-profile-user", {role: "user"});
+  const db = user.firestore();
+  const profile = {
+    uid: "wallet-profile-user",
+    nama: "Pengguna",
+    name: "Pengguna",
+    displayName: "Pengguna",
+    email: "wallet-profile@example.test",
+    phone: "081234567890",
+    poin: 0,
+    member: "Silver",
+    role: "user",
+    fotoProfil: "",
+    fotoKtp: "",
+    fotoSelfie: "",
+    photoUrl: "",
+    ktpUrl: "",
+    selfieUrl: "",
+    kycStatus: "BELUM",
+    status: "Aktif",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const profileRef = doc(db, "users/wallet-profile-user");
+  await assertSucceeds(setDoc(profileRef, profile));
+  await assertFails(updateDoc(profileRef, {balance: 500000}));
+  await assertFails(updateDoc(profileRef, {ledger_balance: 500000}));
+  await assertFails(updateDoc(profileRef, {reserved_balance: 500000}));
+  await assertFails(setDoc(doc(db, "users/wallet-profile-with-balance"), {
+    ...profile,
+    uid: "wallet-profile-with-balance",
+    balance: 0,
+  }));
+});
+
 test("Super Admin cannot directly change user balance or role", async () => {
   await env.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), "users/customer-1"), {
