@@ -24,6 +24,7 @@ on:
     paths:
       - "supabase/functions/pin/**"
       - "supabase/functions/request-withdrawal/**"
+      - "supabase/functions/wallet-account/**"
       - "supabase/functions/_shared/scrypt_test.ts"
       - "supabase/functions/_shared/firebase_request_auth.ts"
       - "supabase/functions/_shared/firebase_request_auth_test.ts"
