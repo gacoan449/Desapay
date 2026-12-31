@@ -3,6 +3,8 @@ import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 
+enum _Outcome { running, awaitingApproval, failed, cancelled, incomplete, done }
+
 /// Compact execution trace for Sahabat's coding/agent responses.
 class SahabatTaskCard extends StatefulWidget {
   const SahabatTaskCard({
@@ -10,11 +12,15 @@ class SahabatTaskCard extends StatefulWidget {
     required this.steps,
     required this.running,
     this.status = '',
+    this.runStatus = '',
   });
 
   final List<Map<String, dynamic>> steps;
   final bool running;
   final String status;
+
+  /// Status run dari server: needs_approval, failed, cancelled, completed, dst.
+  final String runStatus;
 
   @override
   State<SahabatTaskCard> createState() => _SahabatTaskCardState();
@@ -60,10 +66,13 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
 
   bool get _hasError => widget.steps.any((step) {
         final status = step['status']?.toString() ?? '';
-        if (status == 'awaiting_approval' || status == 'skipped' || status == 'running') {
+        if (status == 'awaiting_approval' ||
+            status == 'skipped' ||
+            status == 'cancelled' ||
+            status == 'running') {
           return false;
         }
-        return status == 'error' || step['ok'] == false;
+        return status == 'error' || status == 'failed' || step['ok'] == false;
       });
 
   /// Deduplicates raw tool-name rows (e.g. `github_list_files`) when a
@@ -85,16 +94,57 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
     }).toList(growable: false);
   }
 
-  String get _activeTitle {
-    for (final step in widget.steps.reversed) {
-      if ((step['status'] ?? '').toString() == 'running') {
-        return (step['title'] ?? step['tool'] ?? 'Menjalankan langkah').toString();
-      }
+  _Outcome get _outcome {
+    if (widget.running) return _Outcome.running;
+    if (widget.runStatus == 'cancelled') return _Outcome.cancelled;
+    if (widget.runStatus == 'failed') return _Outcome.failed;
+    if (widget.runStatus == 'expired') return _Outcome.incomplete;
+    final statuses = widget.steps.map((s) => (s['status'] ?? '').toString());
+    // 'completed' menang atas baris awaiting_approval yang belum tersinkron.
+    if (widget.runStatus != 'completed' &&
+        (widget.runStatus == 'needs_approval' || statuses.contains('awaiting_approval'))) {
+      return _Outcome.awaitingApproval;
     }
-    return widget.status.isNotEmpty
-        ? widget.status
-        : (widget.running ? 'Sedang mengerjakan' : 'Tugas selesai');
+    if (statuses.contains('cancelled')) return _Outcome.cancelled;
+    if (statuses.contains('failed') || _hasError) return _Outcome.failed;
+    if (widget.steps.isEmpty) {
+      return widget.runStatus == 'completed' ? _Outcome.done : _Outcome.incomplete;
+    }
+    final allDone = widget.steps.every((s) =>
+        s['status'] == 'done' || s['status'] == 'success' || s['ok'] == true);
+    return allDone || widget.runStatus == 'completed' ? _Outcome.done : _Outcome.incomplete;
   }
+
+  String get _activeTitle {
+    switch (_outcome) {
+      case _Outcome.running:
+        for (final step in widget.steps.reversed) {
+          if ((step['status'] ?? '').toString() == 'running') {
+            return (step['title'] ?? step['tool'] ?? 'Menjalankan langkah').toString();
+          }
+        }
+        return widget.status.isNotEmpty ? widget.status : 'Sedang mengerjakan';
+      case _Outcome.awaitingApproval:
+        return 'Menunggu persetujuan';
+      case _Outcome.failed:
+        return 'Tugas gagal';
+      case _Outcome.cancelled:
+        return 'Tugas dibatalkan';
+      case _Outcome.incomplete:
+        return 'Tugas belum selesai';
+      case _Outcome.done:
+        return 'Tugas selesai';
+    }
+  }
+
+  (IconData, Color) get _headerIcon => switch (_outcome) {
+        _Outcome.running => (Icons.pending_outlined, const Color(0xFF3B82F6)),
+        _Outcome.awaitingApproval => (Icons.hourglass_top_rounded, const Color(0xFFD97706)),
+        _Outcome.failed => (Icons.error_rounded, const Color(0xFFDC2626)),
+        _Outcome.cancelled => (Icons.cancel_outlined, const Color(0xFF718096)),
+        _Outcome.incomplete => (Icons.radio_button_unchecked_rounded, const Color(0xFF718096)),
+        _Outcome.done => (Icons.task_alt_rounded, const Color(0xFF16A36A)),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -124,8 +174,7 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
               child: Row(
                 children: [
-                  Icon(_hasError ? Icons.error_rounded : (widget.running ? Icons.pending_outlined : Icons.task_alt_rounded),
-                      size: 17, color: _hasError ? const Color(0xFFDC2626) : (widget.running ? const Color(0xFF3B82F6) : const Color(0xFF16A36A))),
+                  Icon(_headerIcon.$1, size: 17, color: _headerIcon.$2),
                   const SizedBox(width: 9),
                   Expanded(
                     child: Text(_activeTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -177,7 +226,9 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
     final done = status == 'done' || status == 'success' || step['ok'] == true;
     final active = status == 'running';
     final waitingApproval = status == 'awaiting_approval';
-    final failed = status == 'error' || (step['ok'] == false && !active && !waitingApproval);
+    final cancelled = status == 'cancelled' || status == 'skipped';
+    final failed = status == 'error' || status == 'failed' ||
+        (step['ok'] == false && !active && !waitingApproval && !cancelled);
     final title = (step['title'] ?? step['tool'] ?? 'Langkah').toString();
     final summary = (step['summary'] ?? '').toString();
     final errorMessage = (step['message'] ?? step['error'] ?? step['hint'] ?? '').toString().trim();
@@ -197,6 +248,8 @@ class _SahabatTaskCardState extends State<SahabatTaskCard> {
           child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF3B82F6)));
     } else if (waitingApproval) {
       marker = const Icon(Icons.hourglass_top_rounded, color: Color(0xFFD97706), size: 17);
+    } else if (cancelled) {
+      marker = Icon(Icons.cancel_outlined, color: muted, size: 17);
     } else if (failed) {
       marker = const Icon(Icons.error_rounded, color: Color(0xFFDC2626), size: 17);
     } else {

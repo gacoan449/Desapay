@@ -355,15 +355,21 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
       const result = await gh(token, `/repos/${repo}/contents/${enc(path)}`, "PUT", payload) as Record<string, unknown>;
       const contentObj = result?.content && typeof result.content === "object" ? result.content as Record<string, unknown> : {};
       const commitObj = result?.commit && typeof result.commit === "object" ? result.commit as Record<string, unknown> : {};
+      const commitSha = typeof commitObj.sha === "string" ? commitObj.sha : null;
       return {
-        ...result,
+        action: "create_or_update_file",
+        repo,
+        branch,
+        path,
+        commit_sha: commitSha ? commitSha.slice(0, 8) : null,
+        status: sha ? "updated" : "created",
         commit_meta: {
           repo,
           branch,
           path,
           action: sha ? "updated" : "created",
           message: String(a.message),
-          commit_sha: typeof commitObj.sha === "string" ? commitObj.sha : null,
+          commit_sha: commitSha,
           file_sha: typeof contentObj.sha === "string" ? contentObj.sha : null,
           html_url: typeof commitObj.html_url === "string" ? commitObj.html_url : (typeof contentObj.html_url === "string" ? contentObj.html_url : null),
         },
@@ -374,30 +380,141 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
       const newBranch = await assertWritableBranch(a.branch ? String(a.branch) : undefined, token, repo);
       const ref = await gh(token, `/repos/${repo}/git/ref/heads/${encodeURIComponent(base)}`) as Record<string, unknown>;
       const object = ref.object as Record<string, unknown>;
-      const result = await gh(token, `/repos/${repo}/git/refs`, "POST", { ref: `refs/heads/${newBranch}`, sha: object.sha }) as Record<string, unknown>;
+      const baseSha = typeof object?.sha === "string" ? object.sha : null;
+      await gh(token, `/repos/${repo}/git/refs`, "POST", { ref: `refs/heads/${newBranch}`, sha: baseSha });
       return {
-        ...result,
+        action: "create_branch",
+        repo,
+        branch: newBranch,
+        base_sha: baseSha ? baseSha.slice(0, 8) : null,
+        status: "created",
         branch_meta: {
           repo,
           branch: newBranch,
           base,
-          sha: typeof object.sha === "string" ? object.sha : null,
+          sha: baseSha,
         },
       };
     }
     case "github_create_pr": {
       const result = await gh(token, `/repos/${repo}/pulls`, "POST", { title: a.title, body: a.body || "", head: a.head, base: a.base }) as Record<string, unknown>;
+      const prNumber = typeof result?.number === "number" ? result.number : null;
+      const htmlUrl = typeof result?.html_url === "string" ? result.html_url : null;
       return {
-        ...result,
+        action: "create_pr",
+        repo,
+        head: String(a.head || ""),
+        base: String(a.base || ""),
+        pr_number: prNumber,
+        html_url: htmlUrl,
+        status: typeof result?.state === "string" ? result.state : "open",
         pr_meta: {
           repo,
-          number: typeof result?.number === "number" ? result.number : null,
+          number: prNumber,
           title: typeof result?.title === "string" ? result.title : String(a.title || ""),
           head: String(a.head || ""),
           base: String(a.base || ""),
           state: typeof result?.state === "string" ? result.state : "open",
-          html_url: typeof result?.html_url === "string" ? result.html_url : null,
+          html_url: htmlUrl,
         },
+      };
+    }
+    case "github_submit_pr_bundle": {
+      const base = String(a.base || "main").replace(/^refs\/heads\//, "");
+      const head = await assertWritableBranch(a.head ? String(a.head) : undefined, token, repo);
+      const rawFiles = Array.isArray(a.files) ? a.files as Args[] : [];
+      if (!rawFiles.length) {
+        throw new GithubToolError({
+          ok: false, status: 400, code: "bundle_empty_files",
+          message: "Bundle perubahan harus berisi minimal satu file.", retryable: false,
+          hint: "Sertakan array files dengan path dan content.",
+        });
+      }
+      const completed: Array<Record<string, unknown>> = [];
+      // 1) Buat branch jika belum ada (idempoten).
+      let branchStatus = "existing";
+      let baseSha: string | null = null;
+      try {
+        const existingRef = await gh(token, `/repos/${repo}/git/ref/heads/${encodeURIComponent(head)}`) as Record<string, unknown>;
+        const existingObj = existingRef?.object as Record<string, unknown> | undefined;
+        baseSha = typeof existingObj?.sha === "string" ? existingObj.sha : null;
+      } catch (e) {
+        if (!(e instanceof GithubToolError && e.payload.status === 404)) throw e;
+        const baseRef = await gh(token, `/repos/${repo}/git/ref/heads/${encodeURIComponent(base)}`) as Record<string, unknown>;
+        const baseObj = baseRef?.object as Record<string, unknown> | undefined;
+        baseSha = typeof baseObj?.sha === "string" ? baseObj.sha : null;
+        await gh(token, `/repos/${repo}/git/refs`, "POST", { ref: `refs/heads/${head}`, sha: baseSha });
+        branchStatus = "created";
+      }
+      completed.push({ step: "branch", branch: head, base_sha: baseSha ? baseSha.slice(0, 8) : null, status: branchStatus });
+
+      // 2) Commit/update setiap file secara berurutan.
+      for (const f of rawFiles) {
+        const filePath = assertSafeRepoPath(f.path, true);
+        const content = String(f.content ?? "");
+        const commitMsg = String(f.message || a.title || `chore: update ${filePath}`);
+        let sha: string | undefined;
+        try {
+          const old = await gh(token, `/repos/${repo}/contents/${enc(filePath)}?ref=${encodeURIComponent(head)}`) as Record<string, unknown>;
+          if (typeof old.sha === "string") sha = old.sha;
+        } catch (e) {
+          if (!(e instanceof GithubToolError && e.payload.status === 404)) {
+            return {
+              action: "submit_pr_bundle", repo, head, base, status: "partial_failure",
+              completed, failed_step: { step: "file", path: filePath, error: e instanceof Error ? e.message : "file_check_failed" },
+            };
+          }
+        }
+        try {
+          const putPayload: Record<string, unknown> = {
+            message: commitMsg, content: encodeBase64Utf8(content), branch: head,
+          };
+          if (sha) putPayload.sha = sha;
+          const res = await gh(token, `/repos/${repo}/contents/${enc(filePath)}`, "PUT", putPayload) as Record<string, unknown>;
+          const commitObj = res?.commit && typeof res.commit === "object" ? res.commit as Record<string, unknown> : {};
+          const commitSha = typeof commitObj.sha === "string" ? commitObj.sha.slice(0, 8) : null;
+          completed.push({ step: "file", path: filePath, commit_sha: commitSha, status: sha ? "updated" : "created" });
+        } catch (e) {
+          return {
+            action: "submit_pr_bundle", repo, head, base, status: "partial_failure",
+            completed, failed_step: { step: "file", path: filePath, error: e instanceof Error ? e.message : "file_commit_failed" },
+          };
+        }
+      }
+
+      // 3) Buka PR jika belum ada PR terbuka untuk head -> base (idempoten).
+      const owner = repo.split("/")[0];
+      const existingPrs = await gh(token, `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${head}`)}&base=${encodeURIComponent(base)}`) as Record<string, unknown>[];
+      let pr: Record<string, unknown> | null = Array.isArray(existingPrs) && existingPrs.length > 0 ? existingPrs[0] : null;
+      let prStatus = "existing";
+      if (!pr) {
+        try {
+          pr = await gh(token, `/repos/${repo}/pulls`, "POST", {
+            title: String(a.title || `PR from ${head}`),
+            body: String(a.body || ""),
+            head,
+            base,
+          }) as Record<string, unknown>;
+          prStatus = "created";
+        } catch (e) {
+          return {
+            action: "submit_pr_bundle", repo, head, base, status: "partial_failure",
+            completed, failed_step: { step: "pr", error: e instanceof Error ? e.message : "pr_create_failed" },
+          };
+        }
+      }
+      const prNumber = typeof pr?.number === "number" ? pr.number : null;
+      const htmlUrl = typeof pr?.html_url === "string" ? pr.html_url : null;
+      completed.push({ step: "pr", pr_number: prNumber, html_url: htmlUrl, status: prStatus });
+      return {
+        action: "submit_pr_bundle",
+        repo,
+        head,
+        base,
+        pr_number: prNumber,
+        html_url: htmlUrl,
+        status: prStatus === "existing" ? "completed_existing_pr" : "completed",
+        completed,
       };
     }
     case "github_trigger_workflow": return await gh(token,`/repos/${repo}/actions/workflows/${encodeURIComponent(String(a.workflow))}/dispatches`,"POST",{ref:a.ref,inputs:a.inputs||{}});

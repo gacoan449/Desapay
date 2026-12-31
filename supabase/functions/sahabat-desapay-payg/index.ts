@@ -11,6 +11,7 @@ import {
   projectAndTruncateToolResult,
   selectToolsForTurn,
 } from "../_shared/sahabat/plugins/registry.ts";
+import { approvalResourceKey, pendingFact } from "../_shared/sahabat/approval_key.ts";
 import type { ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
 // Unit tests import this module without environment permissions. Treat unavailable env access as unset.
 const readEnv = (name: string): string => {
@@ -50,7 +51,11 @@ const db = SUPABASE_URL && SERVICE_KEY
   : null;
 
 const AGENT_MUTATING_TOOLS = new Set([
-  "github_create_or_update_file", "github_create_pr", "github_trigger_workflow", "github_create_branch",
+  "github_create_or_update_file",
+  "github_create_pr",
+  "github_trigger_workflow",
+  "github_create_branch",
+  "github_submit_pr_bundle",
 ]);
 function isMissingAgentSchema(error: unknown): boolean {
   const value = error && typeof error === "object" ? error as Record<string, unknown> : {};
@@ -157,25 +162,62 @@ async function recordAgentArtifact(runId: string, artifact: SahabatArtifact): Pr
   });
   if (error && !isMissingAgentSchema(error)) console.error("agent artifact persist failed", error.code || "db_error");
 }
+async function findPendingApproval(uid: string, actionType: string, resourceKey: string): Promise<string> {
+  if (!db) return "";
+  const { data, error } = await db.from("agent_approvals").select("id")
+    .eq("user_id", uid).eq("action_type", actionType).eq("resource_key", resourceKey)
+    .eq("status", "pending").gt("expires_at", new Date().toISOString()).maybeSingle();
+  if (error && !isMissingAgentSchema(error)) console.error("agent approval lookup failed", error.code || "db_error");
+  return data?.id ? String(data.id) : "";
+}
 async function createAgentApproval(
-  uid: string, runId: string, toolName: string, args: Json, autoApprove: boolean,
-): Promise<{ id: string; token: string } | null> {
+  uid: string, runId: string, toolName: string, args: Json, autoApprove: boolean, resourceKey: string,
+): Promise<{ id: string; token: string; alreadyPending?: boolean } | null> {
   if (!db || !runId) return null;
   const actionType = toolName.replace(/^github_/, "");
+  // Bebaskan slot unique index yang dipegang approval kedaluwarsa.
+  const { error: expireErr } = await db.from("agent_approvals")
+    .update({ status: "expired", token_hash: null })
+    .eq("user_id", uid).eq("action_type", actionType).eq("resource_key", resourceKey)
+    .eq("status", "pending").lte("expires_at", new Date().toISOString());
+  if (expireErr && !isMissingAgentSchema(expireErr)) {
+    console.error("agent approval expire failed", expireErr.code || "db_error");
+  }
   const token = crypto.randomUUID() + crypto.randomUUID();
   const { data, error } = await db.from("agent_approvals").insert({
-    run_id: runId, user_id: uid, action_type: actionType,
+    run_id: runId, user_id: uid, action_type: actionType, resource_key: resourceKey,
     payload: { tool_name: toolName, args },
     token_hash: await hashAgentToken(token),
     expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     status: autoApprove ? "approved" : "pending",
     decided_at: autoApprove ? new Date().toISOString() : null,
   }).select("id").single();
+  if (error?.code === "23505") {
+    // Kalah balapan: pakai baris yang ada, token lamanya tidak disentuh.
+    const id = await findPendingApproval(uid, actionType, resourceKey);
+    return id ? { id, token: "", alreadyPending: true } : null;
+  }
   if (error || !data?.id) {
     if (error && !isMissingAgentSchema(error)) console.error("agent approval create failed", error.code || "db_error");
     return null;
   }
   return { id: String(data.id), token };
+}
+async function loadPendingFact(uid: string, threadId: string): Promise<string> {
+  if (!db || !uid) return "";
+  let query = db.from("agent_approvals")
+    .select("action_type,payload,agent_runs!inner(thread_id)")
+    .eq("user_id", uid).eq("status", "pending").gt("expires_at", new Date().toISOString());
+  if (threadId) query = query.eq("agent_runs.thread_id", threadId);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(3);
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("pending approval load failed", error.code || "db_error");
+    return "";
+  }
+  return pendingFact((data || []).map((row) => ({
+    action_type: String(row.action_type),
+    args: ((row.payload as Json)?.args || {}) as Json,
+  })));
 }
 
 function response(request: Request, data: unknown, status = 200): Response {
@@ -489,7 +531,7 @@ async function readPaygPluginStreamTurn(
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
-  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; googleConnected?: boolean; userId?: string; runId?: string; autonomyMode?: string } = {},
+  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; googleConnected?: boolean; userId?: string; runId?: string; autonomyMode?: string; threadId?: string } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
   onApproval?: (approval: Json) => void,
@@ -539,7 +581,10 @@ async function geminiPluginLoop(
     ? " Mode Coding aktif: fokus hanya pada file yang relevan dengan pertanyaan pengguna; jangan membuka file perencanaan lama seperti PR40_PLAN.md jika tidak diminta. Gunakan hasil tool yang sudah dibaca dan jangan memanggil github_read_file atau github_list_files berulang kali untuk path/branch yang sama. Jangan minta pengguna paste file manual jika akses GitHub aktif. Jangan pernah commit langsung ke main/master; buat branch baru (ai/<topik>) lalu buat PR. Jika konteks pesan menyatakan mutasi GitHub (mis. create_branch) sudah disetujui dan dijalankan, anggap langkah itu SELESAI dan jangan kembali meminta konfirmasi/persetujuan untuk aksi yang sama."
     : " Fokus hanya pada file/data yang relevan dengan pertanyaan pengguna. Jangan mengulang pembacaan file/folder yang sudah ada di konteks.";
   const systemText = buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true) +
-    repoContext + codingRules + PLUGIN_SECURITY_RULES;
+    repoContext + codingRules + PLUGIN_SECURITY_RULES +
+    await loadPendingFact(contextOpts.userId || "", contextOpts.threadId || "");
+  const reportedPending = new Set<string>();
+  let toolsLocked = false;
   const prevUserTexts = history.filter((h) => h.role === "user").map((h) => h.parts[0]?.text || "").filter(Boolean);
   const availableTools = selectToolsForTurn(prompt, {
     activeRepo: contextOpts.activeRepo,
@@ -600,7 +645,7 @@ async function geminiPluginLoop(
           body:JSON.stringify({
             systemInstruction:{parts:[{text:systemText}]},
             contents,
-            ...(availableTools.length ? { tools: [{ functionDeclarations: availableTools }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
+            ...(availableTools.length && !toolsLocked ? { tools: [{ functionDeclarations: availableTools }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
             generationConfig:{temperature:0.3,maxOutputTokens:Math.min(maxTokens, remainingOutputTokens),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
           }),
         },
@@ -661,6 +706,22 @@ async function geminiPluginLoop(
         });
         continue;
       }
+      const resourceKey = AGENT_MUTATING_TOOLS.has(name) ? await approvalResourceKey(name, args) : "";
+      const respondAlreadyPending = () => {
+        if (reportedPending.has(resourceKey)) toolsLocked = true; // diulang: paksa jawab teks
+        reportedPending.add(resourceKey);
+        functionResponses.push({ functionResponse: {
+          ...(call.id ? { id: call.id } : {}), name,
+          response: { ok: false, status: "already_pending",
+            message: "Aksi ini sudah menunggu persetujuan pengguna pada permintaan sebelumnya; belum dijalankan." },
+        } });
+      };
+      if (resourceKey && await findPendingApproval(
+        contextOpts.userId || "", name.replace(/^github_/, ""), resourceKey,
+      )) {
+        respondAlreadyPending();
+        continue;
+      }
       onToolStep?.({
         id: stepId, title: stepTitle, status: "running", elapsedMs: 0,
         tool: name, provider: startMeta.provider, target: startMeta.target,
@@ -669,8 +730,16 @@ async function geminiPluginLoop(
       if (AGENT_MUTATING_TOOLS.has(name)) {
         const autoApprove = contextOpts.autonomyMode === "auto";
         const approval = await createAgentApproval(
-          contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove,
+          contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove, resourceKey,
         );
+        if (approval?.alreadyPending) {
+          // Tutup baris "running" yang sudah terlanjur dikirim ke UI.
+          onToolStep?.({ id: stepId, title: stepTitle, status: "skipped", elapsedMs: Date.now() - stepStartedAt,
+            tool: name, provider: startMeta.provider, target: startMeta.target,
+            ok: false, summary: "Sudah menunggu persetujuan." });
+          respondAlreadyPending();
+          continue;
+        }
         if (!approval) {
           const failed: ToolStepTrace = {
             id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt,
@@ -1633,7 +1702,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
-                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, userId: uid, runId: agentRunId, autonomyMode },
+                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, userId: uid, runId: agentRunId, autonomyMode, threadId },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
                     emit("thought_summary", {
@@ -1793,7 +1862,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
-              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, userId: uid, runId: agentRunId, autonomyMode },
+              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, userId: uid, runId: agentRunId, autonomyMode, threadId },
             );
             candidatePayload = loopResult.payload;
             toolSteps = loopResult.steps;

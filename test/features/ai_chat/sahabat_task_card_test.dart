@@ -90,4 +90,78 @@ void main() {
     expect(find.text('github_list_files'), findsNothing);
     expect(find.text('1/1'), findsOneWidget);
   });
+
+  for (final c in const [
+    ('awaiting_approval', 'Menunggu persetujuan'),
+    ('failed', 'Tugas gagal'),
+    ('error', 'Tugas gagal'),
+    ('cancelled', 'Tugas dibatalkan'),
+    ('done', 'Tugas selesai'),
+  ]) {
+    testWidgets('header ${c.$1}', (tester) async {
+      await tester.pumpWidget(_host([
+        {'id': '1', 'title': 'Langkah', 'status': c.$1},
+      ]));
+      expect(find.text(c.$2), findsOneWidget);
+    });
+  }
+
+  testWidgets('skipped dengan ok:false bukan Tugas gagal', (tester) async {
+    await tester.pumpWidget(_host([
+      {'id': '1', 'title': 'Buat PR', 'status': 'skipped', 'ok': false},
+    ]));
+    expect(find.text('Tugas gagal'), findsNothing);
+    expect(find.text('Tugas belum selesai'), findsOneWidget);
+  });
+
+  testWidgets('running saat running:false menjadi Tugas belum selesai', (tester) async {
+    await tester.pumpWidget(_host([
+      {'id': '1', 'title': 'Membaca repo', 'status': 'running'},
+    ]));
+    expect(find.text('Tugas belum selesai'), findsOneWidget);
+  });
+
+  testWidgets('runStatus needs_approval dan completed menimpa step', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: SahabatTaskCard(
+          steps: [{'id': '1', 'title': 'Aksi', 'status': 'done'}],
+          running: false,
+          runStatus: 'needs_approval',
+        ),
+      ),
+    ));
+    expect(find.text('Menunggu persetujuan'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: SahabatTaskCard(
+          steps: [{'id': '1', 'title': 'Aksi', 'status': 'awaiting_approval'}],
+          running: false,
+          runStatus: 'completed',
+        ),
+      ),
+    ));
+    expect(find.text('Tugas selesai'), findsOneWidget);
+  });
+
+  testWidgets('steps kosong saat idle tidak otomatis Tugas selesai', (tester) async {
+    await tester.pumpWidget(_host(const []));
+    expect(find.text('Tugas selesai'), findsNothing);
+    expect(find.text('Tugas belum selesai'), findsOneWidget);
+  });
+
+  testWidgets('runStatus expired tidak menampilkan Menunggu persetujuan', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: SahabatTaskCard(
+          steps: [{'id': '1', 'title': 'Aksi', 'status': 'awaiting_approval'}],
+          running: false,
+          runStatus: 'expired',
+        ),
+      ),
+    ));
+    expect(find.text('Menunggu persetujuan'), findsNothing);
+    expect(find.text('Tugas belum selesai'), findsOneWidget);
+  });
 }
