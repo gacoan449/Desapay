@@ -12,6 +12,12 @@ const corsHeaders = {
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { ...corsHeaders, "cache-control": "no-store" } });
 
+export function isAllowedNotificationCategory(
+  category: unknown,
+): category is "transaksi" | "promo" | "pengumuman" | "voucher" | "agent_run" {
+  return ["transaksi", "promo", "pengumuman", "voucher", "agent_run"].includes(String(category));
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -38,7 +44,7 @@ Deno.serve(async (request) => {
   const targetUid = typeof input.targetUid === "string" ? input.targetUid.trim() : null;
 
   if (!["global", "user"].includes(String(audience)) ||
-      !["transaksi", "promo", "pengumuman", "voucher", "agent_run"].includes(String(category)) ||
+      !isAllowedNotificationCategory(category) ||
       title.length < 1 || title.length > 120 || body.length < 1 || body.length > 2000 ||
       !/^[A-Za-z0-9_:/.-]{1,120}$/.test(routeTarget) ||
       !/^[A-Za-z0-9:_-]{8,160}$/.test(idempotencyKey) ||
