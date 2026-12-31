@@ -41,7 +41,6 @@ class UserModel {
       'email': email,
       'phone': phone,
       'foto': foto,
-      'balance': balance,
       'poin': poin,
       'member': member,
     };

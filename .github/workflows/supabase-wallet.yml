@@ -5,6 +5,7 @@ on:
     paths:
       - "supabase/functions/pin/**"
       - "supabase/functions/request-withdrawal/**"
+      - "supabase/functions/wallet-account/**"
       - "supabase/functions/publish-notification/**"
       - "supabase/functions/_shared/notification_publish_auth.ts"
       - "supabase/tests/app_notifications_rls_test.sql"
@@ -23,6 +24,7 @@ on:
     paths:
       - "supabase/functions/pin/**"
       - "supabase/functions/request-withdrawal/**"
+      - "supabase/functions/wallet-account/**"
       - "supabase/functions/_shared/scrypt_test.ts"
       - "supabase/functions/_shared/firebase_request_auth.ts"
       - "supabase/functions/_shared/firebase_request_auth_test.ts"
@@ -46,6 +48,7 @@ jobs:
           deno check supabase/functions/admin-wallet-operations/index.ts
           deno check supabase/functions/pin/index.ts
           deno check supabase/functions/request-withdrawal/index.ts
+          deno check supabase/functions/wallet-account/index.ts
           deno check supabase/functions/_shared/scrypt_test.ts
           deno check supabase/functions/_shared/firebase_request_auth.ts
           deno check supabase/functions/_shared/firebase_request_auth_test.ts

@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'pin_service.dart';
+import 'wallet_account_service.dart';
 
 /// Pemanggil Supabase Edge Functions untuk alur penarikan saldo DesaPay.
 /// requestId harus dibuat sekali per percobaan baru dan dipakai ulang
@@ -81,12 +82,30 @@ class WithdrawalService {
   }
 
   Future<List<Map<String, dynamic>>> getMyWithdrawals() async {
+    await WalletAccountService.ensureCurrentUserAccount();
     final rows = await Supabase.instance.client
         .from('withdrawal_requests')
-        .select('id,amount,destination_name,destination_account,status,created_at,fee_amount')
+        .select('id,amount,destination_type,destination_name,destination_account,status,created_at,fee_amount,transfer_proof_url,transfer_reference')
         .order('created_at', ascending: false)
         .limit(50);
     return rows.map((row) => Map<String, dynamic>.from(row)).toList();
+  }
+
+  /// Daftar antrean admin hanya tersedia melalui Edge Function yang memverifikasi
+  /// klaim Finance/Super Admin dan mengambil data dengan service role di server.
+  Future<List<Map<String, dynamic>>> getAdminWithdrawals() async {
+    final response = await _invoke(
+      'admin-wallet-operations',
+      const <String, dynamic>{'action': 'list_withdrawals'},
+    );
+    final rawRows = response['withdrawals'];
+    if (rawRows is! List) {
+      throw StateError('Respons antrean penarikan Supabase tidak valid.');
+    }
+    return rawRows
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList(growable: false);
   }
 
   Future<Map<String, dynamic>> reviewWithdrawal({
@@ -98,18 +117,19 @@ class WithdrawalService {
   }) async {
     final String normalizedAction = action.trim().toUpperCase();
     if (normalizedAction != 'APPROVE' &&
-        normalizedAction != 'REJECT') {
+        normalizedAction != 'REJECT' &&
+        normalizedAction != 'PAID') {
       throw ArgumentError.value(
         action,
         'action',
-        'Gunakan APPROVE atau REJECT.',
+        'Gunakan APPROVE, REJECT, atau PAID.',
       );
     }
-    if (normalizedAction == 'APPROVE' &&
+    if ((normalizedAction == 'APPROVE' || normalizedAction == 'PAID') &&
         transferProofUrl.trim().isEmpty &&
         transferReference.trim().isEmpty) {
       throw ArgumentError(
-        'Bukti transfer atau nomor referensi wajib diisi untuk menyetujui penarikan.',
+        'Bukti transfer atau nomor referensi wajib diisi untuk menyetujui atau menyelesaikan penarikan.',
       );
     }
 

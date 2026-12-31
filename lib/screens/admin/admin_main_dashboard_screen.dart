@@ -43,6 +43,7 @@ class _AdminDashboardScreenState
   List<Map<String, dynamic>> devices = [];
   List<Map<String, dynamic>> mutations = [];
   List<Map<String, dynamic>> announcements = [];
+  Future<List<Map<String, dynamic>>>? _withdrawalsFuture;
 
   String _newWalletIdempotencyKey() {
     final random = Random.secure();
@@ -85,7 +86,7 @@ class _AdminDashboardScreenState
           await loadAnnouncements();
           break;
         case 8:
-          // Penarikan dibaca secara paged stream oleh withdrawalsPage.
+          _withdrawalsFuture = WithdrawalService().getAdminWithdrawals();
           break;
       }
     } finally {
@@ -1956,58 +1957,117 @@ class _AdminDashboardScreenState
   // =========================================================
 
   Widget withdrawalsPage() {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance.collection('withdrawal_requests').snapshots(),
+    final future = _withdrawalsFuture ??= WithdrawalService().getAdminWithdrawals();
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: future,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return const Center(child: Text('Gagal memuat permintaan penarikan.'));
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-        final docs = snapshot.data!.docs.toList()
-          ..sort((a, b) {
-            final av = a.data()['createdAt'];
-            final bv = b.data()['createdAt'];
-            final at = av is Timestamp ? av.millisecondsSinceEpoch : 0;
-            final bt = bv is Timestamp ? bv.millisecondsSinceEpoch : 0;
-            return bt.compareTo(at);
-          });
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            const Text('Permintaan Penarikan Saldo', style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            if (docs.isEmpty) const Card(child: ListTile(title: Text('Belum ada permintaan penarikan.'))),
-            ...docs.map((doc) {
-              final data = doc.data();
-              final status = (data['status'] ?? 'PENDING').toString();
-              final amount = (data['amount'] as num?) ?? 0;
-              final pending = status == 'PENDING';
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(rp(amount), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 4),
-                    Text('User: ${data['uid'] ?? '-'}'),
-                    Text('Tujuan: ${data['destinationType'] ?? '-'} • ${data['destinationName'] ?? '-'}'),
-                    Text('Akun: ${data['destinationAccount'] ?? '-'}'),
-                    Text('Pemilik: ${data['destinationAccountName'] ?? '-'}'),
-                    Text('Status: $status${data['refunded'] == true ? ' • saldo dikembalikan' : ''}'),
-                    if (pending) Wrap(spacing: 8, children: [
-                      OutlinedButton.icon(
-                        onPressed: () => _reviewWithdrawal(doc.id, 'REJECT'),
-                        icon: const Icon(Icons.close),
-                        label: const Text('Tolak & kembalikan saldo'),
-                      ),
-                      FilledButton.icon(
-                        onPressed: () => _reviewWithdrawal(doc.id, 'APPROVE'),
-                        icon: const Icon(Icons.check),
-                        label: const Text('Setujui'),
-                      ),
-                    ]),
-                  ]),
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Gagal memuat antrean penarikan dari Supabase.'),
+                const SizedBox(height: 8),
+                FilledButton(
+                  onPressed: () => setState(
+                    () => _withdrawalsFuture = WithdrawalService().getAdminWithdrawals(),
+                  ),
+                  child: const Text('Coba lagi'),
                 ),
-              );
-            }),
-          ],
+              ],
+            ),
+          );
+        }
+
+        final requests = snapshot.data ?? const <Map<String, dynamic>>[];
+        return RefreshIndicator(
+          onRefresh: () async {
+            final refresh = WithdrawalService().getAdminWithdrawals();
+            setState(() => _withdrawalsFuture = refresh);
+            await refresh;
+          },
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text(
+                'Permintaan Penarikan Saldo',
+                style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              if (requests.isEmpty)
+                const Card(
+                  child: ListTile(title: Text('Belum ada permintaan penarikan.')),
+                ),
+              ...requests.map((data) {
+                final requestId = (data['id'] ?? '').toString();
+                final status = (data['status'] ?? 'REQUESTED').toString().toUpperCase();
+                final amount = (data['amount'] as num?)?.toInt() ?? 0;
+                final isRequested = status == 'REQUESTED';
+                final isApproved = status == 'APPROVED';
+                final proofUrl = (data['transfer_proof_url'] ?? '').toString();
+                final transferReference = (data['transfer_reference'] ?? '').toString();
+
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          rp(amount),
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        Text('User: ${data['user_id'] ?? '-'}'),
+                        Text(
+                          'Tujuan: ${data['destination_type'] ?? '-'} • '
+                          '${data['destination_name'] ?? '-'}',
+                        ),
+                        Text('Akun: ${data['destination_account'] ?? '-'}'),
+                        Text('Pemilik: ${data['destination_account_name'] ?? '-'}'),
+                        Text('Status: $status'),
+                        if (transferReference.isNotEmpty)
+                          SelectableText('Referensi transfer: $transferReference'),
+                        if (proofUrl.isNotEmpty)
+                          SelectableText('Bukti transfer: $proofUrl'),
+                        if ((data['review_note'] ?? '').toString().trim().isNotEmpty)
+                          Text('Catatan: ${data['review_note']}'),
+                        if (isRequested || isApproved) ...[
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () => _reviewWithdrawal(requestId, 'REJECT'),
+                                icon: const Icon(Icons.close),
+                                label: const Text('Tolak & kembalikan saldo'),
+                              ),
+                              if (isRequested)
+                                FilledButton.icon(
+                                  onPressed: () => _reviewWithdrawal(requestId, 'APPROVE'),
+                                  icon: const Icon(Icons.check),
+                                  label: const Text('Setujui'),
+                                ),
+                              if (isApproved)
+                                FilledButton.icon(
+                                  onPressed: () => _reviewWithdrawal(requestId, 'PAID'),
+                                  icon: const Icon(Icons.payments_rounded),
+                                  label: const Text('Selesaikan transfer'),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
         );
       },
     );
@@ -2015,43 +2075,136 @@ class _AdminDashboardScreenState
 
   Future<void> _reviewWithdrawal(String requestId, String action) async {
     final reasonController = TextEditingController();
-    final reason = await showDialog<String>(
+    final proofUrlController = TextEditingController();
+    final referenceController = TextEditingController();
+    final evidenceRequired = action == 'APPROVE' || action == 'PAID';
+    String? validationMessage;
+
+    final form = await showDialog<Map<String, String>>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(action == 'REJECT' ? 'Tolak penarikan?' : 'Setujui penarikan?'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(action == 'REJECT'
-              ? 'Saldo pengguna akan dikembalikan secara otomatis.'
-              : 'Status menjadi disetujui. Pastikan transfer eksternal dilakukan terpisah.'),
-          const SizedBox(height: 12),
-          TextField(controller: reasonController, decoration: const InputDecoration(labelText: 'Catatan (opsional)')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, reasonController.text.trim()), child: const Text('Lanjutkan')),
-        ],
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(
+            action == 'REJECT'
+                ? 'Tolak penarikan?'
+                : action == 'PAID'
+                    ? 'Selesaikan penarikan?'
+                    : 'Setujui penarikan?',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  action == 'REJECT'
+                      ? 'Saldo yang sudah direservasi akan dilepas dan dikembalikan ke saldo tersedia.'
+                      : action == 'PAID'
+                          ? 'Konfirmasi transfer yang sudah dilakukan. Saldo akan didebit dan reservasi dilepas.'
+                          : 'Setelah disetujui, reservasi tetap ditahan sampai transfer diselesaikan.',
+                ),
+                if (evidenceRequired) ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: proofUrlController,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'URL bukti transfer',
+                      hintText: 'https://...',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: referenceController,
+                    decoration: const InputDecoration(
+                      labelText: 'Nomor referensi transfer',
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Wajib isi minimal salah satu bukti atau nomor referensi.',
+                      style: TextStyle(fontSize: 11, color: Colors.black54),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: reasonController,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Catatan (opsional)'),
+                ),
+                if (validationMessage != null) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      validationMessage!,
+                      style: const TextStyle(color: Colors.red, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final proofUrl = proofUrlController.text.trim();
+                final reference = referenceController.text.trim();
+                if (evidenceRequired && proofUrl.isEmpty && reference.isEmpty) {
+                  setDialogState(() {
+                    validationMessage = 'Bukti transfer atau referensi wajib diisi.';
+                  });
+                  return;
+                }
+                Navigator.pop(dialogContext, <String, String>{
+                  'reason': reasonController.text.trim(),
+                  'proofUrl': proofUrl,
+                  'reference': reference,
+                });
+              },
+              child: const Text('Lanjutkan'),
+            ),
+          ],
+        ),
       ),
     );
+
     reasonController.dispose();
-    if (reason == null) return;
+    proofUrlController.dispose();
+    referenceController.dispose();
+    if (form == null) return;
+
     try {
-      final data = await SupabaseBusinessFunctions.invoke(
-        'admin-wallet-operations',
-        action: 'review_withdrawal',
-        data: {
-          'request_id': requestId,
-          'action': action,
-          'reason': reason,
-          'idempotencyKey': _newWalletIdempotencyKey(),
-        },
+      final result = await WithdrawalService().reviewWithdrawal(
+        requestId: requestId,
+        action: action,
+        reason: form['reason'] ?? '',
+        transferProofUrl: form['proofUrl'] ?? '',
+        transferReference: form['reference'] ?? '',
       );
-      _msg(action == 'REJECT'
-          ? 'Penarikan ditolak. Saldo dikembalikan.'
-          : 'Penarikan disetujui. Lakukan transfer secara terpisah.');
-    } on StateError catch (e) {
-      _msg(e.message);
+      if (!mounted) return;
+      setState(() => _withdrawalsFuture = WithdrawalService().getAdminWithdrawals());
+      final status = (result['status'] ?? '').toString();
+      _msg(
+        status == 'PAID'
+            ? 'Penarikan selesai. Saldo didebit dan bukti transfer tersimpan.'
+            : status == 'REJECTED'
+                ? 'Penarikan ditolak. Reservasi saldo sudah dilepas.'
+                : 'Penarikan disetujui. Reservasi saldo tetap ditahan hingga transfer selesai.',
+      );
+    } on StateError catch (error) {
+      _msg(error.message.toString());
     } catch (error) {
-      _msg(UserFacingError.message(error, fallback: 'Gagal memproses penarikan. Silakan periksa status dan coba kembali.'));
+      _msg(UserFacingError.message(
+        error,
+        fallback: 'Gagal memproses penarikan. Periksa status sebelum mencoba kembali.',
+      ));
     }
   }
 

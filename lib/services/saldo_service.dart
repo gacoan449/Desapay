@@ -1,5 +1,7 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../models/mutasi_saldo.dart';
+import 'wallet_account_service.dart';
 
 /// Hasil operasi perubahan saldo.
 class SaldoUpdateResult {
@@ -14,424 +16,142 @@ class SaldoUpdateResult {
   });
 }
 
-/// Kontrak layanan saldo DesaPay.
+/// Kontrak layanan saldo DesaPay. Semua saldo dan mutasi dibaca dari PostgreSQL.
 abstract class ISaldoService {
   Future<SaldoUpdateResult> updateSaldo({
     required String uid,
     required int nominal,
     required bool isTambah,
-    String keterangan,
+    String keterangan = 'Transaksi',
     String? idempotencyKey,
   });
 
   Stream<int> streamSaldo(String uid);
-
   Stream<List<MutasiSaldo>> streamMutasiUser(String uid);
 }
 
-/// Implementasi layanan saldo dan mutasi DesaPay.
-///
-/// CATATAN:
-/// - Saldo menggunakan field `balance`.
-/// - Perubahan saldo menggunakan Firestore Transaction.
-/// - Top-up callback WAJIB memberikan `idempotencyKey` unik
-///   seperti reference/merchant_ref TriPay.
-/// - Satu idempotencyKey hanya boleh diproses satu kali.
-/// - Saldo dan log mutasi diperbarui dalam transaksi yang sama.
+/// PostgreSQL/Supabase adalah satu-satunya sumber saldo dan ledger.
+/// Client hanya boleh membaca; semua perubahan saldo dilakukan oleh RPC/Edge Function.
 class SaldoService implements ISaldoService {
-  final FirebaseFirestore _firestore =
-      FirebaseFirestore.instance;
-
-  static const String _saldoField = 'balance';
-
-  // Koleksi khusus untuk menyimpan idempotency transaksi saldo.
-  static const String _processedCollection =
-      'saldo_processed_transactions';
-
-  // =========================================================
-  // UPDATE SALDO ATOMIC + ANTI DOUBLE CREDIT
-  // =========================================================
+  SupabaseClient get _db => Supabase.instance.client;
 
   @override
   Future<SaldoUpdateResult> updateSaldo({
     required String uid,
     required int nominal,
     required bool isTambah,
-    String keterangan = "Transaksi",
+    String keterangan = 'Transaksi',
     String? idempotencyKey,
   }) async {
-    final String cleanUid = uid.trim();
-
-    if (cleanUid.isEmpty) {
-      return const SaldoUpdateResult(
-        isSuccess: false,
-        message: "UID pengguna tidak valid.",
-      );
-    }
-
-    if (nominal <= 0) {
-      return const SaldoUpdateResult(
-        isSuccess: false,
-        message: "Nominal transaksi harus lebih besar dari nol.",
-      );
-    }
-
-    final String? cleanIdempotencyKey =
-        idempotencyKey?.trim();
-
-    // =======================================================
-    // TRANSAKSI FINANSIAL DARI BACKEND WAJIB MEMILIKI KEY
-    //
-    // Untuk callback TriPay:
-    // idempotencyKey = reference atau merchant_ref
-    //
-    // Tanpa key, fungsi tetap bisa digunakan untuk transaksi
-    // internal biasa, tetapi perlindungan duplicate callback
-    // tidak dapat diterapkan.
-    // =======================================================
-
-    if (isTambah &&
-        (cleanIdempotencyKey == null ||
-            cleanIdempotencyKey.isEmpty)) {
-      return const SaldoUpdateResult(
-        isSuccess: false,
-        message:
-            "ID transaksi wajib diberikan untuk pengisian saldo.",
-      );
-    }
-
-    final DocumentReference<Map<String, dynamic>> userDoc =
-        _firestore.collection("users").doc(cleanUid);
-
-    final DocumentReference<Map<String, dynamic>>? processedDoc =
-        cleanIdempotencyKey == null ||
-                cleanIdempotencyKey.isEmpty
-            ? null
-            : _firestore
-                .collection(_processedCollection)
-                .doc(_safeDocumentId(cleanIdempotencyKey));
-
-    try {
-      return await _firestore.runTransaction<
-          SaldoUpdateResult>((transaction) async {
-        // =====================================================
-        // 1. CEK TRANSAKSI SUDAH PERNAH DIPROSES ATAU BELUM
-        // =====================================================
-
-        if (processedDoc != null) {
-          final processedSnapshot =
-              await transaction.get(processedDoc);
-
-          if (processedSnapshot.exists) {
-            final processedData =
-                processedSnapshot.data() ??
-                    <String, dynamic>{};
-
-            final int saldoTersimpan =
-                _parseInteger(
-              processedData['saldoAkhir'],
-            );
-
-            return SaldoUpdateResult(
-              isSuccess: true,
-              message:
-                  "Transaksi sudah diproses sebelumnya.",
-              saldoAkhir: saldoTersimpan,
-            );
-          }
-        }
-
-        // =====================================================
-        // 2. BACA USER
-        // =====================================================
-
-        final userSnapshot =
-            await transaction.get(userDoc);
-
-        if (!userSnapshot.exists) {
-          return const SaldoUpdateResult(
-            isSuccess: false,
-            message:
-                "Akun dompet pengguna tidak terdaftar di sistem.",
-          );
-        }
-
-        final Map<String, dynamic> data =
-            userSnapshot.data() ??
-                <String, dynamic>{};
-
-        final int saldoSekarang =
-            _parseInteger(data[_saldoField]);
-
-        // =====================================================
-        // 3. HITUNG SALDO BARU
-        // =====================================================
-
-        int saldoBaru;
-
-        if (isTambah) {
-          // Proteksi overflow integer (batas aman web/JavaScript 2^53 - 1).
-          if (nominal >
-              0x1FFFFFFFFFFFFF - saldoSekarang) {
-            return const SaldoUpdateResult(
-              isSuccess: false,
-              message:
-                  "Nominal transaksi terlalu besar.",
-            );
-          }
-
-          saldoBaru =
-              saldoSekarang + nominal;
-        } else {
-          // ===================================================
-          // PROTEKSI SALDO MINUS
-          // ===================================================
-
-          if (saldoSekarang < nominal) {
-            return SaldoUpdateResult(
-              isSuccess: false,
-              message:
-                  "Transaksi ditolak. Saldo DesaPay tidak mencukupi.",
-              saldoAkhir: saldoSekarang,
-            );
-          }
-
-          saldoBaru =
-              saldoSekarang - nominal;
-        }
-
-        // =====================================================
-        // 4. UPDATE SALDO USER
-        // =====================================================
-
-        transaction.update(
-          userDoc,
-          {
-            _saldoField: saldoBaru,
-            "updatedAt":
-                FieldValue.serverTimestamp(),
-          },
-        );
-
-        // =====================================================
-        // 5. BUAT MUTASI
-        // =====================================================
-
-        final DocumentReference<Map<String, dynamic>> logRef =
-            _firestore
-                .collection("mutasi_saldo")
-                .doc();
-
-        final MutasiSaldo logMutasi = MutasiSaldo(
-          uid: cleanUid,
-          tipe: isTambah
-              ? TipeMutasi.masuk
-              : TipeMutasi.keluar,
-          nominal: nominal,
-          saldoAwal: saldoSekarang,
-          saldoAkhir: saldoBaru,
-          keterangan:
-              keterangan.trim().isEmpty
-                  ? "Transaksi"
-                  : keterangan.trim(),
-          waktu: null,
-        );
-
-        transaction.set(
-          logRef,
-          logMutasi.toFirestore(),
-        );
-
-        // =====================================================
-        // 6. SIMPAN IDEMPOTENCY RECORD
-        //
-        // Harus berada dalam Firestore Transaction yang sama.
-        // Jika transaksi rollback, record ini juga rollback.
-        // =====================================================
-
-        if (processedDoc != null) {
-          transaction.set(
-            processedDoc,
-            {
-              "uid": cleanUid,
-              "nominal": nominal,
-              "isTambah": isTambah,
-              "saldoAwal": saldoSekarang,
-              "saldoAkhir": saldoBaru,
-              "keterangan":
-                  keterangan.trim().isEmpty
-                      ? "Transaksi"
-                      : keterangan.trim(),
-              "processedAt":
-                  FieldValue.serverTimestamp(),
-              "mutasiId": logRef.id,
-              "idempotencyKey":
-                  cleanIdempotencyKey,
-            },
-          );
-        }
-
-        // =====================================================
-        // 7. HASIL
-        // =====================================================
-
-        return SaldoUpdateResult(
-          isSuccess: true,
-          message: isTambah
-              ? "Pengisian saldo berhasil."
-              : "Pembayaran saldo berhasil.",
-          saldoAkhir: saldoBaru,
-        );
-      });
-    } on FirebaseException catch (e) {
-      return SaldoUpdateResult(
-        isSuccess: false,
-        message:
-            "Gagal memproses transaksi saldo: "
-            "${e.message ?? e.code}",
-      );
-    } catch (e) {
-      return SaldoUpdateResult(
-        isSuccess: false,
-        message:
-            "Gagal memproses transaksi saldo.",
-      );
-    }
+    // Jangan pernah menulis balance, ledger, atau idempotency record dari aplikasi.
+    return const SaldoUpdateResult(
+      isSuccess: false,
+      message: 'Perubahan saldo hanya dapat diproses melalui layanan transaksi Supabase.',
+    );
   }
 
-  // =========================================================
-  // REALTIME SALDO
-  // =========================================================
-
+  /// Saldo tersedia = ledger_balance - reserved_balance.
+  /// Polling dipakai agar tidak bergantung pada publikasi Realtime tabel production.
   @override
-  Stream<int> streamSaldo(String uid) {
-    final String cleanUid = uid.trim();
-
-    if (cleanUid.isEmpty) {
-      return Stream<int>.value(0);
+  Stream<int> streamSaldo(String uid) async* {
+    final userId = uid.trim();
+    if (userId.isEmpty) {
+      yield 0;
+      return;
     }
 
-    return _firestore
-        .collection("users")
-        .doc(cleanUid)
-        .snapshots()
-        .map((snap) {
-      if (!snap.exists ||
-          snap.data() == null) {
-        return 0;
-      }
+    await WalletAccountService.ensureCurrentUserAccount(expectedUid: userId);
+    while (true) {
+      final row = await _db
+          .from('accounts')
+          .select('ledger_balance,reserved_balance')
+          .eq('user_id', userId)
+          .maybeSingle();
 
-      return _parseInteger(
-        snap.data()![_saldoField],
-      );
-    });
+      if (row == null) {
+        yield 0;
+      } else {
+        final ledger = _toInt(row['ledger_balance']);
+        final reserved = _toInt(row['reserved_balance']);
+        yield (ledger - reserved).clamp(0, 0x1FFFFFFFFFFFFF).toInt();
+      }
+      await Future<void>.delayed(const Duration(seconds: 10));
+    }
   }
 
-  // =========================================================
-  // REALTIME MUTASI USER
-  // =========================================================
-
+  /// Mutasi resmi diambil dari wallet_ledger yang bersifat append-only.
   @override
-  Stream<List<MutasiSaldo>> streamMutasiUser(
-    String uid,
-  ) {
-    final String cleanUid = uid.trim();
-
-    if (cleanUid.isEmpty) {
-      return Stream<List<MutasiSaldo>>.value(
-        <MutasiSaldo>[],
-      );
+  Stream<List<MutasiSaldo>> streamMutasiUser(String uid) async* {
+    final userId = uid.trim();
+    if (userId.isEmpty) {
+      yield const <MutasiSaldo>[];
+      return;
     }
 
-    return _firestore
-        .collection("mutasi_saldo")
-        .where(
-          "uid",
-          isEqualTo: cleanUid,
-        )
-        .orderBy(
-          "waktu",
-          descending: true,
-        )
-        .snapshots()
-        .map((snapshot) {
-      return snapshot.docs
-          .map(
-            (doc) => MutasiSaldo.fromFirestore(doc),
-          )
-          .toList();
-    });
+    await WalletAccountService.ensureCurrentUserAccount(expectedUid: userId);
+    while (true) {
+      final rows = await _db
+          .from('wallet_ledger')
+          .select('entry_id,amount,entry_type,reference_type,reference_id,metadata,created_at')
+          .eq('user_id', userId)
+          .order('created_at', ascending: false)
+          .limit(100);
+
+      yield rows.map<MutasiSaldo>((row) {
+        final metadata = row['metadata'] is Map
+            ? Map<String, dynamic>.from(row['metadata'] as Map)
+            : <String, dynamic>{};
+        final amount = _toInt(row['amount']);
+        final entryType = (row['entry_type'] ?? 'TRANSACTION').toString();
+        final note = (metadata['reason'] ??
+                metadata['product_name'] ??
+                metadata['description'] ??
+                _label(entryType))
+            .toString();
+
+        return MutasiSaldo(
+          id: (row['entry_id'] ?? '').toString(),
+          uid: userId,
+          tipe: amount >= 0 ? TipeMutasi.masuk : TipeMutasi.keluar,
+          nominal: amount.abs(),
+          saldoAwal: _toInt(metadata['balance_before']),
+          saldoAkhir: _toInt(metadata['balance_after']),
+          keterangan: note,
+          waktu: _toDate(row['created_at']),
+        );
+      }).toList(growable: false);
+
+      await Future<void>.delayed(const Duration(seconds: 15));
+    }
   }
 
-  // =========================================================
-  // PARSE ANGKA
-  // =========================================================
-
-  int _parseInteger(dynamic value) {
-    if (value == null) {
-      return 0;
-    }
-
-    if (value is int) {
-      return value;
-    }
-
-    if (value is num) {
-      if (!value.isFinite) {
-        return 0;
-      }
-
-      return value.round();
-    }
-
-    String text =
-        value.toString().trim();
-
-    if (text.isEmpty) {
-      return 0;
-    }
-
-    final int? direct =
-        int.tryParse(text);
-
-    if (direct != null) {
-      return direct;
-    }
-
-    // Format Rupiah:
-    // Rp 1.500.000
-    // 1.500.000
-    // 1,500,000
-    text = text
-        .replaceAll("Rp", "")
-        .replaceAll("rp", "")
-        .replaceAll(" ", "")
-        .replaceAll(".", "")
-        .replaceAll(",", "");
-
-    return int.tryParse(text) ?? 0;
+  static int _toInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num && value.isFinite) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
-  // =========================================================
-  // FIRESTORE DOCUMENT ID SAFE
-  // =========================================================
+  static DateTime? _toDate(dynamic value) {
+    if (value is DateTime) return value;
+    if (value == null) return null;
+    return DateTime.tryParse(value.toString())?.toLocal();
+  }
 
-  String _safeDocumentId(String value) {
-    final String clean =
-        value.trim();
-
-    if (clean.isEmpty) {
-      throw ArgumentError(
-        "Idempotency key tidak boleh kosong.",
-      );
+  static String _label(String raw) {
+    switch (raw.toUpperCase()) {
+      case 'WITHDRAWAL_PAID':
+        return 'Penarikan saldo';
+      case 'ADMIN_ADJUSTMENT':
+        return 'Penyesuaian saldo';
+      case 'PPOB_DEBIT':
+      case 'PPOB_PURCHASE':
+        return 'Pembayaran PPOB';
+      case 'WALLET_TOPUP':
+      case 'TOPUP':
+      case 'DEPOSIT':
+        return 'Top up saldo';
+      default:
+        return raw.replaceAll('_', ' ').toLowerCase();
     }
-
-    // Firestore document ID tidak boleh "." atau "..".
-    // Karakter "/" harus diubah agar tidak dianggap sebagai
-    // path separator.
-    return clean
-        .replaceAll("/", "_")
-        .replaceAll("\\", "_")
-        .replaceAll(".", "_");
   }
 }

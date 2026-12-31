@@ -29,6 +29,20 @@ async function rpc(name:string,args:Json) {
   if(!response.ok) throw new Error(text(result?.message||result?.details||result?.hint,250)||`wallet_rpc_${response.status}`);
   return result;
 }
+async function listWithdrawals():Promise<Json[]> {
+  if(!SUPABASE_URL||!SERVICE_KEY) throw new Error("wallet_backend_not_configured");
+  const url=new URL(`${SUPABASE_URL}/rest/v1/withdrawal_requests`);
+  url.searchParams.set("select","id,user_id,amount,fee_amount,status,destination_type,destination_name,destination_account,destination_account_name,transfer_proof_url,transfer_reference,review_note,created_at,reviewed_at,paid_at");
+  url.searchParams.set("order","created_at.desc");
+  url.searchParams.set("limit","200");
+  const response=await fetch(url,{
+    headers:{apikey:SERVICE_KEY,authorization:`Bearer ${SERVICE_KEY}`},
+  });
+  const result=await response.json().catch(()=>null);
+  if(!response.ok) throw new Error("withdrawal_queue_load_failed");
+  if(!Array.isArray(result)) throw new Error("withdrawal_queue_response_invalid");
+  return result as Json[];
+}
 async function financeActor(request:Request) {
   const token=request.headers.get("authorization")?.replace(/^Bearer\s+/i,"")||"";
   if(!token) return null;
@@ -63,6 +77,9 @@ Deno.serve(async(request)=>{
   const data=body.data&&typeof body.data==="object"&&!Array.isArray(body.data)?body.data as Json:body;
   const action=text(body.action,50);
   try{
+    if(action==="list_withdrawals"){
+      return json({withdrawals:await listWithdrawals()});
+    }
     await writeAdminAudit({actorUid:actor.uid,actorRole:actor.role,action,resourceType:"wallet",metadata:data,request});
     if(action==="adjust_balance"){
       const uid=text(data.uid,128);
@@ -86,10 +103,10 @@ Deno.serve(async(request)=>{
       const transferProofUrl=text(data.transfer_proof_url??data.transferProofUrl,500);
       const transferReference=text(data.transfer_reference??data.transferReference,128);
       if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)||
-        !["APPROVE","REJECT"].includes(decision)||!/^[A-Za-z0-9_-]{16,128}$/.test(key)) {
+        !["APPROVE","REJECT","PAID"].includes(decision)||!/^[A-Za-z0-9_-]{16,128}$/.test(key)) {
         return json({error:"invalid_withdrawal_review"},400);
       }
-      if(decision==="APPROVE"&&!transferProofUrl&&!transferReference){
+      if((decision==="APPROVE"||decision==="PAID")&&!transferProofUrl&&!transferReference){
         return json({error:"transfer_proof_required"},400);
       }
       if(transferProofUrl&&!/^https:\/\/[^\s]+$/i.test(transferProofUrl)){

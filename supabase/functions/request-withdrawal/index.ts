@@ -1,4 +1,5 @@
 import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
+import { bootstrapLegacyWalletAccount } from "../_shared/legacy_wallet_bootstrap.ts";
 
 import { attachCors, corsPreflightResponse, withCorsJson } from "../_shared/cors.ts";
 
@@ -66,6 +67,9 @@ Deno.serve(async (request) => {
   }
   try {
     const dest = destination(input);
+    // Ensure a zero-balance account exists for new users; legacy funds are imported
+    // only once when no PostgreSQL account exists yet.
+    await bootstrapLegacyWalletAccount(claims.sub);
     const destinationFingerprint = await sha256(JSON.stringify(dest));
     const requestFingerprint = await sha256(JSON.stringify({ uid: claims.sub, amount: Number(amount), destinationFingerprint }));
     const authorizationHash = await sha256(token);

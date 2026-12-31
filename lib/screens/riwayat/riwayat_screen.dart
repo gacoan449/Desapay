@@ -16,7 +16,7 @@ class RiwayatScreen extends StatefulWidget {
 class _RiwayatScreenState extends State<RiwayatScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final RiwayatService _riwayatService = RiwayatService();
-  final String _uid = FirebaseAuth.instance.currentUser?.uid ?? "demo_uid";
+  final String _uid = FirebaseAuth.instance.currentUser?.uid ?? "";
 
   @override
   void initState() {
@@ -122,7 +122,13 @@ class _RiwayatScreenState extends State<RiwayatScreen> with SingleTickerProvider
           );
         }
 
-        if (snapshot.hasError || !snapshot.hasData || snapshot.data!.isEmpty) {
+        if (snapshot.hasError) {
+          return const Center(
+            child: Text('Gagal memuat riwayat transaksi dari Supabase.'),
+          );
+        }
+
+        if (!snapshot.hasData || snapshot.data!.isEmpty) {
           return Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,

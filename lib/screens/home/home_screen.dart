@@ -426,7 +426,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           // SALDO
                           // ----------------------------------------
                           Text(
-                            'Total Saldo',
+                            'Saldo Tersedia',
                             style:
                                 TextStyle(
                               color: Colors
@@ -460,9 +460,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               context,
                               snapshot,
                             ) {
-                              final int saldo =
-                                  snapshot.data ??
-                                      0;
+                              final int? saldo = snapshot.data;
 
                               return Row(
                                 children: [
@@ -487,9 +485,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                         Text(
                                       _isSaldoHidden
                                           ? '••••••'
-                                          : _formatRupiah(
-                                              saldo,
-                                            ),
+                                          : snapshot.hasError
+                                              ? '—'
+                                              : saldo == null
+                                                  ? 'Memuat...'
+                                                  : _formatRupiah(saldo),
                                       maxLines:
                                           1,
                                       overflow:
