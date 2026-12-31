@@ -99,6 +99,12 @@ Deno.serve(async (request) => {
           const payload = await response.json().catch(() => null);
           if (response.ok && payload?.success === true && payload.data) {
             const data = payload.data as Record<string, unknown>;
+            if (String(data.reference || "") !== tripayRef ||
+                String(data.merchant_ref || "") !== merchantRef ||
+                Number(data.amount) !== Number(row.amount)) {
+              console.error("TriPay detail does not match stored invoice");
+              return json(invoiceJson(row));
+            }
             const status = normalizedStatus(data.status);
             const digest = await crypto.subtle.digest("SHA-256",
               encoder.encode(`status|${tripayRef}|${status}|${String(data.paid_at || "")}`));
