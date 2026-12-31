@@ -118,6 +118,11 @@ begin
     raise exception 'withdrawal_not_found' using errcode = 'P0002';
   end if;
 
+  -- On PAID, retain any evidence already supplied at APPROVED if the admin
+  -- provides only the complementary reference or proof field.
+  v_proof_url := coalesce(v_proof_url, nullif(btrim(coalesce(v_request.transfer_proof_url, '')), ''));
+  v_proof_ref := coalesce(v_proof_ref, nullif(btrim(coalesce(v_request.transfer_reference, '')), ''));
+
   v_target := p_action;
   if (p_action = 'APPROVE' and v_request.status = 'APPROVED')
     or (p_action = 'REJECT' and v_request.status = 'REJECTED')
