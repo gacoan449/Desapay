@@ -3,17 +3,68 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'dart:async';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_tokens.dart';
 import '../../services/tripay_service.dart';
 
-class InvoiceScreen extends StatelessWidget {
+class InvoiceScreen extends StatefulWidget {
   final TriPayInvoiceResult tripayData;
 
   const InvoiceScreen({
     super.key,
     required this.tripayData,
   });
+
+  @override
+  State<InvoiceScreen> createState() => _InvoiceScreenState();
+}
+
+class _InvoiceScreenState extends State<InvoiceScreen> {
+  final TriPayService _service = TriPayService();
+  Timer? _pollTimer;
+  bool _refreshing = false;
+  String _status = 'UNPAID';
+  String? _statusError;
+
+  @override
+  void initState() {
+    super.initState();
+    _status = (widget.tripayData.status ?? 'UNPAID').toUpperCase();
+    _pollTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (mounted && _isPending) _refreshStatus();
+    });
+  }
+
+  bool get _isPending => !['SUCCESS', 'PAID', 'FAILED', 'EXPIRED'].contains(_status);
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshStatus() async {
+    final merchantRef = widget.tripayData.merchantRef;
+    if (_refreshing || merchantRef == null || merchantRef.isEmpty) return;
+    setState(() { _refreshing = true; _statusError = null; });
+    try {
+      final latest = await _service.cekStatusInvoice(merchantRef);
+      if (!mounted) return;
+      setState(() { _status = (latest.status ?? _status).toUpperCase(); });
+    } catch (error) {
+      if (mounted) setState(() { _statusError = error.toString().replaceFirst('Bad state: ', ''); });
+    } finally {
+      if (mounted) setState(() { _refreshing = false; });
+    }
+  }
+
+  Future<void> _openCheckout(String value) async {
+    final uri = Uri.tryParse(value);
+    if (uri == null || !['https', 'http'].contains(uri.scheme)) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
 
   String _rupiah(int value) {
     return NumberFormat.currency(
@@ -26,7 +77,8 @@ class InvoiceScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<AppTokens>() ?? AppTokens.light;
-    final reference = tripayData.reference ?? '-';
+    final tripayData = widget.tripayData;
+    final reference = tripayData.reference ?? tripayData.merchantRef ?? '-';
     final paymentName =
         tripayData.paymentMethod ?? 'Payment Gateway';
     final amount = tripayData.totalAmount ?? 0;
@@ -46,6 +98,15 @@ class InvoiceScreen extends StatelessWidget {
         ),
         backgroundColor: tokens.primary,
         elevation: 0,
+        actions: [
+          IconButton(
+            tooltip: 'Perbarui status pembayaran',
+            onPressed: _refreshing ? null : _refreshStatus,
+            icon: _refreshing
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.refresh_rounded, color: Colors.white),
+          ),
+        ],
         leading: IconButton(
           icon: Icon(
             Icons.arrow_back_ios_new_rounded,
@@ -63,6 +124,7 @@ class InvoiceScreen extends StatelessWidget {
               paymentName: paymentName,
               amount: amount,
               reference: reference,
+              status: _status,
             ),
             const SizedBox(height: 20),
             _buildPaymentCode(
@@ -71,6 +133,18 @@ class InvoiceScreen extends StatelessWidget {
               payCode: payCode,
               qrUrl: qrUrl,
               qrString: qrString,
+            ),
+            if ((tripayData.checkoutUrl ?? '').isNotEmpty) ...[
+              const SizedBox(height: 14),
+              SizedBox(width: double.infinity, child: ElevatedButton.icon(
+                onPressed: () => _openCheckout(tripayData.checkoutUrl!),
+                icon: const Icon(Icons.open_in_new_rounded),
+                label: const Text('Buka halaman pembayaran'),
+              )),
+            ],
+            if (_statusError != null) Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(_statusError!, style: const TextStyle(color: Colors.red), textAlign: TextAlign.center),
             ),
             const SizedBox(height: 24),
             _buildInstructions(tokens),
@@ -86,6 +160,7 @@ class InvoiceScreen extends StatelessWidget {
     required String paymentName,
     required int amount,
     required String reference,
+    required String status,
   }) {
     return Container(
       width: double.infinity,
@@ -129,9 +204,9 @@ class InvoiceScreen extends StatelessWidget {
                       BorderRadius.circular(100),
                 ),
                 child: Text(
-                  'UNPAID',
+                  status,
                   style: TextStyle(
-                    color: tokens.warning,
+                    color: status == 'SUCCESS' || status == 'PAID' ? tokens.success : status == 'FAILED' || status == 'EXPIRED' ? tokens.danger : tokens.warning,
                     fontWeight: FontWeight.bold,
                     fontSize: 11,
                   ),
