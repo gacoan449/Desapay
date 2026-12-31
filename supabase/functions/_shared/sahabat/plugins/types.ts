@@ -41,6 +41,7 @@ export interface PluginToolDefinition {
 export interface ToolSelectionContext {
   activeRepo?: string;
   codingMode?: boolean;
+  googleConnected?: boolean;
   allowWriteTools?: boolean;
   historyTexts?: string[];
 }

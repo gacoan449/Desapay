@@ -359,16 +359,17 @@ const PLUGIN_FUNCTIONS = [
 
 export function filterPluginFunctions(
   prompt: string,
-  context: { activeRepo?: string; codingMode?: boolean } = {},
+  context: { activeRepo?: string; codingMode?: boolean; googleConnected?: boolean } = {},
 ) {
   const github = context.codingMode === true || !!context.activeRepo || asksForGithubAction(prompt);
   const google = requestedGoogleService(prompt);
+  const includeAllGoogle = context.googleConnected === true;
   const supabase = asksForSupabase(prompt);
   return PLUGIN_FUNCTIONS.filter((tool) => {
     if (tool.name.startsWith("github_")) return github;
-    if (tool.name.startsWith("google_drive_")) return google === "drive";
-    if (tool.name.startsWith("google_calendar_")) return google === "calendar";
-    if (tool.name.startsWith("google_gmail_")) return google === "gmail";
+    if (tool.name.startsWith("google_drive_")) return includeAllGoogle || google === "drive";
+    if (tool.name.startsWith("google_calendar_")) return includeAllGoogle || google === "calendar";
+    if (tool.name.startsWith("google_gmail_")) return includeAllGoogle || google === "gmail";
     if (tool.name.startsWith("supabase_")) return supabase;
     return false;
   });
@@ -488,7 +489,7 @@ async function readPaygPluginStreamTurn(
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
-  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; userId?: string; runId?: string; autonomyMode?: string } = {},
+  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; googleConnected?: boolean; userId?: string; runId?: string; autonomyMode?: string } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
   onApproval?: (approval: Json) => void,
@@ -543,6 +544,7 @@ async function geminiPluginLoop(
   const availableTools = selectToolsForTurn(prompt, {
     activeRepo: contextOpts.activeRepo,
     codingMode: contextOpts.codingMode,
+    googleConnected: contextOpts.googleConnected,
     allowWriteTools: true,
     historyTexts: prevUserTexts,
   });
@@ -1425,17 +1427,21 @@ if (import.meta.main) Deno.serve(async (request) => {
     const clientActiveRepo = text(body.active_repo ?? body.activeRepo, 120);
     const clientActiveBranch = text(body.active_branch ?? body.activeBranch, 80);
     let githubConnected = false;
+    let googleConnected = false;
     if (db) {
-      const { data: ghRow } = await db
+      const { data: integrationRows } = await db
         .from("user_integrations")
-        .select("is_active")
+        .select("provider, is_active")
         .eq("user_id", uid)
-        .eq("provider", "github")
-        .maybeSingle();
-      githubConnected = ghRow?.is_active === true;
+        .in("provider", ["github", "google"]);
+      for (const row of Array.isArray(integrationRows) ? integrationRows : []) {
+        if (row?.is_active !== true) continue;
+        if (row.provider === "github") githubConnected = true;
+        if (row.provider === "google") googleConnected = true;
+      }
     }
     const codingMode = requestedMode === "coding" ||
-      (requestedMode !== "santai" && (githubConnected || clientActiveRepo.length > 0));
+      (requestedMode !== "santai" && (clientActiveRepo.length > 0 || asksForGithubAction(prompt)));
 
     const baseContext = int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 16);
     const maxContext = codingMode ? Math.min(16, Math.max(baseContext, 12)) : Math.min(baseContext, 6);
@@ -1600,7 +1606,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       const googleService = requestedGoogleService(prompt);
       const supabaseRequest = asksForSupabase(prompt);
       // All authenticated users may use connected plugins; ownership and GitHub approval remain enforced.
-      const usePluginTools = githubConnected || asksForGithubAction(prompt) || googleService.length > 0 || supabaseRequest;
+      const usePluginTools = codingMode || googleConnected || googleService.length > 0 || supabaseRequest || asksForGithubAction(prompt);
       const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
@@ -1627,7 +1633,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
-                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode },
+                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, userId: uid, runId: agentRunId, autonomyMode },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
                     emit("thought_summary", {
@@ -1714,7 +1720,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           const outputTokens = isPaid && hasCompleteUsage
             ? int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000)
             : Math.max(estimateTokens(answer), int(usage.candidatesTokenCount, estimateTokens(answer), 1, 1000000));
-          if (isPaid && streamSignal.aborted && refId && activePaidRef) {
+          if (isPaid && streamSignal.aborted && !emittedAnyDelta && refId && activePaidRef) {
             await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted_before_stream_settlement" });
             activePaidRef = ""; return;
           }
@@ -1787,7 +1793,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
-              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, userId: uid, runId: agentRunId, autonomyMode },
+              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, userId: uid, runId: agentRunId, autonomyMode },
             );
             candidatePayload = loopResult.payload;
             toolSteps = loopResult.steps;
