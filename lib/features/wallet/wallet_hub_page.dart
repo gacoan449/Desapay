@@ -34,7 +34,7 @@ class WalletHubPage extends StatelessWidget {
       body: StreamBuilder<int>(
         stream: _saldoService.streamSaldo(user.uid),
         builder: (context, snapshot) {
-          final balance = snapshot.data ?? 0;
+          final balance = snapshot.data;
           return ListView(
             padding: const EdgeInsets.all(18),
             children: [
@@ -62,14 +62,16 @@ class WalletHubPage extends StatelessWidget {
                     )),
                     const SizedBox(height: 12),
                     Text(
-                      snapshot.hasError ? 'Saldo belum dapat dimuat' : _money(balance),
+                      snapshot.hasError
+                          ? 'Saldo belum dapat dimuat'
+                          : balance == null ? 'Memuat saldo...' : _money(balance),
                       style: const TextStyle(
                         color: Colors.white, fontSize: 29,
                         fontWeight: FontWeight.w900,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text('Saldo aman untuk transaksi DesaPay',
+                    const Text('Saldo tersedia di rekening DesaPay',
                       style: TextStyle(color: Colors.white70, fontSize: 12)),
                     if (snapshot.connectionState == ConnectionState.waiting)
                       const Padding(
