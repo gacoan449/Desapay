@@ -426,7 +426,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           // SALDO
                           // ----------------------------------------
                           Text(
-                            'Total Saldo',
+                            'Saldo Tersedia',
                             style:
                                 TextStyle(
                               color: Colors
