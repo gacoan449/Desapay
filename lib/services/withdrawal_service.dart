@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'pin_service.dart';
+import 'wallet_account_service.dart';
 
 /// Pemanggil Supabase Edge Functions untuk alur penarikan saldo DesaPay.
 /// requestId harus dibuat sekali per percobaan baru dan dipakai ulang
@@ -81,6 +82,7 @@ class WithdrawalService {
   }
 
   Future<List<Map<String, dynamic>>> getMyWithdrawals() async {
+    await WalletAccountService.ensureCurrentUserAccount();
     final rows = await Supabase.instance.client
         .from('withdrawal_requests')
         .select('id,amount,destination_type,destination_name,destination_account,status,created_at,fee_amount,transfer_proof_url,transfer_reference')
