@@ -66,10 +66,10 @@ Deno.serve(async (request) => {
     return json({ error: "invalid_request" }, 400);
   }
   try {
+    const dest = destination(input);
     // Ensure a zero-balance account exists for new users; legacy funds are imported
     // only once when no PostgreSQL account exists yet.
     await bootstrapLegacyWalletAccount(claims.sub);
-    const dest = destination(input);
     const destinationFingerprint = await sha256(JSON.stringify(dest));
     const requestFingerprint = await sha256(JSON.stringify({ uid: claims.sub, amount: Number(amount), destinationFingerprint }));
     const authorizationHash = await sha256(token);
