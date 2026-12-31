@@ -2,20 +2,30 @@ import { decodeDocument, getDocument } from "./firestore_rest.ts";
 import { normalizeLegacyWalletStatus } from "./legacy_wallet_bootstrap_core.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+function serviceKey(): string {
+  const namedSecrets = Deno.env.get("SUPABASE_SECRET_KEYS") || "";
+  if (namedSecrets) {
+    try {
+      const parsed = JSON.parse(namedSecrets);
+      if (typeof parsed.default === "string" && parsed.default) return parsed.default;
+    } catch { /* fall back to legacy runtime key */ }
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+}
 type Json = Record<string, unknown>;
 
 function serviceHeaders(): Headers {
-  if (!SERVICE_KEY) throw new Error("wallet_backend_not_configured");
+  const key = serviceKey();
+  if (!key) throw new Error("wallet_backend_not_configured");
   return new Headers({
-    apikey: SERVICE_KEY,
-    authorization: `Bearer ${SERVICE_KEY}`,
+    apikey: key,
+    authorization: `Bearer ${key}`,
     "content-type": "application/json",
   });
 }
 
 async function accountExists(uid: string): Promise<boolean> {
-  if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("wallet_backend_not_configured");
+  if (!SUPABASE_URL || !serviceKey()) throw new Error("wallet_backend_not_configured");
   const url = new URL(`${SUPABASE_URL}/rest/v1/accounts`);
   url.searchParams.set("user_id", `eq.${uid}`);
   url.searchParams.set("select", "user_id");
