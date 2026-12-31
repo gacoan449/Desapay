@@ -56,7 +56,7 @@ class WalletHubPage extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('TOTAL SALDO', style: TextStyle(
+                    const Text('SALDO TERSEDIA', style: TextStyle(
                       color: Colors.white70, fontWeight: FontWeight.w700,
                       letterSpacing: 1,
                     )),
