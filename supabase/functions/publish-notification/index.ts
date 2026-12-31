@@ -1,219 +1,201 @@
+import { firebaseAuthGate } from "../_shared/firebase_request_auth.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
-import { recordAdminAudit } from "../_shared/audit.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
+import { isAllowedNotificationPublisher, isIdempotencyConflict } from "../_shared/notification_publish_auth.ts";
 
-const ALLOWED_ROLES = new Set(["super_admin", "marketing", "ops"]);
-const ALLOWED_CATEGORIES = new Set(["promo", "pengumuman", "voucher", "transaksi", "agent_run"]);
-export function isAllowedNotificationCategory(category: string): boolean {
-  return ALLOWED_CATEGORIES.has(category);
-}
-const BATCH_SIZE = 20;
-const MAX_TOKENS_PER_RUN = 400;
+const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") || "desapay-9918f";
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (data: unknown, status = 200) =>
+  Response.json(data, { status, headers: { ...corsHeaders, "cache-control": "no-store" } });
 
-function decodeJwtPayload(request: Request): Record<string, unknown> | null {
-  const authHeader = request.headers.get("authorization") || "";
-  const token = authHeader.replace(/^Bearer\s+/i, "");
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  try {
-    const encoded = parts[1].replaceAll("-", "+").replaceAll("_", "/");
-    return JSON.parse(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4))) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
+export function isAllowedNotificationCategory(
+  category: unknown,
+): category is "transaksi" | "promo" | "pengumuman" | "voucher" | "agent_run" {
+  return ["transaksi", "promo", "pengumuman", "voucher", "agent_run"].includes(String(category));
 }
 
-function isAuthorizedAdmin(payload: Record<string, unknown>): { uid: string; role: string } | null {
-  const projectId = Deno.env.get("FIREBASE_PROJECT_ID") || "";
-  const issuer = `https://securetoken.google.com/${projectId}`;
-  const uid = typeof payload.sub === "string" ? payload.sub : "";
-  if (!uid || !projectId || payload.iss !== issuer || payload.aud !== projectId) return null;
-  if (typeof payload.exp !== "number" || payload.exp <= Math.floor(Date.now() / 1000)) return null;
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
-  const role = typeof payload.adminRole === "string"
-    ? payload.adminRole
-    : typeof payload.role === "string"
-      ? payload.role
-      : "";
-  if (!ALLOWED_ROLES.has(role)) return null;
-
-  // Enforce TOTP second factor for super_admin tokens when Firebase MFA metadata is present.
-  if (role === "super_admin") {
-    const firebase = payload.firebase as Record<string, unknown> | undefined;
-    const secondFactor = typeof firebase?.sign_in_second_factor === "string"
-      ? firebase.sign_in_second_factor
-      : "";
-    if (secondFactor !== "totp") return null;
-  }
-  return { uid, role };
-}
-
-if (import.meta.main) Deno.serve(async (request) => {
-  if (request.method !== "POST") {
-    return Response.json({ error: "method_not_allowed" }, { status: 405 });
-  }
-
-  const payload = decodeJwtPayload(request);
-  if (!payload) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
-  }
-  const admin = isAuthorizedAdmin(payload);
-  if (!admin) {
-    return Response.json({ error: "forbidden" }, { status: 403 });
-  }
+  const auth = await firebaseAuthGate(request, PROJECT_ID);
+  if (auth.response || !auth.claims) return auth.response ?? json({ error: "unauthorized" }, 401);
+  if (!isAllowedNotificationPublisher(auth.claims)) return json({ error: "forbidden" }, 403);
 
   let input: Record<string, unknown>;
   try {
     input = await request.json();
   } catch {
-    return Response.json({ error: "invalid_json" }, { status: 400 });
+    return json({ error: "invalid_json" }, 400);
   }
 
-  const category = String(input.category || "").trim().toLowerCase();
-  const title = String(input.title || "").trim();
-  const body = String(input.body || "").trim();
-  const routeTarget = String(input.routeTarget || "").trim().slice(0, 120);
-  const idempotencyKey = String(input.idempotencyKey || "").trim().slice(0, 120);
+  const audience = input.audience;
+  const category = input.category;
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+  const body = typeof input.body === "string" ? input.body.trim() : "";
+  const routeTarget = typeof input.routeTarget === "string" ? input.routeTarget.trim() : "notifications";
+  const idempotencyKey = typeof input.idempotencyKey === "string" ? input.idempotencyKey.trim() : "";
   const sendPush = input.sendPush === true;
-  const audience = input.audience === "user" ? "user" : "global";
-  const targetUid = audience === "user" ? String(input.targetUid || "").trim() : null;
+  const showInInbox = input.showInInbox !== false;
+  const targetUid = typeof input.targetUid === "string" ? input.targetUid.trim() : null;
 
-  if (!isAllowedNotificationCategory(category)) {
-    return Response.json({ error: "invalid_category" }, { status: 400 });
-  }
-  if (!title || title.length > 140 || !body || body.length > 1000) {
-    return Response.json({ error: "invalid_message" }, { status: 400 });
-  }
-  if (!idempotencyKey) {
-    return Response.json({ error: "missing_idempotency_key" }, { status: 400 });
-  }
-  if (audience === "user" && !targetUid) {
-    return Response.json({ error: "missing_target_uid" }, { status: 400 });
-  }
-  if (category === "agent_run" && audience !== "user") {
-    return Response.json({ error: "agent_run_requires_user_audience" }, { status: 400 });
+  if (!["global", "user"].includes(String(audience)) ||
+      !isAllowedNotificationCategory(category) ||
+      title.length < 1 || title.length > 120 || body.length < 1 || body.length > 2000 ||
+      !/^[A-Za-z0-9_:/.-]{1,120}$/.test(routeTarget) ||
+      !/^[A-Za-z0-9:_-]{8,160}$/.test(idempotencyKey) ||
+      (audience === "global" && targetUid !== null) ||
+      (audience === "user" && (!targetUid || targetUid.length > 128))) {
+    return json({ error: "invalid_arguments" }, 400);
   }
 
-  let supabase: ReturnType<typeof createAdminClient>;
+  const validAudience = audience as "global" | "user";
+  const validCategory = category as "transaksi" | "promo" | "pengumuman" | "voucher" | "agent_run";
+
   try {
-    supabase = createAdminClient();
-  } catch {
-    return Response.json({ error: "service_unavailable" }, { status: 503 });
-  }
+    const supabase = createAdminClient();
 
-  // Idempotent insert: duplicate publish calls return the existing notification without re-broadcasting.
-  const { data: existing } = await supabase
-    .from("app_notifications")
-    .select("id")
-    .eq("idempotency_key", idempotencyKey)
-    .maybeSingle();
-
-  if (existing?.id) {
-    return Response.json({
-      success: true,
-      duplicate: true,
-      notificationId: existing.id,
-      sentCount: 0,
-      failedCount: 0,
-      prunedTokens: 0,
-    });
-  }
-
-  const { data: inserted, error: insertError } = await supabase
-    .from("app_notifications")
-    .insert({
-      audience,
+    const { data: inserted, error: insertError } = await supabase.from("app_notifications").insert({
+      audience: validAudience,
       target_uid: targetUid,
-      category,
+      category: validCategory,
       title,
       body,
       status: "info",
+      visible_in_inbox: showInInbox,
       route_target: routeTarget,
       idempotency_key: idempotencyKey,
-      created_by: admin.uid,
-    })
-    .select("id")
-    .single();
+      created_by: String(auth.claims.sub),
+    }).select("id").maybeSingle();
 
-  if (insertError || !inserted?.id) {
-    return Response.json({ error: "notification_persist_failed" }, { status: 500 });
-  }
+    if (insertError) {
+      if (!isIdempotencyConflict(insertError.code)) throw insertError;
 
-  let sentCount = 0;
-  let failedCount = 0;
-  let prunedTokens = 0;
+      const { data: existing, error: lookupError } = await supabase.from("app_notifications")
+        .select("id").eq("idempotency_key", idempotencyKey).maybeSingle();
 
-  const firebaseServiceAccount = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
-  if (sendPush && firebaseServiceAccount) {
-    const query = supabase
-      .from("push_tokens")
-      .select("token, user_id")
-      .order("updated_at", { ascending: false })
-      .limit(MAX_TOKENS_PER_RUN);
+      if (lookupError || !existing) throw lookupError || new Error("idempotency_lookup_failed");
 
-    const { data: devices, error: tokenError } = audience === "user" && targetUid
-      ? await query.eq("user_id", targetUid)
-      : await query;
+      const { data: priorDelivery, error: priorDeliveryError } = await supabase
+        .from("notification_deliveries")
+        .select("sent_count,failed_count,pruned_tokens")
+        .eq("notification_id", existing.id)
+        .maybeSingle();
 
-    if (!tokenError && devices && devices.length > 0) {
-      for (let i = 0; i < devices.length; i += BATCH_SIZE) {
-        const batch = devices.slice(i, i + BATCH_SIZE);
-        const results = await Promise.all(batch.map(async (device) => {
-          try {
-            const res = await sendFcmPayload(
-              firebaseServiceAccount,
-              device.token,
-              title,
-              body,
-              {
-                type: category,
-                notificationId: String(inserted.id),
-                route: routeTarget,
-              },
-            );
-            if (res.unregistered) {
-              await supabase.from("push_tokens").delete().eq("token", device.token).eq("user_id", device.user_id);
-              return { ok: false, pruned: true };
+      if (priorDeliveryError) throw priorDeliveryError;
+
+      if (priorDelivery) {
+        return json({
+          id: existing.id,
+          duplicate: true,
+          sent: priorDelivery.sent_count,
+          failed: priorDelivery.failed_count,
+          pruned: priorDelivery.pruned_tokens,
+        });
+      }
+
+      // A prior request may have persisted the inbox item but failed before
+      // recording delivery. Resume delivery rather than silently dropping push.
+      input._resumedNotificationId = existing.id;
+    }
+
+    const notificationId = inserted?.id ??
+      (typeof input._resumedNotificationId === "string" ? input._resumedNotificationId : null);
+
+    if (!notificationId) throw new Error("notification_insert_failed");
+
+    let sent = 0, failed = 0, pruned = 0;
+    const tokensToPrune: string[] = [];
+
+    if (sendPush) {
+      const serviceAccount = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") || "";
+
+      if (!serviceAccount) {
+        failed = 1;
+      } else {
+        const pageSize = 500;
+
+        for (let offset = 0; ; offset += pageSize) {
+          let query = supabase.from("push_tokens").select("token,user_id")
+            .order("updated_at", { ascending: true })
+            .order("token", { ascending: true })
+            .range(offset, offset + pageSize - 1);
+
+          if (validAudience === "user") query = query.eq("user_id", targetUid);
+
+          const { data: rows, error } = await query;
+          if (error) throw error;
+          if (!rows?.length) break;
+
+          for (let start = 0; start < rows.length; start += 20) {
+            const batch = rows.slice(start, start + 20);
+
+            const results = await Promise.all(batch.map(async (row) => {
+              try {
+                return {
+                  ...(await sendFcmPayload(serviceAccount, row.token, title, body, {
+                    type: validCategory,
+                    category: validCategory,
+                    notificationId,
+                    route: routeTarget,
+                  })),
+                  token: row.token,
+                };
+              } catch {
+                return { ok: false, unregistered: false, token: row.token };
+              }
+            }));
+
+            for (const result of results) {
+              if (result.ok) sent++;
+              else failed++;
+
+              if (result.unregistered) tokensToPrune.push(result.token);
             }
-            return { ok: res.ok, pruned: false };
-          } catch {
-            return { ok: false, pruned: false };
           }
-        }));
-        for (const r of results) {
-          if (r.ok) sentCount++;
-          else failedCount++;
-          if (r.pruned) prunedTokens++;
+
+          if (rows.length < pageSize) break;
         }
       }
+
+      for (let start = 0; start < tokensToPrune.length; start += 100) {
+        const chunk = tokensToPrune.slice(start, start + 100);
+
+        const { error: deleteError } = await supabase.from("push_tokens")
+          .delete().in("token", chunk);
+
+        if (!deleteError) pruned += chunk.length;
+      }
     }
+
+    const { error: deliveryError } = await supabase.from("notification_deliveries").insert({
+      notification_id: notificationId,
+      push_requested: sendPush,
+      sent_count: sent,
+      failed_count: failed,
+      pruned_tokens: pruned,
+    });
+
+    if (deliveryError) throw deliveryError;
+
+    return json({
+      id: notificationId,
+      duplicate: false,
+      sent,
+      failed,
+      pruned,
+      warning: sendPush && failed > 0 ? "partial_delivery" : null,
+    });
+  } catch (error) {
+    console.error(
+      "publish-notification failed",
+      error instanceof Error ? error.message : "unknown",
+    );
+
+    return json({ error: "notification_publish_failed" }, 503);
   }
-
-  await supabase.from("notification_deliveries").insert({
-    notification_id: inserted.id,
-    push_requested: sendPush,
-    sent_count: sentCount,
-    failed_count: failedCount,
-    pruned_tokens: prunedTokens,
-  });
-
-  await recordAdminAudit(supabase, {
-    actorUid: admin.uid,
-    actorRole: admin.role,
-    action: "PUBLISH_NOTIFICATION",
-    resourceType: "app_notifications",
-    resourceId: String(inserted.id),
-    afterState: { audience, category, title, routeTarget, sendPush },
-    metadata: { sentCount, failedCount, prunedTokens },
-  });
-
-  return Response.json({
-    success: true,
-    duplicate: false,
-    notificationId: inserted.id,
-    pushConfigured: Boolean(firebaseServiceAccount),
-    sentCount,
-    failedCount,
-    prunedTokens,
-  });
 });

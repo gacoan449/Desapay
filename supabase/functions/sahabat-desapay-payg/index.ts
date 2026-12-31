@@ -230,7 +230,7 @@ function parseTiers(raw: unknown): TierConfig[] {
       min_charge_rp: int(t.min_charge_rp, 0, 0, 1000000),
       rate_per_1k_tokens_rp: int(t.rate_per_1k_tokens_rp, 0, 0, 1000000),
       hold_rp: int(t.hold_rp, 0, 0, 1000000),
-      max_output_tokens: int(t.max_output_tokens, t.paid === true ? PAID_MAX_OUTPUT_TOKENS_DEFAULT : FREE_MAX_OUTPUT_TOKENS_DEFAULT, t.paid === true ? 256 : 64, t.paid === true ? 1000000 : 1024),
+      max_output_tokens: int(t.max_output_tokens, t.paid === true ? PAID_MAX_OUTPUT_TOKENS_DEFAULT : FREE_MAX_OUTPUT_TOKENS_DEFAULT, 64, 1000000),
       models,
     });
   }
@@ -1433,11 +1433,11 @@ if (import.meta.main) Deno.serve(async (request) => {
         .from("user_integrations")
         .select("provider, is_active")
         .eq("user_id", uid)
-        .in("provider", ["github", "google"]);
+        .in("provider", ["github", "google", "google_drive", "google_calendar", "google_gmail"]);
       for (const row of Array.isArray(integrationRows) ? integrationRows : []) {
         if (row?.is_active !== true) continue;
         if (row.provider === "github") githubConnected = true;
-        if (row.provider === "google") googleConnected = true;
+        if (typeof row.provider === "string" && row.provider.startsWith("google")) googleConnected = true;
       }
     }
     const codingMode = requestedMode === "coding" ||
@@ -1527,7 +1527,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     }
 
     if (isPaid) {
-      refId = text(body.refId, 128) || `ai_${uid.slice(0, 12)}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+      refId = `ai_${uid.slice(0, 12)}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const { data: holdData, error: holdErr } = await db!.rpc("hold_ai_usage", {
         p_user_id: uid,
         p_ref_id: refId,

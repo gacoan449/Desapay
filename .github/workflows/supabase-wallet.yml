@@ -55,7 +55,7 @@ jobs:
           deno test supabase/functions/admin-wallet-operations/core_test.ts
           deno test supabase/functions/_shared/firebase_request_auth_test.ts
           deno check supabase/functions/publish-notification/index.ts
-          deno test supabase/functions/publish-notification/index_test.ts
+          deno test --allow-env --allow-net supabase/functions/publish-notification/index_test.ts
 
   postgres-notification-rls:
     runs-on: ubuntu-latest
