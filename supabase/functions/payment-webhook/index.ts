@@ -78,7 +78,12 @@ Deno.serve(async (request) => {
   const tripayReference = String(payload.reference || "").trim();
   const status = normalizeStatus(payload.status);
   const totalAmount = Number(payload.total_amount);
-  if (!providerRef || providerRef.length > 128 || !tripayReference || tripayReference.length > 128 || !status || !Number.isSafeInteger(totalAmount) || totalAmount <= 0) {
+  const customerFee = Number(payload.fee_customer ?? 0);
+  const creditedAmount = totalAmount - customerFee;
+  if (!providerRef || providerRef.length > 128 || !tripayReference || tripayReference.length > 128 ||
+      !status || !Number.isSafeInteger(totalAmount) || totalAmount <= 0 ||
+      !Number.isSafeInteger(customerFee) || customerFee < 0 ||
+      !Number.isSafeInteger(creditedAmount) || creditedAmount <= 0) {
     return jsonResponse(400, { error: "invalid_callback_fields" });
   }
   const eventDigest = await crypto.subtle.digest(
@@ -95,7 +100,7 @@ Deno.serve(async (request) => {
     p_status: status,
     p_message: String(payload.note || "").slice(0, 500),
     p_sn: tripayReference.slice(0, 180),
-    p_amount: totalAmount,
+    p_amount: creditedAmount,
   });
 
   if (updateError) {
