@@ -160,6 +160,9 @@ Deno.serve(async (request) => {
       .eq("user_id", uid).eq("idempotency_key", idempotencyKey).maybeSingle();
     if (existing.error || !existing.data) return json({ error: "Permintaan top up sedang diproses. Coba perbarui status." }, 409);
     row = existing.data;
+    if (Number(row.amount) !== amount || String(row.payment_method || "").toUpperCase() !== method) {
+      return json({ error: "Kunci idempotensi sudah digunakan untuk nominal atau metode lain." }, 409);
+    }
     if (row.invoice_state === "READY") return json(invoiceJson(row));
     if (row.invoice_state === "CREATING" || row.invoice_state === "NEW") {
       const claimed = await db.from("transactions").update({ invoice_state: "CREATING" })
