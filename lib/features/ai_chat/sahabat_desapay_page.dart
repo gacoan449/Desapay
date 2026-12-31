@@ -514,10 +514,23 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             if (branch.isNotEmpty) 'branch: $branch',
             if (path.isNotEmpty) 'path: $path',
           ].join(', ');
-          final resultNote = result['result'] != null ? ' Hasil server: ${result['result']}.' : '';
+          final rawRes = result['result'];
+          String resultNote = '';
+          if (rawRes is Map) {
+            final summaryParts = <String>[
+              if ((rawRes['branch'] ?? '').toString().isNotEmpty) 'branch: ${rawRes['branch']}',
+              if ((rawRes['path'] ?? '').toString().isNotEmpty) 'path: ${rawRes['path']}',
+              if (rawRes['pr_number'] != null) 'PR #${rawRes['pr_number']}',
+              if ((rawRes['html_url'] ?? '').toString().isNotEmpty) 'url: ${rawRes['html_url']}',
+              if ((rawRes['commit_sha'] ?? '').toString().isNotEmpty) 'commit: ${rawRes['commit_sha'].toString().substring(0, math.min(8, rawRes['commit_sha'].toString().length))}',
+              if ((rawRes['status'] ?? '').toString().isNotEmpty) 'status: ${rawRes['status']}',
+            ];
+            if (summaryParts.isNotEmpty) resultNote = ' (${summaryParts.join(', ')})';
+          }
           await _send(
             starter: 'Mutasi GitHub "$actionType"${targetDetails.isNotEmpty ? ' ($targetDetails)' : ''} sudah DISETUJUI dan SELESAI dieksekusi.$resultNote Jangan minta persetujuan lagi untuk aksi ini; langsung lanjutkan langkah berikutnya.',
             resumeRunId: runId,
+            hidden: true,
           );
         }
       }
@@ -579,7 +592,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     }
   }
 
-  Future<void> _send({String? starter, String? resumeRunId}) async {
+  Future<void> _send({String? starter, String? resumeRunId, bool hidden = false}) async {
     final rawMessage = (starter ?? _input.text).trim();
     final hasAttachments = starter == null && _pendingAttachments.isNotEmpty;
     final message = rawMessage.isNotEmpty
@@ -608,6 +621,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     final userMsg = <String, dynamic>{
       'role': 'user',
       'text': message,
+      if (hidden) 'hidden': true,
       if (attachmentsToSend.isNotEmpty)
         'attachments': attachmentsToSend
             .map((a) => {'name': a['name'], 'mimeType': a['mimeType']})
@@ -2359,6 +2373,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                           final action = m['action'];
 
                           if (!isAi) {
+                            final isHiddenInternal = m['hidden'] == true ||
+                                (content.startsWith('Mutasi GitHub "') && content.contains('sudah DISETUJUI'));
+                            if (isHiddenInternal) return const SizedBox.shrink();
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 18, left: 34),
                               child: Column(
@@ -2418,6 +2435,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                         : <Map<String, dynamic>>[]),
                                     running: isStreaming,
                                     status: _streamStatus,
+                                    runStatus: m['agentApprovalStatus'] == 'rejected'
+                                        ? 'cancelled'
+                                        : (m['agentApprovalStatus'] == 'expired'
+                                            ? 'expired'
+                                            : (m['runStatus'] ?? '').toString()),
                                   ),
                                 if (m['artifacts'] is List)
                                   for (final artifact in (m['artifacts'] as List).whereType<Map>())
