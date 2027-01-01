@@ -127,3 +127,10 @@ Deno.test("SQL classifier keeps a pure read-only CTE in read-only class A", () =
   assertEquals(isConservativeReadOnlySql(sql), true);
   assertEquals(classifyAgentAction("supabase_read_sql", { query: sql }), "A");
 });
+
+Deno.test("workflow dispatch is risk C and targeted file patch is risk B", () => {
+  assertEquals(classifyAgentAction("github_trigger_workflow", { workflow: "deploy.yml", ref: "feature/test" }), "C");
+  assertEquals(classifyAgentAction("github_apply_file_patch", { branch: "feature/test" }), "B");
+  assertEquals(classifyAgentAction("github_apply_file_patch", { branch: "main" }), "C");
+  assertEquals(requiresAgentApproval({ riskClass: "C", autonomyMode: "auto", externalDataTainted: false }), true);
+});
