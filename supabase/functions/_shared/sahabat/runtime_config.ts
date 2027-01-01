@@ -55,7 +55,13 @@ export function resolveRuntimeSettings(snapshot: SahabatRuntimeSnapshot): Runtim
     autoAttachMode: ["always_when_connected", "intent_or_history", "explicit_only"].includes(attach) ? attach as RuntimeSettings["autoAttachMode"] : "intent_or_history",
   };
 }
-export function trimHistoryToTokenBudget<T extends { content: string }>(history: readonly T[], maxTokens: number): T[] {
+export function trimHistoryToTokenBudget<T extends { content: string }>(history: readonly T[], maxTokens: number, strategy: RuntimeSettings["contextStrategy"] = "sliding_token_budget"): T[] {
+  if (strategy === "full_history") {
+    const total = history.reduce((sum, item) => sum + Math.max(1, Math.ceil(item.content.length / 4)), 0);
+    if (total <= maxTokens) return [...history];
+  }
+  // rolling_summary intentionally uses the existing bounded sliding window in PR 2;
+  // persistent summarization is deferred to PR 4.
   const output: T[] = [];
   let used = 0;
   for (let i = history.length - 1; i >= 0; i--) {
