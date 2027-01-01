@@ -110,6 +110,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     super.initState();
     _chatBanners = _bannerRepository.watchBanners(includeDefaults: false, placement: 'chat_ai');
     WidgetsBinding.instance.addObserver(this);
+    _scroll.addListener(_handleScrollPosition);
     _loadLocal();
     _refresh();
     _setupAgentRunRealtime();
@@ -127,6 +128,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     final channel = _agentRunChannel;
     if (channel != null) unawaited(Supabase.instance.client.removeChannel(channel).then<void>((_) {}));
     _input.dispose();
+    _scroll.removeListener(_handleScrollPosition);
     _scroll.dispose();
     super.dispose();
   }
@@ -1272,7 +1274,17 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     _toBottom();
   }
 
+  void _handleScrollPosition() {
+    if (!_scroll.hasClients) return;
+    final distance = _scroll.position.maxScrollExtent - _scroll.position.pixels;
+    final away = distance > 96;
+    if (away == _userScrolledUp && _showScrollToBottom == away) return;
+    _userScrolledUp = away;
+    if (mounted) setState(() => _showScrollToBottom = away);
+  }
+
   void _toBottom({bool force = false}) {
+    if (_userScrolledUp && !force) return;
     final shouldForce = force;
     _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 50), () {
       _scrollThrottleTimer = null;
@@ -2699,6 +2711,32 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               ],
             ),
           ),
+          if (_showScrollToBottom)
+            Positioned(
+              right: 18,
+              bottom: 126 + MediaQuery.viewInsetsOf(context).bottom,
+              child: Material(
+                color: accent,
+                elevation: 4,
+                borderRadius: BorderRadius.circular(24),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(24),
+                  onTap: () {
+                    _userScrolledUp = false;
+                    _toBottom(force: true);
+                    if (mounted) setState(() => _showScrollToBottom = false);
+                  },
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.south_rounded, color: Colors.white, size: 17),
+                      SizedBox(width: 6),
+                      Text('Ke bawah', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
           Positioned(top: 0, left: 0, right: 0,
             child: Container(color: bg, child: SafeArea(bottom: false, child: SizedBox(height: 52,
               child: Row(children: [
