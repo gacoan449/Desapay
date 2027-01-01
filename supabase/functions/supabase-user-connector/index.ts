@@ -397,7 +397,7 @@ Deno.serve(async(req:Request)=>{
         provider:"supabase",missing_scopes:["database:write"],reauthorization_required:true,
         message:"Izin tulis database belum diverifikasi. Hubungkan ulang Supabase dan setujui database:write.",
       },403);
-      if (!policyDb) return reply({error:"plugin_policy_unavailable",code:"plugin_policy_unavailable"},503);
+      if (!policyDb) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       const {data:writePolicy,error:writePolicyError}=await policyDb.from("plugin_registry")
         .select("enabled,allow_mutations").eq("provider","supabase_user").maybeSingle();
       if (writePolicyError) return reply({error:"plugin_policy_unavailable",code:"plugin_policy_unavailable"},503);

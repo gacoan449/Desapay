@@ -246,7 +246,7 @@ function agentApprovalActionType(toolName: string): string {
 }
 
 export function buildSupabaseConnectorApprovalRequest(
-  toolName: string, args: Json, approval: { id: string; token: string },
+  toolName: string, args: Json, approval: { id: string; token: string } | null = null,
 ): Json | null {
   const request = buildSupabaseConnectorRequest(toolName, args, approval);
   if (!request) return null;

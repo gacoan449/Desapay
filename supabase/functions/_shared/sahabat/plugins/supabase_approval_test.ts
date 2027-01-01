@@ -2,7 +2,8 @@ import {assertEquals} from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {consumeSupabaseAgentApproval} from "./supabase_approval.ts";
 const input={uid:"u1",projectRef:"p1",toolName:"supabase_execute_write",args:{approval_id:"pending-1",confirm_once:true},approvalId:"a1",approvalToken:"x".repeat(32)};
 Deno.test("direct Supabase writes without valid server approval fail closed",async()=>{
- assertEquals(await consumeSupabaseAgentApproval(null,{...input,approvalId:"",approvalToken:""}),{ok:false,code:"approval_required"});
+ assertEquals(await consumeSupabaseAgentApproval(null,{...input,approvalId:"",approvalToken:""}),{ok:false,code:"approval_storage_unavailable"});
+ assertEquals(await consumeSupabaseAgentApproval({rpc:async()=>({data:null,error:null})},{...input,approvalId:"",approvalToken:""}),{ok:false,code:"approval_required"});
  assertEquals(await consumeSupabaseAgentApproval({rpc:async()=>({data:null,error:null})},input),{ok:false,code:"approval_required"});
 });
 Deno.test("approval read/consume failure is structured approval_storage_unavailable",async()=>{
