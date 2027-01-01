@@ -179,7 +179,6 @@ Deno.test("provider adapters never forward one million output tokens", async () 
   assertEquals(bodies[2].max_tokens, 8192);
 });
 
-
 Deno.test("stream retry publishes only successful attempt deltas", async () => {
   let attempts = 0;
   const published: string[] = [];

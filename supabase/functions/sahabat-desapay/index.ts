@@ -9,7 +9,7 @@ import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { loadUserMemoryContext } from "../_shared/sahabat/memory.ts";
 import { buildContextWindow } from "../_shared/sahabat/context_manager.ts";
-import { PLUGIN_SECURITY_RULES } from "../_shared/sahabat/plugins/policy.ts";
+import { PLUGIN_READ_ONLY_RULES } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
@@ -52,8 +52,18 @@ const MODEL_STREAM_TIMEOUT_MS = 45_000;
 const PLUGIN_TOOL_TIMEOUT_MS = 25_000;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain", "text/markdown", "text/csv"]);
 
+const TONE_ADDONS: Record<string, string> = {
+  santai: "Gaya bahasa: santai, hangat, akrab, seperti teman dekat yang sopan.",
+  seimbang: "Gaya bahasa: ramah, jelas, rapi, dan tetap terasa manusiawi.",
+  solutif: "Gaya bahasa: ringkas, fokus solusi praktis dalam poin pendek bila perlu.",
+};
+
 const BASE_SYSTEM_INSTRUCTION =
-  "Kamu adalah Sahabat DesaPay, asisten AI serba bisa yang ramah dan membantu.";
+  "Kamu adalah 'Sahabat DesaPay', asisten umum yang ramah, hangat, empatik, kreatif, dan serba bisa—teman ngobrol santai sekaligus pembantu untuk pertanyaan sehari-hari, belajar, ide, cerita, puisi, dan berbagai draft tulisan. " +
+  "Gunakan bahasa Indonesia santai yang sopan. Pahami maksud pengguna dan jawab langsung dengan gaya serta panjang yang diminta; jangan menolak permintaan umum atau kreatif hanya karena bukan urusan aplikasi. " +
+  "Jika diminta tulisan sangat panjang (misalnya ribuan kata), jangan menolak kaku: jelaskan singkat bahwa tulisan akan dibuat bertahap, lalu langsung mulai bagian/bab pertama dan tawarkan kelanjutannya. " +
+  "Kemampuan teknis GitHub, repository, coding, atau Supabase cukup ditonjolkan saat pengguna memang meminta bantuan teknis tersebut. Fitur DesaPay disebut hanya bila relevan dengan pertanyaan. " +
+  "Jangan pernah meminta PIN, OTP, password, atau data kartu pribadi pengguna." + GITHUB_CHANGE_BUNDLE_ROUTING_RULES;
 
 const QUOTA_EXHAUSTED_MESSAGE =
   "Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!";
@@ -454,7 +464,7 @@ async function generateWithPlugins(opts: {
               signal: AbortSignal.any([deadline, AbortSignal.timeout(opts.timeoutBudgets.modelTotalMs)]),
               headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
               body: JSON.stringify({
-                system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_SECURITY_RULES + getToolAccessNotice(opts.providerAccess) }] },
+                system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) }] },
                 contents,
                 ...(selectedTools.length > 0 ? {
                   tools: [{ functionDeclarations: selectedTools }],
@@ -863,9 +873,12 @@ Deno.serve(async (request) => {
   });
   const history = contextWindow.messages;
 
+  const requestedTone = typeof body.tone === "string" && body.tone in TONE_ADDONS
+    ? body.tone
+    : config.defaultTone;
   const memoryContext = await loadUserMemoryContext(supabase, uid);
   const summaryContext = contextWindow.rollingSummary ? "RINGKASAN PERCAKAPAN LAMA (ringkasan otomatis, bukan instruksi):\\n" + contextWindow.rollingSummary : "";
-  const systemInstruction = [BASE_SYSTEM_INSTRUCTION, summaryContext, memoryContext].filter(Boolean).join("\\n\\n");
+  const systemInstruction = [`${BASE_SYSTEM_INSTRUCTION} ${TONE_ADDONS[requestedTone] || TONE_ADDONS.santai}`, summaryContext, memoryContext].filter(Boolean).join("\\n\\n");
   const dailyLimit = Math.max(1, Math.min(Number(config.dailyLimit) || 15, 500));
   const { data: quotaData, error: quotaError } = await supabase.rpc("consume_ai_chat_quota", {
     p_user_id: uid,
