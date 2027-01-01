@@ -40,6 +40,10 @@ void main() {
       expect(page, contains('RepaintBoundary'));
       expect(actions, contains('Ke bawah'));
       expect(actions, contains('_userScrolledUp'));
+      expect(page, contains('AnimatedBuilder'));
+      expect(actions, contains('_chatController.send'));
+      expect(actions, isNot(contains('http.AbortableRequest')));
+      expect(actions, isNot(contains('_snack(\'Tidak dapat membatalkan run: $error\')')));
       expect(page, contains('Buka Plugin Hub'));
       expect(actions, contains('reauthorization_required'));
     });
