@@ -1,3 +1,4 @@
+import { sliceFileContent } from "../_shared/sahabat/agent_runtime.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { ALL_PLUGIN_TOOLS, getGeminiFunctionDeclarations, getPluginTool, MUTATING_TOOL_NAMES } from "../_shared/sahabat/plugins/registry.ts";
@@ -326,17 +327,12 @@ async function execute(token: string, name: string, a: Args, admin?: any, userId
           hint: "Gunakan github_list_files untuk memilih file teks/kode.",
         });
       }
-      const totalChars = content.length;
-      const allLines = content.split("\n");
-      const offset = Math.max(0, Math.min(totalChars, Number.isSafeInteger(a.offset) ? Number(a.offset) : 0));
-      const limit = Math.max(1000, Math.min(40_000, Number.isSafeInteger(a.limit) ? Number(a.limit) : 40_000));
-      const nextOffset = Math.min(totalChars, offset + limit);
-      const chunk = content.slice(offset, nextOffset);
-      return {
-        path:data.path,sha:data.sha,encoding:data.encoding,size:data.size,
-        content:chunk,truncated:nextOffset < totalChars,total_chars:totalChars,
-        total_lines:allLines.length,offset,next_offset:nextOffset < totalChars ? nextOffset : null,
-      };
+      const chunk = sliceFileContent(
+        content,
+        Number.isSafeInteger(a.offset) ? Number(a.offset) : 0,
+        Number.isSafeInteger(a.limit) ? Number(a.limit) : 40_000,
+      );
+      return {path:data.path,sha:data.sha,encoding:data.encoding,size:data.size,...chunk};
     }
     case "github_create_or_update_file": {
       const path = assertSafeRepoPath(a.path, true);
