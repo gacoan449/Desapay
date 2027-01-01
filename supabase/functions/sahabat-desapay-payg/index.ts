@@ -4,6 +4,7 @@ import { sendFcmPayload } from "../_shared/fcm.ts";
 import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
+import { shouldStopForRepeat } from "../_shared/sahabat/agent_runtime.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { providerForModel } from "../_shared/sahabat/providers/index.ts";
@@ -664,7 +665,7 @@ async function geminiPluginLoop(
       const repeatKey = canonicalToolCacheKey(name, args);
       const repeatCount = (repeatedCalls.get(repeatKey) ?? 0) + 1;
       repeatedCalls.set(repeatKey, repeatCount);
-      if (repeatCount > repeatThreshold) {
+      if (shouldStopForRepeat(repeatCount, repeatThreshold + 1)) {
         functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name, response: { ok: false, code: "loop_repeat_threshold", message: "Alat yang sama sudah dipanggil berulang kali tanpa kemajuan. Hentikan pengulangan dan gunakan hasil yang tersedia.", retryable: false } } });
         continue;
       }
