@@ -5,8 +5,9 @@ import { isProviderMutationAllowed, resolveRuntimeSettings, trimHistoryToTokenBu
 Deno.test("Control Plane settings are bounded and consumed", () => {
   const snapshot = defaultSahabatRuntimeSnapshot();
   snapshot.degraded = false;
-  snapshot.control_plane = { agent_max_steps: 99, context_max_messages: 12, context_max_tokens: 2048, sse_heartbeat_ms: 5000, allow_client_auto_approve: true, loop_repeat_threshold: 5, timeout_budgets: { tool_call_ms: 9000 }, retry_policy: { max_retries: 4 } };
+  snapshot.control_plane = { context_strategy: "full_history", agent_max_steps: 99, context_max_messages: 12, context_max_tokens: 2048, sse_heartbeat_ms: 5000, allow_client_auto_approve: true, loop_repeat_threshold: 5, timeout_budgets: { tool_call_ms: 9000 }, retry_policy: { max_retries: 4 } };
   const cfg = resolveRuntimeSettings(snapshot);
+  assertEquals(cfg.contextStrategy, "full_history");
   assertEquals(cfg.agentMaxSteps, 20);
   assertEquals(cfg.contextMaxMessages, 12);
   assertEquals(cfg.contextMaxTokens, 2048);
