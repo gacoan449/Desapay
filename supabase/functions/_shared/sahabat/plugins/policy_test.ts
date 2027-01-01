@@ -103,3 +103,9 @@ Deno.test("SQL classifier allows known pure aggregates and rejects unknown funct
 Deno.test("SQL classifier does not hide quoted function identifiers", () => {
   assertEquals(isConservativeReadOnlySql('SELECT "pg_terminate_backend"(1)'), false);
 });
+
+Deno.test("registered supabase_read_sql tool uses the conservative SQL classifier", () => {
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: "SELECT id FROM public.items" }), "A");
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: "WITH x AS (UPDATE public.items SET title='x' RETURNING *) SELECT * FROM x" }), "C");
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: "SELECT 1; DELETE FROM public.items" }), "C");
+});
