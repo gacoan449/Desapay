@@ -69,6 +69,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   bool _resyncingAgentRun = false;
   RealtimeChannel? _agentRunChannel;
   final Map<String, String> _agentApprovalTokens = {};
+  final Set<String> _approvalBusyIds = <String>{};
   String _lastModelUsed = '';
   String _lastFallbackFrom = '';
   String _reasoningEffort = 'minimal';
@@ -461,6 +462,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
       _snack('Token persetujuan tidak tersedia. Minta Sahabat membuat approval baru.');
       return;
     }
+    if (!_approvalBusyIds.add(approvalId)) return;
     try {
       final result = await _invokeJson('POST', functionName: 'sahabat-desapay-payg', body: {
         'action': 'approval_decision',
@@ -536,7 +538,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         }
       }
     } catch (error) {
-      if (mounted) _snack('Approval gagal diproses: $error');
+      if (mounted) _snack('Approval gagal diproses. Periksa koneksi dan coba lagi.');
+    } finally {
+      _approvalBusyIds.remove(approvalId);
     }
   }
 
