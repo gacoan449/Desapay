@@ -39,9 +39,9 @@ Deno.test("parallel read resume uses completed checkpoint keys and does not re-r
   assertEquals(executions,0);assertEquals(out.results[0].skipped,true);
 });
 Deno.test("taint persistence writes a valid done agent_steps row and failure blocks mutation", async () => {
-  let row:Record<string,unknown>|null=null;
-  const saved=await persistExternalDataTaintStep("run-1",4,async value=>{row=value;return true;});
-  assertEquals(saved,true);assertEquals(row?.tool_name,"external_data_taint");assertEquals(row?.status,"done");
+  const rows:Array<Record<string,unknown>>=[];
+  const saved=await persistExternalDataTaintStep("run-1",4,async value=>{rows.push(value);return true;});
+  assertEquals(saved,true);assertEquals(rows[0]?.tool_name,"external_data_taint");assertEquals(rows[0]?.status,"done");
   let executed=0;
   const call={name:"read",args:{},risk:"read" as const};
   const out=await executeRuntimeBatch([call,{name:"write",args:{},risk:"write"}],[],{
