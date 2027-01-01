@@ -163,7 +163,7 @@ export function classifyAgentAction(toolName: string, args: Record<string, unkno
   if (args.production === true || args.permanent === true || args.external_recipient === true || branch === "main" || branch === "master") return "C";
   if (/(delete|remove|deploy|workflow_dispatch|send_email|gmail_send|transfer|withdraw|payment|refund|drop_table|truncate)/.test(name)) return "C";
   if (/^github_/.test(name) && /(create_branch|create_or_update_file|submit_pr_bundle|update_file)/.test(name)) return "B";
-  if (/^supabase_/.test(name) && /execute_sql|raw_sql/.test(name)) {
+  if (/^supabase_/.test(name) && /execute_sql|raw_sql|read_sql/.test(name)) {
     const sql = String(args.query ?? args.sql ?? "");
     return isConservativeReadOnlySql(sql) ? "A" : "C";
   }
