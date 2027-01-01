@@ -6,7 +6,7 @@ import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEve
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
-import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode } from "../_shared/sahabat/plugins/policy.ts";
+import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode, classifyAgentAction, requiresAgentApproval } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
@@ -561,6 +561,7 @@ async function geminiPluginLoop(
   });
   const maxIterations = Math.min(20, Math.max(1, contextOpts.agentMaxSteps ?? (contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS)));
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
+  let externalDataTainted = false;
 
   for(let i=0;i<maxIterations;i++){
     if (contextOpts.userId && contextOpts.runId && await agentRunCancelled(contextOpts.userId, contextOpts.runId)) {
@@ -740,7 +741,8 @@ async function geminiPluginLoop(
             contextOpts.onRunCreated?.(createdRunId);
           }
         }
-        const autoApprove = contextOpts.autonomyMode === "auto";
+        const riskClass = classifyAgentAction(name, args);
+        const autoApprove = !requiresAgentApproval({ riskClass, autonomyMode: contextOpts.autonomyMode || "ask", externalDataTainted });
         const approval = await createAgentApproval(
           contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove, resourceKey,
         );
@@ -831,6 +833,7 @@ async function geminiPluginLoop(
           contextOpts.onIntegrationStatus?.(integrationStatuses);
         }
         const ok = toolRes.ok && rawResult.ok !== false;
+        if (ok && !AGENT_MUTATING_TOOLS.has(name)) externalDataTainted = true;
         const projected = projectAndTruncateToolResult(name, rawResult);
         const result = projected.payload;
         if (ok) {
