@@ -24,7 +24,7 @@ class JsonAccumulator {
     var depth = 0, inString = false, escaped = false;
     for (final rune in source.runes) {
       final c = String.fromCharCode(rune);
-      if (inString) { if (escaped) { escaped = false; } else if (c == r'\\') { escaped = true; } else if (c == '"') { inString = false; } }
+      if (inString) { if (escaped) { escaped = false; } else if (c.codeUnitAt(0) == 92) { escaped = true; } else if (c == '"') { inString = false; } }
       else if (c == '"') { inString = true; }
       else if (c == '{' || c == '[') { depth++; }
       else if (c == '}' || c == ']') { depth--; if (depth < 0) throw const FormatException(); }
