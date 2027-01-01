@@ -770,7 +770,7 @@ async function geminiPluginLoop(
               const supabase = runtimeName.startsWith("supabase_");
               const endpoint = SUPABASE_URL + "/functions/v1/" + (google ? "google-executor" : supabase ? "supabase-user-connector" : "github-executor");
               let requestBody: Json = { name: runtimeName, args: runtimeArgs, ...(contextOpts.runId ? { run_id: contextOpts.runId } : {}) };
-              if (supabase) requestBody = { action: runtimeName === "supabase_list_tables" ? "list_tables" : "execute_sql", ...(runtimeArgs || {}) };
+              if (supabase) requestBody = { action: runtimeName === "supabase_list_tables" ? "list_tables" : runtimeName === "supabase_inspect_schema" ? "inspect_schema" : "execute_sql", ...(runtimeArgs || {}) };
               else if (google) {
                 const service = runtimeName.startsWith("google_drive_") ? "drive" : runtimeName.startsWith("google_calendar_") ? "calendar" : "gmail";
                 const action = runtimeName === "google_drive_list_files" ? "list_files" : runtimeName === "google_calendar_list_events" ? "list_events" : runtimeName === "google_gmail_get_message" ? "get_message" : "list_messages";
