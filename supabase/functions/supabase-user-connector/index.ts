@@ -1,5 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
+import { getPluginTool } from "../_shared/sahabat/plugins/registry.ts";
+import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
 
 async function verifyFirebaseIdToken(token: string): Promise<{sub:string}|null> {
   const project = "desapay-9918f";
@@ -34,6 +36,11 @@ const OAUTH_CLIENT_ID = Deno.env.get("OAUTH_CLIENT_ID") || "";
 const OAUTH_CLIENT_SECRET = Deno.env.get("OAUTH_CLIENT_SECRET") || "";
 const OAUTH_REDIRECT_URI = Deno.env.get("OAUTH_REDIRECT_URI") || "";
 const store = STORE_URL && STORE_KEY ? createClient(STORE_URL,STORE_KEY,{auth:{persistSession:false,autoRefreshToken:false}}) : null;
+const POLICY_URL = Deno.env.get("SUPABASE_URL") || "";
+const POLICY_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const policyDb = POLICY_URL && POLICY_KEY
+  ? createClient(POLICY_URL,POLICY_KEY,{auth:{persistSession:false,autoRefreshToken:false}})
+  : null;
 const corsHeaders={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"GET, POST, OPTIONS","cache-control":"no-store"};
 const reply = (d:unknown,s=200)=>Response.json(d,{status:s,headers:corsHeaders});
 const enc = (s:string)=>new TextEncoder().encode(s);
@@ -317,6 +324,34 @@ Deno.serve(async(req:Request)=>{
       return reply({ok:true,project_ref:ref});
     }
     if(!c.project_ref) return reply({error:"select_a_project_first"},409);
+    const scopes=String(c.tokens.scope||"").split(/\s+/).filter(Boolean);
+    if(action==="list_tables" || action==="execute_sql") {
+      if(!policyDb) return reply({error:"plugin_policy_unavailable",code:"plugin_policy_unavailable"},503);
+      const {data:pluginConfig,error:pluginConfigError}=await policyDb
+        .from("plugin_registry").select("enabled,required_scopes")
+        .eq("provider","supabase_user").maybeSingle();
+      if(pluginConfigError || pluginConfig?.enabled!==true) return reply({
+        error:pluginConfigError?"plugin_policy_unavailable":"plugin_disabled",
+        code:pluginConfigError?"plugin_policy_unavailable":"plugin_disabled",
+        message:"Integrasi Supabase tidak tersedia berdasarkan kebijakan server.",
+      },pluginConfigError?503:403);
+      const requiredScopes=[...new Set(["database:read",...(Array.isArray(pluginConfig.required_scopes)
+        ? pluginConfig.required_scopes.filter((scope): scope is string => typeof scope === "string") : [])])];
+      const missingScopes=requiredScopes.filter((scope)=>!scopes.includes(scope));
+      if(missingScopes.length) return reply({
+        error:"database_read_scope_missing",code:"database_read_scope_missing",
+        reauthorization_required:true,missing_scopes:missingScopes,
+        message:"Izin baca database belum lengkap. Hubungkan ulang akun Supabase dan setujui scope yang diminta.",
+      },403);
+      const toolName=action==="list_tables"?"supabase_list_tables":"supabase_read_sql";
+      const definition=getPluginTool(toolName);
+      const args=action==="execute_sql"?{query:body.query}:{};
+      const validation=definition?validatePluginArguments(definition.parameters,args):{valid:false,issues:[{path:"$",message:"unknown_tool"}]};
+      if(!validation.valid) return reply({
+        error:"invalid_tool_arguments",code:"invalid_tool_arguments",
+        message:"Argumen alat tidak sesuai skema.",issues:validation.issues,retryable:false,
+      },400);
+    }
     if(action==="list_tables") {
       const result=await queryDb(c.access_token,c.project_ref,
         "select t.table_schema, t.table_name, json_agg(json_build_object('column_name',c.column_name,'data_type',c.data_type,'is_nullable',c.is_nullable) order by c.ordinal_position) as columns from information_schema.tables t join information_schema.columns c on c.table_schema=t.table_schema and c.table_name=t.table_name where t.table_schema not in ('pg_catalog','information_schema') and t.table_type='BASE TABLE' group by t.table_schema,t.table_name order by t.table_schema,t.table_name limit 200");
@@ -330,7 +365,6 @@ Deno.serve(async(req:Request)=>{
       const result=await queryDb(c.access_token,c.project_ref,"select * from ("+q+") as _desapay_user_query limit 200");
       return reply({ok:true,result});
     }
-    const scopes=String(c.tokens.scope||"").split(/\s+/).filter(Boolean);
     if(action==="write_grant") {
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
       const enabled=body.enabled===true;

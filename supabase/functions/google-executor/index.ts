@@ -2,6 +2,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { escapeDriveQueryTerm, fetchWithTimeout } from "../_shared/plugins/http.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
+import { getPluginTool } from "../_shared/sahabat/plugins/registry.ts";
+import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
 
 type Obj = Record<string,unknown>;
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
@@ -36,6 +38,17 @@ function hasGmailReadScope(scopes: unknown): boolean {
     s === "https://www.googleapis.com/auth/gmail.modify" ||
     s === "https://mail.google.com/"
   );
+}
+function requiredGoogleScopes(service: string): string[] {
+  if (service === "drive") return ["https://www.googleapis.com/auth/drive.readonly"];
+  if (service === "calendar") return ["https://www.googleapis.com/auth/calendar.readonly"];
+  if (service === "gmail") return ["https://www.googleapis.com/auth/gmail.readonly"];
+  return [];
+}
+function missingGoogleScopes(service: string, scopes: unknown): string[] {
+  const granted = Array.isArray(scopes) ? scopes.filter((scope): scope is string => typeof scope === "string") : [];
+  if (service === "gmail" && hasGmailReadScope(granted)) return [];
+  return requiredGoogleScopes(service).filter((scope) => !granted.includes(scope));
 }
 
 function friendlyGoogleError(error: unknown, service: string): { code: string; message: string; status: number; reauth_required?: boolean } {
@@ -74,6 +87,10 @@ Deno.serve(async req=>{
     const admin=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
     const {data:row,error}=await admin.from("user_integrations").select("access_token,github_username,scopes,is_active").eq("user_id",claims.sub).eq("provider",provider).maybeSingle();
     if(error)throw error;
+    const {data:pluginConfig,error:pluginConfigError}=await admin
+      .from("plugin_registry").select("enabled,allow_mutations,required_scopes")
+      .eq("provider",provider).maybeSingle();
+    if(pluginConfigError)throw pluginConfigError;
     if(row?.is_active!==true||typeof row.access_token!=="string"){
       if(body.action==="status")return reply({connected:false,service,email:null,scopes:[]});
       return reply({error:"google_not_connected",service},403);
@@ -104,23 +121,45 @@ Deno.serve(async req=>{
       if(updateError)throw new Error("google_token_refresh_save_failed");
     }
 
+    const grantedScopes = Array.isArray(row.scopes) ? row.scopes.filter((scope): scope is string => typeof scope === "string") : [];
+    const pluginScopes = Array.isArray(pluginConfig?.required_scopes)
+      ? pluginConfig.required_scopes.filter((scope): scope is string => typeof scope === "string")
+      : [];
+    const missingScopes = [...new Set([...pluginScopes, ...missingGoogleScopes(service, grantedScopes)])]
+      .filter((scope) => !grantedScopes.includes(scope) &&
+        !(service === "gmail" && hasGmailReadScope(grantedScopes) &&
+          scope === "https://www.googleapis.com/auth/gmail.readonly"));
     if(body.action==="status"){
       const profile=await googleRequest(accessToken,"https://openidconnect.googleapis.com/v1/userinfo");
-      const scopes=Array.isArray(row.scopes)?row.scopes:[];
-      const missing_scope=service==="gmail"&&!hasGmailReadScope(scopes)?"https://www.googleapis.com/auth/gmail.readonly":null;
-      return reply({connected:true,service,email:profile.email??row.github_username??null,scopes,...(missing_scope?{missing_scope,reauth_required:true}:{})});
-    }
-    if(service==="gmail"&&!hasGmailReadScope(row.scopes)){
       return reply({
-        ok:false,
-        error:"google_insufficient_scope",
-        code:"google_insufficient_scope",
-        service,
-        reauth_required:true,
-        retryable:false,
-        message:"Izin baca Gmail (gmail.readonly) belum aktif atau belum dicentang. Silakan hubungkan ulang akun Gmail di menu Integrasi lalu izinkan akses baca email.",
+        connected:true,service,email:profile.email??row.github_username??null,scopes:grantedScopes,
+        ...(missingScopes.length?{missing_scopes:missingScopes,reauth_required:true}:{}),
+        ...(pluginConfig?.enabled!==true?{plugin_enabled:false}:{}),
+      });
+    }
+    if(pluginConfig?.enabled!==true) return reply({
+      ok:false,code:"plugin_disabled",message:"Integrasi Google ini dinonaktifkan oleh kebijakan server.",retryable:false,
+    },403);
+    if(missingScopes.length){
+      return reply({
+        ok:false,error:"google_insufficient_scope",code:"google_insufficient_scope",
+        service,missing_scopes:missingScopes,reauthorization_required:true,reauth_required:true,retryable:false,
+        message:"Izin OAuth untuk layanan Google ini belum aktif. Hubungkan ulang akun dan setujui izin yang diminta di menu Integrasi.",
       },403);
     }
+    const toolName = service==="drive" ? "google_drive_list_files"
+      : service==="calendar" ? "google_calendar_list_events"
+      : body.action==="get_message" ? "google_gmail_get_message" : "google_gmail_list_messages";
+    const definition = getPluginTool(toolName);
+    const args = toolName==="google_drive_list_files" || toolName==="google_gmail_list_messages"
+      ? (typeof body.query==="string" ? { query: body.query } : {})
+      : toolName==="google_gmail_get_message" ? { messageId: body.messageId } : {};
+    if (!definition || definition.provider !== provider) return reply({error:"unsupported_google_action"},400);
+    const validation = validatePluginArguments(definition.parameters,args);
+    if (!validation.valid) return reply({
+      ok:false,code:"invalid_tool_arguments",message:"Argumen alat tidak sesuai skema.",
+      issues:validation.issues,retryable:false,
+    },400);
     let result:Obj;
     if(service==="drive"&&body.action==="list_files"){
       const url=new URL("https://www.googleapis.com/drive/v3/files");

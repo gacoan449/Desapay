@@ -1,43 +1,58 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { buildStructuredToolArtifact, extractSahabatArtifacts, filterPluginFunctions, pluginCallTimeoutMs } from "./index.ts";
 
-Deno.test("tool filter keeps GitHub tools for coding/repository intent only", () => {
-  const githubRead = filterPluginFunctions("Tolong periksa repository saya", {});
-  assertEquals(githubRead.some((tool) => tool.name === "github_list_files"), true);
-  assertEquals(githubRead.some((tool) => tool.name === "github_create_or_update_file"), false);
+const githubAccess = {
+  connected: true, enabled: true, accountOwned: true,
+  scopes: ["repo", "read:user", "workflow"], requiredScopes: [],
+  allowMutations: true,
+};
 
-  const githubWrite = filterPluginFunctions("Buat branch ai/fix dan ubah file lib/main.dart", { codingMode: true });
-  assertEquals(githubWrite.some((tool) => tool.name === "github_create_branch"), true);
-  assertEquals(githubWrite.some((tool) => tool.name === "github_create_or_update_file"), true);
-
-  const gmailWhileCoding = filterPluginFunctions("cek gmail saya", {
-    codingMode: true,
-    activeRepo: "gacoan449/Flowa",
-    googleConnected: true,
-    allowWriteTools: true,
+Deno.test("tool catalog exposes every connected authorized tool independent of prompt intent", () => {
+  const readOnly = filterPluginFunctions("selamat pagi, kita ngobrol santai", {
+    providerAccess: { github: githubAccess }, allowWriteTools: false,
   });
-  assertEquals(gmailWhileCoding.some((tool) => tool.name.startsWith("google_gmail_")), true);
-  assertEquals(gmailWhileCoding.some((tool) => tool.name === "github_create_or_update_file"), false);
-  assertEquals(gmailWhileCoding.some((tool) => tool.name === "github_create_branch"), false);
-  assertEquals(gmailWhileCoding.some((tool) => tool.name === "github_create_pr"), false);
-  assertEquals(gmailWhileCoding.some((tool) => tool.name === "github_trigger_workflow"), false);
+  assertEquals(readOnly.some((tool) => tool.name === "github_list_files"), true);
+  assertEquals(readOnly.some((tool) => tool.name === "github_create_branch"), false);
+
+  const writable = filterPluginFunctions("apa kabar hari ini?", {
+    providerAccess: { github: githubAccess }, allowWriteTools: true,
+  });
+  assertEquals(writable.some((tool) => tool.name === "github_create_branch"), true);
+  assertEquals(writable.some((tool) => tool.name === "github_trigger_workflow"), true);
 });
 
-Deno.test("tool filter includes Google and Supabase only for matching intent", () => {
-  const google = filterPluginFunctions("Cari email terbaru di Gmail", {});
-  assertEquals(google.length, 2);
-  assertEquals(google.every((tool) => tool.name.startsWith("google_gmail_")), true);
-
-  const supabase = filterPluginFunctions("Periksa tabel di Supabase", {});
-  assertEquals(supabase.length, 2);
-  assertEquals(supabase.every((tool) => tool.name.startsWith("supabase_")), true);
-
-  const mixed = filterPluginFunctions("Periksa repo GitHub dan tabel Supabase", {});
-  assertEquals(mixed.some((tool) => tool.name.startsWith("github_")), true);
-  assertEquals(mixed.some((tool) => tool.name.startsWith("supabase_")), true);
-  assertEquals(mixed.some((tool) => tool.name.startsWith("google_")), false);
+Deno.test("tool catalog fails closed for disconnected, disabled, unowned, or underscoped integrations", () => {
+  const disabled = { ...githubAccess, enabled: false };
+  const unowned = { ...githubAccess, accountOwned: false };
+  const inactive = { ...githubAccess, connected: false };
+  const missingRepoScope = { ...githubAccess, scopes: ["read:user", "workflow"] };
+  for (const state of [disabled, unowned, inactive, missingRepoScope]) {
+    const tools = filterPluginFunctions("check repository", {
+      providerAccess: { github: state }, allowWriteTools: true,
+    });
+    assertEquals(tools.length, 0);
+  }
 });
 
+Deno.test("all provider catalogs are attached when their server access and OAuth scopes are valid", () => {
+  const tools = filterPluginFunctions("pertanyaan umum", {
+    providerAccess: {
+      google_drive: { connected: true, enabled: true, accountOwned: true,
+        scopes: ["https://www.googleapis.com/auth/drive.readonly"], requiredScopes: [], allowMutations: false },
+      google_calendar: { connected: true, enabled: true, accountOwned: true,
+        scopes: ["https://www.googleapis.com/auth/calendar.readonly"], requiredScopes: [], allowMutations: false },
+      google_gmail: { connected: true, enabled: true, accountOwned: true,
+        scopes: ["https://www.googleapis.com/auth/gmail.readonly"], requiredScopes: [], allowMutations: false },
+      supabase: { connected: true, enabled: true, accountOwned: true,
+        scopes: ["database:read"], requiredScopes: [], allowMutations: false },
+    },
+    allowWriteTools: false,
+  });
+  assertEquals(tools.some((tool) => tool.name === "google_drive_list_files"), true);
+  assertEquals(tools.some((tool) => tool.name === "google_calendar_list_events"), true);
+  assertEquals(tools.some((tool) => tool.name === "google_gmail_get_message"), true);
+  assertEquals(tools.some((tool) => tool.name === "supabase_read_sql"), true);
+});
 Deno.test("plugin call timeout is capped by per-call and remaining loop budgets", () => {
   const startedAt = 1_000_000;
   assertEquals(pluginCallTimeoutMs(startedAt, startedAt), 25_000);

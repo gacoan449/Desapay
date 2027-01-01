@@ -7,11 +7,15 @@ import { PLUGIN_READ_ONLY_RULES } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
+  getPluginTool,
+  getToolAccessNotice,
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
 } from "../_shared/sahabat/plugins/registry.ts";
-import type { ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
+import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
+import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
+import type { ToolProviderAccessMap, ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
 
 // Gateway verify_jwt is off for this function, so the RS256 signature is checked here.
 async function firebaseUidFromVerifiedRequest(request: Request): Promise<string | null> {
@@ -268,12 +272,6 @@ async function readGeminiSse(
   return { ok: true, status: 200, text: fullText.trim(), finishReason: finishReason || undefined, truncated };
 }
 
-function wantsPlugin(message: string, history: ClientHistoryItem[]): boolean {
-  const prevUserTexts = history.filter((h) => h.role === "user" && h.content !== message).map((h) => h.content);
-  const tools = selectToolsForTurn(message, { allowWriteTools: false, historyTexts: prevUserTexts });
-  return tools.length > 0;
-}
-
 async function runPluginTool(
   bearer: string,
   name: string,
@@ -283,6 +281,25 @@ async function runPluginTool(
 ): Promise<{ data: Record<string, unknown>; ok: boolean; bytesReturned: number; truncated: boolean }> {
   if (!allowedNames.has(name)) {
     return { data: { ok: false, code: "tool_not_allowed", message: "Alat tidak diizinkan pada mode ini." }, ok: false, bytesReturned: 0, truncated: false };
+  }
+  const definition = getPluginTool(name);
+  if (!definition) {
+    return { data: { ok: false, code: "unknown_tool", message: "Alat tidak ditemukan dalam katalog." }, ok: false, bytesReturned: 0, truncated: false };
+  }
+  const validation = validatePluginArguments(definition.parameters, args);
+  if (!validation.valid) {
+    return {
+      data: {
+        ok: false,
+        code: "invalid_tool_arguments",
+        message: "Argumen alat tidak sesuai skema.",
+        issues: validation.issues,
+        retryable: false,
+      },
+      ok: false,
+      bytesReturned: 0,
+      truncated: false,
+    };
   }
   let fn = "github-executor";
   let payload: Record<string, unknown> = { name, args };
@@ -401,6 +418,7 @@ async function generateWithPlugins(opts: {
   systemInstruction: string;
   history: ClientHistoryItem[];
   message: string;
+  providerAccess: ToolProviderAccessMap;
   maxOutputTokens: number;
   models: string[];
   signal: AbortSignal;
@@ -413,7 +431,10 @@ async function generateWithPlugins(opts: {
   let detail = "upstream_error";
   const steps: ToolStepTrace[] = [];
   const prevUserTexts = opts.history.filter((h) => h.role === "user" && h.content !== opts.message).map((h) => h.content);
-  const selectedTools = selectToolsForTurn(opts.message, { allowWriteTools: false, historyTexts: prevUserTexts });
+  const selectedTools = selectToolsForTurn(opts.message, {
+    providerAccess: opts.providerAccess,
+    allowWriteTools: false,
+  });
   const allowedNames = new Set(selectedTools.map((t) => t.name));
 
   for (const model of opts.models) {
@@ -435,7 +456,7 @@ async function generateWithPlugins(opts: {
             signal: AbortSignal.any([deadline, AbortSignal.timeout(MODEL_STREAM_TIMEOUT_MS)]),
             headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
             body: JSON.stringify({
-              system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES }] },
+              system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) }] },
               contents,
               ...(selectedTools.length > 0 ? {
                 tools: [{ functionDeclarations: selectedTools }],
@@ -767,6 +788,12 @@ Deno.serve(async (request) => {
     ? body.tone
     : config.defaultTone;
   const systemInstruction = `${BASE_SYSTEM_INSTRUCTION} ${TONE_ADDONS[requestedTone] || TONE_ADDONS.santai}`;
+  const providerAccess = await loadToolProviderAccess(
+    supabase,
+    uid,
+    request.headers.get("authorization") || "",
+    Deno.env.get("SUPABASE_URL") || "",
+  );
 
   const dailyLimit = Math.max(1, Math.min(Number(config.dailyLimit) || 15, 500));
   const { data: quotaData, error: quotaError } = await supabase.rpc("consume_ai_chat_quota", {
@@ -792,7 +819,8 @@ Deno.serve(async (request) => {
   const wantsStream = body.stream === true || (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
   const abortController = new AbortController();
   let clientCancelled = false;
-  const usePlugins = attachmentParts.length === 0 && wantsPlugin(message, history);
+  const usePlugins = attachmentParts.length === 0 &&
+    Object.values(providerAccess).some((state) => state?.accountOwned === true);
   const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
     const task = Promise.resolve(
       supabase.rpc("record_model_health_outcome", {
@@ -813,7 +841,7 @@ Deno.serve(async (request) => {
   ) => usePlugins
     ? generateWithPlugins({
       apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message,
-      maxOutputTokens: config.maxOutputTokens, models: freeTierModels, signal: abortController.signal,
+      providerAccess, maxOutputTokens: config.maxOutputTokens, models: freeTierModels, signal: abortController.signal,
       onText, onToolStep, onStatus,
     })
     : generateWithFallback({

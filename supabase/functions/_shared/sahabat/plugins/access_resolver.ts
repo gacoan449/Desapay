@@ -40,7 +40,7 @@ export function resolveToolProviderAccess(
     const plugin = registryByProvider.get(key);
     const row = provider === "supabase" ? undefined : integrationByProvider.get(key);
     const externalOwned = provider === "supabase" && supabaseStatus !== null;
-    const accountOwned = provider === "supabase" ? externalOwned : row !== undefined;
+    const accountOwned = provider === "supabase" ? supabaseStatus?.connected === true : row !== undefined;
     const enabled = plugin?.enabled === true;
     const scopes = provider === "supabase"
       ? stringArray(supabaseStatus?.granted_scopes)

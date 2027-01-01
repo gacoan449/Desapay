@@ -8,12 +8,16 @@ import { PLUGIN_SECURITY_RULES, resolveServerAutonomyMode } from "../_shared/sah
 import {
   describeToolResult,
   describeToolStart,
+  getPluginTool,
+  getToolAccessNotice,
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
 } from "../_shared/sahabat/plugins/registry.ts";
+import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
+import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
 import { approvalResourceKey, pendingFact } from "../_shared/sahabat/approval_key.ts";
-import type { ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
+import type { ToolProviderAccessMap, ToolSelectionContext, ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
 // Unit tests import this module without environment permissions. Treat unavailable env access as unset.
 const readEnv = (name: string): string => {
   try { return Deno.env.get(name) ?? ""; } catch { return ""; }
@@ -367,44 +371,11 @@ function reasoningConfig(model: string, effort: string): Json {
   }
   return { mode: "none" };
 }
-function asksForGithubAction(input: string): boolean {
-  const value=input.toLowerCase().replace(/\s+/g," ").trim();
-  if(/\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not)\b.{0,55}\b(github|repo|repository)\b/.test(value))return false;
-  return /\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\b.{0,90}\b(github|repo|repository|branch|pull request|workflow|file)\b/.test(value)
-    || /\b(github|repo|repository)\b.{0,90}\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan)\b/.test(value);
-}
-function asksForSupabase(input:string):boolean {
- const s=input.toLowerCase();
- return /\b(supabase|database|basis data|tabel|table|query sql|sql|postgres|postgre|log database)\b/.test(s);
-}
-function requestedGoogleService(input: string): string {
-  const value=input.toLowerCase();
-  if(/\b(gmail|email|e-mail|kotak masuk|inbox|surat elektronik)\b/.test(value))return "gmail";
-  if(/\b(google drive|drive|file di drive|berkas di drive)\b/.test(value))return "drive";
-  if(/\b(google calendar|calendar|kalender|agenda)\b/.test(value))return "calendar";
-  return "";
-}
-const PLUGIN_FUNCTIONS = [
- {name:"github_list_repos",description:"List GitHub repositories accessible to the connected user.",parameters:{type:"OBJECT",properties:{visibility:{type:"STRING"},per_page:{type:"INTEGER"}}}},
- {name:"github_list_files",description:"List exact file and folder paths in a repository. Omit path to list root. Always use this before reading files.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo"]}},
- {name:"github_read_file",description:"Read a UTF-8 repository file using its exact path.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo","path"]}},
- {name:"github_create_or_update_file",description:"Create or update a UTF-8 file on a NON-protected branch (never main/master).",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},content:{type:"STRING"},message:{type:"STRING"},branch:{type:"STRING"}},required:["repo","path","content","message","branch"]}},
- {name:"github_create_branch",description:"Create a new branch (e.g. ai/topic) from an existing base branch.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},branch:{type:"STRING"},base:{type:"STRING"}},required:["repo","branch"]}},
- {name:"github_create_pr",description:"Create a pull request from head branch to base branch.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},title:{type:"STRING"},body:{type:"STRING"},head:{type:"STRING"},base:{type:"STRING"}},required:["repo","title","head","base"]}},
- {name:"github_trigger_workflow",description:"Dispatch workflow.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},workflow:{type:"STRING"},ref:{type:"STRING"},inputs:{type:"OBJECT"}},required:["repo","workflow","ref"]}},
- {name:"google_drive_list_files",description:"Search or list files in the connected Google Drive.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
- {name:"google_calendar_list_events",description:"List upcoming events in the connected Google Calendar.",parameters:{type:"OBJECT",properties:{}}},
- {name:"google_gmail_list_messages",description:"Search email messages in the connected Gmail account.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}}}},
- {name:"google_gmail_get_message",description:"Read one email from the connected Gmail account by message ID.",parameters:{type:"OBJECT",properties:{messageId:{type:"STRING"}},required:["messageId"]}},
- {name:"supabase_list_tables",description:"List tables and columns in the user-connected Supabase project (read-only).",parameters:{type:"OBJECT",properties:{}}},
- {name:"supabase_read_sql",description:"Execute a read-only SELECT query in the user-connected Supabase project. Max 200 rows; no writes.",parameters:{type:"OBJECT",properties:{query:{type:"STRING"}},required:["query"]}}
-];
-
 export function filterPluginFunctions(
-  prompt: string,
-  context: { activeRepo?: string; codingMode?: boolean; googleConnected?: boolean; allowWriteTools?: boolean; historyTexts?: string[] } = {},
+  _prompt: string,
+  context: ToolSelectionContext = {},
 ) {
-  return selectToolsForTurn(prompt, context);
+  return selectToolsForTurn(_prompt, context);
 }
 
 const PLUGIN_LOOP_MAX_ITERATIONS = Math.max(
@@ -521,7 +492,7 @@ async function readPaygPluginStreamTurn(
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
-  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; googleConnected?: boolean; userId?: string; runId?: string; autonomyMode?: string; threadId?: string } = {},
+  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; googleConnected?: boolean; providerAccess?: ToolProviderAccessMap; userId?: string; runId?: string; autonomyMode?: string; threadId?: string } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
   onApproval?: (approval: Json) => void,
@@ -572,16 +543,14 @@ async function geminiPluginLoop(
     : " Fokus hanya pada file/data yang relevan dengan pertanyaan pengguna. Jangan mengulang pembacaan file/folder yang sudah ada di konteks.";
   const systemText = buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true) +
     repoContext + codingRules + PLUGIN_SECURITY_RULES +
+    getToolAccessNotice(contextOpts.providerAccess || {}) +
     await loadPendingFact(contextOpts.userId || "", contextOpts.threadId || "");
   const reportedPending = new Set<string>();
   let toolsLocked = false;
   const prevUserTexts = history.filter((h) => h.role === "user").map((h) => h.parts[0]?.text || "").filter(Boolean);
   const availableTools = selectToolsForTurn(prompt, {
-    activeRepo: contextOpts.activeRepo,
-    codingMode: contextOpts.codingMode,
-    googleConnected: contextOpts.googleConnected,
-    allowWriteTools: true,
-    historyTexts: prevUserTexts,
+    providerAccess: contextOpts.providerAccess,
+    allowWriteTools: contextOpts.codingMode === true,
   });
   const maxIterations = contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS;
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
@@ -681,6 +650,42 @@ async function geminiPluginLoop(
       const stepStartedAt = Date.now();
       let approvalCredentials: { id: string; token: string } | null = null;
       const cacheKey = DEDUP_READ_TOOLS.has(name) ? canonicalToolCacheKey(name, args) : "";
+      const definition = getPluginTool(name);
+      const argsValidation = definition
+        ? validatePluginArguments(definition.parameters, args)
+        : { valid: false, issues: [{ path: "$", message: "unknown_tool" }] };
+      if (!definition || !availableTools.some((tool) => tool.name === name) || !argsValidation.valid) {
+        const reason = !definition || !availableTools.some((tool) => tool.name === name)
+          ? "tool_not_authorized"
+          : "invalid_tool_arguments";
+        const failed: ToolStepTrace = {
+          id: stepId, title: "Alat tidak dapat dijalankan", status: "error",
+          elapsedMs: 0, tool: name, provider: definition?.provider,
+          target: definition ? describeToolStart(name, args).target : undefined,
+          ok: false,
+          summary: reason === "tool_not_authorized" ? "Alat tidak termasuk katalog yang terotorisasi." : "Argumen alat tidak sesuai skema.",
+          code: reason,
+          message: reason === "tool_not_authorized" ? "Alat tidak tersedia untuk koneksi dan izin akun ini." : "Periksa kembali argumen alat.",
+          hint: reason === "invalid_tool_arguments" ? "Kirim ulang dengan parameter yang sesuai skema alat." : "Periksa koneksi dan izin integrasi di Plugin Hub.",
+        };
+        steps.push(failed);
+        onToolStep?.(failed);
+        await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failed);
+        functionResponses.push({
+          functionResponse: {
+            ...(call.id ? { id: call.id } : {}),
+            name,
+            response: {
+              ok: false,
+              code: reason,
+              message: failed.message,
+              issues: argsValidation.issues,
+              retryable: false,
+            },
+          },
+        });
+        continue;
+      }
       if (cacheKey && readCache.has(cacheKey)) {
         const cached = readCache.get(cacheKey)!;
         functionResponses.push({
@@ -1487,22 +1492,16 @@ if (import.meta.main) Deno.serve(async (request) => {
     const threadId = text(body.thread_id ?? body.threadId, 128);
     const clientActiveRepo = text(body.active_repo ?? body.activeRepo, 120);
     const clientActiveBranch = text(body.active_branch ?? body.activeBranch, 80);
-    let githubConnected = false;
-    let googleConnected = false;
-    if (db) {
-      const { data: integrationRows } = await db
-        .from("user_integrations")
-        .select("provider, is_active")
-        .eq("user_id", uid)
-        .in("provider", ["github", "google", "google_drive", "google_calendar", "google_gmail"]);
-      for (const row of Array.isArray(integrationRows) ? integrationRows : []) {
-        if (row?.is_active !== true) continue;
-        if (row.provider === "github") githubConnected = true;
-        if (typeof row.provider === "string" && row.provider.startsWith("google")) googleConnected = true;
-      }
-    }
+    const bearerAuthorization = request.headers.get("authorization") || "";
+    const providerAccess = await loadToolProviderAccess(db, uid, bearerAuthorization, SUPABASE_URL);
+    const githubConnected = providerAccess.github?.connected === true;
+    const googleConnected = [
+      providerAccess.google_drive, providerAccess.google_calendar, providerAccess.google_gmail,
+    ].some((state) => state?.connected === true);
     const codingMode = requestedMode === "coding" ||
-      (requestedMode !== "santai" && (clientActiveRepo.length > 0 || asksForGithubAction(prompt)));
+      (requestedMode !== "santai" && (
+        clientActiveRepo.length > 0 || (agentMode && githubConnected)
+      ));
 
     const baseContext = int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 16);
     const maxContext = codingMode ? Math.min(16, Math.max(baseContext, 12)) : Math.min(baseContext, 6);
@@ -1665,11 +1664,10 @@ if (import.meta.main) Deno.serve(async (request) => {
       imageData = await cloudflareImageData(imagePrompt, request.signal, bannerDimensions(prompt));
       payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: {} };
     } else {
-      const googleService = requestedGoogleService(prompt);
-      const supabaseRequest = asksForSupabase(prompt);
-      // All authenticated users may use connected plugins; ownership and GitHub approval remain enforced.
-      const usePluginTools = codingMode || googleConnected || googleService.length > 0 || supabaseRequest || asksForGithubAction(prompt);
-      const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
+      // The model may choose any tool in the server-verified connected catalog.
+      // Prompt keywords never decide which integrations or tools are exposed.
+      const usePluginTools = Object.values(providerAccess).some((state) => state?.accountOwned === true);
+      const bearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
         return sseResponse(request, async (emit, streamSignal) => {
@@ -1695,7 +1693,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
-                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, userId: uid, runId: agentRunId, autonomyMode, threadId },
+                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, providerAccess, userId: uid, runId: agentRunId, autonomyMode, threadId },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
                     emit("thought_summary", {
@@ -1855,7 +1853,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
-              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, userId: uid, runId: agentRunId, autonomyMode, threadId },
+              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, providerAccess, userId: uid, runId: agentRunId, autonomyMode, threadId },
             );
             candidatePayload = loopResult.payload;
             toolSteps = loopResult.steps;

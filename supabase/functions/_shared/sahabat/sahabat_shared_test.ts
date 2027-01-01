@@ -59,8 +59,11 @@ Deno.test("plugin registry describes file target and truncates verbose repo list
   assertEquals(start.title.includes("lib/main.dart"), true);
 
   const followUp = selectToolsForTurn("buka file nomor 2", {
+    providerAccess: {
+      google_drive: { connected: true, enabled: true, accountOwned: true,
+        scopes: ["https://www.googleapis.com/auth/drive.readonly"], requiredScopes: [], allowMutations: false },
+    },
     allowWriteTools: false,
-    historyTexts: ["cek daftar file di google drive saya"],
   });
   assertEquals(followUp.some((t) => t.name === "google_drive_list_files"), true);
   assertEquals(followUp.some((t) => t.name === "github_create_or_update_file"), false);
@@ -81,20 +84,21 @@ Deno.test("plugin http helpers sanitize drive query and build dynamic redirect U
   );
 });
 
-Deno.test("selectToolsForTurn closes GitHub write tools for cek gmail saya while codingMode and activeRepo are active", () => {
+Deno.test("server-owned connected provider access determines tool availability, never prompt keywords", () => {
   const tools = selectToolsForTurn("cek gmail saya", {
-    activeRepo: "gacoan449/Flowa",
-    codingMode: true,
-    googleConnected: true,
-    allowWriteTools: true,
+    providerAccess: {
+      google_gmail: { connected: true, enabled: true, accountOwned: true,
+        scopes: ["https://www.googleapis.com/auth/gmail.readonly"], requiredScopes: [], allowMutations: false },
+      github: { connected: true, enabled: true, accountOwned: true,
+        scopes: ["repo", "read:user"], requiredScopes: [], allowMutations: true },
+    },
+    allowWriteTools: false,
   });
   const names = tools.map((t) => t.name);
   assertEquals(names.includes("google_gmail_list_messages"), true);
   assertEquals(names.includes("google_gmail_get_message"), true);
+  assertEquals(names.includes("github_read_file"), true);
   assertEquals(names.includes("github_create_or_update_file"), false);
-  assertEquals(names.includes("github_create_branch"), false);
-  assertEquals(names.includes("github_create_pr"), false);
-  assertEquals(names.includes("github_trigger_workflow"), false);
 });
 
 Deno.test("isInternalContinuationMessage filters legacy post-approval continuation prompts", () => {
@@ -108,15 +112,13 @@ Deno.test("isInternalContinuationMessage filters legacy post-approval continuati
   assertEquals(isInternalContinuationMessage("buat branch baru di repo Flowa"), false);
 });
 
-Deno.test("selectToolsForTurn opens GitHub write tools for natural action phrases", () => {
-  for (const phrase of ["bisa buatin PR sekarang?", "gas buat branch ai/fix"]) {
-    const tools = selectToolsForTurn(phrase, {
-      activeRepo: "gacoan449/Flowa",
-      codingMode: true,
-      allowWriteTools: true,
-    });
-    const names = tools.map((t) => t.name);
-    assertEquals(names.includes("github_create_pr"), true, `expected write tools for: ${phrase}`);
-    assertEquals(names.includes("github_create_branch"), true, `expected write tools for: ${phrase}`);
-  }
+Deno.test("GitHub write tools require the explicit server write policy and do not depend on prompt wording", () => {
+  const access = {
+    github: { connected: true, enabled: true, accountOwned: true,
+      scopes: ["repo", "read:user", "workflow"], requiredScopes: [], allowMutations: true },
+  };
+  assertEquals(selectToolsForTurn("selamat pagi", { providerAccess: access, allowWriteTools: false })
+    .some((tool) => tool.name === "github_create_pr"), false);
+  assertEquals(selectToolsForTurn("tolong periksa", { providerAccess: access, allowWriteTools: true })
+    .some((tool) => tool.name === "github_create_pr"), true);
 });

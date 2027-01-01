@@ -1,0 +1,85 @@
+import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
+import {
+  ALL_PLUGIN_TOOLS,
+  getGeminiFunctionDeclarations,
+  getToolAccessNotice,
+  selectToolsForTurn,
+} from "./registry.ts";
+import type { ToolProviderAccessMap } from "./types.ts";
+
+const github: NonNullable<ToolProviderAccessMap["github"]> = {
+  connected: true,
+  enabled: true,
+  accountOwned: true,
+  scopes: ["repo", "read:user", "workflow"],
+  requiredScopes: [],
+  allowMutations: true,
+};
+
+Deno.test("catalog metadata is centralized and declarations mirror it", () => {
+  assertEquals(ALL_PLUGIN_TOOLS.length, 14);
+  for (const tool of ALL_PLUGIN_TOOLS) {
+    assertEquals(typeof tool.capability, "string");
+    assertEquals(Array.isArray(tool.oauthScopes), true);
+    assertEquals(typeof tool.streaming, "boolean");
+    assertEquals(typeof tool.cancellation, "string");
+    assertEquals(["read", "write", "dispatch"].includes(tool.riskLevel), true);
+    assertEquals(typeof tool.executor, "string");
+    assertEquals(typeof tool.retryPolicy.maxRetries, "number");
+  }
+  assertEquals(getGeminiFunctionDeclarations("github").length, 8);
+});
+
+Deno.test("authorized tools are independent of current and previous prompt text", () => {
+  const first = selectToolsForTurn("selamat pagi", {
+    providerAccess: { github },
+    allowWriteTools: false,
+  }).map((tool) => tool.name);
+  const second = selectToolsForTurn("cek gmail dan kalender", {
+    providerAccess: { github },
+    allowWriteTools: false,
+  }).map((tool) => tool.name);
+  assertEquals(first, second);
+  assertEquals(first.includes("github_read_file"), true);
+  assertEquals(first.includes("github_create_pr"), false);
+});
+
+Deno.test("tool-level OAuth scope checks keep only tools with actual grants", () => {
+  const tools = selectToolsForTurn("apapun", {
+    providerAccess: { github: { ...github, scopes: ["repo", "read:user"] } },
+    allowWriteTools: true,
+  });
+  assertEquals(tools.some((tool) => tool.name === "github_read_file"), true);
+  assertEquals(tools.some((tool) => tool.name === "github_trigger_workflow"), false);
+});
+
+Deno.test("provider registry state, connection ownership, and write flag fail closed", () => {
+  const base = { ...github };
+  for (const patch of [
+    { enabled: false },
+    { connected: false },
+    { accountOwned: false },
+  ]) {
+    assertEquals(selectToolsForTurn("unrelated", {
+      providerAccess: { github: { ...base, ...patch } },
+      allowWriteTools: true,
+    }).length, 0);
+  }
+  const readOnly = selectToolsForTurn("unrelated", {
+    providerAccess: { github },
+    allowWriteTools: false,
+  });
+  assertEquals(readOnly.every((tool) => tool.name.startsWith("github_") &&
+    !["github_create_branch", "github_create_or_update_file", "github_create_pr",
+      "github_trigger_workflow", "github_submit_pr_bundle"].includes(tool.name)), true);
+});
+
+Deno.test("access notice tells connected users exactly which scopes must be reauthorized", () => {
+  const notice = getToolAccessNotice({
+    github: { ...github, scopes: ["read:user"] },
+  });
+  assertStringIncludes(notice, "akun terhubung");
+  assertStringIncludes(notice, "repo");
+  assertStringIncludes(notice, "workflow");
+  assertStringIncludes(notice, "menghubungkan ulang");
+});

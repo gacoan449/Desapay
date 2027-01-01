@@ -392,19 +392,21 @@ export function getToolAccessNotice(access: ToolProviderAccessMap): string {
       notes.push(labels[provider] + ": dinonaktifkan oleh registry admin; jangan menjalankan atau menyebutnya siap.");
       continue;
     }
-    const required = new Set([
-      ...state.requiredScopes,
-      ...ALL_PLUGIN_TOOLS.filter((tool) => tool.provider === provider).flatMap((tool) => tool.oauthScopes),
-    ]);
-    const missing = Array.from(required).filter((scope) => !state.scopes.includes(scope));
-    if (missing.length > 0) {
+    const providerTools = ALL_PLUGIN_TOOLS.filter((tool) => tool.provider === provider);
+    const missingByTool = providerTools.flatMap((tool) => {
+      const required = new Set([...state.requiredScopes, ...tool.oauthScopes]);
+      const missing = Array.from(required).filter((scope) => !state.scopes.includes(scope));
+      return missing.length ? [{ name: tool.name, scopes: missing }] : [];
+    });
+    if (missingByTool.length > 0) {
+      const detail = missingByTool.map((item) => item.name + " (" + item.scopes.join(", ") + ")");
       notes.push(
-        labels[provider] + ": akun terhubung tetapi izin OAuth belum lengkap (" +
-        missing.join(", ") + "); minta pengguna menghubungkan ulang dan menyetujui scope tersebut sebelum memakai alat terkait.",
+        labels[provider] + ": akun terhubung tetapi sebagian alat belum memiliki izin OAuth yang diperlukan: " +
+        detail.join("; ") + ". Minta pengguna menghubungkan ulang dan menyetujui scope yang disebutkan sebelum memakai alat terkait.",
       );
       continue;
     }
-    notes.push(labels[provider] + ": terhubung dan memiliki scope baca yang diperlukan.");
+    notes.push(labels[provider] + ": terhubung dan memiliki scope yang diperlukan untuk seluruh alat yang terdaftar.");
   }
   return notes.length
     ? " Status integrasi yang diverifikasi server: " + notes.join(" ")
