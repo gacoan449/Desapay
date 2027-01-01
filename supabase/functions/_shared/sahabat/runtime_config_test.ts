@@ -1,6 +1,6 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { defaultSahabatRuntimeSnapshot } from "./config_cache.ts";
-import { isProviderMutationAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "./runtime_config.ts";
+import { isPluginAutoAttachAllowed, isProviderMutationAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "./runtime_config.ts";
 
 Deno.test("Control Plane settings are bounded and consumed", () => {
   const snapshot = defaultSahabatRuntimeSnapshot();
