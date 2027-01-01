@@ -2882,8 +2882,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     final expired = status == 'expired';
     final approvalId = (approval['approval_id'] ?? '').toString();
     final busy = _approvalBusyIds.contains(approvalId);
-    final canDecide = pending && !busy &&
-        ((approval['approval_token'] ?? _agentApprovalTokens[approvalId] ?? '').toString().isNotEmpty);
+    final hasToken = (approval['approval_token'] ?? _agentApprovalTokens[approvalId] ?? '').toString().isNotEmpty;
+    final canDecide = pending && !busy && hasToken;
     final statusLabel = switch (status) {
       'approved' => 'Disetujui',
       'rejected' => 'Ditolak',
@@ -2946,7 +2946,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         if (pending && !canDecide && !busy)
           Text('Token approval tidak tersedia pada perangkat ini. Kamu tetap bisa membatalkan run atau mengirim ulang tugas.', style: TextStyle(color: muted, fontSize: 11.5)),
         if (pending) ...[
-          if (canDecide) ...[
+          if (canDecide || (busy && hasToken)) ...[
             const SizedBox(height: 12),
             Row(children: [
               Expanded(child: OutlinedButton(
