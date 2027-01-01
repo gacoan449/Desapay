@@ -303,7 +303,7 @@ async function runPluginTool(
     payload = { ...args, service, action };
   } else if (name.startsWith("supabase_")) {
     fn = "supabase-user-connector";
-    payload = { ...args, action: name === "supabase_list_tables" ? "list_tables" : "execute_sql" };
+    payload = { ...args, action: name === "supabase_list_tables" ? "list_tables" : name === "supabase_inspect_schema" ? "inspect_schema" : "execute_sql" };
   }
   const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
   const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () =>
