@@ -99,7 +99,7 @@ export function isConservativeReadOnlySql(input: string): boolean {
   // Only one statement is accepted. Semicolons in literals/comments were removed above.
   if (clean.includes(";")) return false;
   const tokens = clean.toLowerCase().match(/[a-z_][a-z0-9_$]*|[0-9]+|[^\s]/g) ?? [];
-  if (!tokens.length || (tokens[0] !== "select" && tokens[0] !== "with")) return false;
+  if (tokens.length < 2 || (tokens[0] !== "select" && tokens[0] !== "with")) return false;\n  let depth = 0;\n  for (const token of tokens) {\n    if (token === "(") depth++;\n    if (token === ")" && --depth < 0) return false;\n  }\n  if (depth !== 0) return false;
   const forbidden = new Set([
     "insert", "update", "delete", "merge", "truncate", "create", "alter", "drop",
     "grant", "revoke", "execute", "call", "do", "copy", "set", "vacuum", "analyze",
@@ -113,7 +113,7 @@ export function isConservativeReadOnlySql(input: string): boolean {
   ]);
   for (let n = 0; n < tokens.length; n++) {
     const token = tokens[n];
-    if (sideEffectFunctions.has(token) || token.startsWith("lo_")) return false;
+    if (sideEffectFunctions.has(token) || token.startsWith("lo_") || token.startsWith("pg_advisory_") || token === "pg_reload_conf" || token === "pg_rotate_logfile") return false;
     if (token === "for" && (tokens[n + 1] === "update" || tokens[n + 1] === "share")) return false;
   }
   // WITH is accepted only when it ultimately contains a SELECT and no mutating keyword.
