@@ -86,6 +86,6 @@ export function isRetryableProviderError(value: unknown): boolean {
     const code = Number(status[1]);
     return code === 408 || code === 425 || code === 429 || code >= 500;
   }
-  return /timeout|timed out|network|connection reset|temporarily unavailable/i.test(message);
+  return /timeout|timed out|network|fetch failed|connection|temporarily unavailable/i.test(message);
 }
 
