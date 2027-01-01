@@ -565,9 +565,10 @@ export function getToolAccessNotice(access: ToolProviderAccessMap): string {
     google_calendar: "Google Calendar",
     google_gmail: "Gmail",
     supabase: "Supabase",
+    web_search: "Web Search",
   };
   const notes: string[] = [];
-  for (const provider of ["github", "google_drive", "google_calendar", "google_gmail", "supabase"] as ToolProvider[]) {
+  for (const provider of ["github", "google_drive", "google_calendar", "google_gmail", "supabase", "web_search"] as ToolProvider[]) {
     const state = access[provider];
     if (!state) continue;
     if (state.verificationStatus === "verification_failed") {
@@ -646,6 +647,7 @@ export function extractToolTarget(name: string, args: Record<string, unknown>): 
   else if (name.startsWith("google_calendar_")) target.service = "Google Calendar";
   else if (name.startsWith("google_gmail_")) target.service = "Gmail";
   else if (name.startsWith("supabase_")) target.service = "Supabase";
+  else if (name === "web_search") target.service = "Web Search";
   else if (name.startsWith("github_")) target.service = "GitHub";
 
   return target;
