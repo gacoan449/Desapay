@@ -659,7 +659,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
               .toList()
           : <Map<String, dynamic>>[];
 
-      // All text chats use the same agent-capable endpoint; attachments retain the existing upload path.
+      // Route text and attachment streams through one controller; provider selects the endpoint.
       final payload = <String, Object?>{
         'message': message,
         'history': history,
@@ -2160,6 +2160,9 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         ],
         if (details['workflow'] != null)
           Text('Workflow: ${details['workflow']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        for (final field in const ['service', 'operation', 'resource', 'file_id', 'calendar_id', 'spreadsheet_id', 'document_id', 'range', 'recipient', 'subject', 'query_preview'])
+          if (details[field] != null && details[field].toString().isNotEmpty)
+            Text('${field.replaceAll('_', ' ')}: ${details[field]}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted, fontSize: 11.5)),
         if ((details['content_preview'] ?? '').toString().isNotEmpty)
           Container(
             width: double.infinity,
