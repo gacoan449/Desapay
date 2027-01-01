@@ -63,3 +63,14 @@ Deno.test("runtime snapshot RPC timeout falls back without hanging", async () =>
   assertEquals(snapshot.degraded, true);
   assertEquals(Date.now() - started < 2_000, true);
 });
+
+Deno.test("runtime cache returns isolated deep clones", async () => {
+  const client = { rpc: async () => ({ data: { control_plane: { agent_max_steps: 7 }, models: [{ model_id: "gemini-a", metadata: { safe: true } }] }, error: null }) };
+  clearSahabatRuntimeCache(client);
+  const first = await getSahabatRuntimeSnapshot(client);
+  first.control_plane.agent_max_steps = 1;
+  first.models[0].metadata = { safe: false };
+  const second = await getSahabatRuntimeSnapshot(client);
+  assertEquals(second.control_plane.agent_max_steps, 7);
+  assertEquals((second.models[0].metadata as Record<string, unknown>).safe, true);
+});
