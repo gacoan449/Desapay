@@ -324,6 +324,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       return;
     }
     if (!_approvalBusyIds.add(approvalId)) return;
+    if (mounted) setState(() {});
     try {
       final result = await _invokeJson('POST', functionName: 'sahabat-desapay-payg', body: {
         'action': 'approval_decision',
