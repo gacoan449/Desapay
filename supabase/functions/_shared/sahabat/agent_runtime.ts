@@ -42,6 +42,7 @@ export type RuntimeHooks = {
   signal?: AbortSignal;
   now?: () => number;
   concurrency?: number;
+  repeatThreshold?: number;
 };
 export type RuntimeBatchResult = {
   results: Array<{ call: RuntimeToolCall; result: RuntimeToolResult; skipped?: boolean }>;
@@ -84,11 +85,13 @@ export async function executeWithRuntimeRetry(
         return { ok: false, code, retryable };
       }
     }
-    const delay = Math.min(4000, 250 * (2 ** attempt)) * (0.75 + Math.random() * 0.5);
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(resolve, delay);
-      signal.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("cancelled")); }, { once: true });
-    }).catch(() => undefined);
+    const delay = Math.min(4000, 250 * (2 ** attempt));
+    await new Promise<void>((resolve) => {
+      const finish = () => { signal.removeEventListener("abort", onAbort); resolve(); };
+      const timer = setTimeout(finish, delay);
+      const onAbort = () => { clearTimeout(timer); finish(); };
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
   }
 }
 export function isIncompleteRead(result: RuntimeToolResult | undefined): boolean {
@@ -129,7 +132,7 @@ export async function executeRuntimeBatch(
   const done = resumeCompletedKeys(priorSteps);
   const counts = new Map<string, number>();
   for (const call of calls) counts.set(runtimeIdempotencyKey(call), (counts.get(runtimeIdempotencyKey(call)) ?? 0) + 1);
-  const threshold = 3;
+  const threshold = Math.max(1, Math.min(20, Math.floor(hooks.repeatThreshold ?? 3)));
   const results: RuntimeBatchResult["results"] = [];
   let tainted = priorSteps.some(s => s.status === "done" && s.result?.externalData === true);
   let completedCount = priorSteps.filter(s => s.status === "done").length;
@@ -148,7 +151,7 @@ export async function executeRuntimeBatch(
       results.push({ call, result: { ok: true, cached: true }, skipped: true });
       return;
     }
-    if (shouldStopForRepeat(counts.get(key) ?? 0, threshold)) {
+    if (shouldStopForRepeat(counts.get(key) ?? 0, threshold + 1)) {
       results.push({ call, result: { ok: false, code: "loop_repeat_threshold", retryable: false } });
       return;
     }
