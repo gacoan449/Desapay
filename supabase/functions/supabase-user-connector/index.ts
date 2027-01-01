@@ -282,7 +282,7 @@ Deno.serve(async(req:Request)=>{
       let writeAlways=false;
       if(c.project_ref) {
         const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
-        if(grantError) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
+        if(grantError) throw grantError;
         writeAlways=grant?.enabled===true;
       }
       return reply({
@@ -467,7 +467,7 @@ Deno.serve(async(req:Request)=>{
       if(!check.ok) return reply({error:check.reason||"sql_not_allowed"},403);
       const hash=await sha256(q.trim().replace(/;\s*$/,""));
       const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
-      if(grantError) throw grantError;
+      if(grantError) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       const {data:pending,error}=await store.from("user_supabase_pending_writes").insert({
         firebase_uid:uid,project_ref:c.project_ref,query_text:q.trim(),query_hash:hash,risk_level:check.risk,
         expires_at:new Date(Date.now()+5*60*1000).toISOString()
