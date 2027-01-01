@@ -5,6 +5,7 @@ import {
   getToolAccessNotice,
   selectToolsForTurn,
   GITHUB_CHANGE_BUNDLE_ROUTING_RULES,
+  approvalActionTypeForTool,
   canOfferWriteTools,
   getToolReauthorizationStatuses,
   appendToolReauthorizationStatus,
@@ -175,6 +176,10 @@ Deno.test("combined GitHub file change + PR routes to one visible bundle and one
   const declarations = getGeminiFunctionDeclarations("github");
   const bundle = declarations.filter((tool) => tool.name === "github_submit_pr_bundle");
   assertEquals(bundle.length, 1);
+  assertEquals(approvalActionTypeForTool("github_submit_pr_bundle"), "submit_pr_bundle");
+  assertEquals(approvalActionTypeForTool("github_create_branch"), "create_branch");
+  assertEquals(approvalActionTypeForTool("github_create_or_update_file"), "create_or_update_file");
+  assertEquals(approvalActionTypeForTool("github_create_pr"), "create_pr");
   assertStringIncludes(bundle[0].description, "exactly once");
   assertStringIncludes(bundle[0].description, "ONE approval action_type submit_pr_bundle");
 
