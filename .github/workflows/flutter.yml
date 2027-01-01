@@ -79,6 +79,8 @@ jobs:
           deno test supabase/functions/_shared/sahabat/runtime_config_test.ts
           deno check supabase/functions/_shared/sahabat/memory.ts
           deno test supabase/functions/_shared/sahabat/memory_test.ts
+          deno check supabase/functions/_shared/sahabat/context_manager.ts
+          deno test supabase/functions/_shared/sahabat/context_manager_test.ts
           deno check supabase/functions/sahabat-memory/index.ts
           deno test supabase/functions/_shared/sahabat/router_test.ts
           deno test supabase/functions/_shared/sahabat/providers/providers_test.ts
