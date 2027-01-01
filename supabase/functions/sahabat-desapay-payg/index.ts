@@ -1278,6 +1278,10 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
   const abortController = new AbortController();
   let clientDisconnected = false;
   let seq = 0;
+  // Bound the server stream independently of client cancellation; a live client gets an error terminal.
+  const serverTimeout = setTimeout(() => {
+    if (!clientDisconnected) abortController.abort("sse_server_timeout");
+  }, 120_000);
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const stopHeartbeat = createSseHeartbeat(controller, encoder, heartbeatMs);
@@ -1301,9 +1305,9 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
         const serverAborted = abortController.signal.aborted && !clientDisconnected;
         const terminal = resolveSseTerminalEvent(terminalEmitter.sent, clientDisconnected, error, serverAborted);
         if (terminal) emit(terminal.event, { ...terminal.payload, message: safeErrorMessage(error, "stream_failed") });
-      }).finally(() => { stopHeartbeat(); try { controller.close(); } catch { /* closed */ } });
+      }).finally(() => { clearTimeout(serverTimeout); stopHeartbeat(); try { controller.close(); } catch { /* closed */ } });
     },
-    cancel(reason) { clientDisconnected = true; abortController.abort(reason || "sse_client_disconnected"); },
+    cancel(reason) { clientDisconnected = true; clearTimeout(serverTimeout); abortController.abort(reason || "sse_client_disconnected"); },
   });
   return new Response(stream, { status: 200, headers: {
     "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform",
