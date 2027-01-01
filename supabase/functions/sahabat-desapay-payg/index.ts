@@ -1632,7 +1632,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       }
     }
     const enabledPluginProviders = new Set((runtimeSnapshot?.plugins ?? []).filter((row) => row.enabled === true).map((row) => String(row.provider ?? "")));
-    const allowWriteTools = canOfferWriteTools(providerAccess) && runtimeSettings.allowMutations && Object.keys(providerAccess).some((provider) => enabledPluginProviders.has(provider) && runtimeSnapshot?.plugins.some((row) => row.provider === provider && row.allow_mutations === true));
+    const allowWriteTools = canOfferWriteTools(providerAccess) && runtimeSettings.allowMutations && Object.values(providerAccess).some((state) => state?.enabled === true && state.allowMutations === true);
     const integrationStatuses = getToolReauthorizationStatuses(providerAccess);
     let onAgentRunCreated: ((runId: string) => void) | undefined;
     let onIntegrationStatus: ((statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void) | undefined;
@@ -1728,7 +1728,7 @@ if (import.meta.main) Deno.serve(async (request) => {
         try {
           const generated = await geminiImagePrompt(model, prompt, history, request.signal);
           imagePrompt = generated.prompt;
-          if (usePluginTools) usedModel = model;
+          usedModel = model;
           if (model !== selectedModel) fallbackFrom = selectedModel;
           break;
         } catch (error) {
