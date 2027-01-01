@@ -594,6 +594,7 @@ async function geminiPluginLoop(
     onRunCreated?: (runId: string) => void;
     externalDataTainted?: boolean;
     onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
+    onSource?: (citation: Json) => void;
   } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
@@ -776,7 +777,7 @@ async function geminiPluginLoop(
           const candidateName = text(candidate.name, 80);
           const candidateArgs = candidate.args && typeof candidate.args === "object" ? candidate.args as Json : {};
           const candidateDefinition = getPluginTool(candidateName);
-          const candidateAllowed = candidateDefinition &&
+          const candidateAllowed = candidateName !== "web_search" && candidateDefinition &&
             candidateDefinition.riskLevel === "read" &&
             availableTools.some((tool) => tool.name === candidateName) &&
             validatePluginArguments(candidateDefinition.parameters, candidateArgs).valid;
@@ -808,14 +809,16 @@ async function geminiPluginLoop(
               const runtimeArgs = runtimeCall.args as Json;
               const definition = getPluginTool(runtimeName)!;
               const google = runtimeName.startsWith("google_");
+              const webSearch = runtimeName === "web_search";
               const supabase = runtimeName.startsWith("supabase_");
-              const endpoint = SUPABASE_URL + "/functions/v1/" + (google ? "google-executor" : supabase ? "supabase-user-connector" : "github-executor");
+              const endpoint = SUPABASE_URL + "/functions/v1/" + (webSearch ? "web-search" : google ? "google-executor" : supabase ? "supabase-user-connector" : "github-executor");
               let requestBody: Json = { name: runtimeName, args: runtimeArgs, ...(contextOpts.runId ? { run_id: contextOpts.runId } : {}) };
               if (supabase) {
                 const mapped = buildSupabaseConnectorRequest(runtimeName, runtimeArgs);
                 if (!mapped) return { ok: false, code: "unknown_supabase_tool", externalData: false };
                 requestBody = mapped as Json;
               }
+              else if (webSearch) { requestBody = { query: runtimeArgs.query }; }
               else if (google) {
                 const service = runtimeName.startsWith("google_drive_") ? "drive" : runtimeName.startsWith("google_calendar_") ? "calendar" : "gmail";
                 const mapped = googleToolAction(runtimeName); if (!mapped) return { ok:false, code:"unsupported_google_action", externalData:false }; requestBody = { service:mapped.service, action:mapped.action, ...(runtimeArgs || {}) };
@@ -1074,8 +1077,9 @@ async function geminiPluginLoop(
       if (typeof args.branch === "string" && args.branch.trim()) activeBranch = text(args.branch, 80);
       else if (typeof args.ref === "string" && args.ref.trim()) activeBranch = text(args.ref, 80);
       const google=name.startsWith("google_");
+      const webSearch=name==="web_search";
       const supabase=name.startsWith("supabase_");
-      const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-user-connector":"github-executor");
+      const endpoint=SUPABASE_URL+"/functions/v1/"+(webSearch?"web-search":google?"google-executor":supabase?"supabase-user-connector":"github-executor");
       let requestBody:Json={
         name, args,
         ...(contextOpts.runId ? { run_id: contextOpts.runId } : {}),
@@ -1089,7 +1093,8 @@ async function geminiPluginLoop(
           continue;
         }
         requestBody = mapped as Json;
-      } else if(google){
+      } else if(webSearch){ requestBody={query:args.query,...(contextOpts.runId?{run_id:contextOpts.runId}:{})}; }
+      else if(google){
         const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
         const mapped=googleToolAction(name); if(!mapped){functionResponses.push({functionResponse:{...(call.id?{id:call.id}:{}),name,response:{ok:false,code:"unsupported_google_action",retryable:false}}});continue;} requestBody={service:mapped.service,action:mapped.action,...args,...(contextOpts.runId?{run_id:contextOpts.runId}:{}),...(approvalCredentials?{approval_id:approvalCredentials.id,approval_token:approvalCredentials.token}:{})};
       }
@@ -1112,6 +1117,7 @@ async function geminiPluginLoop(
           continue;
         }
         const {toolRes,rawResult}=guardedExecution.result;
+        if(name==="web_search" && rawResult.available===true && Array.isArray(rawResult.citations)) for(const citation of rawResult.citations) contextOpts.onSource?.(citation as Json);
         if (appendToolReauthorizationStatus(integrationStatuses, rawResult as Record<string, unknown>)) {
           contextOpts.onIntegrationStatus?.(integrationStatuses);
         }
