@@ -54,17 +54,21 @@ Deno.test("429 Retry-After is parsed and auth/bad request are not retryable", as
 });
 Deno.test("fallback occurs only for retryable errors and reports actual provider model", async () => {
   let called = 0;
-  const make = (kind: "retryable" | "auth", provider: "openai" | "anthropic"): LlmProvider => ({
-    kind, capabilities: { streaming: true, functionCalling: true, structuredOutput: true, vision: true, reasoningModes: [] },
-    generate: async () => { called++; if (kind === "auth") throw classifyProviderError(401); return { provider, model: provider + "-actual", text: "ok", toolCalls: [], usage: {} }; },
+  const make = (failure: "retryable" | "auth" | "success", provider: "openai" | "anthropic"): LlmProvider => ({
+    kind: provider, capabilities: { streaming: true, functionCalling: true, structuredOutput: true, vision: true, reasoningModes: [] },
+    generate: async () => {
+      called++;
+      if (failure === "auth") throw classifyProviderError(401);
+      if (failure === "retryable") throw classifyProviderError(503);
+      return { provider, model: provider + "-actual", text: "ok", toolCalls: [], usage: {} };
+    },
     stream: async () => { throw new Error("unused"); }, functionCalling: async () => { throw new Error("unused"); },
     toolResults: async () => { throw new Error("unused"); }, structuredOutput: async () => { throw new Error("unused"); }, vision: async () => { throw new Error("unused"); },
   });
-  const first = make("retryable", "openai"); const second = make("auth", "anthropic");
-  const fallback = await generateWithFallback([{ provider: first, request }, { provider: second, request }], { maxRetries: 0, baseDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 });
-  assertEquals(fallback.provider, "openai"); assertEquals(fallback.model, "openai-actual");
+  const fallback = await generateWithFallback([{ provider: make("retryable", "openai"), request }, { provider: make("success", "anthropic"), request }], { maxRetries: 0, baseDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 });
+  assertEquals(fallback.provider, "anthropic"); assertEquals(fallback.model, "anthropic-actual"); assertEquals(called, 2);
   called = 0;
-  await assertRejects(() => generateWithFallback([{ provider: second, request }, { provider: first, request }], { maxRetries: 0, baseDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 }));
+  await assertRejects(() => generateWithFallback([{ provider: make("auth", "openai"), request }, { provider: make("success", "anthropic"), request }], { maxRetries: 0, baseDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 }));
   assertEquals(called, 1);
 });
 Deno.test("pre-cancelled request does not call provider network", async () => {
