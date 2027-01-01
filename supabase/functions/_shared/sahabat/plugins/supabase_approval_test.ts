@@ -1,5 +1,5 @@
 import {assertEquals} from "https://deno.land/std@0.224.0/assert/mod.ts";
-import {consumeSupabaseAgentApproval,hasExplicitUserWriteConfirmation} from "./supabase_approval.ts";
+import {consumeSupabaseAgentApproval,hasExplicitUserWriteConfirmation,verifyUserConfirmedSupabaseGrant} from "./supabase_approval.ts";
 const input={uid:"u1",projectRef:"p1",toolName:"supabase_execute_write",args:{approval_id:"pending-1",confirm_once:true},approvalId:"a1",approvalToken:"x".repeat(32)};
 Deno.test("direct Supabase writes without valid server approval fail closed",async()=>{
  assertEquals(await consumeSupabaseAgentApproval(null,{...input,approvalId:"",approvalToken:""}),{ok:false,code:"approval_storage_unavailable"});
@@ -10,6 +10,15 @@ Deno.test("only a direct one-time user confirmation can use the pending-write ve
  assertEquals(hasExplicitUserWriteConfirmation({confirm_once:true}),true);
  assertEquals(hasExplicitUserWriteConfirmation({confirm_once:true,agent_approval_id:"agent-1"}),false);
  assertEquals(hasExplicitUserWriteConfirmation({confirm_once:false}),false);
+});
+Deno.test("persistent grant accepts only a fresh server-stored normal-risk pending write",async()=>{
+ const pending={query_text:"update public.profiles set active=true where id=7;",query_hash:"",risk_level:"normal",expires_at:"2027-01-01T10:00:00.000Z"};
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("update public.profiles set active=true where id=7"));
+ pending.query_hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
+ assertEquals(await verifyUserConfirmedSupabaseGrant("u1","p1",async()=>pending,Date.parse("2027-01-01T09:00:00Z")),{ok:true});
+ assertEquals(await verifyUserConfirmedSupabaseGrant("u1","p1",async()=>null),{ok:false,code:"approval_required"});
+ assertEquals(await verifyUserConfirmedSupabaseGrant("u1","p1",async()=>({...pending,risk_level:"dangerous"}),Date.parse("2027-01-01T09:00:00Z")),{ok:false,code:"approval_payload_mismatch"});
+ assertEquals(await verifyUserConfirmedSupabaseGrant("u1","p1",async()=>{throw new Error("db down");}),{ok:false,code:"approval_storage_unavailable"});
 });
 Deno.test("approval read/consume failure is structured approval_storage_unavailable",async()=>{
  assertEquals(await consumeSupabaseAgentApproval({rpc:async()=>({data:null,error:{code:"PGRST"}})},input),{ok:false,code:"approval_storage_unavailable"});

@@ -6,6 +6,21 @@ export function hasExplicitUserWriteConfirmation(input:{confirm_once?:unknown;ag
 }
 function stable(v:unknown):string{if(Array.isArray(v))return "["+v.map(stable).join(",")+"]";if(v&&typeof v==="object"){const o=v as Record<string,unknown>;return "{"+Object.keys(o).sort().map(k=>JSON.stringify(k)+":"+stable(o[k])).join(",")+"}";}return JSON.stringify(v)??"null";}
 async function hash(v:string):Promise<string>{const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return Array.from(new Uint8Array(d),x=>x.toString(16).padStart(2,"0")).join("");}
+export async function verifyUserConfirmedSupabaseGrant(
+  uid:string, projectRef:string,
+  loadPending:()=>Promise<{query_text:string;query_hash:string;risk_level:string;expires_at:string}|null>,
+  now=Date.now(),
+):Promise<SupabaseApprovalResult>{
+  if(!uid||!projectRef)return {ok:false,code:"approval_required"};
+  let pending:{query_text:string;query_hash:string;risk_level:string;expires_at:string}|null;
+  try{pending=await loadPending();}catch{return {ok:false,code:"approval_storage_unavailable"};}
+  if(!pending)return {ok:false,code:"approval_required"};
+  if(pending.risk_level!=="normal"||!Number.isFinite(Date.parse(pending.expires_at))||Date.parse(pending.expires_at)<=now)
+    return {ok:false,code:"approval_payload_mismatch"};
+  const query=pending.query_text.trim().replace(/;\\s*$/,"");
+  if(await hash(query)!==pending.query_hash)return {ok:false,code:"approval_payload_mismatch"};
+  return {ok:true};
+}
 export async function consumeSupabaseAgentApproval(admin:Admin|null,input:{uid:string;projectRef:string;toolName:string;args:Record<string,unknown>;approvalId:string;approvalToken:string}):Promise<SupabaseApprovalResult>{
  if(!admin)return {ok:false,code:"approval_storage_unavailable"};
  if(!input.uid||!input.projectRef||!input.approvalId||input.approvalToken.length<24)return {ok:false,code:"approval_required"};
