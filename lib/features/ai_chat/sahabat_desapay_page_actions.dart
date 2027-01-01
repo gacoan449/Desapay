@@ -1008,6 +1008,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
           body: {'action': 'cancel_run', 'run_id': _activeRunId});
       } catch (_) { /* local stream is still stopped below */ }
     }
+    if (_chatController.sending) _chatController.stop();
     _streamUpdateTimer?.cancel();
     _streamUpdateTimer = null;
     _pendingStreamDelta = '';
