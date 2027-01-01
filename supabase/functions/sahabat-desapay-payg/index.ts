@@ -225,7 +225,9 @@ async function persistToolResultCheckpoint(
   return true;
 }
 function agentApprovalActionType(toolName: string): string {
-  return toolName === "github_apply_file_patch" ? "create_or_update_file" : toolName.replace(/^github_/, "");
+  if (toolName === "github_apply_file_patch") return "create_or_update_file";
+  if (/^supabase_(prepare_write|execute_write|write_grant)$/.test(toolName)) return "supabase_write";
+  return toolName.replace(/^github_/, "");
 }
 async function findPendingApproval(uid: string, actionType: string, resourceKey: string): Promise<string> {
   if (!db) return "";
@@ -1700,25 +1702,33 @@ if (import.meta.main) Deno.serve(async (request) => {
       const toolName = text(savedPayload.tool_name, 80);
       const toolArgs = savedPayload.args && typeof savedPayload.args === "object" ? savedPayload.args as Json : {};
       if (!AGENT_MUTATING_TOOLS.has(toolName)) return response(request, { error: "approval_action_invalid" }, 400);
-      const executor = await fetch(SUPABASE_URL + "/functions/v1/github-executor", {
+      const isSupabaseAction = toolName.startsWith("supabase_");
+      const supabaseAction = toolName === "supabase_prepare_write" ? "prepare_write"
+        : toolName === "supabase_execute_write" ? "execute_write"
+        : toolName === "supabase_write_grant" ? "write_grant" : "";
+      if (isSupabaseAction && !supabaseAction) return response(request, { error: "approval_action_invalid" }, 400);
+      const executor = await fetch(SUPABASE_URL + "/functions/v1/" + (isSupabaseAction ? "supabase-user-connector" : "github-executor"), {
         method: "POST",
         headers: { "content-type": "application/json", "authorization": "Bearer " + bearer },
-        body: JSON.stringify({ name: toolName, args: toolArgs, run_id: String(approval.run_id), approval_id: approvalId, approval_token: approvalToken }),
+        body: JSON.stringify(isSupabaseAction
+          ? { action: supabaseAction, ...toolArgs,
+              ...(toolName === "supabase_execute_write" ? { confirm_once: true, confirm_dangerous: true } : {}) }
+          : { name: toolName, args: toolArgs, run_id: String(approval.run_id), approval_id: approvalId, approval_token: approvalToken }),
       });
       const executorResult = await executor.json().catch(() => ({})) as Json;
       if (!executor.ok || executorResult.ok !== true) {
         const wasCancelled = await agentRunCancelled(uid, String(approval.run_id));
         await db.from("agent_steps").update({
           status: wasCancelled ? "skipped" : "error",
-          summary: wasCancelled ? "Run dibatalkan sebelum mutasi dijalankan." : "Mutasi GitHub gagal setelah persetujuan.",
+          summary: wasCancelled ? "Run dibatalkan sebelum mutasi dijalankan." : "Mutasi gagal setelah persetujuan.",
           error_code: wasCancelled ? "run_cancelled" : "github_executor_failed",
         }).eq("run_id", String(approval.run_id)).in("status", ["running", "awaiting_approval"]);
         if (!wasCancelled) {
-          await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approved_github_action_failed" });
+          await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: isSupabaseAction ? "approved_supabase_action_failed" : "approved_github_action_failed" });
         }
-        return response(request, { error: wasCancelled ? "agent_run_cancelled" : "approved_github_action_failed", detail: executorResult.code || "github_executor_error" }, 502);
+        return response(request, { error: wasCancelled ? "agent_run_cancelled" : isSupabaseAction ? "approved_supabase_action_failed" : "approved_github_action_failed", detail: executorResult.code || (isSupabaseAction ? "supabase_connector_error" : "github_executor_error") }, 502);
       }
-      await db.from("agent_steps").update({ status: "done", elapsed_ms: 0, summary: "Persetujuan diberikan dan mutasi GitHub berhasil." })
+      await db.from("agent_steps").update({ status: "done", elapsed_ms: 0, summary: isSupabaseAction ? "Persetujuan diberikan dan mutasi Supabase berhasil." : "Persetujuan diberikan dan mutasi GitHub berhasil." })
         .eq("run_id", String(approval.run_id)).in("status", ["running", "awaiting_approval"]);
       await updateAgentRun(uid, String(approval.run_id), { status: "completed", last_error: null });
       return response(request, { ok: true, decision: "approved", result: executorResult.result, run_id: approval.run_id });
