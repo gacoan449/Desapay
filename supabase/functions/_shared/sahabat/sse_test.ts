@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { formatSseEvent, resolveSseTerminalEvent, sseV2Aliases } from "./sse.ts";
+import { createSseTerminalEmitter, formatSseEvent, resolveSseTerminalEvent, sseV2Aliases } from "./sse.ts";
 
 Deno.test("SSE v2 metadata is additive and preserves legacy event and fields", () => {
   const bytes = formatSseEvent(new TextEncoder(), "tool_result", { ok:true, tool:"github_read_file" }, 7);
@@ -34,4 +34,19 @@ Deno.test("SSE terminal resolver covers normal, exceptional, already-terminal, a
   assertEquals(resolveSseTerminalEvent(false, false, new Error("failed"))?.event, "error");
   assertEquals(resolveSseTerminalEvent(true, false), null);
   assertEquals(resolveSseTerminalEvent(false, true), null);
+  assertEquals(resolveSseTerminalEvent(false, false, undefined, true)?.event, "error");
+});
+Deno.test("terminal emitter sends exactly one done or error event", () => {
+  const success:string[]=[];
+  const done=createSseTerminalEmitter(event=>success.push(event));
+  done.emit("done",{status:"completed"});done.emit("done",{status:"again"});done.emit("error",{});
+  assertEquals(success,["done"]);
+  const failure:string[]=[];
+  const error=createSseTerminalEmitter(event=>failure.push(event));
+  error.emit("error",{code:"failed"});error.emit("done",{});
+  assertEquals(failure,["error"]);
+});
+Deno.test("server timeout is terminal error while client disconnect suppresses terminal writes", () => {
+  assertEquals(resolveSseTerminalEvent(false,false,undefined,true)?.event,"error");
+  assertEquals(resolveSseTerminalEvent(false,true,undefined,true),null);
 });

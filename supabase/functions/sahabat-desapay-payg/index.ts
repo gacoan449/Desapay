@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
 import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
-import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, resolveSseTerminalEvent, sanitizeAssistantText, sseV2Aliases } from "../_shared/sahabat/sse.ts";
+import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, resolveSseTerminalEvent, createSseTerminalEmitter, sanitizeAssistantText, sseV2Aliases } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { executeRuntimeBatch, shouldStopForRepeat, runtimeIdempotencyKey, loadPagedRows, persistExternalDataTaintStep } from "../_shared/sahabat/agent_runtime.ts";
 import { buildSupabaseConnectorRequest } from "../_shared/sahabat/plugins/supabase_connector_actions.ts";
@@ -1278,28 +1278,34 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
   const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
   const encoder = new TextEncoder();
   const abortController = new AbortController();
+  let clientDisconnected = false;
   let seq = 0;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const stopHeartbeat = createSseHeartbeat(controller, encoder, heartbeatMs);
-      let terminalSent = false;
+      const terminalEmitter = createSseTerminalEmitter((event, data) => {
+        try { controller.enqueue(formatSseEvent(encoder, event, data, ++seq)); } catch { /* disconnected */ }
+      });
       const writeEvent = (event: string, data: Json) => {
-        if (event === "done" || event === "error") terminalSent = true;
         try { controller.enqueue(formatSseEvent(encoder, event, data, ++seq)); } catch { /* disconnected */ }
       };
       const emit = (event: string, data: Json) => {
+        if (event === "done" || event === "error") { terminalEmitter.emit(event, data); return; }
         writeEvent(event, data);
         for (const alias of sseV2Aliases(event, data)) writeEvent(alias.event, alias.payload as Json);
       };
       void run(emit, abortController.signal).then(() => {
-        const terminal = resolveSseTerminalEvent(terminalSent, abortController.signal.aborted);
+        const serverAborted = abortController.signal.aborted && !clientDisconnected;
+        const terminal = resolveSseTerminalEvent(terminalEmitter.sent, clientDisconnected,
+          serverAborted ? new Error("server_timeout_or_budget_exhausted") : undefined, serverAborted);
         if (terminal) emit(terminal.event, terminal.payload as Json);
       }).catch((error) => {
-        const terminal = resolveSseTerminalEvent(terminalSent, abortController.signal.aborted, error);
+        const serverAborted = abortController.signal.aborted && !clientDisconnected;
+        const terminal = resolveSseTerminalEvent(terminalEmitter.sent, clientDisconnected, error, serverAborted);
         if (terminal) emit(terminal.event, { ...terminal.payload, message: safeErrorMessage(error, "stream_failed") });
       }).finally(() => { stopHeartbeat(); try { controller.close(); } catch { /* closed */ } });
     },
-    cancel(reason) { abortController.abort(reason || "sse_client_disconnected"); },
+    cancel(reason) { clientDisconnected = true; abortController.abort(reason || "sse_client_disconnected"); },
   });
   return new Response(stream, { status: 200, headers: {
     "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform",

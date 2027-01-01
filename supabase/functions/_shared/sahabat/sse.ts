@@ -156,15 +156,31 @@ export function sseV2Aliases(event: string, payload: unknown): Array<{ event: st
 
 export function resolveSseTerminalEvent(
   terminalSent: boolean,
-  aborted: boolean,
+  clientDisconnected: boolean,
   error?: unknown,
+  serverAborted = false,
 ): { event: "done" | "error"; payload: Record<string, unknown> } | null {
-  if (terminalSent || aborted) return null;
-  if (error !== undefined) return {
+  if (terminalSent || clientDisconnected) return null;
+  if (error !== undefined || serverAborted) return {
     event: "error",
     payload: { error: "stream_failed", message: error instanceof Error ? error.message : "stream_failed" },
   };
   return { event: "done", payload: { status: "completed", compatibility: "legacy_terminal_fallback" } };
+}
+
+export function createSseTerminalEmitter(
+  write: (event: "done" | "error", payload: Record<string, unknown>) => void,
+) {
+  let sent = false;
+  return {
+    emit(event: "done" | "error", payload: Record<string, unknown>): boolean {
+      if (sent) return false;
+      sent = true;
+      try { write(event, payload); } catch { /* stream may already be closed */ }
+      return true;
+    },
+    get sent(): boolean { return sent; },
+  };
 }
 
 export function formatSseEvent(

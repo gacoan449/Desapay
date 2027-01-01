@@ -946,16 +946,19 @@ Deno.serve(async (request) => {
   const encodeEvent = (event: string, payload: unknown) =>
     formatSseEvent(encoder, event, payload, ++sseSeq);
   let stopHeartbeat: (() => void) | null = null;
-  let terminalSent = false;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       stopHeartbeat = createSseHeartbeat(controller, encoder, runtimeSettings.sseHeartbeatMs);
+      const terminalEmitter = createSseTerminalEmitter((event, payload) => {
+        if (clientCancelled) return;
+        try { controller.enqueue(encodeEvent(event, payload)); controller.close(); } catch { /* client disconnected */ }
+      });
       const writeEvent = (event: string, payload: unknown) => {
-        if (event === "done" || event === "error") terminalSent = true;
         if (clientCancelled) return;
         try { controller.enqueue(encodeEvent(event, payload)); } catch { /* client disconnected */ }
       };
       const safeEmit = (event: string, payload: unknown) => {
+        if (event === "done" || event === "error") { terminalEmitter.emit(event, payload as Record<string, unknown>); return; }
         writeEvent(event, payload);
         for (const alias of sseV2Aliases(event, payload)) writeEvent(alias.event, alias.payload);
       };
@@ -981,37 +984,31 @@ Deno.serve(async (request) => {
           if (clientCancelled) return;
           if (!result.ok) {
             if (result.status !== 499) await refundQuota();
-            try { controller.enqueue(encodeEvent("error", failurePayload)); controller.close(); } catch { /* already closed */ }
+            safeEmit("error", failurePayload);
             return;
           }
-          try {
-            controller.enqueue(encodeEvent("done", {
-              model: result.model, model_used: result.model,
-              dailyLimit: config.dailyLimit, usedCount: quota.used_count,
-              remaining: quota.remaining,
-              action: detectActionSuggestion(message + " " + result.text) ?? null,
-              contextUsed: history.length,
-              ...(result.steps?.length ? { tool_steps: result.steps } : {}),
-              ...(result.finishReason ? { finish_reason: result.finishReason } : {}),
-              ...(result.truncated ? { truncated: true } : {}),
-              integration_status: integrationStatuses,
-            }));
-            controller.close();
-          } catch { /* client disconnected */ }
+          safeEmit("done", {
+            model: result.model, model_used: result.model,
+            dailyLimit: config.dailyLimit, usedCount: quota.used_count,
+            remaining: quota.remaining,
+            action: detectActionSuggestion(message + " " + result.text) ?? null,
+            contextUsed: history.length,
+            ...(result.steps?.length ? { tool_steps: result.steps } : {}),
+            ...(result.finishReason ? { finish_reason: result.finishReason } : {}),
+            ...(result.truncated ? { truncated: true } : {}),
+            integration_status: integrationStatuses,
+          });
         } catch (error) {
           if (!clientCancelled) {
             await refundQuota();
-            try {
-              controller.enqueue(encodeEvent("error", {
-                ...failurePayload,
-                message: safeErrorMessage(error, failurePayload.message),
-              }));
-              controller.close();
-            } catch { /* already closed */ }
+            safeEmit("error", {
+              ...failurePayload,
+              message: safeErrorMessage(error, failurePayload.message),
+            });
           }
           console.error("Sahabat DesaPay stream failed", error instanceof Error ? error.message : "unknown");
         } finally {
-          const terminal = resolveSseTerminalEvent(terminalSent, clientCancelled);
+          const terminal = resolveSseTerminalEvent(terminalEmitter.sent, clientCancelled);
           if (terminal) safeEmit(terminal.event, terminal.payload);
           stopHeartbeat?.();
         }

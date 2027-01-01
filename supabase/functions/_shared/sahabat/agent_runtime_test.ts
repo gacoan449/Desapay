@@ -1,6 +1,7 @@
 import {
   assertFullOverwriteAllowed, executeRuntimeBatch, executeWithRuntimeRetry,
   resumeCompletedKeys, runtimeIdempotencyKey, shouldStopForRepeat, sliceFileContent, hasCompleteFileReadCoverage,
+  loadPagedRows, persistExternalDataTaintStep,
 } from "./agent_runtime.ts";
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
