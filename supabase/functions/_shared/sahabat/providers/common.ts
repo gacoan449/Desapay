@@ -62,13 +62,15 @@ export function responseBase(provider: ProviderResponse["provider"], model: stri
 export function requestHasVision(request: ProviderRequest): boolean { return !!request.vision?.length; }
 export async function fetchProvider(fetcher: typeof fetch, input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   if (init.signal?.aborted) {
-    const error = new Error("request cancelled") as ProviderError;
-    error.kind = "cancelled"; error.retryable = false; throw error;
+    const timedOut = init.signal.reason instanceof DOMException && init.signal.reason.name === "TimeoutError";
+    const error = new Error(timedOut ? "provider request timed out" : "request cancelled") as ProviderError;
+    error.kind = timedOut ? "retryable" : "cancelled"; error.retryable = timedOut; throw error;
   }
   try { return await fetcher(input, init); } catch (cause) {
     if (init.signal?.aborted || (cause instanceof DOMException && cause.name === "AbortError")) {
-      const error = new Error("request cancelled") as ProviderError;
-      error.kind = "cancelled"; error.retryable = false; throw error;
+      const timedOut = init.signal?.reason instanceof DOMException && init.signal.reason.name === "TimeoutError";
+      const error = new Error(timedOut ? "provider request timed out" : "request cancelled") as ProviderError;
+      error.kind = timedOut ? "retryable" : "cancelled"; error.retryable = timedOut; throw error;
     }
     const error = new Error("provider network request failed") as ProviderError;
     error.kind = "retryable"; error.retryable = true; error.cause = cause; throw error;
