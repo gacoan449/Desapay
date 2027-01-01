@@ -25,8 +25,8 @@ class DeterministicMockProvider implements LlmProvider {
 export async function runSahabatEvaluation(): Promise<Record<string, unknown>> {
   const access = {
     github: { connected: true, enabled: true, accountOwned: true, scopes: ["repo"], requiredScopes: [], allowMutations: false },
-    google_calendar: { connected: true, enabled: true, accountOwned: true, scopes: ["calendar.readonly"], requiredScopes: [], allowMutations: false },
-    supabase: { connected: true, enabled: true, accountOwned: true, scopes: [], requiredScopes: [], allowMutations: false },
+    google_calendar: { connected: true, enabled: true, accountOwned: true, scopes: ["https://www.googleapis.com/auth/calendar.readonly"], requiredScopes: [], allowMutations: false },
+    supabase: { connected: true, enabled: true, accountOwned: true, scopes: ["database:read"], requiredScopes: [], allowMutations: false },
   };
   const results = [];
   for (const test of CASES) {
