@@ -1,6 +1,13 @@
 export type ToolProvider = "github" | "google_drive" | "google_calendar" | "google_gmail" | "supabase";
 
 export type ToolRiskLevel = "read" | "write" | "dispatch";
+export type ToolExecutor = "github-executor" | "google-executor" | "supabase-user-connector";
+export type ToolCancellation = "abort_signal" | "timeout_only" | "none";
+
+export interface ToolRetryPolicy {
+  maxRetries: number;
+  retryOn: string[];
+}
 
 export interface ToolTarget {
   repo?: string;
@@ -33,15 +40,30 @@ export interface ToolStepTrace {
 export interface PluginToolDefinition {
   name: string;
   provider: ToolProvider;
-  riskLevel: ToolRiskLevel;
   description: string;
   parameters: Record<string, unknown>;
+  capability: string;
+  oauthScopes: string[];
+  streaming: boolean;
+  cancellation: ToolCancellation;
+  riskLevel: ToolRiskLevel;
+  executor: ToolExecutor;
+  retryPolicy: ToolRetryPolicy;
 }
 
+export interface ToolProviderAccess {
+  connected: boolean;
+  enabled: boolean;
+  accountOwned: boolean;
+  scopes: string[];
+  requiredScopes: string[];
+  allowMutations: boolean;
+  unavailableReason?: string;
+}
+
+export type ToolProviderAccessMap = Partial<Record<ToolProvider, ToolProviderAccess>>;
+
 export interface ToolSelectionContext {
-  activeRepo?: string;
-  codingMode?: boolean;
-  googleConnected?: boolean;
+  providerAccess?: ToolProviderAccessMap;
   allowWriteTools?: boolean;
-  historyTexts?: string[];
 }
