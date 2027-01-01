@@ -21,11 +21,13 @@ void main() {
     late String page;
     late String actions;
     late String pluginHub;
+    late String composerSource;
 
     setUpAll(() {
       page = File('lib/features/ai_chat/sahabat_desapay_page.dart').readAsStringSync();
       actions = File('lib/features/ai_chat/sahabat_desapay_page_actions.dart').readAsStringSync();
       pluginHub = File('lib/features/ai_chat/sahabat_plugin_hub_page.dart').readAsStringSync();
+      composerSource = File('lib/features/ai_chat/widgets/sahabat_composer.dart').readAsStringSync();
     });
 
     test('page stays modular and has no legacy input/output hard cap', () {
@@ -41,6 +43,8 @@ void main() {
       expect(actions, contains('Ke bawah'));
       expect(actions, contains('_userScrolledUp'));
       expect(page, contains('AnimatedBuilder'));
+      expect(page, contains('SafeArea'));
+      expect(composerSource, contains('minLines:1,maxLines:1'));
       expect(actions, contains('_chatController.send'));
       expect(actions, isNot(contains('http.AbortableRequest')));
       expect(actions, isNot(contains('_snack(\'Tidak dapat membatalkan run: $error\')')));
