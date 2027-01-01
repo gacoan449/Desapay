@@ -54,7 +54,12 @@ class SahabatChatController extends ChangeNotifier {
           lastTerminalData = Map<String, dynamic>.unmodifiable(event.data);
           _flush();
           _reducer.appendText(assistantId, '', status: event.isError ? 'error' : 'complete');
-          if (event.isError) lastError = 'Jawaban tidak dapat diselesaikan.';
+          if (event.isError) {
+            lastError = (event.data['message'] ?? 'Jawaban tidak dapat diselesaikan.').toString();
+            lastErrorCode = (event.data['error'] ?? event.data['code'] ?? '').toString();
+            final missing = event.data['missing_scopes'] ?? event.data['missing'];
+            if (missing is List) lastMissingScopes = List<String>.unmodifiable(missing.map((value) => value.toString()));
+          }
         } else if (event is ToolStreamEvent) {
           _reducer.updatePart(assistantId, AiPart(type: event.kind,
             id: (event.data['id'] ?? '').toString(), data: event.data));
