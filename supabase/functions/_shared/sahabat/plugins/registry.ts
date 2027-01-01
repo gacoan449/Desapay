@@ -354,6 +354,41 @@ export function getGeminiFunctionDeclarations(provider?: ToolProvider): Array<{
     }));
 }
 
+export function hasProviderScope(provider: ToolProvider, requiredScope: string, grantedScopes: readonly string[]): boolean {
+  if (provider === "google_gmail" && requiredScope === "https://www.googleapis.com/auth/gmail.readonly") {
+    return grantedScopes.some((scope) => [
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/gmail.modify",
+      "https://mail.google.com/",
+    ].includes(scope));
+  }
+  return grantedScopes.includes(requiredScope);
+}
+export function canOfferWriteTools(access: ToolProviderAccessMap): boolean {
+  return Object.values(access).some((state) =>
+    state?.connected === true && state.enabled === true && state.accountOwned === true &&
+    state.allowMutations === true && state.verificationStatus !== "verification_failed"
+  );
+}
+export function getToolReauthorizationStatuses(access: ToolProviderAccessMap): Array<{
+  provider: ToolProvider; missing_scopes: string[]; reauthorization_required: true;
+}> {
+  const statuses: Array<{ provider: ToolProvider; missing_scopes: string[]; reauthorization_required: true }> = [];
+  const providers: ToolProvider[] = ["github", "google_drive", "google_calendar", "google_gmail", "supabase"];
+  for (const provider of providers) {
+    const state = access[provider];
+    if (!state?.connected || !state.enabled || !state.accountOwned) continue;
+    if (provider === "supabase" && state.scopeVerified === false) continue;
+    const missing = new Set<string>();
+    for (const tool of ALL_PLUGIN_TOOLS.filter((item) => item.provider === provider && item.modelVisible !== false)) {
+      for (const scope of [...state.requiredScopes, ...tool.oauthScopes]) {
+        if (!hasProviderScope(provider, scope, state.scopes)) missing.add(scope);
+      }
+    }
+    if (missing.size) statuses.push({ provider, missing_scopes: Array.from(missing).sort(), reauthorization_required: true });
+  }
+  return statuses;
+}
 export function selectToolsForTurn(
   _prompt: string,
   context: ToolSelectionContext = {},
@@ -364,12 +399,14 @@ export function selectToolsForTurn(
     .filter((tool) => {
       const provider = access[tool.provider];
       if (!provider || !provider.connected || !provider.enabled || !provider.accountOwned ||
+        provider.verificationStatus === "verification_failed" ||
         provider.unavailableReason === "project_not_selected" ||
         provider.unavailableReason === "insufficient_scopes") return false;
       if (tool.riskLevel !== "read" &&
         (context.allowWriteTools !== true || provider.allowMutations !== true)) return false;
+      if (tool.provider === "supabase" && provider.scopeVerified === false) return true;
       const required = new Set([...provider.requiredScopes, ...tool.oauthScopes]);
-      return Array.from(required).every((scope) => provider.scopes.includes(scope));
+      return Array.from(required).every((scope) => hasProviderScope(tool.provider, scope, provider.scopes));
     })
     .map((tool) => ({
       name: tool.name,
@@ -390,11 +427,11 @@ export function getToolAccessNotice(access: ToolProviderAccessMap): string {
   for (const provider of ["github", "google_drive", "google_calendar", "google_gmail", "supabase"] as ToolProvider[]) {
     const state = access[provider];
     if (!state) continue;
-    if (!state.accountOwned) {
-      notes.push(labels[provider] + ": belum terhubung atau kepemilikan sesi tidak dapat diverifikasi; jangan mengklaim dapat mengaksesnya.");
+    if (state.verificationStatus === "verification_failed") {
+      notes.push(labels[provider] + ": gagal diverifikasi oleh server. Jangan menyimpulkan bahwa akun belum terhubung; coba lagi setelah layanan verifikasi pulih.");
       continue;
     }
-    if (!state.enabled) {
+    if (!state.enabled || state.verificationStatus === "disabled") {
       notes.push(labels[provider] + ": dinonaktifkan oleh registry admin; jangan menjalankan atau menyebutnya siap.");
       continue;
     }
@@ -403,7 +440,7 @@ export function getToolAccessNotice(access: ToolProviderAccessMap): string {
       continue;
     }
     if (state.unavailableReason === "insufficient_scopes") {
-      const missing = ["database:read", ...state.requiredScopes].filter((scope) => !state.scopes.includes(scope));
+      const missing = ["database:read", ...state.requiredScopes].filter((scope) => !hasProviderScope(provider, scope, state.scopes));
       notes.push("Supabase: akun terhubung tetapi izin OAuth belum lengkap (" + missing.join(", ") +
         "); minta pengguna menghubungkan ulang dan menyetujui scope tersebut.");
       continue;
@@ -415,9 +452,13 @@ export function getToolAccessNotice(access: ToolProviderAccessMap): string {
     const providerTools = ALL_PLUGIN_TOOLS.filter((tool) => tool.provider === provider);
     const missingByTool = providerTools.flatMap((tool) => {
       const required = new Set([...state.requiredScopes, ...tool.oauthScopes]);
-      const missing = Array.from(required).filter((scope) => !state.scopes.includes(scope));
+      const missing = Array.from(required).filter((scope) => !hasProviderScope(provider, scope, state.scopes));
       return missing.length ? [{ name: tool.name, scopes: missing }] : [];
     });
+    if (provider === "supabase" && state.scopeVerified === false) {
+      notes.push("Supabase: koneksi dan project terverifikasi, tetapi metadata scope token lama tidak tersedia. Izin baca akan diverifikasi oleh Management API saat dipakai; operasi tulis tetap tidak tersedia.");
+      continue;
+    }
     if (missingByTool.length > 0) {
       const detail = missingByTool.map((item) => item.name + " (" + item.scopes.join(", ") + ")");
       notes.push(

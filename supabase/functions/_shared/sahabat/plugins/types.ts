@@ -61,6 +61,8 @@ export interface ToolProviderAccess {
   requiredScopes: string[];
   allowMutations: boolean;
   unavailableReason?: string;
+  verificationStatus?: "connected" | "not_connected" | "disabled" | "verification_failed" | "reauthorization_required" | "project_not_selected";
+  scopeVerified?: boolean;
 }
 
 export type ToolProviderAccessMap = Partial<Record<ToolProvider, ToolProviderAccess>>;
