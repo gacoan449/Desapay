@@ -56,6 +56,22 @@ jobs:
           deno test supabase/functions/_shared/sahabat/plugins/access_resolver_test.ts
           deno test supabase/functions/_shared/sahabat/plugins/access_test.ts
           deno test supabase/functions/_shared/sahabat/plugins/policy_test.ts
+          deno check supabase/functions/_shared/sahabat/config_cache.ts
+          deno check supabase/functions/_shared/sahabat/runtime_config.ts
+          deno check supabase/functions/_shared/sahabat/providers/types.ts
+          deno check supabase/functions/_shared/sahabat/providers/common.ts
+          deno check supabase/functions/_shared/sahabat/providers/base.ts
+          deno check supabase/functions/_shared/sahabat/providers/gemini.ts
+          deno check supabase/functions/_shared/sahabat/providers/openai.ts
+          deno check supabase/functions/_shared/sahabat/providers/anthropic.ts
+          deno check supabase/functions/_shared/sahabat/providers/retry.ts
+          deno check supabase/functions/_shared/sahabat/providers/index.ts
+          deno check supabase/functions/_shared/sahabat/eval_harness.ts
+          deno test supabase/functions/_shared/sahabat/config_cache_test.ts
+          deno test supabase/functions/_shared/sahabat/runtime_config_test.ts
+          deno test supabase/functions/_shared/sahabat/providers/providers_test.ts
+          deno test supabase/functions/_shared/sahabat/eval_harness_test.ts
+          deno run supabase/functions/_shared/sahabat/eval_harness.ts
           deno test supabase/functions/_shared/sahabat/sahabat_shared_test.ts
           deno test supabase/functions/_shared/firebase_request_auth_test.ts
           deno test supabase/functions/_shared/scrypt_test.ts
