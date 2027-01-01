@@ -6,7 +6,7 @@ on:
     paths:
       - "supabase/functions/sahabat-desapay-payg/**"
       - "supabase/functions/sahabat-desapay/**"
-      - "supabase/functions/sahabat-memory/**"
+      - "supabase/functions/sahabat-memory/**"\n      - "supabase/functions/web-search/**"
       - "supabase/functions/github-oauth-start/**"
       - "supabase/functions/github-callback/**"
       - "supabase/functions/github-executor/**"
@@ -38,6 +38,6 @@ jobs:
           version: 2.58.5
       - name: Deploy Sahabat DesaPay functions
         run: |
-          for fn in sahabat-desapay sahabat-desapay-payg sahabat-memory github-oauth-start github-callback github-executor google-oauth-start google-callback google-executor supabase-user-connector; do
+          for fn in sahabat-desapay sahabat-desapay-payg sahabat-memory web-search github-oauth-start github-callback github-executor google-oauth-start google-callback google-executor supabase-user-connector; do
             supabase functions deploy "$fn" --project-ref sukqrxsolvukqunrurfw --yes
           done
