@@ -29,3 +29,14 @@ Deno.test("provider mutation requires enabled plugin and server policy", () => {
   snapshot.plugins[0].allow_mutations = false;
   assertEquals(isProviderMutationAllowed(snapshot, "github"), false);
 });
+
+Deno.test("nullable database fields preserve safe runtime defaults", () => {
+  const snapshot = defaultSahabatRuntimeSnapshot();
+  snapshot.control_plane = { agent_max_steps: null, context_max_messages: null, context_max_tokens: null, loop_repeat_threshold: null, sse_heartbeat_ms: null };
+  const cfg = resolveRuntimeSettings(snapshot);
+  assertEquals(cfg.agentMaxSteps, 8);
+  assertEquals(cfg.contextMaxMessages, 6);
+  assertEquals(cfg.contextMaxTokens, 8192);
+  assertEquals(cfg.loopRepeatThreshold, 3);
+  assertEquals(cfg.sseHeartbeatMs, 15_000);
+});
