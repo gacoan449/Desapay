@@ -107,6 +107,12 @@ jobs:
           deno check supabase/functions/google-oauth-start/index.ts
           deno check supabase/functions/google-callback/index.ts
           deno check supabase/functions/google-executor/index.ts
+          deno check supabase/functions/_shared/sahabat/plugins/google_workspace.ts
+          deno test supabase/functions/_shared/sahabat/plugins/google_workspace_test.ts
+          deno check supabase/functions/_shared/sahabat/plugins/mcp_streamable_http.ts
+          deno test supabase/functions/_shared/sahabat/plugins/mcp_streamable_http_test.ts
+          deno check supabase/functions/_shared/sahabat/plugins/web_search.ts
+          deno test supabase/functions/_shared/sahabat/plugins/web_search_test.ts
           deno check supabase/functions/sahabat-desapay/index.ts
           deno check supabase/functions/sahabat-desapay-payg/index.ts
           deno test --allow-env supabase/functions/sahabat-desapay-payg/index_test.ts
