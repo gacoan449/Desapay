@@ -141,3 +141,10 @@ Deno.test("Supabase schema inspection is a read-only class A action", () => {
   assertEquals(classifyAgentAction("supabase_execute_write", { approval_id: "pending-1" }), "C");
   assertEquals(classifyAgentAction("supabase_write_grant", { enabled: true }), "C");
 });
+
+Deno.test("Google Workspace send, reply, and every delete are always class C", () => {
+  for (const name of ["google_gmail_send", "google_gmail_reply", "google_calendar_delete_event", "google_drive_delete_file"]) {
+    assertEquals(classifyAgentAction(name, {}), "C", name);
+    assertEquals(requiresAgentApproval({ riskClass: classifyAgentAction(name, {}), autonomyMode: "auto", externalDataTainted: false }), true, name);
+  }
+});

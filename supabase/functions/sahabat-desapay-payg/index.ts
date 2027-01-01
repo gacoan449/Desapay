@@ -242,6 +242,7 @@ async function persistToolResultCheckpoint(
 function agentApprovalActionType(toolName: string): string {
   if (toolName === "github_apply_file_patch") return "create_or_update_file";
   if (/^supabase_(prepare_write|execute_write|write_grant)$/.test(toolName)) return "supabase_write";
+  if (/^google_/.test(toolName) && /(send|reply|delete)/.test(toolName)) return "google_workspace_mutation";
   return toolName.replace(/^github_/, "");
 }
 

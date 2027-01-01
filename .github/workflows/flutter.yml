@@ -513,6 +513,8 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010004_agent_supabase_write_approval.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010005_sahabat_user_memories.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/sahabat_user_memories_test.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010006_google_workspace_approval.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/google_workspace_approval_test.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/agent_sql_approval_type_test.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261229183701_agent_run_firebase_owner_read_access.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/agent_runs_rls_test.sql
