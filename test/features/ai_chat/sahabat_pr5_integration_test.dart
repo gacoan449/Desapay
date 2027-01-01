@@ -100,6 +100,17 @@ void main() {
       expect(drawerSource, contains("'Kemarin'"));
     });
 
+    test('autonomy and chat mode persist per user and restore on next load', () {
+      expect(actions, contains("SharedPreferences.getInstance()"));
+      expect(actions, contains("_storageKey}_autonomy_mode"));
+      expect(actions, contains("_storageKey}_chat_mode"));
+      expect(actions, contains("setString"));
+      expect(actions, contains("_setAutonomyMode"));
+      expect(actions, contains("_setChatMode"));
+      expect(actions, contains("savedAutonomyMode"));
+      expect(actions, contains("savedChatMode"));
+    });
+
     test('plugin sections use stable normalized IDs and one theme', () {
       expect(pluginHub, contains('deduplicateSahabatPlugins'));
       expect(pluginHub, contains('SahabatThemeTokens.of(context)'));
