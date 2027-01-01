@@ -393,6 +393,23 @@ export function getToolReauthorizationStatuses(access: ToolProviderAccessMap): A
   }
   return statuses;
 }
+export function appendToolReauthorizationStatus(
+  statuses: Array<{ provider: ToolProvider; missing_scopes: string[]; reauthorization_required: true }>,
+  result: Record<string, unknown>,
+): boolean {
+  if (result.reauthorization_required !== true || typeof result.provider !== "string" || !Array.isArray(result.missing_scopes)) return false;
+  const providers: ToolProvider[] = ["github", "google_drive", "google_calendar", "google_gmail", "supabase"];
+  if (!providers.includes(result.provider as ToolProvider)) return false;
+  const provider = result.provider as ToolProvider;
+  const missing = result.missing_scopes.filter((scope): scope is string => typeof scope === "string");
+  if (!missing.length) return false;
+  const existing = statuses.find((item) => item.provider === provider);
+  if (existing) {
+    existing.missing_scopes = Array.from(new Set([...existing.missing_scopes, ...missing])).sort();
+  } else statuses.push({ provider, missing_scopes: Array.from(new Set(missing)).sort(), reauthorization_required: true });
+  return true;
+}
+
 export function selectToolsForTurn(
   _prompt: string,
   context: ToolSelectionContext = {},
