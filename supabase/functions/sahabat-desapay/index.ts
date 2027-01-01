@@ -282,6 +282,7 @@ async function runPluginTool(
   args: Record<string, unknown>,
   allowedNames: Set<string>,
   signal: AbortSignal,
+  timeoutMs = PLUGIN_TOOL_TIMEOUT_MS,
 ): Promise<{ data: Record<string, unknown>; ok: boolean; bytesReturned: number; truncated: boolean }> {
   if (!allowedNames.has(name)) {
     return { data: { ok: false, code: "tool_not_allowed", message: "Alat tidak diizinkan pada mode ini." }, ok: false, bytesReturned: 0, truncated: false };
@@ -302,7 +303,7 @@ async function runPluginTool(
     fn = "supabase-user-connector";
     payload = { ...args, action: name === "supabase_list_tables" ? "list_tables" : "execute_sql" };
   }
-  const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(PLUGIN_TOOL_TIMEOUT_MS)]);
+  const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
   const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () =>
     await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/" + fn, {
       method: "POST", signal: toolSignal,
@@ -423,11 +424,16 @@ async function generateWithPlugins(opts: {
   onStatus?: (message: string, phase: string) => void;
   integrationStatuses: ReturnType<typeof getToolReauthorizationStatuses>;
   onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
+  timeoutBudgets: { modelTotalMs: number; toolCallMs: number; loopTotalMs: number };
+  agentMaxSteps: number;
+  loopRepeatThreshold: number;
+  retryPolicy: { maxRetries: number; baseDelayMs: number; maxDelayMs: number; jitterRatio: number };
 }): Promise<{ ok: true; text: string; model: string; steps: ToolStepTrace[]; finishReason?: string; truncated?: boolean } | { ok: false; status: number; detail: string; text: string }> {
-  const deadline = AbortSignal.any([opts.signal, AbortSignal.timeout(110_000)]);
+  const deadline = AbortSignal.any([opts.signal, AbortSignal.timeout(opts.timeoutBudgets.loopTotalMs)]);
   let status = 502;
   let detail = "upstream_error";
   const steps: ToolStepTrace[] = [];
+  const repeatCounts = new Map<string, number>();
   const selectedTools = selectToolsForTurn(opts.message, {
     providerAccess: opts.providerAccess,
     allowWriteTools: false,
@@ -444,13 +450,13 @@ async function generateWithPlugins(opts: {
     let emittedAnyForModel = false;
     try {
       const generationConfig: Record<string, unknown> = { maxOutputTokens: opts.maxOutputTokens, ...freeThinkingConfig(safeModel) };
-      for (let step = 0; step < 6; step++) {
+      for (let step = 0; step < opts.agentMaxSteps; step++) {
         opts.onStatus?.(step === 0 ? "Menganalisis permintaan..." : "Menyusun jawaban dari data plugin...", step === 0 ? "thinking" : "synthesizing");
         const res = await fetch(
           "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(safeModel) + ":streamGenerateContent?alt=sse",
           {
             method: "POST",
-            signal: AbortSignal.any([deadline, AbortSignal.timeout(MODEL_STREAM_TIMEOUT_MS)]),
+            signal: AbortSignal.any([deadline, AbortSignal.timeout(opts.timeoutBudgets.modelTotalMs)]),
             headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
             body: JSON.stringify({
               system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) }] },
@@ -512,7 +518,14 @@ async function generateWithPlugins(opts: {
           opts.onStatus?.(startMeta.title, "calling_tool");
 
           try {
-            const toolOut = await runPluginTool(opts.bearer, toolName, toolArgs, allowedNames, deadline);
+            const repeatKey = toolName + ":" + JSON.stringify(Object.keys(toolArgs).sort().map((key) => [key, toolArgs[key]]));
+            const repeatCount = (repeatCounts.get(repeatKey) ?? 0) + 1;
+            repeatCounts.set(repeatKey, repeatCount);
+            if (repeatCount > opts.loopRepeatThreshold) {
+              responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: toolName, response: { ok: false, code: "loop_repeat_threshold", message: "Alat yang sama sudah dipanggil berulang kali; hentikan pengulangan." } } });
+              continue;
+            }
+            const toolOut = await runPluginTool(opts.bearer, toolName, toolArgs, allowedNames, deadline, opts.timeoutBudgets.toolCallMs);
             if (appendToolReauthorizationStatus(opts.integrationStatuses, toolOut.data)) {
               opts.onIntegrationStatus?.(opts.integrationStatuses);
             }
@@ -590,6 +603,8 @@ async function generateWithFallback(opts: {
   signal: AbortSignal;
   onText: (delta: string) => void;
   onOutcome?: (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => void;
+  timeoutBudgets: { modelTotalMs: number };
+  retryPolicy: { maxRetries: number; baseDelayMs: number; maxDelayMs: number; jitterRatio: number };
 }): Promise<{ ok: true; text: string; model: string; steps?: ToolStepTrace[]; finishReason?: string; truncated?: boolean } | { ok: false; status: number; detail: string; text: string }> {
   for (let modelIndex = 0; modelIndex < opts.models.length; modelIndex++) {
     const model = opts.models[modelIndex];
@@ -598,13 +613,17 @@ async function generateWithFallback(opts: {
     const relayAbort = () => attemptController.abort();
     opts.signal.addEventListener("abort", relayAbort, { once: true });
     const startedAt = Date.now();
-    const timeout = setTimeout(() => attemptController.abort(), MODEL_STREAM_TIMEOUT_MS);
+    const timeout = setTimeout(() => attemptController.abort(), opts.timeoutBudgets.modelTotalMs);
     try {
-      const response = await requestGeminiStream({
-        apiKey: opts.apiKey, model, systemInstruction: opts.systemInstruction,
-        history: opts.history, message: opts.message, attachments: opts.attachments,
-        maxOutputTokens: opts.maxOutputTokens, signal: attemptController.signal,
-      });
+      const response = await withProviderRetry(async () => {
+        const upstream = await requestGeminiStream({
+          apiKey: opts.apiKey, model, systemInstruction: opts.systemInstruction,
+          history: opts.history, message: opts.message, attachments: opts.attachments,
+          maxOutputTokens: opts.maxOutputTokens, signal: attemptController.signal,
+        });
+        if (!upstream.ok) throw await readProviderError(upstream.clone());
+        return upstream;
+      }, opts.retryPolicy, attemptController.signal);
       const result = await readGeminiSse(response, opts.onText);
       if (result.ok) {
         opts.onOutcome?.(model, true, null, Date.now() - startedAt);
