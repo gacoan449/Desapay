@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -14,6 +15,7 @@ import '../../services/hybrid_backend_service.dart';
 import '../home/models/home_banner.dart';
 import '../home/repositories/home_banner_repository.dart';
 import 'widgets/sahabat_markdown_view.dart';
+import 'widgets/sahabat_composer.dart';
 import 'widgets/sahabat_task_card.dart';
 import 'widgets/sahabat_artifact_card.dart';
 import 'widgets/slim_chat_promo_strip.dart';
@@ -1634,6 +1636,15 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     }
   }
 
+  String _threadDateLabel(Object? raw) {
+    final date = DateTime.tryParse((raw ?? '').toString());
+    if (date == null) return 'Tanggal tidak diketahui';
+    final now = DateTime.now();
+    if (DateUtils.isSameDay(date, now)) return 'Hari ini';
+    if (DateUtils.isSameDay(date, now.subtract(const Duration(days: 1)))) return 'Kemarin';
+    return DateFormat('d MMM', 'id_ID').format(date);
+  }
+
   Future<void> _history() async {
     final search = TextEditingController();
     String historyFilter = 'all';
@@ -1739,7 +1750,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                     children: [
                                       Text((thread['title'] ?? 'Obrolan').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
                                       const SizedBox(height: 3),
-                                      Text((thread['updated'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF929292), fontSize: 11)),
+                                      Text(_threadDateLabel(thread['updated']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF929292), fontSize: 11)),
                                     ],
                                   ),
                                 ),
@@ -1851,6 +1862,35 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     } catch (e) {
       _snack('Gagal memilih dokumen: $e');
     }
+  }
+
+  Future<void> _showComposerOptions() async {
+    await showModalBottomSheet<void>(context: context, isScrollControlled: true,
+      backgroundColor: Colors.transparent, builder: (sheetContext) => SafeArea(
+        child: Container(margin: const EdgeInsets.all(10), padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Theme.of(sheetContext).colorScheme.surface,
+            borderRadius: BorderRadius.circular(24)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(leading: const Icon(Icons.attach_file), title: const Text('Lampirkan file atau foto'),
+              onTap: () { Navigator.pop(sheetContext); _pickAttachment(); }),
+            if (_isAgentMode || _chatMode == 'coding') ...[
+              ListTile(leading: const Icon(Icons.folder_outlined), title: const Text('Pilih repository'),
+                onTap: () { Navigator.pop(sheetContext); _editActiveContext(repository: true); }),
+              ListTile(leading: const Icon(Icons.account_tree_outlined), title: const Text('Pilih branch'),
+                onTap: () { Navigator.pop(sheetContext); _editActiveContext(repository: false); }),
+              ListTile(leading: const Icon(Icons.tune), title: const Text('Ubah otonomi Tanya / Tinjau'),
+                onTap: () { setState(() => _autonomyMode = _autonomyMode == 'ask' ? 'review' : 'ask'); Navigator.pop(sheetContext); }),
+            ],
+            ListTile(leading: const Icon(Icons.chat_bubble_outline), title: const Text('Ganti mode Santai / Coding'),
+              onTap: () { setState(() => _chatMode = _chatMode == 'coding' ? 'santai' : 'coding'); Navigator.pop(sheetContext); }),
+            ListTile(leading: const Icon(Icons.extension_outlined), title: const Text('Status plugin'),
+              onTap: () { Navigator.pop(sheetContext); _openPluginHub(); }),
+            ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('Model dan konteks'),
+              onTap: () { Navigator.pop(sheetContext); _openModelPicker(); }),
+          ]),
+        ),
+      ),
+    );
   }
 
   Future<void> _pickAttachment() async {
@@ -2364,7 +2404,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                       )
                     : ListView.builder(
                         controller: _scroll,
-                        padding: EdgeInsets.fromLTRB(17, MediaQuery.paddingOf(context).top + 96, 17, 24),
+                        padding: EdgeInsets.fromLTRB(17, MediaQuery.paddingOf(context).top + 68, 17, MediaQuery.viewInsetsOf(context).bottom + 116),
                         itemCount: _messages.length,
                         itemBuilder: (c, i) {
                           final m = _messages[i];
@@ -2633,223 +2673,47 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               ),
               SlimChatPromoStrip(banners: _chatBanners, visible: _chatMode != 'coding' && !keyboardOpen),
 
-              // Composer
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 5, 12, 8),
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(13, 10, 10, 8),
-                  decoration: BoxDecoration(
-                    color: surface,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: border),
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(isDark ? 0.12 : 0.035), blurRadius: 14, offset: const Offset(0, 3))],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_pendingAttachments.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Wrap(spacing: 6, runSpacing: 6, children: [
-                              for (int idx = 0; idx < _pendingAttachments.length; idx++)
-                                Chip(
-                                  avatar: Icon((_pendingAttachments[idx]['mimeType'] ?? '').toString().startsWith('image/')
-                                      ? Icons.image_outlined : Icons.description_outlined, size: 16, color: accent),
-                                  label: Text((_pendingAttachments[idx]['name'] ?? 'file').toString(),
-                                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: ink)),
-                                  backgroundColor: bg,
-                                  side: BorderSide(color: border),
-                                  deleteIconColor: muted,
-                                  onDeleted: () => setState(() => _pendingAttachments.removeAt(idx)),
-                                ),
-                            ]),
-                          ),
-                        ),
-                      if (_isAgentMode)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 7),
-                          child: Align(alignment: Alignment.centerLeft, child: Wrap(spacing: 6, runSpacing: 5, children: [
-                            ActionChip(
-                              avatar: const Icon(Icons.folder_outlined, size: 14),
-                              label: Text(_activeRepo.isEmpty ? '@repo' : '@${_activeRepo.split('/').last}', style: const TextStyle(fontSize: 10.5)),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: _sending ? null : () => _editActiveContext(repository: true),
-                            ),
-                            ActionChip(
-                              avatar: const Icon(Icons.account_tree_outlined, size: 14),
-                              label: Text(_activeBranch.isEmpty ? '@branch' : '@$_activeBranch', style: const TextStyle(fontSize: 10.5)),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: _sending || _activeRepo.isEmpty ? null : () => _editActiveContext(repository: false),
-                            ),
-                          ])),
-                        ),
-                      if (_isAgentMode || _chatMode == 'coding')
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 7),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Wrap(spacing: 6, runSpacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                              Text('Otonomi', style: TextStyle(fontSize: 10.5, color: muted, fontWeight: FontWeight.w700)),
-                              for (final option in const [('ask', 'Tanya'), ('review', 'Tinjau')])
-                                ChoiceChip(
-                                  label: Text(option.$2, style: const TextStyle(fontSize: 10.5)),
-                                  selected: _autonomyMode == option.$1,
-                                  visualDensity: VisualDensity.compact,
-                                  onSelected: _sending ? null : (_) => setState(() => _autonomyMode = option.$1),
-                                ),
-                            ]),
-                          ),
-                        ),
-                      TextField(
-                        controller: _input,
-                        minLines: 1,
-                        maxLines: 5,
-                        enabled: _enabled && !_sending,
-                        style: TextStyle(color: ink, fontSize: 15),
-                        onChanged: (_) => setState(() {}),
-                        onSubmitted: (_) => _send(),
-                        decoration: InputDecoration(
-                          counterText: '',
-                          hintText: 'Tanya Sahabat apa saja...',
-                          hintStyle: TextStyle(color: muted, fontSize: 14),
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(vertical: 7),
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Tambah lampiran',
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                            onPressed: _enabled && !_sending ? _pickAttachment : null,
-                            icon: Icon(Icons.add_rounded, color: accent, size: 22),
-                          ),
-                          const SizedBox(width: 3),
-                          InkWell(
-                            borderRadius: BorderRadius.circular(999),
-                            onTap: () => setState(() => _chatMode = _chatMode == 'coding' ? 'santai' : 'coding'),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-                              decoration: BoxDecoration(
-                                color: (_chatMode == 'coding' ? const Color(0xFF2563EB) : const Color(0xFF0F9D75)).withOpacity(0.10),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: (_chatMode == 'coding' ? const Color(0xFF2563EB) : const Color(0xFF0F9D75)).withOpacity(0.28)),
-                              ),
-                              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                Icon(_chatMode == 'coding' ? Icons.code_rounded : Icons.chat_bubble_outline_rounded,
-                                    size: 13, color: _chatMode == 'coding' ? const Color(0xFF3B82F6) : const Color(0xFF0F9D75)),
-                                const SizedBox(width: 5),
-                                Text(_chatMode == 'coding' ? 'Coding' : 'Santai',
-                                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700,
-                                      color: _chatMode == 'coding' ? const Color(0xFF3B82F6) : const Color(0xFF0F9D75))),
-                              ]),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Input suara',
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                            onPressed: () => _snack('Fitur input suara segera hadir.'),
-                            icon: Icon(Icons.mic_none_rounded, size: 20, color: muted),
-                          ),
-                          Expanded(child: Text(
-                            '${(_chatMode == 'coding' || _activeRepo.isNotEmpty) ? math.max(_context, 12) : _context} konteks${_activeRepo.isNotEmpty ? ' · $_activeRepo' : ''}${_activeBranch.isNotEmpty ? ' · $_activeBranch' : ''}',
-                            maxLines: 1, overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.end, style: TextStyle(fontSize: 10.5, color: muted),
-                          )),
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: 38, height: 38,
-                            child: FilledButton(
-                              style: FilledButton.styleFrom(
-                                padding: EdgeInsets.zero,
-                                backgroundColor: _sending ? const Color(0xFFDC3D43) : accent,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-                              ),
-                              onPressed: _sending ? () => _stop() : () => _send(),
-                              child: Icon(_sending ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                                  color: Colors.white, size: 20),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+              SafeArea(top: false, child: SahabatComposer(
+                controller: _input, sending: _sending, enabled: _enabled,
+                onChanged: (_) => setState(() {}), onPlus: _showComposerOptions,
+                onSend: _send, onStop: _stop,
+              )),
+            ],
           ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: SizedBox(
-              height: MediaQuery.paddingOf(context).top + 52,
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: SizedBox(
-                  height: 52,
-                  child: Row(
-                    children: [
-                      PopupMenuButton<String>(
-                        tooltip: 'Menu obrolan',
-                        icon: Icon(Icons.more_vert_rounded, color: accent, size: 25),
-                        onSelected: (value) {
-                          switch (value) {
-                            case 'back': Navigator.pop(context); break;
-                            case 'history': _history(); break;
-                            case 'new': _newChat(); break;
-                            case 'plugins': _openPluginHub(); break;
-                            case 'reasoning': _showReasoningPicker(); break;
-                          }
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'back', child: Text('Kembali')),
-                          PopupMenuItem(value: 'history', child: Text('Riwayat obrolan')),
-                          PopupMenuItem(value: 'new', child: Text('Obrolan baru')),
-                          PopupMenuItem(value: 'plugins', child: Text('Plugin')),
-                          PopupMenuItem(value: 'reasoning', child: Text('Penalaran')),
-                        ],
-                      ),
-                      const Spacer(),
-                      if (_tiers.isNotEmpty)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: _openModelPicker,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: accent,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(_tierMeta(_activeTier).icon, color: Colors.white, size: 15),
-                              const SizedBox(width: 6),
-                              Text(
-                                (_activeTier['id'] == 'sedang' ? 'Plus' : (_activeTier['label'] ?? _selectedTierId)).toString(),
-                                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                              ),
-                              const SizedBox(width: 3),
-                              const Icon(Icons.expand_more_rounded, color: Colors.white, size: 17),
-                            ]),
-                          ),
-                        ),
-                      const SizedBox(width: 8),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+        ),
+          Positioned(top: 0, left: 0, right: 0,
+            child: Container(color: bg, child: SafeArea(bottom: false, child: SizedBox(height: 52,
+              child: Row(children: [
+                PopupMenuButton<String>(tooltip: 'Riwayat dan menu', icon: Icon(Icons.menu_rounded, color: accent),
+                  onSelected: (value) {
+                    switch (value) {
+                      case 'history': _history(); break;
+                      case 'plugins': _openPluginHub(); break;
+                      case 'reasoning': _showReasoningPicker(); break;
+                      case 'back': Navigator.pop(context); break;
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'history', child: Text('Riwayat obrolan')),
+                    PopupMenuItem(value: 'plugins', child: Text('Plugin')),
+                    PopupMenuItem(value: 'reasoning', child: Text('Penalaran')),
+                    PopupMenuItem(value: 'back', child: Text('Kembali')),
+                  ]),
+                const Spacer(),
+                if (_tiers.isNotEmpty) InkWell(borderRadius: BorderRadius.circular(999), onTap: _openModelPicker,
+                  child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                    decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(999), border: Border.all(color: border)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(_tierMeta(_activeTier).icon, color: accent, size: 15), const SizedBox(width: 6),
+                      Text((_activeTier['label'] ?? _selectedTierId).toString(), style: TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w700)),
+                      Icon(Icons.expand_more_rounded, color: muted, size: 17),
+                    ]))),
+                IconButton(tooltip: 'Obrolan baru', onPressed: _newChat, icon: Icon(Icons.edit_square, color: accent)),
+                const SizedBox(width: 6),
+              ]),
+            ))),
           ),
+
         ],
       ),
       ),
