@@ -65,13 +65,15 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
     riskLevel: "read",
     executor: "github-executor",
     retryPolicy: { maxRetries: 1, retryOn: ["github_timeout", "github_rate_limited", "github_api_5xx"] },
-    description: "Read a UTF-8 repository file using its exact path.",
+    description: "Read a UTF-8 repository file using exact path. Supports bounded character offset/limit; inspect truncated and next_offset before any full overwrite.",
     parameters: {
       type: "object",
       properties: {
         repo: { type: "string", minLength: 3, maxLength: 200 },
         path: { type: "string", minLength: 1, maxLength: 500 },
         ref: { type: "string", maxLength: 160 },
+        offset: { type: "integer", minimum: 0, maximum: 2000000 },
+        limit: { type: "integer", minimum: 1000, maximum: 40000 },
       },
       required: ["repo", "path"],
       additionalProperties: false,
