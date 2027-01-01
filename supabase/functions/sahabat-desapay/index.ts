@@ -820,6 +820,15 @@ Deno.serve(async (request) => {
   if (!attachmentParts) {
     return Response.json({ error: "invalid_attachment" }, { status: 400, headers: CORS_HEADERS });
   }
+  const requestModels = attachmentParts.length > 0
+    ? freeTierModels.filter((model) => runtimeSnapshot.models.find((row) => row.model_id === model)?.supports_vision === true)
+    : freeTierModels;
+  if (requestModels.length === 0) {
+    return Response.json({ error: "ai_model_capability_unavailable", message: "Model Gratis yang aktif belum mendukung lampiran gambar." }, { status: 503, headers: CORS_HEADERS });
+  }
+  const modelOutputCaps = requestModels.map((model) => runtimeSnapshot.models.find((row) => row.model_id === model)?.max_output_tokens_cap)
+    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const requestMaxOutputTokens = modelOutputCaps.length > 0 ? Math.min(config.maxOutputTokens, ...modelOutputCaps) : config.maxOutputTokens;
   const requestedContext = typeof body.contextLimit === "number"
     ? Math.floor(body.contextLimit)
     : config.maxContextMessages;
@@ -860,7 +869,8 @@ Deno.serve(async (request) => {
   let clientCancelled = false;
   const enabledProviders = new Set(runtimeSnapshot.plugins.filter((row) => row.enabled === true).map((row) => String(row.provider ?? "")));
   const hasConnectedEnabledProvider = Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode));
-  const usePlugins = attachmentParts.length === 0 && hasConnectedEnabledProvider;
+  const primaryModelSupportsTools = runtimeSnapshot.models.find((row) => row.model_id === requestModels[0])?.supports_tools !== false;
+  const usePlugins = attachmentParts.length === 0 && primaryModelSupportsTools && hasConnectedEnabledProvider;
   const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
     const task = Promise.resolve(
       supabase.rpc("record_model_health_outcome", {
@@ -882,14 +892,14 @@ Deno.serve(async (request) => {
   ) => usePlugins
     ? generateWithPlugins({
       apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message,
-      providerAccess, maxOutputTokens: config.maxOutputTokens, models: freeTierModels, signal: abortController.signal,
+      providerAccess, maxOutputTokens: requestMaxOutputTokens, models: requestModels, signal: abortController.signal,
       onText, onToolStep, onStatus, integrationStatuses, onIntegrationStatus,
       timeoutBudgets: runtimeSettings.timeoutBudgets, agentMaxSteps: runtimeSettings.agentMaxSteps,
       loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, retryPolicy: runtimeSettings.retryPolicy,
     })
     : generateWithFallback({
       apiKey: geminiApiKey, systemInstruction, history, message,
-      attachments: attachmentParts, maxOutputTokens: config.maxOutputTokens, models: freeTierModels,
+      attachments: attachmentParts, maxOutputTokens: requestMaxOutputTokens, models: requestModels,
       signal: abortController.signal, onText, onOutcome: reportOutcome,
       timeoutBudgets: runtimeSettings.timeoutBudgets, retryPolicy: runtimeSettings.retryPolicy,
     });
