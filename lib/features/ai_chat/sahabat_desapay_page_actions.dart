@@ -645,193 +645,39 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
           : <Map<String, dynamic>>[];
 
       // All text chats use the same agent-capable endpoint; attachments retain the existing upload path.
-      if (attachmentsToSend.isEmpty) {
-        final payload = <String, Object?>{
-          'message': message,
-          'history': history,
-          'tone': _tone,
-          'tier': _selectedTierId,
-          'model': _selectedModelId,
-          'agentMode': _isAgentMode,
-          'reasoningEffort': _reasoningEffort,
-          if (_chatMode != 'auto') 'mode': _chatMode,
-          if (_activeRepo.isNotEmpty) 'active_repo': _activeRepo,
-          if (_activeBranch.isNotEmpty) 'active_branch': _activeBranch,
-          'autonomy_mode': _autonomyMode,
-          'thread_id': _activeThreadId,
-          if (resumeRunId != null) 'run_id': resumeRunId,
-          'refId': 'ai_${_uid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random.secure().nextInt(1 << 32)}',
-        };
-        _engineMessageIndex = null;
-        _chatController.hydrate(List<AiMessage>.generate(
-          aiIndex, (index) => _engineMessageFromLegacy(_messages[index], index),
-        ));
-        _engineMessageIndex = aiIndex;
-        await _chatController.send(text: message, payload: payload, payg: true);
-        if (generation != _requestGeneration) return;
-        _syncEngineController();
-        await _saveThread();
-        _toBottom();
-        return;
-      }
-
-      final request = http.AbortableRequest(
-        'POST',
-        uri,
-        abortTrigger: abort.future,
-      );
-      request.headers.addAll({
-        'apikey': _supabaseKey,
-        'Authorization': 'Bearer $token',
-        'Content-Type': 'application/json',
-        'Accept': 'text/event-stream',
-      });
-      request.body = jsonEncode({
+      final payload = <String, Object?>{
         'message': message,
         'history': history,
         'contextLimit': _context,
         'tone': _tone,
+        'tier': _selectedTierId,
+        'model': _selectedModelId,
+        'agentMode': _isAgentMode,
         'reasoningEffort': _reasoningEffort,
         'stream': true,
+        if (_chatMode != 'auto') 'mode': _chatMode,
+        if (_activeRepo.isNotEmpty) 'active_repo': _activeRepo,
+        if (_activeBranch.isNotEmpty) 'active_branch': _activeBranch,
+        'autonomy_mode': _autonomyMode,
+        'thread_id': _activeThreadId,
+        if (resumeRunId != null) 'run_id': resumeRunId,
         if (attachmentsToSend.isNotEmpty) 'attachments': attachmentsToSend,
-      });
-
-      final streamed = await client.send(request);
-      final contentType = streamed.headers['content-type'] ?? '';
-
-      // Jika backend mengembalikan JSON error / non-stream fallback
-      if (streamed.statusCode < 200 ||
-          streamed.statusCode >= 300 ||
-          !contentType.contains('text/event-stream')) {
-        final rawBody = await streamed.stream.bytesToString();
-        Map<String, dynamic> data = {};
-        try {
-          final decoded = jsonDecode(rawBody);
-          if (decoded is Map) data = Map<String, dynamic>.from(decoded);
-        } catch (_) {}
-        if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-          data['_status'] = streamed.statusCode;
-          throw _ChatException(data);
-        }
-        if (generation != _requestGeneration) return;
-        setState(() {
-          _remaining = (data['remaining'] as num?)?.toInt() ?? (_remaining - 1);
-          _messages[aiIndex]['text'] =
-              (data['reply'] ?? 'Maaf, belum ada jawaban.').toString();
-          if (data['imageData'] is String) _messages[aiIndex]['imageData'] = data['imageData'];
-          if (data['tool_steps'] is List) _messages[aiIndex]['tool_steps'] = data['tool_steps'];
-          if (data['truncated'] == true || data['finish_reason'] == 'MAX_TOKENS') {
-            _messages[aiIndex]['truncated'] = true;
-          }
-          _messages[aiIndex]['action'] = data['action'];
-          _messages[aiIndex]['sources'] = data['sources'];
-          _messages[aiIndex]['streaming'] = false;
-        });
-        await _saveThread();
-        _toBottom();
-        return;
-      }
-
-      // Parser SSE real-time (termasuk tool_step agar file/repo/service selalu terbaca)
-      String buffer = '';
-      String currentEvent = 'message';
-      final freeSteps = <Map<String, dynamic>>[];
-      await for (final chunk in streamed.stream.transform(utf8.decoder)) {
-        if (generation != _requestGeneration) break;
-        buffer += chunk;
-        final lines = buffer.split('\n');
-        buffer = lines.removeLast();
-
-        for (final rawLine in lines) {
-          final line = rawLine.trimRight();
-          if (line.isEmpty) {
-            currentEvent = 'message';
-            continue;
-          }
-          if (line.startsWith(':') || line.startsWith('id:')) continue; // keep-alive / sequence id
-          if (line.startsWith('event:')) {
-            currentEvent = line.substring(6).trim();
-            continue;
-          }
-          if (line.startsWith('data:')) {
-            final dataStr = line.startsWith('data: ') ? line.substring(6) : line.substring(5);
-            if (dataStr.isEmpty) continue;
-            Map<String, dynamic> payload = {};
-            try {
-              final decoded = jsonDecode(dataStr);
-              if (decoded is Map) payload = Map<String, dynamic>.from(decoded);
-            } catch (_) {
-              continue;
-            }
-            if (generation != _requestGeneration) break;
-
-            if (currentEvent == 'status') {
-              setState(() {
-                _streamStatus = (payload['message'] ?? '').toString();
-              });
-            } else if (currentEvent == 'tool_step') {
-              final id = (payload['id'] ?? payload['tool'] ?? DateTime.now().microsecondsSinceEpoch).toString();
-              final idx = freeSteps.indexWhere((step) => (step['id'] ?? step['tool']).toString() == id);
-              if (idx >= 0) {
-                final prevTarget = freeSteps[idx]['target'];
-                final nextTarget = payload['target'];
-                freeSteps[idx] = {
-                  ...freeSteps[idx],
-                  ...payload,
-                  if (prevTarget is Map && nextTarget is Map)
-                    'target': {...Map<String, dynamic>.from(prevTarget), ...Map<String, dynamic>.from(nextTarget)},
-                };
-              } else {
-                freeSteps.add({...payload, 'id': id});
-              }
-              setState(() {
-                _messages[aiIndex]['tool_steps'] = freeSteps.map((step) => Map<String, dynamic>.from(step)).toList();
-                _streamStatus = (payload['title'] ?? payload['summary'] ?? _streamStatus).toString();
-              });
-            } else if (currentEvent == 'thought_summary') {
-              setState(() => _messages[aiIndex]['thought_summary'] = (payload['summary'] ?? '').toString());
-            } else if (currentEvent == 'artifact') {
-              final artifacts = (_messages[aiIndex]['artifacts'] is List
-                  ? (_messages[aiIndex]['artifacts'] as List).whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
-                  : <Map<String, dynamic>>[]);
-              final artifactId = (payload['id'] ?? '').toString();
-              if (artifactId.isEmpty || !artifacts.any((item) => item['id'] == artifactId)) artifacts.add(payload);
-              setState(() => _messages[aiIndex]['artifacts'] = artifacts);
-            } else if (currentEvent == 'delta') {
-              final piece = (payload['text'] ?? '').toString();
-              if (piece.isNotEmpty) _queueStreamDelta(aiIndex, piece);
-            } else if (currentEvent == 'approval') {
-              setState(() {
-                _messages[aiIndex]['supabaseApproval'] = payload;
-                _streamStatus = '';
-              });
-            } else if (currentEvent == 'done') {
-              _flushStreamDelta();
-              setState(() {
-                _streamStatus = '';
-                _remaining = (payload['remaining'] as num?)?.toInt() ?? _remaining;
-                final fullReply = (payload['reply'] ?? '').toString();
-                if (fullReply.isNotEmpty) {
-                  _messages[aiIndex]['text'] = fullReply;
-                }
-                if (payload['model_used'] is String) _lastModelUsed = payload['model_used'].toString();
-                if (payload['imageData'] is String) _messages[aiIndex]['imageData'] = payload['imageData'];
-                if (payload['tool_steps'] is List) _messages[aiIndex]['tool_steps'] = payload['tool_steps'];
-                if (payload['truncated'] == true || payload['finish_reason'] == 'MAX_TOKENS') {
-                  _messages[aiIndex]['truncated'] = true;
-                }
-                _messages[aiIndex]['action'] = payload['action'];
-                _messages[aiIndex]['sources'] = payload['sources'];
-                _messages[aiIndex]['streaming'] = false;
-              });
-              await _saveThread();
-              _toBottom();
-            } else if (currentEvent == 'error') {
-              throw _ChatException(payload);
-            }
-          }
-        }
-      }
+        'refId': 'ai_${_uid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random.secure().nextInt(1 << 32)}',
+      };
+      _engineMessageIndex = null;
+      _chatController.hydrate(List<AiMessage>.generate(
+        aiIndex, (index) => _engineMessageFromLegacy(_messages[index], index),
+      ));
+      _engineMessageIndex = aiIndex;
+      await _chatController.send(
+        text: message,
+        payload: payload,
+        payg: attachmentsToSend.isEmpty,
+      );
+      if (generation != _requestGeneration) return;
+      _syncEngineController();
+      await _saveThread();
+      _toBottom();
     } on _ChatException catch (e) {
       if (generation != _requestGeneration) return;
       final errorCode = (e.data['error'] ?? e.data['code'] ?? '').toString();
