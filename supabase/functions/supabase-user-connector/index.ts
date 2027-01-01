@@ -3,7 +3,7 @@ import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getPluginTool } from "../_shared/sahabat/plugins/registry.ts";
 import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
 import { classifySupabaseWrite, isAllowedSupabaseReadSql } from "../_shared/sahabat/plugins/supabase_sql_policy.ts";
-import { consumeSupabaseAgentApproval, hasExplicitUserWriteConfirmation, verifyUserConfirmedSupabaseGrant } from "../_shared/sahabat/plugins/supabase_approval.ts";
+import { consumeSupabaseAgentApproval, hasExplicitUserWriteConfirmation, supabaseApprovalPayloadMatches, verifyUserConfirmedSupabaseGrant } from "../_shared/sahabat/plugins/supabase_approval.ts";
 
 async function verifyFirebaseIdToken(token: string): Promise<{sub:string}|null> {
   const project = "desapay-9918f";
@@ -431,6 +431,9 @@ Deno.serve(async(req:Request)=>{
           const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_write_grant", args:approvedArgs,
             approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
           if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
+          if (!supabaseApprovalPayloadMatches("write_grant", approvedArgs, body)) return reply({
+            error:"approval_payload_mismatch",code:"approval_payload_mismatch",retryable:false,
+          },403);
         } else {
           // Legacy UI "always" confirmation is accepted only with a fresh, server-created normal-risk pending write for this exact user/project.
           const userGrantApproval = await verifyUserConfirmedSupabaseGrant(uid,c.project_ref,async()=>{
@@ -447,7 +450,7 @@ Deno.serve(async(req:Request)=>{
       const {error}=await store.from("user_supabase_write_grants").upsert({
         firebase_uid:uid,project_ref:c.project_ref,enabled,granted_at:enabled?new Date().toISOString():null,updated_at:new Date().toISOString()
       },{onConflict:"firebase_uid,project_ref"});
-      if(error) throw error;
+      if(error) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       return reply({ok:true,write_always:enabled,project_ref:c.project_ref});
     }
     if(action==="prepare_write") {
@@ -456,7 +459,10 @@ Deno.serve(async(req:Request)=>{
       const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_prepare_write", args:approvedArgs,
         approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
       if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
-      const q=typeof body.query==="string"?body.query:"";
+      if (!supabaseApprovalPayloadMatches("prepare_write", approvedArgs, body)) return reply({
+        error:"approval_payload_mismatch",code:"approval_payload_mismatch",retryable:false,
+      },403);
+      const q=typeof approvedArgs.query==="string"?approvedArgs.query:"";
       const check=classifySupabaseWrite(q);
       if(!check.ok) return reply({error:check.reason||"sql_not_allowed"},403);
       const hash=await sha256(q.trim().replace(/;\s*$/,""));
@@ -487,6 +493,9 @@ Deno.serve(async(req:Request)=>{
         const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_execute_write", args:approvedArgs,
           approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
         if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
+        if (!supabaseApprovalPayloadMatches("execute_write", approvedArgs, body)) return reply({
+          error:"approval_payload_mismatch",code:"approval_payload_mismatch",retryable:false,
+        },403);
       } else if (!hasExplicitUserWriteConfirmation(body)) {
         return reply({error:"approval_required",code:"approval_required",retryable:false},403);
       }
