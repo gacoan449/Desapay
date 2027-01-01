@@ -266,6 +266,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                         ink: ink,
                         muted: muted,
                         accent: accent,
+                        heroForeground: tokens.chipActiveText,
                       )
                     : AnimatedBuilder(
                         animation: _chatController,
