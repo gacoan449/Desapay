@@ -642,7 +642,7 @@ async function execute(token: string, name: string, a: Args, admin?: any, userId
       });
       let source: string;
       try {
-        const decoded = atob(String(old.content).replace(/[\\s]/g, ""));
+        const decoded = atob(String(old.content).replace(/\s/g, ""));
         source = new TextDecoder("utf-8", {fatal:true}).decode(Uint8Array.from(decoded, ch => ch.charCodeAt(0)));
       } catch {
         throw new GithubToolError({ok:false,status:400,code:"patch_file_not_utf8",message:"File bukan teks UTF-8 yang valid.",retryable:false,hint:"Gunakan file teks UTF-8."});
