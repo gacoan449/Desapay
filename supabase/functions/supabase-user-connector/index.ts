@@ -333,7 +333,7 @@ Deno.serve(async(req:Request)=>{
     if(!c.project_ref) return reply({error:"select_a_project_first"},409);
     const scopeVerified=typeof c.tokens.scope==="string";
     const scopes=scopeVerified?String(c.tokens.scope).split(/\s+/).filter(Boolean):[];
-    if(action==="list_tables" || action==="execute_sql") {
+    if(action==="list_tables" || action==="inspect_schema" || action==="execute_sql") {
       if(!policyDb) return reply({error:"plugin_policy_unavailable",code:"plugin_policy_unavailable"},503);
       const {data:pluginConfig,error:pluginConfigError}=await policyDb
         .from("plugin_registry").select("enabled,required_scopes")
@@ -351,14 +351,35 @@ Deno.serve(async(req:Request)=>{
         reauthorization_required:true,missing_scopes:missingScopes,
         message:"Izin baca database belum lengkap. Hubungkan ulang akun Supabase dan setujui scope yang diminta.",
       },403);
-      const toolName=action==="list_tables"?"supabase_list_tables":"supabase_read_sql";
+      const toolName=action==="list_tables"?"supabase_list_tables":action==="inspect_schema"?"supabase_inspect_schema":"supabase_read_sql";
       const definition=getPluginTool(toolName);
-      const args=action==="execute_sql"?{query:body.query}:{};
+      const args=action==="execute_sql"?{query:body.query}:action==="inspect_schema"?{schema:body.schema,table:body.table}:{};
       const validation=definition?validatePluginArguments(definition.parameters,args):{valid:false,issues:[{path:"$",message:"unknown_tool"}]};
       if(!validation.valid) return reply({
         error:"invalid_tool_arguments",code:"invalid_tool_arguments",
         message:"Argumen alat tidak sesuai skema.",issues:validation.issues,retryable:false,
       },400);
+    }
+    if(action==="inspect_schema") {
+      const schema = typeof body.schema === "string" ? body.schema.trim() : "";
+      const table = typeof body.table === "string" ? body.table.trim() : "";
+      if ((schema && !/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(schema)) ||
+          (table && !/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(table))) {
+        return reply({error:"invalid_schema_filter",code:"invalid_schema_filter"},400);
+      }
+      const schemaFilter = schema ? " and t.table_schema = '" + schema.replaceAll("'", "''") + "'" : "";
+      const tableFilter = table ? " and t.table_name = '" + table.replaceAll("'", "''") + "'" : "";
+      try {
+        const result = await queryDb(c.access_token,c.project_ref,
+          "select t.table_schema, t.table_name, json_agg(json_build_object('column_name',c.column_name,'data_type',c.data_type,'is_nullable',c.is_nullable,'ordinal_position',c.ordinal_position) order by c.ordinal_position) as columns from information_schema.tables t join information_schema.columns c on c.table_schema=t.table_schema and c.table_name=t.table_name where t.table_schema not in ('pg_catalog','information_schema') and t.table_type='BASE TABLE'" + schemaFilter + tableFilter + " group by t.table_schema,t.table_name order by t.table_schema,t.table_name limit 200");
+        return reply({ok:true,result,project_ref:c.project_ref});
+      } catch(error) {
+        if(!scopeVerified && error instanceof Error && error.message.startsWith("supabase_api_403:")) return reply({
+          ok:false,code:"supabase_scope_unverified",provider:"supabase",missing_scopes:["database:read"],
+          reauthorization_required:true,message:"Akses baca ditolak oleh Supabase. Hubungkan ulang dan berikan izin database:read.",
+        },403);
+        throw error;
+      }
     }
     if(action==="list_tables") {
       try {
