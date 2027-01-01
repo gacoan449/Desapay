@@ -27,6 +27,7 @@ import {
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
+  GITHUB_CHANGE_BUNDLE_ROUTING_RULES,
 } from "../_shared/sahabat/plugins/registry.ts";
 import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
 import { executeValidatedPluginCall, validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
@@ -646,7 +647,7 @@ async function geminiPluginLoop(
     ? " Mode Coding aktif: fokus hanya pada file yang relevan dengan pertanyaan pengguna; jangan membuka file perencanaan lama seperti PR40_PLAN.md jika tidak diminta. Gunakan hasil tool yang sudah dibaca dan jangan memanggil github_read_file atau github_list_files berulang kali untuk path/branch yang sama. Jangan minta pengguna paste file manual jika akses GitHub aktif. Jangan pernah commit langsung ke main/master; buat branch baru (ai/<topik>) lalu buat PR. Jika konteks pesan menyatakan mutasi GitHub (mis. create_branch) sudah disetujui dan dijalankan, anggap langkah itu SELESAI dan jangan kembali meminta konfirmasi/persetujuan untuk aksi yang sama."
     : " Fokus hanya pada file/data yang relevan dengan pertanyaan pengguna. Jangan mengulang pembacaan file/folder yang sudah ada di konteks.";
   const systemText = buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true) +
-    repoContext + codingRules + PLUGIN_SECURITY_RULES +
+    repoContext + codingRules + GITHUB_CHANGE_BUNDLE_ROUTING_RULES + PLUGIN_SECURITY_RULES +
     getToolAccessNotice(contextOpts.providerAccess || {}) +
     await loadPendingFact(contextOpts.userId || "", contextOpts.threadId || "");
   const reportedPending = new Set<string>();
