@@ -5,7 +5,7 @@ import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_sha
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
-import { resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
+import { isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { providerForModel } from "../_shared/sahabat/providers/index.ts";
 import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
 import { isRetryableProviderError } from "../_shared/sahabat/providers/common.ts";
@@ -1744,7 +1744,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       // The model may choose any tool in the server-verified connected catalog.
       // Prompt keywords never decide which integrations or tools are exposed.
       const selectedModelSupportsTools = selectedRegistryModel?.supports_tools !== false;
-      const usePluginTools = selectedModelSupportsTools && Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && enabledPluginProviders.has(provider === "supabase" ? "supabase_user" : provider)) && runtimeSettings.autoAttachMode !== "explicit_only";
+      const usePluginTools = selectedModelSupportsTools && Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode));
       const bearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
