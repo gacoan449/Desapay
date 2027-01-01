@@ -558,7 +558,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
           break;
       }
     }
-    setState(() {
+    {
       _messages[index]['text'] = assistant.content.isNotEmpty
           ? assistant.content : (_chatController.lastError ?? _messages[index]['text'] ?? '');
       _messages[index]['streaming'] = _chatController.sending;
@@ -587,7 +587,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       if (_chatController.lastError != null && assistant.content.isEmpty) {
         _messages[index]['streaming'] = false;
       }
-    });
+    }
   }
 
   Future<void> _send({String? starter, String? resumeRunId, bool hidden = false}) async {
