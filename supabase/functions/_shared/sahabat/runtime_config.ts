@@ -9,7 +9,7 @@ export interface RuntimeSettings {
   allowClientAutoApprove: boolean;
   allowMutations: boolean;
   sseHeartbeatMs: number;
-  timeoutBudgets: Record<string, number>;
+  timeoutBudgets: { configMs: number; ttftMs: number; modelTotalMs: number; toolCallMs: number; loopTotalMs: number; imageMs: number };
   retryPolicy: { maxRetries: number; baseDelayMs: number; maxDelayMs: number; jitterRatio: number };
   autoAttachMode: "always_when_connected" | "intent_or_history" | "explicit_only";
 }
