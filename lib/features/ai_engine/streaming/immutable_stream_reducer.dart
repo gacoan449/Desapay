@@ -1,7 +1,7 @@
 import '../models/ai_message.dart';
 
 class StreamReduction {
-  StreamReduction(this.messages, this.changedMessageIds)
+  StreamReduction(List<AiMessage> messages, Set<String> changedMessageIds)
       : messages = List<AiMessage>.unmodifiable(messages),
         changedMessageIds = Set<String>.unmodifiable(changedMessageIds);
   final List<AiMessage> messages;
