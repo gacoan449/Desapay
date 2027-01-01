@@ -46,6 +46,8 @@ export type AgentRiskClass = "A" | "B" | "C";
 /** Server-owned risk classification. Tool/model supplied labels are never trusted. */
 export function classifyAgentAction(toolName: string, args: Record<string, unknown> = {}): AgentRiskClass {
   const name = (toolName || "").trim().toLowerCase();
+  const branch = String(args.branch ?? "").trim().toLowerCase();
+  if (args.production === true || args.permanent === true || args.external_recipient === true || branch === "main" || branch === "master") return "C";
   if (/(delete|remove|deploy|workflow_dispatch|send_email|gmail_send|transfer|withdraw|payment|refund|drop_table|truncate)/.test(name)) return "C";
   if (/^github_/.test(name) && /(create_branch|create_or_update_file|submit_pr_bundle|update_file)/.test(name)) return "B";
   if (/^supabase_/.test(name) && /execute_sql|raw_sql/.test(name)) {
@@ -55,7 +57,6 @@ export function classifyAgentAction(toolName: string, args: Record<string, unkno
     return "B";
   }
   if (/^supabase_/.test(name) && !/(list_tables|read|select|describe)/.test(name)) return "B";
-  if (args.production === true || args.permanent === true || args.external_recipient === true) return "C";
   if (/(create|update|write|mutate|commit|push)/.test(name)) return "B";
   return "A";
 }
