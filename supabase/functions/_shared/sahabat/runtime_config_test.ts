@@ -62,3 +62,16 @@ Deno.test("global mutation kill switch overrides provider allow_mutations", () =
   snapshot.plugins = [{ provider: "github", enabled: true, allow_mutations: true }];
   assertEquals(isProviderMutationAllowed(snapshot, "github"), false);
 });
+
+Deno.test("plugin auto attach modes distinguish always, history and explicit request", () => {
+  const snapshot = defaultSahabatRuntimeSnapshot();
+  snapshot.degraded = false;
+  snapshot.plugins = [{ provider: "github", enabled: true, auto_attach_mode: "intent_or_history" }];
+  assertEquals(isPluginAutoAttachAllowed(snapshot, "github", "intent_or_history", false, false), false);
+  assertEquals(isPluginAutoAttachAllowed(snapshot, "github", "intent_or_history", true, false), true);
+  snapshot.plugins[0].auto_attach_mode = "explicit_only";
+  assertEquals(isPluginAutoAttachAllowed(snapshot, "github", "intent_or_history", true, false), false);
+  assertEquals(isPluginAutoAttachAllowed(snapshot, "github", "intent_or_history", false, true), true);
+  snapshot.plugins[0].auto_attach_mode = "always_when_connected";
+  assertEquals(isPluginAutoAttachAllowed(snapshot, "github", "intent_or_history", false, false), true);
+});
