@@ -939,7 +939,7 @@ async function gemini(
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent`;
   const contents = [...history, { role: "user", parts: [{ text: prompt }] }];
   const systemText = buildSystemPrompt(tone, tier, agentMode);
-  const baseConfig = { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens };
+  const baseConfig = { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens: normalizeProviderOutputTokens("google_gemini", safeModel, maxOutputTokens) };
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort("model_timeout"), 20000);
   const onAbort = () => controller.abort("client_aborted");
@@ -1598,7 +1598,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     if (selectedRegistryModel && selectedRegistryModel.max_output_tokens_cap !== null && selectedRegistryModel.max_output_tokens_cap !== undefined) {
       outputLimit = Math.min(outputLimit, int(selectedRegistryModel.max_output_tokens_cap, outputLimit, 64, 1000000));
     }
-    if (!isPaid) outputLimit = Math.min(outputLimit, FREE_MAX_OUTPUT_TOKENS_CEILING);
+    outputLimit = normalizeProviderOutputTokens((selectedRegistryModel?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic", selectedModel, outputLimit, selectedRegistryModel?.max_output_tokens_cap);\n    if (!isPaid) outputLimit = Math.min(outputLimit, FREE_MAX_OUTPUT_TOKENS_CEILING);
     if (!isPaid) {
       const dailyLimit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500);
       const { data: quotaData, error: quotaError } = await db!.rpc("consume_ai_chat_quota", {
@@ -2019,7 +2019,7 @@ if (import.meta.main) Deno.serve(async (request) => {
             const providerRequest: ProviderRequest = {
               model, system: buildSystemPrompt(tone, tier, agentMode || codingMode),
               messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
-              maxOutputTokens: modelEntry?.max_output_tokens_cap == null ? outputLimit : Math.min(outputLimit, int(modelEntry.max_output_tokens_cap, outputLimit, 64, 1000000)),
+              maxOutputTokens: normalizeProviderOutputTokens((modelEntry?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic", model, outputLimit, modelEntry?.max_output_tokens_cap),
               ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? resolveReasoningConfig(model, reasoningEffort, modelEntry?.reasoning_mode as "none" | "thinking_level" | "thinking_budget" | undefined) : { mode: "effort", effort: reasoningEffort } }),
             };
             const modelSignal = AbortSignal.any([request.signal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.modelTotalMs)]);
