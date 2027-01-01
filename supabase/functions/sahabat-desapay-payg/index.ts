@@ -503,7 +503,8 @@ async function geminiPluginLoop(
     loopBudgetMs?: number; toolTimeoutMs?: number; loopRepeatThreshold?: number;
     integrationStatuses?: ReturnType<typeof getToolReauthorizationStatuses>;
     ensureAgentRun?: (repo: string, branch: string) => Promise<string>;
-    onRunCreated?: (runId: string) => void;\n    externalDataTainted?: boolean;
+    onRunCreated?: (runId: string) => void;
+    externalDataTainted?: boolean;
     onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
   } = {},
   onToolStep?: (step: ToolStepTrace) => void,
