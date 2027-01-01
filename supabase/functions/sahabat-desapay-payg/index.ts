@@ -757,6 +757,8 @@ async function geminiPluginLoop(
             contextOpts.onRunCreated?.(createdRunId);
           }
         }
+        // Rehydrate persisted read taint on resume; unreadable history fails closed.
+        if (contextOpts.runId) externalDataTainted = externalDataTainted || await readPersistedExternalDataTaint(contextOpts.runId);
         const riskClass = classifyAgentAction(name, args);
         const autoApprove = !requiresAgentApproval({ riskClass, autonomyMode: contextOpts.autonomyMode || "ask", externalDataTainted });
         const approval = await createAgentApproval(
