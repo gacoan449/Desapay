@@ -493,6 +493,7 @@ async function geminiPluginLoop(
   contextOpts: {
     activeRepo?: string; activeBranch?: string; codingMode?: boolean; providerAccess?: ToolProviderAccessMap;
     allowWriteTools?: boolean; userId?: string; runId?: string; autonomyMode?: string; threadId?: string;
+    integrationStatuses?: ReturnType<typeof getToolReauthorizationStatuses>;
     ensureAgentRun?: (repo: string, branch: string) => Promise<string>;
     onRunCreated?: (runId: string) => void;
     onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
@@ -551,6 +552,7 @@ async function geminiPluginLoop(
     await loadPendingFact(contextOpts.userId || "", contextOpts.threadId || "");
   const reportedPending = new Set<string>();
   let toolsLocked = false;
+  const integrationStatuses = contextOpts.integrationStatuses ?? [];
   const availableTools = selectToolsForTurn(prompt, {
     providerAccess: contextOpts.providerAccess,
     allowWriteTools: contextOpts.allowWriteTools === true,
@@ -1724,7 +1726,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
                   {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
-                  allowWriteTools, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
+                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
                 },
@@ -1890,7 +1892,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
               {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
-                  allowWriteTools, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
+                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
                 },
