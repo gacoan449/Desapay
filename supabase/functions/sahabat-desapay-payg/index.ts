@@ -573,6 +573,7 @@ async function geminiPluginLoop(
   const persistFileReadCheckpoints = async (runId:string) => {
     for (const item of fileReadCheckpoints.values()) {
       await recordAgentArtifact(runId, {
+        id: crypto.randomUUID(),
         type:"walkthrough",
         title:"GitHub file read checkpoint",
         content:"Read checkpoint metadata for " + item.repo + "/" + item.path,
