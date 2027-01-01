@@ -788,7 +788,7 @@ Deno.serve(async (request) => {
     ? Math.floor(body.contextLimit)
     : config.maxContextMessages;
   const effectiveContext = Math.min(Math.max(requestedContext, 2), config.maxContextMessages);
-  const history = trimHistoryToTokenBudget(sanitizeHistory(body.history, effectiveContext), runtimeSettings.contextMaxTokens);
+  const history = trimHistoryToTokenBudget(sanitizeHistory(body.history, effectiveContext), runtimeSettings.contextMaxTokens, runtimeSettings.contextStrategy);
 
   const requestedTone = typeof body.tone === "string" && body.tone in TONE_ADDONS
     ? body.tone
