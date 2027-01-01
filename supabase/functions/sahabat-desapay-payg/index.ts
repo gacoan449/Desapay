@@ -4,7 +4,7 @@ import { sendFcmPayload } from "../_shared/fcm.ts";
 import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, resolveSseTerminalEvent, sanitizeAssistantText, sseV2Aliases } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
-import { executeRuntimeBatch, shouldStopForRepeat } from "../_shared/sahabat/agent_runtime.ts";
+import { executeRuntimeBatch, shouldStopForRepeat, runtimeIdempotencyKey, loadPagedRows, persistExternalDataTaintStep } from "../_shared/sahabat/agent_runtime.ts";
 import { buildSupabaseConnectorRequest } from "../_shared/sahabat/plugins/supabase_connector_actions.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
@@ -175,8 +175,19 @@ async function recordAgentArtifact(runId: string, artifact: SahabatArtifact): Pr
   if (error && !isMissingAgentSchema(error)) console.error("agent artifact persist failed", error.code || "db_error");
 }
 
-async function persistExternalDataTaint(runId: string): Promise<boolean> {
+async function persistExternalDataTaint(runId: string, stepIndex?: number): Promise<boolean> {
   if (!db || !runId) return false;
+  const { data: existing, error: lookupError } = await db.from("agent_steps").select("id")
+    .eq("run_id", runId).eq("tool_name", "external_data_taint").eq("status", "done").limit(1).maybeSingle();
+  if (lookupError) return false;
+  if (!existing) {
+    const index = Number.isInteger(stepIndex) && Number(stepIndex) >= 0 ? Number(stepIndex) : await nextAgentStepIndex(runId);
+    const stepSaved = await persistExternalDataTaintStep(runId, index, async (row) => {
+      const { error } = await db.from("agent_steps").insert(row);
+      return !error;
+    });
+    if (!stepSaved) return false;
+  }
   const { error } = await db.from("agent_artifacts").insert({
     run_id: runId, type: "walkthrough", title: "External data taint checkpoint",
     content: "The agent consumed external or untrusted read data before a later mutation.",
@@ -193,14 +204,17 @@ type PersistedToolResult = { available: boolean; results: Map<string, Json> };
 async function loadPersistedToolResults(runId: string): Promise<PersistedToolResult> {
   const results = new Map<string, Json>();
   if (!db || !runId) return { available: false, results };
-  const { data, error } = await db.from("agent_artifacts").select("metadata")
-    .eq("run_id", runId).contains("metadata", { kind: "agent_tool_result" })
-    .order("created_at", { ascending: true });
-  if (error) {
-    if (!isMissingAgentSchema(error)) console.error("agent checkpoint load failed", error.code || "db_error");
+  const page = await loadPagedRows(async (from, to) => {
+    const { data, error } = await db.from("agent_artifacts").select("metadata")
+      .eq("run_id", runId).contains("metadata", { kind: "agent_tool_result" })
+      .order("created_at", { ascending: true }).range(from, to);
+    return { data: data || [], error };
+  }, 500, 100);
+  if (!page.complete) {
+    console.error("agent checkpoint load incomplete; resume mutations remain blocked");
     return { available: false, results };
   }
-  for (const row of data || []) {
+  for (const row of page.rows) {
     const metadata = row.metadata && typeof row.metadata === "object" ? row.metadata as Json : {};
     const key = typeof metadata.idempotency_key === "string" ? metadata.idempotency_key : "";
     const result = metadata.result && typeof metadata.result === "object" ? metadata.result as Json : null;
@@ -772,7 +786,15 @@ async function geminiPluginLoop(
         }
         if (batchCalls.length) {
           const remainingLoopMs = Math.max(1000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt));
-          const batch = await executeRuntimeBatch(batchCalls, [], {
+          const priorSteps = batchCalls.flatMap((runtimeCall) => {
+            const cacheKey = canonicalToolCacheKey(runtimeCall.name, runtimeCall.args as Json);
+            return persistedCheckpoint.results.has(cacheKey) ? [{
+              tool_name: runtimeCall.name, status: "done" as const,
+              idempotency_key: runtimeIdempotencyKey(runtimeCall),
+              result: { ok: true, externalData: true },
+            }] : [];
+          });
+          const batch = await executeRuntimeBatch(batchCalls, priorSteps, {
             maxSteps: maxIterations, maxTokens, usedTokens: totalCandidatesTokens + totalThoughtsTokens,
             startedAt: Date.now(), loopTimeoutMs: remainingLoopMs,
             toolTimeoutMs: contextOpts.toolTimeoutMs ?? 25_000,
@@ -814,12 +836,22 @@ async function geminiPluginLoop(
                 rawResult: guarded.result.rawResult, status: guarded.result.toolRes.status };
             },
             persistStep: async () => {},
-            persistTaint: async () => {},
+            persistTaint: async () => {
+              if (!contextOpts.runId || !await persistExternalDataTaint(contextOpts.runId, stepIndexBase + steps.length)) {
+                throw new Error("taint_checkpoint_unavailable");
+              }
+            },
           });
           externalDataTainted = externalDataTainted || batch.externalDataTainted;
           if (batch.externalDataTainted && contextOpts.runId) {
-            taintPersistedForRun = await persistExternalDataTaint(contextOpts.runId);
+            taintPersistedForRun = await persistExternalDataTaint(contextOpts.runId, stepIndexBase + steps.length);
             taintPersistenceFailed = !taintPersistedForRun;
+            if (taintPersistedForRun) {
+              const taintStep: ToolStepTrace = { tool: "external_data_taint", status: "done", ok: true,
+                summary: "Data eksternal dicatat; mutasi berikutnya tetap memerlukan approval." };
+              steps.push(taintStep);
+              onToolStep?.(taintStep);
+            }
           }
           if (batch.reason === "cancelled") throw new DOMException("Agent run cancelled", "AbortError");
           if (batch.checkpoint) {
@@ -951,7 +983,8 @@ async function geminiPluginLoop(
             // Preserve reads performed before PR #194's lazy agent_run creation.
             await persistFileReadCheckpoints(createdRunId);
             if (externalDataTainted) {
-              taintPersistedForRun = await persistExternalDataTaint(createdRunId);
+              taintPersistedForRun = await persistExternalDataTaint(createdRunId, stepIndexBase + steps.length);
+              if (taintPersistedForRun) steps.push({ tool:"external_data_taint", status:"done", ok:true, summary:"Data eksternal dicatat." });
               taintPersistenceFailed = !taintPersistedForRun;
             }
           }
@@ -960,7 +993,8 @@ async function geminiPluginLoop(
         if (contextOpts.runId) {
           externalDataTainted = externalDataTainted || await readPersistedExternalDataTaint(contextOpts.runId);
           if (externalDataTainted && !taintPersistedForRun) {
-            taintPersistedForRun = await persistExternalDataTaint(contextOpts.runId);
+            taintPersistedForRun = await persistExternalDataTaint(contextOpts.runId, stepIndexBase + steps.length);
+            if (taintPersistedForRun) steps.push({ tool:"external_data_taint", status:"done", ok:true, summary:"Data eksternal dicatat." });
             taintPersistenceFailed = !taintPersistedForRun;
           }
         }

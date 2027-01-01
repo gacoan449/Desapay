@@ -48,7 +48,7 @@ export type RuntimeBatchResult = {
   results: Array<{ call: RuntimeToolCall; result: RuntimeToolResult; skipped?: boolean }>;
   externalDataTainted: boolean;
   checkpoint: boolean;
-  reason?: "cancelled" | "step_budget" | "token_budget" | "loop_timeout" | "repeat_threshold";
+  reason?: "cancelled" | "step_budget" | "token_budget" | "loop_timeout" | "repeat_threshold" | "taint_persist_failed";
 };
 const stable = (v: unknown): string => {
   if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]";
@@ -61,6 +61,34 @@ const stable = (v: unknown): string => {
 };
 export function runtimeIdempotencyKey(call: RuntimeToolCall): string {
   return call.name + ":" + stable(call.args);
+}
+export async function loadPagedRows<T>(
+  fetchPage: (from: number, to: number) => Promise<{ data: T[] | null; error?: unknown }>,
+  pageSize = 500,
+  maxPages = 100,
+): Promise<{ rows: T[]; complete: boolean }> {
+  const rows: T[] = [];
+  const size = Math.max(1, Math.min(1000, Math.floor(pageSize)));
+  const pages = Math.max(1, Math.min(100, Math.floor(maxPages)));
+  try {
+    for (let page = 0; page < pages; page++) {
+      const result = await fetchPage(page * size, (page + 1) * size - 1);
+      if (result.error || !Array.isArray(result.data)) return { rows, complete: false };
+      rows.push(...result.data);
+      if (result.data.length < size) return { rows, complete: true };
+    }
+  } catch { return { rows, complete: false }; }
+  return { rows, complete: false };
+}
+export async function persistExternalDataTaintStep(
+  runId: string, stepIndex: number,
+  insert: (row: { run_id: string; step_index: number; tool_name: string; status: "done"; summary: string }) => Promise<boolean>,
+): Promise<boolean> {
+  if (!runId || !Number.isInteger(stepIndex) || stepIndex < 0) return false;
+  try {
+    return await insert({ run_id: runId, step_index: stepIndex, tool_name: "external_data_taint",
+      status: "done", summary: "External/untrusted read data consumed; run remains tainted." });
+  } catch { return false; }
 }
 export function isRetryableRuntimeFailure(result: RuntimeToolResult, retryOn: readonly string[]): boolean {
   return result.retryable === true && typeof result.code === "string" &&
@@ -187,7 +215,10 @@ export async function executeRuntimeBatch(
       } else {
         const call = calls[index++];
         // The taint write must commit before any mutation is invoked.
-        if (tainted) await hooks.persistTaint();
+        if (tainted) {
+          try { await hooks.persistTaint(); }
+          catch { return { results, externalDataTainted: true, checkpoint: true, reason: "taint_persist_failed" }; }
+        }
         await run(call);
       }
       const stopped = check();

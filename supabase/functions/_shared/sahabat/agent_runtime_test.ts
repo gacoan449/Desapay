@@ -29,6 +29,33 @@ Deno.test("read batch runs concurrently and mutation waits for persisted taint",
   assertEquals(mutationSawTaint,true);
   assertEquals(out.externalDataTainted,true);
 });
+Deno.test("parallel read resume uses completed checkpoint keys and does not re-run the read", async () => {
+  const call={name:"supabase_read_sql",args:{query:"select 1"},risk:"read" as const};
+  let executions=0;
+  const out=await executeRuntimeBatch([call],[{tool_name:call.name,status:"done",idempotency_key:runtimeIdempotencyKey(call),result:{ok:true,externalData:true}}],{
+    maxSteps:8,maxTokens:100,usedTokens:0,startedAt:Date.now(),loopTimeoutMs:1000,toolTimeoutMs:1000,
+  },{execute:async()=>{executions++;return {ok:true};},persistStep:async()=>{},persistTaint:async()=>{}});
+  assertEquals(executions,0);assertEquals(out.results[0].skipped,true);
+});
+Deno.test("taint persistence writes a valid done agent_steps row and failure blocks mutation", async () => {
+  let row:Record<string,unknown>|null=null;
+  const saved=await persistExternalDataTaintStep("run-1",4,async value=>{row=value;return true;});
+  assertEquals(saved,true);assertEquals(row?.tool_name,"external_data_taint");assertEquals(row?.status,"done");
+  let executed=0;
+  const call={name:"read",args:{},risk:"read" as const};
+  const out=await executeRuntimeBatch([call,{name:"write",args:{},risk:"write"}],[],{
+    maxSteps:8,maxTokens:100,usedTokens:0,startedAt:Date.now(),loopTimeoutMs:1000,toolTimeoutMs:1000,
+  },{execute:async c=>{if(c.risk==="read")return {ok:true,externalData:true};executed++;return {ok:true};},
+    persistStep:async()=>{},persistTaint:async()=>{throw new Error("db unavailable");}});
+  assertEquals(executed,0);assertEquals(out.reason,"taint_persist_failed");
+});
+Deno.test("checkpoint pagination loads multiple pages and fails closed at page cap", async () => {
+  const pages=[Array.from({length:2},(_,i)=>i),[2]];
+  const loaded=await loadPagedRows(async(from,to)=>({data:pages.shift()||[],error:null}),2,4);
+  assertEquals(loaded.complete,true);assertEquals(loaded.rows,[0,1,2]);
+  const capped=await loadPagedRows(async()=>({data:[1,2],error:null}),2,1);
+  assertEquals(capped.complete,false);
+});
 Deno.test("resume skips completed idempotency key", async()=>{
   let executions=0;
   const call={name:"write",args:{path:"a",branch:"x"},risk:"write" as const};
