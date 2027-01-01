@@ -6,7 +6,7 @@ import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEve
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
-import { providerForModel } from "../_shared/sahabat/providers/index.ts";
+import { providerForModel } from "../_shared/sahabat/providers/index.ts";\nimport { normalizeProviderOutputTokens } from "../_shared/sahabat/providers/output_tokens.ts";
 import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
 import { isRetryableProviderError } from "../_shared/sahabat/providers/common.ts";
 import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
@@ -620,7 +620,7 @@ async function geminiPluginLoop(
             systemInstruction:{parts:[{text:systemText}]},
             contents,
             ...(availableTools.length && !toolsLocked ? { tools: [{ functionDeclarations: availableTools }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
-            generationConfig:{temperature:0.3,maxOutputTokens:Math.min(maxTokens, remainingOutputTokens),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
+            generationConfig:{temperature:0.3,maxOutputTokens:normalizeProviderOutputTokens("google_gemini", safeModel, Math.min(maxTokens, remainingOutputTokens)),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
           }),
         },
       );
@@ -1012,7 +1012,7 @@ async function geminiStream(
       headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: buildSystemPrompt(tone, tier, agentMode) }] }, contents,
-        generationConfig: { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens, ...(thinking.mode !== "none" ? {thinkingConfig: thinking} : {}) },
+        generationConfig: { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens: normalizeProviderOutputTokens("google_gemini", safeModel, maxOutputTokens), ...(thinking.mode !== "none" ? {thinkingConfig: thinking} : {}) },
       }),
     });
     if (!response.ok) {
@@ -1561,7 +1561,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt].join("\n"));
 
     const requestedModel = sanitizeModelId(text(body.model, 80));
-    const selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || "";
+    let selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || "";
     if (!selectedModel) return response(request, { error: "ai_model_not_configured", message: "Tier ini belum memiliki model dari Admin Dashboard." }, 503);
     const modelRegistryOrder = [...(runtimeSnapshot?.models ?? [])].filter((row) => row.enabled === true).sort((a, b) => int(a.priority, 100, 0, 100000) - int(b.priority, 100, 0, 100000));
     const fallbackOrder = tier.models.map((m) => m.id).sort((a, b) => int(modelRegistryOrder.find((row) => row.model_id === a)?.priority, 100, 0, 100000) - int(modelRegistryOrder.find((row) => row.model_id === b)?.priority, 100, 0, 100000));
@@ -1592,7 +1592,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       64,
       1000000,
     );
-    const selectedRegistryModel = runtimeSnapshot?.models.find((row) => row.model_id === selectedModel);
+    let selectedRegistryModel = runtimeSnapshot?.models.find((row) => row.model_id === selectedModel);
     if (selectedRegistryModel && selectedRegistryModel.max_output_tokens_cap !== null && selectedRegistryModel.max_output_tokens_cap !== undefined) {
       outputLimit = Math.min(outputLimit, int(selectedRegistryModel.max_output_tokens_cap, outputLimit, 64, 1000000));
     }
@@ -1634,6 +1634,36 @@ if (import.meta.main) Deno.serve(async (request) => {
     const enabledPluginProviders = new Set((runtimeSnapshot?.plugins ?? []).filter((row) => row.enabled === true).map((row) => String(row.provider ?? "")));
     const allowWriteTools = canOfferWriteTools(providerAccess) && runtimeSettings.allowMutations && Object.values(providerAccess).some((state) => state?.enabled === true && state.allowMutations === true);
     const integrationStatuses = getToolReauthorizationStatuses(providerAccess);
+    const hasConnectedEnabledProvider = Object.entries(providerAccess).some(([provider, state]) =>
+      state?.accountOwned === true && isPluginAutoAttachAllowed(
+        runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider,
+        runtimeSettings.autoAttachMode, history.length > 0 || prompt.length > 0,
+        body.use_plugins === true || agentMode,
+      )
+    );
+    const requestNeedsTools = body.use_plugins === true || (agentMode && hasConnectedEnabledProvider);
+    const requestNeedsVision = (Array.isArray(body.attachments) && body.attachments.length > 0) ||
+      (Array.isArray(body.images) && body.images.length > 0);
+    if (requestNeedsTools || requestNeedsVision) {
+      modelChain = modelChain.filter((model) => {
+        const row = runtimeSnapshot?.models.find((item) => item.model_id === model);
+        if (!row) return false;
+        if (requestNeedsTools && row.supports_tools !== true) return false;
+        if (requestNeedsVision && row.supports_vision !== true) return false;
+        return true;
+      });
+      if (modelChain.length === 0) {
+        return response(request, { error: "ai_model_capability_unavailable", message: requestNeedsVision
+          ? "Tidak ada model aktif yang mendukung lampiran gambar."
+          : "Tidak ada model aktif yang mendukung tools untuk integrasi yang diminta." }, 503);
+      }
+      selectedModel = modelChain[0];
+      selectedRegistryModel = runtimeSnapshot?.models.find((row) => row.model_id === selectedModel);
+      outputLimit = normalizeProviderOutputTokens(
+        (selectedRegistryModel?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic",
+        selectedModel, outputLimit, selectedRegistryModel?.max_output_tokens_cap,
+      );
+    }
     let onAgentRunCreated: ((runId: string) => void) | undefined;
     let onIntegrationStatus: ((statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void) | undefined;
     const ensureAgentRun = async (repo: string, branch: string): Promise<string> => {
@@ -1823,7 +1853,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                 const providerRequest: ProviderRequest = {
                   model, system: buildSystemPrompt(tone, tier, agentMode || codingMode),
                   messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
-                  maxOutputTokens: modelEntry?.max_output_tokens_cap == null ? outputLimit : Math.min(outputLimit, int(modelEntry.max_output_tokens_cap, outputLimit, 64, 1000000)),
+                  maxOutputTokens: normalizeProviderOutputTokens((modelEntry?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic", model, outputLimit, modelEntry?.max_output_tokens_cap),
                   ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? resolveReasoningConfig(model, reasoningEffort, modelEntry?.reasoning_mode as "none" | "thinking_level" | "thinking_budget" | undefined) : { mode: "effort", effort: reasoningEffort } }),
                 };
                 const modelSignal = AbortSignal.any([streamSignal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.modelTotalMs)]);
