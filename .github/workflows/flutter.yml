@@ -176,9 +176,7 @@ jobs:
               raise SystemExit("pluginManagement.repositories tidak ditemukan")
           repositories = match.group(1)
           if "mavenCentral()" not in repositories:
-              updated = repositories.rstrip() + "
-        mavenCentral()
-"
+              updated = repositories.rstrip() + "\n        mavenCentral()\n"
               source = source[:match.start(1)] + updated + source[match.end(1):]
               settings.write_text(source)
           PY
@@ -200,8 +198,7 @@ jobs:
                           <data android:scheme="desapay" android:host="oauth-callback" />
                       </intent-filter>
               '''
-              source = source.replace("            </activity>", block + "
-            </activity>", 1)
+              source = source.replace("            </activity>", block + "\n            </activity>", 1)
               manifest.write_text(source)
           PY
           python3 scripts/configure_android_sonic.py
@@ -408,8 +405,7 @@ jobs:
               "theme_color": "#087E70",
               "categories": ["finance", "shopping", "utilities"],
           })
-          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "
-")
+          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
           index_path = root / "index.html"
           html = index_path.read_text()
           html = html.replace('<base href="/">', '<base href="/desapay-pages/app/">')
