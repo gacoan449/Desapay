@@ -52,6 +52,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   final HomeBannerRepository _bannerRepository = HomeBannerRepository();
   late final SahabatChatController _chatController;
   int? _engineMessageIndex;
+  String? _appliedEngineTerminalMessageId;
   late final Stream<List<HomeBanner>> _chatBanners;
   final List<Map<String, dynamic>> _messages = [];
   List<Map<String, dynamic>> _threads = [];
@@ -86,12 +87,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   String _streamStatus = '';
   final ImagePicker _picker = ImagePicker();
   final List<Map<String, dynamic>> _pendingAttachments = [];
-  Completer<void>? _activeAbort;
   int _requestGeneration = 0;
-  Timer? _streamUpdateTimer;
   Timer? _scrollThrottleTimer;
-  String _pendingStreamDelta = '';
-  int? _pendingStreamIndex;
 
   Map<String, dynamic> get _activeTier => _tiers.firstWhere(
         (tier) => tier['id'] == _selectedTierId,
@@ -134,11 +131,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   @override
   void dispose() {
     _requestGeneration++;
-    _streamUpdateTimer?.cancel();
     _scrollThrottleTimer?.cancel();
-    final abort = _activeAbort;
-    if (abort != null && !abort.isCompleted) abort.complete();
-    _activeAbort = null;
     WidgetsBinding.instance.removeObserver(this);
     final channel = _agentRunChannel;
     if (channel != null) unawaited(Supabase.instance.client.removeChannel(channel).then<void>((_) {}));
