@@ -732,7 +732,12 @@ Deno.serve(async (request) => {
     }, { status: 503, headers: CORS_HEADERS });
   }
 
-  const configuredModels = configuredFreeTierModels(configRow.tiers);
+  const configuredModelIds = configuredFreeTierModels(configRow.tiers);
+  const enabledRegistryModels = runtimeSnapshot.models.filter((row) => row.enabled === true);
+  const configuredModels = enabledRegistryModels.length > 0
+    ? configuredModelIds.filter((model) => enabledRegistryModels.some((row) => row.model_id === model && row.supports_stream === true))
+      .sort((a, b) => Number(enabledRegistryModels.find((row) => row.model_id === a)?.priority ?? 100) - Number(enabledRegistryModels.find((row) => row.model_id === b)?.priority ?? 100))
+    : configuredModelIds;
   const healthyModels = configuredModels.filter((m) => isModelHealthy(m, healthRows));
   const hasHealthForConfiguredModel = healthRows.some((row) => configuredModels.includes(row.model_id));
   const freeTierModels = hasHealthForConfiguredModel ? healthyModels : configuredModels;
