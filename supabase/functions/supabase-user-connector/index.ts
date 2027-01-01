@@ -165,6 +165,12 @@ async function queryDb(accessToken:string,ref:string,query:string) {
   });
 }
 
+async function queryDbWrite(accessToken:string,ref:string,query:string) {
+  return management(accessToken,"/v1/projects/"+encodeURIComponent(ref)+"/database/query",{
+    method:"POST",body:JSON.stringify({query})
+  });
+}
+
 function htmlEscape(value:string) {
   return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
