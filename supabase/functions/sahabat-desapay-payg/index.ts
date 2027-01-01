@@ -6,6 +6,8 @@ import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEve
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
+import { providerForModel } from "../_shared/sahabat/providers/index.ts";
+import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
 import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode, classifyAgentAction, requiresAgentApproval } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
@@ -1677,6 +1679,7 @@ if (import.meta.main) Deno.serve(async (request) => {
 
     let payload: Json | null = null;
     let usedModel = selectedModel;
+    let usedProvider = String(runtimeSnapshot?.models.find((row) => row.model_id === selectedModel)?.provider ?? "google_gemini");
     let fallbackFrom: string | undefined;
     let lastModelStatus = 0;
     let toolSteps: ToolStepTrace[] = [];
@@ -1722,6 +1725,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           let emittedAnyDelta = false;
           let streamedPayload: Json | null = null;
           let streamedModel = selectedModel;
+          let streamedProvider = String(runtimeSnapshot?.models.find((row) => row.model_id === selectedModel)?.provider ?? "google_gemini");
           let streamedFallback: string | undefined;
           let streamedSteps: ToolStepTrace[] = [];
           let streamedPartial = false;
@@ -1776,14 +1780,29 @@ if (import.meta.main) Deno.serve(async (request) => {
                   emit("delta", { text: agentAnswer });
                 }
               } else {
-                const result = await geminiStream(
-                  model, prompt, history, tone, outputLimit, tier, agentMode || codingMode, streamSignal, reasoningEffort,
-                  (delta) => { emittedAnyDelta = true; emit("delta", { text: delta }); },
+                const modelEntry = runtimeSnapshot?.models.find((row) => String(row.model_id ?? "") === model);
+                const adapter = providerForModel(
+                  (modelEntry ?? { model_id: model, provider: "google_gemini", enabled: true, supports_stream: true, supports_tools: false, supports_vision: true, reasoning_mode: "none" }) as { model_id: string; provider: string; enabled?: boolean; supports_stream?: boolean; supports_tools?: boolean; supports_vision?: boolean; reasoning_mode?: string },
+                  { geminiApiKey: GEMINI_API_KEY, openaiApiKey: readEnv("OPENAI_API_KEY"), anthropicApiKey: readEnv("ANTHROPIC_API_KEY") },
                 );
-                streamedPayload = result.payload;
-                streamedFinishReason = result.finishReason;
-                streamedTruncated = result.truncated === true;
-                lastStatus = result.status;
+                if (!adapter) throw new Error("provider_not_configured");
+                const providerRequest: ProviderRequest = {
+                  model, system: buildSystemPrompt(tone, tier, agentMode || codingMode),
+                  messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
+                  maxOutputTokens: outputLimit,
+                  ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? reasoningConfig(model, reasoningEffort) : { mode: "effort", effort: reasoningEffort } }),
+                };
+                const providerResult = await adapter.stream(providerRequest, (event) => {
+                  if (event.type === "text_delta" && event.text) { emittedAnyDelta = true; emit("delta", { text: event.text }); }
+                }, streamSignal);
+                streamedPayload = { candidates: [{ content: { parts: [{ text: providerResult.text }] } }], usageMetadata: {
+                  promptTokenCount: providerResult.usage.inputTokens ?? inputEstimate,
+                  candidatesTokenCount: providerResult.usage.outputTokens ?? estimateTokens(providerResult.text),
+                } };
+                streamedFinishReason = "STOP";
+                lastStatus = 200;
+                streamedModel = providerResult.model;
+                streamedProvider = providerResult.provider;
               }
               if (!streamedPayload || !visibleAnswer(streamedPayload)) { streamedPayload = null; continue; }
               streamedModel = model;
@@ -1846,7 +1865,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               p_user_id: uid, p_ref_id: refId, p_amount_rp: amountRp,
               p_input_tokens: inputTokens, p_output_tokens: outputTokens,
               p_pricing_mode: tier.pricing_mode || "metered",
-              p_meta: { served_model: streamedModel, fallback_from: streamedFallback ?? null },
+              p_meta: { served_model: streamedModel, served_provider: streamedProvider, fallback_from: streamedFallback ?? null },
             });
             if (settleErr || !settleData?.ok) {
               if (activePaidRef) {
@@ -1857,7 +1876,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               return;
             }
             activePaidRef = "";
-            billing = { refId, tier: tier.id, tierLabel: tier.label, model: streamedModel, agentMode,
+            billing = { refId, tier: tier.id, tierLabel: tier.label, model: streamedModel, provider: streamedProvider, agentMode,
               pricingMode: tier.pricing_mode || "metered", amountRp: settleData?.amount_rp ?? amountRp,
               balanceAfter: settleData?.balance_after ?? null };
           } else {
@@ -1920,10 +1939,26 @@ if (import.meta.main) Deno.serve(async (request) => {
             if (loopResult.activeBranch) nextActiveBranch = loopResult.activeBranch;
             lastModelStatus = 200;
           } else {
-            const result = await gemini(model, prompt, history, tone, outputLimit, tier, agentMode || codingMode, request.signal, reasoningEffort);
-            lastModelStatus = result.status;
-            if (!result.ok) continue;
-            candidatePayload = await result.json() as Json;
+            const modelEntry = runtimeSnapshot?.models.find((row) => String(row.model_id ?? "") === model);
+            const adapter = providerForModel(
+              (modelEntry ?? { model_id: model, provider: "google_gemini", enabled: true, supports_stream: true, supports_tools: false, supports_vision: true, reasoning_mode: "none" }) as { model_id: string; provider: string; enabled?: boolean; supports_stream?: boolean; supports_tools?: boolean; supports_vision?: boolean; reasoning_mode?: string },
+              { geminiApiKey: GEMINI_API_KEY, openaiApiKey: readEnv("OPENAI_API_KEY"), anthropicApiKey: readEnv("ANTHROPIC_API_KEY") },
+            );
+            if (!adapter) throw new Error("provider_not_configured");
+            const providerRequest: ProviderRequest = {
+              model, system: buildSystemPrompt(tone, tier, agentMode || codingMode),
+              messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
+              maxOutputTokens: outputLimit,
+              ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? reasoningConfig(model, reasoningEffort) : { mode: "effort", effort: reasoningEffort } }),
+            };
+            const providerResult = await adapter.generate(providerRequest, request.signal);
+            lastModelStatus = 200;
+            usedModel = providerResult.model;
+            usedProvider = providerResult.provider;
+            candidatePayload = { candidates: [{ content: { parts: [{ text: providerResult.text }] } }], usageMetadata: {
+              promptTokenCount: providerResult.usage.inputTokens ?? inputEstimate,
+              candidatesTokenCount: providerResult.usage.outputTokens ?? estimateTokens(providerResult.text),
+            } };
           }
           if (!visibleAnswer(candidatePayload)) continue;
           payload = candidatePayload;
@@ -1988,7 +2023,7 @@ if (import.meta.main) Deno.serve(async (request) => {
         p_input_tokens: inputTokens,
         p_output_tokens: outputTokens,
         p_pricing_mode: tier.pricing_mode || "metered",
-        p_meta: { served_model: usedModel, fallback_from: fallbackFrom ?? null },
+        p_meta: { served_model: usedModel, served_provider: usedProvider, fallback_from: fallbackFrom ?? null },
       });
       if (settleErr || !settleData?.ok) {
         await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "settlement_rejected" });
@@ -2033,7 +2068,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       mode: codingMode ? "coding" : "santai",
       contextUsed: history.length,
       maxOutputTokens: outputLimit,
-      model_used: usedModel,
+      model_used: usedModel, provider_used: usedProvider,
       ...(fallbackFrom ? { fallback_from: fallbackFrom } : {}),
       ...(nextActiveRepo ? { active_repo: nextActiveRepo } : {}),
       ...(nextActiveBranch ? { active_branch: nextActiveBranch } : {}),
