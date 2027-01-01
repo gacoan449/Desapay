@@ -1616,7 +1616,21 @@ if (import.meta.main) Deno.serve(async (request) => {
       }
     }
 
-    const providerAccess = await loadToolProviderAccess(db, uid, bearerAuthorization, SUPABASE_URL);
+    const loadedProviderAccess = await loadToolProviderAccess(db, uid, bearerAuthorization, SUPABASE_URL);
+    const providerAccess: ToolProviderAccessMap = { ...loadedProviderAccess };
+    if (runtimeSnapshot && !runtimeSnapshot.degraded && runtimeSnapshot.plugins.length > 0) {
+      for (const provider of Object.keys(providerAccess) as Array<keyof ToolProviderAccessMap>) {
+        const registryName = provider === "supabase" ? "supabase_user" : provider;
+        const registryRow = runtimeSnapshot.plugins.find((row) => String(row.provider ?? "") === registryName);
+        const current = providerAccess[provider];
+        if (current) providerAccess[provider] = {
+          ...current,
+          enabled: !!registryRow && registryRow.enabled === true,
+          accountOwned: current.accountOwned && !!registryRow && registryRow.enabled === true,
+          allowMutations: !!registryRow && registryRow.allow_mutations === true,
+        };
+      }
+    }
     const enabledPluginProviders = new Set((runtimeSnapshot?.plugins ?? []).filter((row) => row.enabled === true).map((row) => String(row.provider ?? "")));
     const allowWriteTools = canOfferWriteTools(providerAccess) && runtimeSettings.allowMutations && Object.keys(providerAccess).some((provider) => enabledPluginProviders.has(provider) && runtimeSnapshot?.plugins.some((row) => row.provider === provider && row.allow_mutations === true));
     const integrationStatuses = getToolReauthorizationStatuses(providerAccess);
@@ -1729,7 +1743,8 @@ if (import.meta.main) Deno.serve(async (request) => {
     } else {
       // The model may choose any tool in the server-verified connected catalog.
       // Prompt keywords never decide which integrations or tools are exposed.
-      const usePluginTools = Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && enabledPluginProviders.has(provider)) && runtimeSettings.autoAttachMode !== "explicit_only";
+      const selectedModelSupportsTools = selectedRegistryModel?.supports_tools !== false;
+      const usePluginTools = selectedModelSupportsTools && Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && enabledPluginProviders.has(provider === "supabase" ? "supabase_user" : provider)) && runtimeSettings.autoAttachMode !== "explicit_only";
       const bearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
