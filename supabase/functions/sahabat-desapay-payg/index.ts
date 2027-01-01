@@ -1645,7 +1645,7 @@ if (import.meta.main) Deno.serve(async (request) => {
         body.use_plugins === true || agentMode,
       )
     );
-    const requestNeedsTools = body.use_plugins === true || (agentMode && hasConnectedEnabledProvider);
+    const requestNeedsTools = body.use_plugins === true || hasConnectedEnabledProvider;
     const requestNeedsVision = (Array.isArray(body.attachments) && body.attachments.length > 0) ||
       (Array.isArray(body.images) && body.images.length > 0);
     if (requestNeedsTools || requestNeedsVision) {
