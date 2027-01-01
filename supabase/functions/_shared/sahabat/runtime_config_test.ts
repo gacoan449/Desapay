@@ -85,3 +85,13 @@ Deno.test("effective context limit is minimum of control plane, chat config, and
   };
   assertEquals(resolveRuntimeSettings(snapshot).contextMaxMessages, 12);
 });
+
+Deno.test("capability routing skips Gemma when tools or vision are required", async () => {
+  const { filterModelCandidates } = await import("./runtime_config.ts");
+  const models = [
+    { model_id: "gemma-4-26b-a4b-it", supports_tools: false, supports_vision: false },
+    { model_id: "gemini-3.1-flash-lite", supports_tools: true, supports_vision: true },
+  ];
+  assertEquals(filterModelCandidates(["gemma-4-26b-a4b-it", "gemini-3.1-flash-lite"], models, { tools: true }), ["gemini-3.1-flash-lite"]);
+  assertEquals(filterModelCandidates(["gemma-4-26b-a4b-it", "gemini-3.1-flash-lite"], models, { vision: true }), ["gemini-3.1-flash-lite"]);
+});
