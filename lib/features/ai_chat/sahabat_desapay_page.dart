@@ -146,12 +146,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   String get _uid => FirebaseAuth.instance.currentUser?.uid ?? 'guest';
   String get _storageKey => 'sahabat_threads_$_uid';
 
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (shouldResyncAgentRunOnLifecycle(state)) {
       _setupAgentRunRealtime();
     }
   }
 
+  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? const Color(0xFF0B1220) : Colors.white;
