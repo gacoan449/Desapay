@@ -235,15 +235,15 @@ class _SahabatHistoryDrawerState extends State<SahabatHistoryDrawer> {
                         final thread = _filteredThreads[index];
                         final selected =
                             (thread['id'] ?? '').toString() == widget.activeThreadId;
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 2),
-                          decoration: BoxDecoration(
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Material(
                             color: selected
                                 ? tokens.surfaceElevated
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(24),
-                          ),
-                          child: ListTile(
+                            clipBehavior: Clip.antiAlias,
+                            child: ListTile(
                             dense: true,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(24),
@@ -288,10 +288,11 @@ class _SahabatHistoryDrawerState extends State<SahabatHistoryDrawer> {
                                 ),
                               ],
                             ),
-                            onTap: () {
-                              Navigator.of(context).pop();
-                              widget.onSelect(thread);
-                            },
+                              onTap: () {
+                                Navigator.of(context).pop();
+                                widget.onSelect(thread);
+                              },
+                            ),
                           ),
                         );
                       },
