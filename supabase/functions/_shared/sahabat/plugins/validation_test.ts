@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { validatePluginArguments, validateJsonSchema } from "./validation.ts";
+import { executeValidatedPluginCall, validatePluginArguments, validateJsonSchema } from "./validation.ts";
 import { getPluginTool } from "./registry.ts";
 
 Deno.test("validator accepts valid tool arguments and rejects missing, typed, and extra properties", () => {
@@ -35,4 +35,15 @@ Deno.test("validator returns bounded structured issues rather than throwing for 
   );
   assertEquals(issues.length <= 12, true);
   assertEquals(issues.length > 0, true);
+});
+
+Deno.test("wrong types, missing fields, and malformed JSON never call the executor", async () => {
+  const schema = getPluginTool("github_read_file")!.parameters;
+  let executorCalls = 0;
+  const executor = async () => { executorCalls++; return { ok: true }; };
+  for (const args of [{ repo: "owner/repo", path: 7 }, { repo: "owner/repo" }, "{invalid-json") {
+    const result = await executeValidatedPluginCall(schema, args, executor);
+    assertEquals(result.valid, false);
+  }
+  assertEquals(executorCalls, 0);
 });

@@ -38,3 +38,24 @@ Deno.test("Supabase requires a verified connection, read scope, and selected pro
   });
   assertEquals(ready.supabase?.connected, true);
 });
+
+Deno.test("legacy Supabase token without scope metadata remains read-probe eligible", () => {
+  const registry = [{ provider: "supabase_user", enabled: true, allow_mutations: false, required_scopes: [] }];
+  const result = resolveToolProviderAccess([], registry, {
+    connected: true, project_ref: "abcdefghijklmnopqrst", granted_scopes: [], scope_verified: false, database_read: false,
+  });
+  assertEquals(result.supabase?.connected, true);
+  assertEquals(result.supabase?.scopeVerified, false);
+  assertEquals(result.supabase?.unavailableReason, undefined);
+});
+Deno.test("provider state distinguishes not connected, disabled, and failed verification", () => {
+  const registry = [
+    { provider: "github", enabled: true, allow_mutations: true, required_scopes: [] },
+    { provider: "google_gmail", enabled: false, allow_mutations: false, required_scopes: [] },
+  ];
+  const noConnection = resolveToolProviderAccess([], registry, null);
+  assertEquals(noConnection.github?.verificationStatus, "not_connected");
+  assertEquals(noConnection.google_gmail?.verificationStatus, "disabled");
+  const failed = resolveToolProviderAccess([], registry, null, { integrations: true });
+  assertEquals(failed.github?.verificationStatus, "verification_failed");
+});

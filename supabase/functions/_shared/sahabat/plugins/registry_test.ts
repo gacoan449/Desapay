@@ -4,6 +4,8 @@ import {
   getGeminiFunctionDeclarations,
   getToolAccessNotice,
   selectToolsForTurn,
+  canOfferWriteTools,
+  getToolReauthorizationStatuses,
 } from "./registry.ts";
 import type { ToolProviderAccessMap } from "./types.ts";
 
@@ -84,4 +86,31 @@ Deno.test("access notice tells connected users exactly which scopes must be reau
   assertStringIncludes(notice, "repo");
   assertStringIncludes(notice, "workflow");
   assertStringIncludes(notice, "menghubungkan ulang");
+});
+
+Deno.test("read diagnostics and follow-up writes are selected by server policy, not prompt wording", () => {
+  const access: ToolProviderAccessMap = { github };
+  const allowWriteTools = canOfferWriteTools(access);
+  const read = selectToolsForTurn("cek project saya dan cari penyebab error", { providerAccess: access, allowWriteTools });
+  const followUp = selectToolsForTurn("sekarang perbaiki", { providerAccess: access, allowWriteTools });
+  assertEquals(read.some((tool) => tool.name === "github_read_file"), true);
+  assertEquals(followUp.some((tool) => tool.name === "github_create_or_update_file"), true);
+});
+Deno.test("Gmail catalog accepts the same read-scope aliases as google-executor", () => {
+  for (const scope of ["https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.modify","https://mail.google.com/"]) {
+    const tools = selectToolsForTurn("halo", { providerAccess: { google_gmail: {
+      connected: true, enabled: true, accountOwned: true, scopes: [scope], requiredScopes: [], allowMutations: false,
+    } }, allowWriteTools: false });
+    assertEquals(tools.some((tool) => tool.name === "google_gmail_list_messages"), true);
+    assertEquals(tools.some((tool) => tool.name === "google_gmail_get_message"), true);
+  }
+});
+Deno.test("scope shortages produce structured reauthorization status", () => {
+  const statuses = getToolReauthorizationStatuses({ google_gmail: {
+    connected: true, enabled: true, accountOwned: true, scopes: ["openid","email"], requiredScopes: [], allowMutations: false,
+  } });
+  assertEquals(statuses.length, 1);
+  assertEquals(statuses[0].provider, "google_gmail");
+  assertEquals(statuses[0].missing_scopes.includes("https://www.googleapis.com/auth/gmail.readonly"), true);
+  assertEquals(statuses[0].reauthorization_required, true);
 });

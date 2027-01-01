@@ -54,6 +54,8 @@ jobs:
           deno test supabase/functions/_shared/sahabat/plugins/registry_test.ts
           deno test supabase/functions/_shared/sahabat/plugins/validation_test.ts
           deno test supabase/functions/_shared/sahabat/plugins/access_resolver_test.ts
+          deno test supabase/functions/_shared/sahabat/plugins/policy_test.ts
+          deno test supabase/functions/_shared/sahabat/sahabat_shared_test.ts
           deno test supabase/functions/_shared/firebase_request_auth_test.ts
           deno test supabase/functions/_shared/scrypt_test.ts
           deno test supabase/functions/_shared/scrypt_compat_test.ts
