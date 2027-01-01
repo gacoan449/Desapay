@@ -60,7 +60,7 @@ Deno.test("SQL classifier rejects adversarial CTE DML, multiple statements, comm
     "WITH changed AS (UPDATE public.items SET title='x' RETURNING *) SELECT * FROM changed",
     "WITH added AS (INSERT INTO public.items(title) VALUES ('x') RETURNING *) SELECT * FROM added",
     "SELECT 1; UPDATE public.items SET title='x'",
-    "SELECT 1 -- safe\\n; UPDATE public.items SET title='x'",
+    "SELECT 1 -- safe\n; UPDATE public.items SET title='x'",
     "/* lead */ SELECT 1; /* hidden */ DELETE FROM public.items",
     "EXECUTE 'DELETE FROM public.items'",
     "CALL public.do_work()",
