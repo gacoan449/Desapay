@@ -7,26 +7,26 @@ function stringArray(value: unknown): string[] {
 }
 export function resolveToolProviderAccess(
   integrations: readonly IntegrationRow[], registryRows: readonly RegistryRow[],
-  supabaseStatus: Record<string, unknown> | null, failures: ToolAccessVerificationFailures = {},
+  supabaseStatus: Record<string, unknown> | null, failures: ToolAccessVerificationFailures = {}, webSearchConfigured = false,
 ): ToolProviderAccessMap {
   const integrationByProvider = new Map(integrations.filter((row) => typeof row.provider === "string").map((row) => [String(row.provider), row]));
   const registryByProvider = new Map(registryRows.filter((row) => typeof row.provider === "string").map((row) => [String(row.provider), row]));
   const mapping: Array<{ provider: ToolProvider; key: string }> = [
     { provider: "github", key: "github" }, { provider: "google_drive", key: "google_drive" },
     { provider: "google_calendar", key: "google_calendar" }, { provider: "google_gmail", key: "google_gmail" },
-    { provider: "supabase", key: "supabase_user" },
+    { provider: "supabase", key: "supabase_user" }, { provider: "web_search", key: "web_search" },
   ];
   const result: ToolProviderAccessMap = {};
   for (const { provider, key } of mapping) {
     const plugin = registryByProvider.get(key);
-    const row = provider === "supabase" ? undefined : integrationByProvider.get(key);
+    const row = provider === "supabase" || provider === "web_search" ? undefined : integrationByProvider.get(key);
     const registryVerificationFailed = failures.registry === true;
     const providerVerificationFailed = provider === "supabase"
       ? failures.supabase === true || supabaseStatus?.verification_failed === true
-      : failures.integrations === true;
-    const accountOwned = provider === "supabase" ? supabaseStatus?.connected === true : row !== undefined;
+      : provider === "web_search" ? false : failures.integrations === true;
+    const accountOwned = provider === "supabase" ? supabaseStatus?.connected === true : provider === "web_search" ? webSearchConfigured : row !== undefined;
     const enabled = plugin?.enabled === true;
-    const scopes = provider === "supabase" ? stringArray(supabaseStatus?.granted_scopes) : stringArray(row?.scopes);
+    const scopes = provider === "supabase" ? stringArray(supabaseStatus?.granted_scopes) : provider === "web_search" ? [] : stringArray(row?.scopes);
     const requiredScopes = stringArray(plugin?.required_scopes);
     const tokenPresent = typeof row?.access_token === "string" && row.access_token.length > 0;
     const scopeVerified = provider === "supabase" ? supabaseStatus?.scope_verified === true : true;
@@ -44,7 +44,7 @@ export function resolveToolProviderAccess(
       unavailableReason = "project_not_selected"; verificationStatus = "project_not_selected";
     } else if (provider === "supabase" && scopeVerified && supabaseStatus?.database_read !== true) {
       unavailableReason = "insufficient_scopes"; verificationStatus = "reauthorization_required";
-    } else if (!connected) { unavailableReason = "integration_not_connected_or_inactive"; verificationStatus = "not_connected"; }
+    } else if (!connected) { unavailableReason = provider === "web_search" ? "server_secret_missing" : "integration_not_connected_or_inactive"; verificationStatus = "not_connected"; }
     else verificationStatus = "connected";
     const access: ToolProviderAccess = {
       connected, enabled, accountOwned, scopes, requiredScopes,
