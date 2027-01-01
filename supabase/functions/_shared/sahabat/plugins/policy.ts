@@ -71,7 +71,7 @@ export function requiresAgentApproval(input: {
   if (input.riskClass === "A") return false;
   return input.autonomyMode !== "auto" || input.externalDataTainted;
 }
-export function resolveTrustedAutonomyMode(candidate: unknown, serverAllowsAuto: boolean, trustedUser: boolean): "ask" | "auto" {
+export function resolveTrustedAutonomyMode(candidate: string, serverAllowsAuto: boolean, trustedUser: boolean): "ask" | "auto" | "review" {
   return resolveServerAutonomyMode(candidate, serverAllowsAuto && trustedUser);
 }
 
