@@ -494,6 +494,8 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;"
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -c "CREATE SCHEMA auth; CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS \$\$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb \$\$; GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role; GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;"
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612290002_agent_runs.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010002_agent_sql_approval_action_type.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/agent_sql_approval_type_test.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261229183701_agent_run_firebase_owner_read_access.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/agent_runs_rls_test.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f tests/postgres/test-f7-layout-publish.sql
