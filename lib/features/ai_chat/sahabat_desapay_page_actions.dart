@@ -917,6 +917,11 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       }
     } on _ChatException catch (e) {
       if (generation != _requestGeneration) return;
+      final errorCode = (e.data['error'] ?? e.data['code'] ?? '').toString();
+      final rawMissingScopes = e.data['missing_scopes'] ?? e.data['missing'];
+      final missingScopes = rawMissingScopes is List ? rawMissingScopes.map((value) => value.toString()).toList() : <String>[];
+      final requiresReauthorization = errorCode == 'reauthorization_required' ||
+          errorCode == 'missing_scopes' || missingScopes.isNotEmpty;
       final fallbackMessage = e.status == 429
           ? 'Model sedang padat atau terkena batas permintaan sementara. Coba lagi sebentar ya.'
           : e.status >= 500
@@ -926,6 +931,8 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                   : 'Permintaan belum dapat diproses. Coba lagi ya.';
       setState(() {
         _messages[aiIndex]['text'] = e.data['message'] ?? fallbackMessage;
+        _messages[aiIndex]['reauthorizationRequired'] = requiresReauthorization;
+        _messages[aiIndex]['missingScopes'] = missingScopes;
         if (e.status == 402) {
           _messages[aiIndex]['action'] = {'label': 'Top Up Saldo', 'target': 'wallet'};
           _messages[aiIndex]['offerFreeFallback'] = true;
