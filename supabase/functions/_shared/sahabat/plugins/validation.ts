@@ -111,3 +111,11 @@ export function validatePluginArguments(
   const issues = validateJsonSchema(args, schema);
   return { valid: issues.length === 0, issues };
 }
+
+export async function executeValidatedPluginCall<T>(
+  schema: Record<string, unknown>, args: unknown, executor: () => Promise<T>,
+): Promise<{ valid: false; issues: JsonSchemaValidationIssue[] } | { valid: true; result: T }> {
+  const validation = validatePluginArguments(schema, args);
+  if (!validation.valid) return { valid: false, issues: validation.issues };
+  return { valid: true, result: await executor() };
+}
