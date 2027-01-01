@@ -1,6 +1,6 @@
 import {
   assertFullOverwriteAllowed, executeRuntimeBatch, executeWithRuntimeRetry,
-  resumeCompletedKeys, runtimeIdempotencyKey, shouldStopForRepeat,
+  resumeCompletedKeys, runtimeIdempotencyKey, shouldStopForRepeat, sliceFileContent,
 } from "./agent_runtime.ts";
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
@@ -62,4 +62,17 @@ Deno.test("abort checkpoints before starting the next mutation",async()=>{
     maxSteps:8,maxTokens:100,usedTokens:0,startedAt:Date.now(),loopTimeoutMs:1000,toolTimeoutMs:1000,
   },{signal:abort.signal,execute:async()=>{executed++;return {ok:true};},persistStep:async()=>{},persistTaint:async()=>{}});
   assertEquals(executed,0);assertEquals(out.checkpoint,true);assertEquals(out.reason,"cancelled");
+});
+
+Deno.test("large file is returned in bounded chunks with explicit resume metadata",()=>{
+  const source="x".repeat(50_500);
+  const first=sliceFileContent(source,0,40_000);
+  assertEquals(first.content.length,40_000);
+  assertEquals(first.truncated,true);
+  assertEquals(first.total_chars,50_500);
+  assertEquals(first.next_offset,40_000);
+  const second=sliceFileContent(source,first.next_offset!,40_000);
+  assertEquals(second.content.length,10_500);
+  assertEquals(second.truncated,false);
+  assertEquals(second.next_offset,null);
 });
