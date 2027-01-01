@@ -582,7 +582,7 @@ async function geminiPluginLoop(
     }
   };
   const repeatedCalls = new Map<string, number>();
-  const repeatThreshold = Math.max(2, Math.min(20, contextOpts.loopRepeatThreshold ?? 3));
+  const repeatThreshold = Math.max(1, Math.min(20, Math.floor(contextOpts.loopRepeatThreshold ?? 3)));
   let externalDataTainted = contextOpts.externalDataTainted === true;
 
   for(let i=0;i<maxIterations;i++){
@@ -677,7 +677,7 @@ async function geminiPluginLoop(
       const repeatKey = canonicalToolCacheKey(name, args);
       const repeatCount = (repeatedCalls.get(repeatKey) ?? 0) + 1;
       repeatedCalls.set(repeatKey, repeatCount);
-      if (shouldStopForRepeat(repeatCount, repeatThreshold + 1)) {
+      if (shouldStopForRepeat(repeatCount, repeatThreshold)) {
         functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name, response: { ok: false, code: "loop_repeat_threshold", message: "Alat yang sama sudah dipanggil berulang kali tanpa kemajuan. Hentikan pengulangan dan gunakan hasil yang tersedia.", retryable: false } } });
         continue;
       }
