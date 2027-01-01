@@ -45,7 +45,7 @@ Deno.test("wrong types, missing fields, and malformed JSON never call the execut
   }).valid, false);
   let executorCalls = 0;
   const executor = async () => { executorCalls++; return { ok: true }; };
-  for (const args of [{ repo: "owner/repo", path: 7 }, { repo: "owner/repo" }, "{invalid-json") {
+  for (const args of [{ repo: "owner/repo", path: 7 }, { repo: "owner/repo" }, "{invalid-json"]) {
     const result = await executeValidatedPluginCall(schema, args, executor);
     assertEquals(result.valid, false);
   }
