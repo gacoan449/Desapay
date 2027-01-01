@@ -10,7 +10,7 @@ import { providerForModel } from "../_shared/sahabat/providers/index.ts";
 import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
 import { isRetryableProviderError } from "../_shared/sahabat/providers/common.ts";
 import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
-import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode, resolveTrustedAutonomyMode, classifyAgentAction, requiresAgentApproval } from "../_shared/sahabat/plugins/policy.ts";
+import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveTrustedAutonomyMode, classifyAgentAction, requiresAgentApproval } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
