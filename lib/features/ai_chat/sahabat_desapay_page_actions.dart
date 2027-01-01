@@ -575,6 +575,15 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         _messages[index]['reauthorizationRequired'] = true;
         _messages[index]['missingScopes'] = missing is List ? missing.map((value) => value.toString()).toList() : <String>[];
       }
+      if (_chatController.lastStatusCode == 402) {
+        _messages[index]['action'] = {'label': 'Top Up Saldo', 'target': 'wallet'};
+        _messages[index]['offerFreeFallback'] = true;
+      }
+      if (_chatController.lastErrorCode == 'reauthorization_required' ||
+          _chatController.lastErrorCode == 'missing_scopes' || _chatController.lastMissingScopes.isNotEmpty) {
+        _messages[index]['reauthorizationRequired'] = true;
+        _messages[index]['missingScopes'] = _chatController.lastMissingScopes;
+      }
       if (_chatController.lastError != null && assistant.content.isEmpty) {
         _messages[index]['streaming'] = false;
       }
