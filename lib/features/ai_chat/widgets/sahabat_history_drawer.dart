@@ -244,56 +244,56 @@ class _SahabatHistoryDrawerState extends State<SahabatHistoryDrawer> {
                             borderRadius: BorderRadius.circular(24),
                             clipBehavior: Clip.antiAlias,
                             child: ListTile(
-                            dense: true,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(24),
-                            ),
-                            title: Text(
-                              (thread['title'] ?? 'Obrolan baru').toString(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: tokens.textPrimary,
+                              dense: true,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                              title: Text(
+                                (thread['title'] ?? 'Obrolan baru').toString(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                              subtitle: Text(
+                                _dateLabel(thread['updated'] ?? thread['created_at']),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                              trailing: PopupMenuButton<String>(
+                                tooltip: 'Opsi obrolan',
+                                icon: Icon(Icons.more_horiz_rounded,
+                                    color: tokens.textSecondary, size: 20),
+                                onSelected: (value) {
+                                  if (value == 'pin') widget.onPinThread?.call(thread);
+                                  if (value == 'delete') widget.onDeleteThread?.call(thread);
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: 'pin',
+                                    child: Text(thread['pinned'] == true
+                                        ? 'Lepas pin'
+                                        : 'Pin obrolan'),
+                                  ),
+                                  const PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text('Hapus'),
+                                  ),
+                                ],
+                              ),
+                                onTap: () {
+                                  Navigator.of(context).pop();
+                                  widget.onSelect(thread);
+                                },
                               ),
                             ),
-                            subtitle: Text(
-                              _dateLabel(thread['updated'] ?? thread['created_at']),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: tokens.textSecondary,
-                              ),
-                            ),
-                            trailing: PopupMenuButton<String>(
-                              tooltip: 'Opsi obrolan',
-                              icon: Icon(Icons.more_horiz_rounded,
-                                  color: tokens.textSecondary, size: 20),
-                              onSelected: (value) {
-                                if (value == 'pin') widget.onPinThread?.call(thread);
-                                if (value == 'delete') widget.onDeleteThread?.call(thread);
-                              },
-                              itemBuilder: (_) => [
-                                PopupMenuItem(
-                                  value: 'pin',
-                                  child: Text(thread['pinned'] == true
-                                      ? 'Lepas pin'
-                                      : 'Pin obrolan'),
-                                ),
-                                const PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('Hapus'),
-                                ),
-                              ],
-                            ),
-                              onTap: () {
-                                Navigator.of(context).pop();
-                                widget.onSelect(thread);
-                              },
-                            ),
-                          ),
                         );
                       },
                     ),
