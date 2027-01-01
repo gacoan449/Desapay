@@ -1,7 +1,7 @@
-export type ToolProvider = "github" | "google_drive" | "google_calendar" | "google_gmail" | "supabase";
+export type ToolProvider = "github" | "google_drive" | "google_calendar" | "google_gmail" | "supabase" | "web_search";
 
 export type ToolRiskLevel = "read" | "write" | "dispatch";
-export type ToolExecutor = "github-executor" | "google-executor" | "supabase-user-connector";
+export type ToolExecutor = "github-executor" | "google-executor" | "supabase-user-connector" | "web-search";
 export type ToolCancellation = "abort_signal" | "timeout_only" | "none";
 
 export interface ToolRetryPolicy {
