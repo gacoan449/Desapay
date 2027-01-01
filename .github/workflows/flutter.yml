@@ -69,6 +69,7 @@ jobs:
           deno check supabase/functions/_shared/sahabat/eval_harness.ts
           deno test supabase/functions/_shared/sahabat/config_cache_test.ts
           deno test supabase/functions/_shared/sahabat/runtime_config_test.ts
+          deno test supabase/functions/_shared/sahabat/router_test.ts
           deno test supabase/functions/_shared/sahabat/providers/providers_test.ts
           deno test supabase/functions/_shared/sahabat/eval_harness_test.ts
           deno run supabase/functions/_shared/sahabat/eval_harness.ts
