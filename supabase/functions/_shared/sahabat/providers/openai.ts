@@ -1,3 +1,4 @@
+import { normalizeProviderOutputTokens } from "./output_tokens.ts";
 import { BaseLlmProvider } from "./base.ts";
 import { fetchProvider, readProviderError, normalizeUsage } from "./common.ts";
 import type { ProviderRequest, ProviderResponse, ProviderStreamEvent, ProviderToolCall } from "./types.ts";
@@ -19,7 +20,7 @@ export class OpenAIProvider extends BaseLlmProvider {
     }
     return {
       model: request.model, messages,
-      ...(request.maxOutputTokens ? { max_tokens: request.maxOutputTokens } : {}),
+      max_tokens: normalizeProviderOutputTokens("openai", request.model, request.maxOutputTokens),
       ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
       ...(request.tools?.length ? { tools: request.tools } : {}),
       ...(request.structuredOutput ? { response_format: { type: "json_schema", json_schema: request.structuredOutput } } : {}),
