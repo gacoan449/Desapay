@@ -30,6 +30,7 @@ import {
 import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
 import { executeValidatedPluginCall, validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
 import { approvalResourceKey, pendingFact } from "../_shared/sahabat/approval_key.ts";
+import { loadUserMemoryContext } from "../_shared/sahabat/memory.ts";
 import type { ToolProviderAccessMap, ToolSelectionContext, ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
 // Unit tests import this module without environment permissions. Treat unavailable env access as unset.
 const readEnv = (name: string): string => {
@@ -1903,7 +1904,8 @@ if (import.meta.main) Deno.serve(async (request) => {
       if (!content || (role === "user" && isInternalContinuationMessage(content))) return [];
       return [{ role, parts: [{ text: content }] }];
     }), Math.max(1, runtimeSettings.contextMaxTokens - estimateTokens(prompt)), runtimeSettings.contextStrategy);
-    const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt].join("\n"));
+    const memoryContext = db ? await loadUserMemoryContext(db, claims.sub) : "";
+    const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt, memoryContext].join("\n"));
 
     const requestedModel = sanitizeModelId(text(body.model, 80));
     let selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || "";
@@ -2196,7 +2198,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                 );
                 if (!adapter) throw new Error("provider_not_configured");
                 const providerRequest: ProviderRequest = {
-                  model, system: buildSystemPrompt(tone, tier, agentMode || codingMode),
+                  model, system: [buildSystemPrompt(tone, tier, agentMode || codingMode), memoryContext].filter(Boolean).join("\n\n"),
                   messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
                   maxOutputTokens: normalizeProviderOutputTokens((modelEntry?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic", model, outputLimit, modelEntry?.max_output_tokens_cap),
                   ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? resolveReasoningConfig(model, reasoningEffort, modelEntry?.reasoning_mode as "none" | "thinking_level" | "thinking_budget" | undefined) : { mode: "effort", effort: reasoningEffort } }),
