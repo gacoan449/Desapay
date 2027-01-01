@@ -122,6 +122,24 @@ export function isConservativeReadOnlySql(input: string): boolean {
     if (sideEffectFunctions.has(token) || token.startsWith("lo_") || token.startsWith("dblink") || token.startsWith("pg_advisory_") || token === "pg_reload_conf" || token === "pg_rotate_logfile" || token === "pg_create_restore_point" || token.startsWith("pg_replication_origin_")) return false;
     if (token === "for" && (tokens[n + 1] === "update" || tokens[n + 1] === "share")) return false;
   }
+  // Unknown function calls fail closed: user-defined functions may have side effects.
+  const safeFunctions = new Set([
+    "abs", "avg", "array_agg", "array", "bool_and", "bool_or", "btrim", "cardinality",
+    "ceil", "ceiling", "coalesce", "concat", "count", "date_part", "date_trunc",
+    "decode", "encode", "every", "exists", "extract", "floor", "greatest", "json_agg",
+    "json_build_object", "jsonb_agg", "jsonb_build_object", "jsonb_extract_path",
+    "jsonb_extract_path_text", "jsonb_array_length", "jsonb_typeof", "least", "left",
+    "length", "lower", "max", "md5", "min", "nullif", "now", "octet_length",
+    "position", "quote_ident", "quote_literal", "regexp_replace", "replace", "right",
+    "round", "row", "row_number", "rank", "dense_rank", "lag", "lead", "substring",
+    "sum", "string_agg", "strpos", "to_char", "to_date", "to_json", "to_jsonb",
+    "to_timestamp", "trim", "upper", "format", "split_part",
+  ]);
+  const syntaxWords = new Set(["select", "with", "as", "in", "exists", "case", "when", "over", "filter", "cast", "values", "any", "all", "some"]);
+  for (let n = 0; n < tokens.length - 1; n++) {
+    if (tokens[n + 1] === "(" && /^[a-z_][a-z0-9_$]*$/.test(tokens[n]) &&
+        !safeFunctions.has(tokens[n]) && !syntaxWords.has(tokens[n])) return false;
+  }
   // WITH is accepted only when it ultimately contains a SELECT and no mutating keyword.
   return tokens.includes("select");
 }
