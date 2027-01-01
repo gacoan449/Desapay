@@ -229,6 +229,20 @@ function agentApprovalActionType(toolName: string): string {
   if (/^supabase_(prepare_write|execute_write|write_grant)$/.test(toolName)) return "supabase_write";
   return toolName.replace(/^github_/, "");
 }
+
+export function buildSupabaseConnectorApprovalRequest(toolName: string, args: Json): Json | null {
+  if (toolName === "supabase_prepare_write") {
+    return { action: "prepare_write", query: text(args.query, 12_000) };
+  }
+  if (toolName === "supabase_execute_write") {
+    return { action: "execute_write", approval_id: text(args.approval_id, 80),
+      confirm_once: true, confirm_dangerous: true };
+  }
+  if (toolName === "supabase_write_grant") {
+    return { action: "write_grant", enabled: args.enabled === true };
+  }
+  return null;
+}
 async function findPendingApproval(uid: string, actionType: string, resourceKey: string): Promise<string> {
   if (!db) return "";
   const { data, error } = await db.from("agent_approvals").select("id")
@@ -1703,16 +1717,13 @@ if (import.meta.main) Deno.serve(async (request) => {
       const toolArgs = savedPayload.args && typeof savedPayload.args === "object" ? savedPayload.args as Json : {};
       if (!AGENT_MUTATING_TOOLS.has(toolName)) return response(request, { error: "approval_action_invalid" }, 400);
       const isSupabaseAction = toolName.startsWith("supabase_");
-      const supabaseAction = toolName === "supabase_prepare_write" ? "prepare_write"
-        : toolName === "supabase_execute_write" ? "execute_write"
-        : toolName === "supabase_write_grant" ? "write_grant" : "";
-      if (isSupabaseAction && !supabaseAction) return response(request, { error: "approval_action_invalid" }, 400);
+      const supabaseRequest = isSupabaseAction ? buildSupabaseConnectorApprovalRequest(toolName, toolArgs) : null;
+      if (isSupabaseAction && !supabaseRequest) return response(request, { error: "approval_action_invalid" }, 400);
       const executor = await fetch(SUPABASE_URL + "/functions/v1/" + (isSupabaseAction ? "supabase-user-connector" : "github-executor"), {
         method: "POST",
         headers: { "content-type": "application/json", "authorization": "Bearer " + bearer },
         body: JSON.stringify(isSupabaseAction
-          ? { action: supabaseAction, ...toolArgs,
-              ...(toolName === "supabase_execute_write" ? { confirm_once: true, confirm_dangerous: true } : {}) }
+          ? supabaseRequest
           : { name: toolName, args: toolArgs, run_id: String(approval.run_id), approval_id: approvalId, approval_token: approvalToken }),
       });
       const executorResult = await executor.json().catch(() => ({})) as Json;
