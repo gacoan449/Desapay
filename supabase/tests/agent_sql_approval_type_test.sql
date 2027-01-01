@@ -1,5 +1,7 @@
 DO $$
-DECLARE constraint_def text;
+DECLARE
+  constraint_def text;
+  action_name text;
 BEGIN
   SELECT pg_get_constraintdef(c.oid)
     INTO constraint_def
@@ -10,7 +12,20 @@ BEGIN
     AND t.relname = 'agent_approvals'
     AND c.conname = 'agent_approvals_action_type_check';
 
-  IF constraint_def IS NULL OR position('supabase_read_sql' IN constraint_def) = 0 THEN
-    RAISE EXCEPTION 'unsafe SQL approval action type is not enabled';
+  IF constraint_def IS NULL THEN
+    RAISE EXCEPTION 'agent_approvals_action_type_check is missing';
   END IF;
+
+  FOREACH action_name IN ARRAY ARRAY[
+    'create_or_update_file',
+    'create_pr',
+    'trigger_workflow',
+    'create_branch',
+    'submit_pr_bundle',
+    'supabase_read_sql'
+  ] LOOP
+    IF position(quote_literal(action_name) IN constraint_def) = 0 THEN
+      RAISE EXCEPTION 'approval action type % is not enabled: %', action_name, constraint_def;
+    END IF;
+  END LOOP;
 END $$;
