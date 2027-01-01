@@ -569,6 +569,17 @@ async function geminiPluginLoop(
   });
   const maxIterations = Math.min(20, Math.max(1, contextOpts.agentMaxSteps ?? (contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS)));
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
+  const fileReadCheckpoints = new Map<string, { repo:string; path:string; branch:string; truncated:boolean; total_chars:number; total_lines:number; offset:number; next_offset:unknown; sha:string }>();
+  const persistFileReadCheckpoints = async (runId:string) => {
+    for (const item of fileReadCheckpoints.values()) {
+      await recordAgentArtifact(runId, {
+        type:"walkthrough",
+        title:"GitHub file read checkpoint",
+        content:"Read checkpoint metadata for " + item.repo + "/" + item.path,
+        metadata:{kind:"github_file_read",...item},
+      });
+    }
+  };
   const repeatedCalls = new Map<string, number>();
   const repeatThreshold = Math.max(2, Math.min(20, contextOpts.loopRepeatThreshold ?? 3));
   let externalDataTainted = contextOpts.externalDataTainted === true;
@@ -759,6 +770,8 @@ async function geminiPluginLoop(
           if (createdRunId && !contextOpts.runId) {
             contextOpts.runId = createdRunId;
             contextOpts.onRunCreated?.(createdRunId);
+            // Preserve reads performed before PR #194's lazy agent_run creation.
+            await persistFileReadCheckpoints(createdRunId);
           }
         }
         // Rehydrate persisted read taint on resume; unreadable history fails closed.
@@ -856,11 +869,10 @@ async function geminiPluginLoop(
           contextOpts.onIntegrationStatus?.(integrationStatuses);
         }
         const ok = toolRes.ok && rawResult.ok !== false;
-        if (ok && name === "github_read_file" && contextOpts.runId) {
+        if (ok && name === "github_read_file") {
           const readResult = rawResult.result && typeof rawResult.result === "object"
             ? rawResult.result as Json : {};
           const metadata = {
-            kind: "github_file_read",
             repo: text(args.repo, 200),
             path: text(args.path, 500),
             branch: text(args.ref || activeBranch, 160),
@@ -871,12 +883,9 @@ async function geminiPluginLoop(
             next_offset: readResult.next_offset ?? null,
             sha: text(readResult.sha, 80),
           };
-          await recordAgentArtifact(contextOpts.runId, {
-            type: "walkthrough",
-            title: "GitHub file read checkpoint",
-            content: "Read checkpoint metadata for " + metadata.repo + "/" + metadata.path,
-            metadata,
-          });
+          const checkpointKey = [metadata.repo,metadata.path,metadata.branch].join(":");
+          fileReadCheckpoints.set(checkpointKey, metadata);
+          if (contextOpts.runId) await persistFileReadCheckpoints(contextOpts.runId);
         }
         if (ok && !AGENT_MUTATING_TOOLS.has(name)) externalDataTainted = true;
         const projected = projectAndTruncateToolResult(name, rawResult);
