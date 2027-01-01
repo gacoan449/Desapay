@@ -6,7 +6,8 @@ import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEve
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
-import { providerForModel } from "../_shared/sahabat/providers/index.ts";\nimport { normalizeProviderOutputTokens } from "../_shared/sahabat/providers/output_tokens.ts";
+import { providerForModel } from "../_shared/sahabat/providers/index.ts";
+import { normalizeProviderOutputTokens } from "../_shared/sahabat/providers/output_tokens.ts";
 import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
 import { isRetryableProviderError } from "../_shared/sahabat/providers/common.ts";
 import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
