@@ -4,6 +4,14 @@ export type SupabaseApprovalResult={ok:true}|{ok:false;code:"approval_required"|
 export function hasExplicitUserWriteConfirmation(input:{confirm_once?:unknown;agent_approval_id?:unknown;agent_approval_token?:unknown}):boolean {
  return input.confirm_once===true && !input.agent_approval_id && !input.agent_approval_token;
 }
+export function supabaseApprovalPayloadMatches(
+ action:"write_grant"|"prepare_write"|"execute_write",
+ approvedArgs:Record<string,unknown>, body:Record<string,unknown>,
+):boolean {
+ const field=action==="write_grant"?"enabled":action==="prepare_write"?"query":"approval_id";
+ return Object.prototype.hasOwnProperty.call(approvedArgs,field) &&
+   Object.prototype.hasOwnProperty.call(body,field) && approvedArgs[field]===body[field];
+}
 function stable(v:unknown):string{if(Array.isArray(v))return "["+v.map(stable).join(",")+"]";if(v&&typeof v==="object"){const o=v as Record<string,unknown>;return "{"+Object.keys(o).sort().map(k=>JSON.stringify(k)+":"+stable(o[k])).join(",")+"}";}return JSON.stringify(v)??"null";}
 async function hash(v:string):Promise<string>{const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return Array.from(new Uint8Array(d),x=>x.toString(16).padStart(2,"0")).join("");}
 export async function verifyUserConfirmedSupabaseGrant(
