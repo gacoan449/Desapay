@@ -1,5 +1,5 @@
 import { BaseLlmProvider } from "./base.ts";
-import { readProviderError, normalizeUsage } from "./common.ts";
+import { fetchProvider, readProviderError, normalizeUsage } from "./common.ts";
 import type { ProviderRequest, ProviderResponse, ProviderStreamEvent, ProviderToolCall } from "./types.ts";
 type Fetcher = typeof fetch;
 export class AnthropicProvider extends BaseLlmProvider {
@@ -30,7 +30,7 @@ export class AnthropicProvider extends BaseLlmProvider {
     return { provider: this.kind, model: String(raw.model ?? ""), text, toolCalls, usage: normalizeUsage(raw.usage), raw };
   }
   async generate(request: ProviderRequest, signal?: AbortSignal): Promise<ProviderResponse> {
-    const response = await this.fetcher(`${this.baseUrl}/messages`, { method: "POST", signal, headers: { "content-type": "application/json", "x-api-key": this.apiKey, "anthropic-version": "2023-06-01" }, body: JSON.stringify(this.body(request)) });
+    const response = await fetchProvider(this.fetcher, `${this.baseUrl}/messages`, { method: "POST", signal, headers: { "content-type": "application/json", "x-api-key": this.apiKey, "anthropic-version": "2023-06-01" }, body: JSON.stringify(this.body(request)) });
     if (!response.ok) throw await readProviderError(response);
     const result = this.parse(await response.json() as Record<string, unknown>);
     return { ...result, model: result.model || request.model };
