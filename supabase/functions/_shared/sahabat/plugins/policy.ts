@@ -168,7 +168,7 @@ export function classifyAgentAction(toolName: string, args: Record<string, unkno
     const sql = String(args.query ?? args.sql ?? "");
     return isConservativeReadOnlySql(sql) ? "A" : "C";
   }
-  if (/^supabase_/.test(name) && !/(list_tables|read|select|describe)/.test(name)) return "B";
+  if (/^supabase_/.test(name) && !/(list_tables|inspect_schema|read|select|describe)/.test(name)) return "B";
   if (/(create|update|write|mutate|commit|push)/.test(name)) return "B";
   return "A";
 }
