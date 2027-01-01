@@ -36,12 +36,22 @@ function asRows(value: unknown): Record<string, unknown>[] {
 export function clearSahabatRuntimeCache(client?: RpcClient): void {
   if (client) cacheByClient.delete(client as object);
 }
-export async function getSahabatRuntimeSnapshot(adminClient: RpcClient, ttlMs = DEFAULT_TTL_MS): Promise<SahabatRuntimeSnapshot> {
+export async function getSahabatRuntimeSnapshot(adminClient: RpcClient, ttlMs = DEFAULT_TTL_MS, timeoutMs = 5_000): Promise<SahabatRuntimeSnapshot> {
   const now = Date.now();
   const cached = cacheByClient.get(adminClient as object);
   if (cached && cached.expiresAt > now) return cached.snapshot;
   try {
-    const { data, error } = await adminClient.rpc("get_ai_runtime_snapshot");
+    let timeoutId: number | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timeoutId = setTimeout(() => reject(new DOMException("runtime snapshot timeout", "TimeoutError")), Math.max(250, Math.min(timeoutMs, 30_000)));
+    });
+    let result: { data: unknown; error: { code?: string; message?: string } | null };
+    try {
+      result = await Promise.race([Promise.resolve(adminClient.rpc("get_ai_runtime_snapshot")), timeout]);
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    }
+    const { data, error } = result;
     if (error || !data || typeof data !== "object" || Array.isArray(data)) {
       console.error(JSON.stringify({ event: "sahabat_runtime_snapshot_load_failed", reason: error?.code || (error ? "rpc_error" : "invalid_snapshot"), stale_cache: !!cached }));
       if (cached) return { ...cached.snapshot, degraded: true };
