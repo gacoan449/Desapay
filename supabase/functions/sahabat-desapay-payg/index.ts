@@ -4,7 +4,7 @@ import { sendFcmPayload } from "../_shared/fcm.ts";
 import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
-import { shouldStopForRepeat } from "../_shared/sahabat/agent_runtime.ts";
+import { executeRuntimeBatch, shouldStopForRepeat } from "../_shared/sahabat/agent_runtime.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { providerForModel } from "../_shared/sahabat/providers/index.ts";
@@ -622,6 +622,8 @@ async function geminiPluginLoop(
   const repeatedCalls = new Map<string, number>();
   const repeatThreshold = Math.max(1, Math.min(20, Math.floor(contextOpts.loopRepeatThreshold ?? 3)));
   let externalDataTainted = contextOpts.externalDataTainted === true;
+  const parallelReadResults = new Map<number, { toolRes: { ok: boolean; status: number }; rawResult: Json }>();
+  const scheduledReadIndexes = new Set<number>();
 
   for(let i=0;i<maxIterations;i++){
     if (contextOpts.userId && contextOpts.runId && await agentRunCancelled(contextOpts.userId, contextOpts.runId)) {
@@ -713,6 +715,74 @@ async function geminiPluginLoop(
       const name=text(call.name,80);
       const args=call.args&&typeof call.args==="object"?call.args as Json:{};
       const idempotencyKey = canonicalToolCacheKey(name, args);
+      const currentDefinition = getPluginTool(name);
+      if (currentDefinition?.riskLevel === "read" && !scheduledReadIndexes.has(callIndex)) {
+        const batchCalls: Array<{ id: string; name: string; args: Record<string, unknown>; risk: "read" }> = [];
+        let cursor = callIndex;
+        while (cursor < calls.length) {
+          const candidate = calls[cursor];
+          const candidateName = text(candidate.name, 80);
+          const candidateArgs = candidate.args && typeof candidate.args === "object" ? candidate.args as Json : {};
+          const candidateDefinition = getPluginTool(candidateName);
+          const candidateAllowed = candidateDefinition &&
+            candidateDefinition.riskLevel === "read" &&
+            availableTools.some((tool) => tool.name === candidateName) &&
+            validatePluginArguments(candidateDefinition.parameters, candidateArgs).valid;
+          if (!candidateAllowed) break;
+          batchCalls.push({ id: String(cursor), name: candidateName, args: candidateArgs, risk: "read" });
+          scheduledReadIndexes.add(cursor);
+          cursor++;
+        }
+        if (batchCalls.length) {
+          const remainingLoopMs = Math.max(1000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt));
+          const batch = await executeRuntimeBatch(batchCalls, [], {
+            maxSteps: maxIterations, maxTokens, usedTokens: totalCandidatesTokens + totalThoughtsTokens,
+            startedAt: Date.now(), loopTimeoutMs: remainingLoopMs,
+            toolTimeoutMs: contextOpts.toolTimeoutMs ?? 25_000,
+          }, {
+            concurrency: 3,
+            repeatThreshold,
+            signal,
+            execute: async (runtimeCall, runtimeSignal) => {
+              const runtimeName = runtimeCall.name;
+              const runtimeArgs = runtimeCall.args as Json;
+              const definition = getPluginTool(runtimeName)!;
+              const google = runtimeName.startsWith("google_");
+              const supabase = runtimeName.startsWith("supabase_");
+              const endpoint = SUPABASE_URL + "/functions/v1/" + (google ? "google-executor" : supabase ? "supabase-user-connector" : "github-executor");
+              let requestBody: Json = { name: runtimeName, args: runtimeArgs, ...(contextOpts.runId ? { run_id: contextOpts.runId } : {}) };
+              if (supabase) requestBody = { action: runtimeName === "supabase_list_tables" ? "list_tables" : "execute_sql", ...(runtimeArgs || {}) };
+              else if (google) {
+                const service = runtimeName.startsWith("google_drive_") ? "drive" : runtimeName.startsWith("google_calendar_") ? "calendar" : "gmail";
+                const action = runtimeName === "google_drive_list_files" ? "list_files" : runtimeName === "google_calendar_list_events" ? "list_events" : runtimeName === "google_gmail_get_message" ? "get_message" : "list_messages";
+                requestBody = { service, action, ...(runtimeArgs || {}) };
+              }
+              const guarded = await executeValidatedPluginCall(definition.parameters, runtimeArgs, async () => {
+                const toolRes = await fetch(endpoint, {
+                  method: "POST", signal: runtimeSignal,
+                  headers: { "content-type": "application/json", "authorization": "Bearer " + bearer },
+                  body: JSON.stringify(requestBody),
+                });
+                const rawResult = await toolRes.json().catch(() => ({})) as Json;
+                return { toolRes, rawResult };
+              });
+              if (!guarded.valid) return { ok: false, code: "invalid_tool_arguments", externalData: false };
+              parallelReadResults.set(Number(runtimeCall.id), guarded.result);
+              return { ok: guarded.result.toolRes.ok && guarded.result.rawResult.ok !== false,
+                code: String(guarded.result.rawResult.code || ""), externalData: true,
+                rawResult: guarded.result.rawResult, status: guarded.result.toolRes.status };
+            },
+            persistStep: async () => {},
+            persistTaint: async () => {},
+          });
+          externalDataTainted = externalDataTainted || batch.externalDataTainted;
+          if (batch.reason === "cancelled") throw new DOMException("Agent run cancelled", "AbortError");
+          if (batch.checkpoint) {
+            return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+              payload: { candidates: [{ content: { parts: [{ text: "Batas langkah/waktu agen tercapai saat membaca data. Checkpoint aman disimpan; kirim lanjut untuk meneruskan." }] } }], usageMetadata: aggregatedUsage() } };
+          }
+        }
+      }
       const resumedResult = persistedCheckpoint.results.get(idempotencyKey);
       if (resumedResult) {
         functionResponses.push({ functionResponse: {
@@ -900,11 +970,14 @@ async function geminiPluginLoop(
       const stepBudget = Math.max(0, Math.min(contextOpts.toolTimeoutMs ?? 25_000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt)));
       const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1000, stepBudget))]);
       try{
-        const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () => {
-          const toolRes=await fetch(endpoint,{method:"POST",signal:toolSignal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
-          const rawResult=await toolRes.json().catch(()=>({})) as Json;
-          return { toolRes, rawResult };
-        });
+        const prefetchedRead = parallelReadResults.get(callIndex);
+        const guardedExecution = prefetchedRead
+          ? { valid: true as const, issues: [] as Array<{ path: string; message: string }>, result: prefetchedRead }
+          : await executeValidatedPluginCall(definition.parameters, args, async () => {
+              const toolRes=await fetch(endpoint,{method:"POST",signal:toolSignal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
+              const rawResult=await toolRes.json().catch(()=>({})) as Json;
+              return { toolRes, rawResult };
+            });
         if (!guardedExecution.valid) {
           functionResponses.push({functionResponse:{...(call.id ? { id: call.id } : {}),name,response:{
             ok:false,code:"invalid_tool_arguments",message:"Argumen alat tidak sesuai skema.",
