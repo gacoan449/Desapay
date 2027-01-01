@@ -10,6 +10,7 @@ import {
   getPluginTool,
   getToolAccessNotice,
   getToolReauthorizationStatuses,
+  appendToolReauthorizationStatus,
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
@@ -418,6 +419,8 @@ async function generateWithPlugins(opts: {
   onText: (delta: string) => void;
   onToolStep?: (step: ToolStepTrace) => void;
   onStatus?: (message: string, phase: string) => void;
+  integrationStatuses: ReturnType<typeof getToolReauthorizationStatuses>;
+  onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
 }): Promise<{ ok: true; text: string; model: string; steps: ToolStepTrace[]; finishReason?: string; truncated?: boolean } | { ok: false; status: number; detail: string; text: string }> {
   const deadline = AbortSignal.any([opts.signal, AbortSignal.timeout(110_000)]);
   let status = 502;
@@ -508,6 +511,9 @@ async function generateWithPlugins(opts: {
 
           try {
             const toolOut = await runPluginTool(opts.bearer, toolName, toolArgs, allowedNames, deadline);
+            if (appendToolReauthorizationStatus(opts.integrationStatuses, toolOut.data)) {
+              opts.onIntegrationStatus?.(opts.integrationStatuses);
+            }
             const resultMeta = describeToolResult(toolName, toolArgs, toolOut.ok, toolOut.data);
             const doneTrace: ToolStepTrace = {
               id: stepId,
@@ -827,11 +833,12 @@ Deno.serve(async (request) => {
     onText: (delta: string) => void,
     onToolStep?: (step: ToolStepTrace) => void,
     onStatus?: (message: string, phase: string) => void,
+    onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void,
   ) => usePlugins
     ? generateWithPlugins({
       apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message,
       providerAccess, maxOutputTokens: config.maxOutputTokens, models: freeTierModels, signal: abortController.signal,
-      onText, onToolStep, onStatus,
+      onText, onToolStep, onStatus, integrationStatuses, onIntegrationStatus,
     })
     : generateWithFallback({
       apiKey: geminiApiKey, systemInstruction, history, message,
@@ -894,6 +901,7 @@ Deno.serve(async (request) => {
             (statusMessage, phase) => {
               safeEmit("status", { phase, message: statusMessage });
             },
+            (statuses) => safeEmit("integration_status", { integrations: statuses }),
           );
           if (clientCancelled) return;
           if (!result.ok) {
