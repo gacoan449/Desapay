@@ -411,6 +411,17 @@ Deno.serve(async(req:Request)=>{
         throw error;
       }
     }
+    if(action==="write_grant" || action==="prepare_write" || action==="execute_write") {
+      const toolName = action==="write_grant" ? "supabase_write_grant"
+        : action==="prepare_write" ? "supabase_prepare_write" : "supabase_execute_write";
+      const definition = getPluginTool(toolName);
+      const validation = definition ? validatePluginArguments(definition.parameters, body)
+        : {valid:false,issues:[{path:"$",message:"unknown_tool"}]};
+      if (!validation.valid) return reply({
+        error:"invalid_tool_arguments",code:"invalid_tool_arguments",
+        message:"Argumen alat tidak sesuai skema.",issues:validation.issues,retryable:false,
+      },400);
+    }
     if(action==="write_grant") {
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
       const enabled=body.enabled===true;
