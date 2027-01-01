@@ -33,7 +33,11 @@ export function resolveRuntimeSettings(snapshot: SahabatRuntimeSnapshot): Runtim
   const attach = String(cp.auto_attach_mode ?? (pluginModes.includes("explicit_only") ? "explicit_only" : pluginModes.includes("always_when_connected") ? "always_when_connected" : "intent_or_history"));
   return {
     contextStrategy: ["sliding_token_budget", "rolling_summary", "full_history"].includes(strategy) ? strategy as RuntimeSettings["contextStrategy"] : "sliding_token_budget",
-    contextMaxMessages: Math.min(\n      boundedInt(cp.context_max_messages, 6, 1, 60),\n      boundedInt(snapshot.chat_config.max_context_messages, boundedInt(cp.context_max_messages, 6, 1, 60), 1, 60),\n      60,\n    ),
+    contextMaxMessages: Math.min(
+      boundedInt(cp.context_max_messages, 6, 1, 60),
+      boundedInt(snapshot.chat_config.max_context_messages, boundedInt(cp.context_max_messages, 6, 1, 60), 1, 60),
+      60,
+    ),
     contextMaxTokens: boundedInt(cp.context_max_tokens, 8192, 512, 100_000),
     // Hard safety ceiling: the model cannot make an unbounded tool loop.
     agentMaxSteps: boundedInt(cp.agent_max_steps, 8, 1, 20),
