@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
 import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
-import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
+import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, resolveSseTerminalEvent, sanitizeAssistantText, sseV2Aliases } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { executeRuntimeBatch, shouldStopForRepeat } from "../_shared/sahabat/agent_runtime.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
@@ -1218,18 +1218,20 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
     start(controller) {
       const stopHeartbeat = createSseHeartbeat(controller, encoder, heartbeatMs);
       let terminalSent = false;
-      const emit = (event: string, data: Json) => {
+      const writeEvent = (event: string, data: Json) => {
         if (event === "done" || event === "error") terminalSent = true;
         try { controller.enqueue(formatSseEvent(encoder, event, data, ++seq)); } catch { /* disconnected */ }
       };
+      const emit = (event: string, data: Json) => {
+        writeEvent(event, data);
+        for (const alias of sseV2Aliases(event, data)) writeEvent(alias.event, alias.payload as Json);
+      };
       void run(emit, abortController.signal).then(() => {
-        if (!terminalSent && !abortController.signal.aborted) {
-          emit("done", { status: "completed", compatibility: "legacy_terminal_fallback" });
-        }
+        const terminal = resolveSseTerminalEvent(terminalSent, abortController.signal.aborted);
+        if (terminal) emit(terminal.event, terminal.payload as Json);
       }).catch((error) => {
-        if (!terminalSent && !abortController.signal.aborted) {
-          emit("error", { error: "stream_failed", message: safeErrorMessage(error, "stream_failed") });
-        }
+        const terminal = resolveSseTerminalEvent(terminalSent, abortController.signal.aborted, error);
+        if (terminal) emit(terminal.event, { ...terminal.payload, message: safeErrorMessage(error, "stream_failed") });
       }).finally(() => { stopHeartbeat(); try { controller.close(); } catch { /* closed */ } });
     },
     cancel(reason) { abortController.abort(reason || "sse_client_disconnected"); },
