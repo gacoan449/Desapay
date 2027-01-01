@@ -8,10 +8,11 @@ sealed class SahabatStreamEvent {
     final data = Map<String, dynamic>.unmodifiable(map);
     return switch (type) {
       'text_delta' || 'token' || 'delta' => TextDeltaEvent((map['delta'] ?? map['text'] ?? '').toString()),
-      'tool_start' => ToolStreamEvent(type, data),
+      'run' || 'status' => StructuredStreamEvent(type, data),
+      'tool_step' || 'tool_start' => ToolStreamEvent(type, data),
       'tool_status' => ToolStreamEvent(type, data),
       'tool_result' => ToolStreamEvent(type, data),
-      'reasoning_summary' => ReasoningSummaryEvent((map['summary'] ?? map['text'] ?? '').toString()),
+      'reasoning_summary' || 'thought_summary' => ReasoningSummaryEvent((map['summary'] ?? map['text'] ?? '').toString()),
       'source' => SourceStreamEvent(data),
       'artifact' => StructuredStreamEvent('artifact', data),
       'approval' => StructuredStreamEvent('approval', data),
