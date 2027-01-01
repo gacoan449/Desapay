@@ -452,23 +452,27 @@ async function generateWithPlugins(opts: {
       const generationConfig: Record<string, unknown> = { maxOutputTokens: opts.maxOutputTokens, ...freeThinkingConfig(safeModel) };
       for (let step = 0; step < opts.agentMaxSteps; step++) {
         opts.onStatus?.(step === 0 ? "Menganalisis permintaan..." : "Menyusun jawaban dari data plugin...", step === 0 ? "thinking" : "synthesizing");
-        const res = await fetch(
-          "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(safeModel) + ":streamGenerateContent?alt=sse",
-          {
-            method: "POST",
-            signal: AbortSignal.any([deadline, AbortSignal.timeout(opts.timeoutBudgets.modelTotalMs)]),
-            headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
-            body: JSON.stringify({
-              system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) }] },
-              contents,
-              ...(selectedTools.length > 0 ? {
-                tools: [{ functionDeclarations: selectedTools }],
-                toolConfig: { functionCallingConfig: { mode: "AUTO" } },
-              } : {}),
-              generationConfig,
-            }),
-          },
-        );
+        const res = await withProviderRetry(async () => {
+          const upstream = await fetch(
+            "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(safeModel) + ":streamGenerateContent?alt=sse",
+            {
+              method: "POST",
+              signal: AbortSignal.any([deadline, AbortSignal.timeout(opts.timeoutBudgets.modelTotalMs)]),
+              headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
+              body: JSON.stringify({
+                system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) }] },
+                contents,
+                ...(selectedTools.length > 0 ? {
+                  tools: [{ functionDeclarations: selectedTools }],
+                  toolConfig: { functionCallingConfig: { mode: "AUTO" } },
+                } : {}),
+                generationConfig,
+              }),
+            },
+          );
+          if (!upstream.ok) throw await readProviderError(upstream.clone());
+          return upstream;
+        }, opts.retryPolicy, deadline);
         const turn = await readGeminiPluginStreamTurn(res, (delta) => {
           emittedAnyForModel = true;
           opts.onText(delta);
@@ -811,7 +815,7 @@ Deno.serve(async (request) => {
     ? Math.floor(body.contextLimit)
     : config.maxContextMessages;
   const effectiveContext = Math.min(Math.max(requestedContext, 2), config.maxContextMessages);
-  const history = trimHistoryToTokenBudget(sanitizeHistory(body.history, effectiveContext), runtimeSettings.contextMaxTokens, runtimeSettings.contextStrategy);
+  const history = trimHistoryToTokenBudget(sanitizeHistory(body.history, effectiveContext), Math.max(1, runtimeSettings.contextMaxTokens - estimateTokens(message)), runtimeSettings.contextStrategy);
 
   const requestedTone = typeof body.tone === "string" && body.tone in TONE_ADDONS
     ? body.tone
@@ -871,11 +875,14 @@ Deno.serve(async (request) => {
       apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message,
       providerAccess, maxOutputTokens: config.maxOutputTokens, models: freeTierModels, signal: abortController.signal,
       onText, onToolStep, onStatus, integrationStatuses, onIntegrationStatus,
+      timeoutBudgets: runtimeSettings.timeoutBudgets, agentMaxSteps: runtimeSettings.agentMaxSteps,
+      loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, retryPolicy: runtimeSettings.retryPolicy,
     })
     : generateWithFallback({
       apiKey: geminiApiKey, systemInstruction, history, message,
       attachments: attachmentParts, maxOutputTokens: config.maxOutputTokens, models: freeTierModels,
       signal: abortController.signal, onText, onOutcome: reportOutcome,
+      timeoutBudgets: runtimeSettings.timeoutBudgets, retryPolicy: runtimeSettings.retryPolicy,
     });
   const failurePayload = {
     error: "upstream_ai_error",
