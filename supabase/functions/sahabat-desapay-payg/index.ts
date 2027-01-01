@@ -4,6 +4,8 @@ import { sendFcmPayload } from "../_shared/fcm.ts";
 import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
+import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
+import { resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
@@ -492,7 +494,7 @@ async function geminiPluginLoop(
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
   contextOpts: {
     activeRepo?: string; activeBranch?: string; codingMode?: boolean; providerAccess?: ToolProviderAccessMap;
-    allowWriteTools?: boolean; userId?: string; runId?: string; autonomyMode?: string; threadId?: string;
+    allowWriteTools?: boolean; userId?: string; runId?: string; autonomyMode?: string; threadId?: string; agentMaxSteps?: number;
     integrationStatuses?: ReturnType<typeof getToolReauthorizationStatuses>;
     ensureAgentRun?: (repo: string, branch: string) => Promise<string>;
     onRunCreated?: (runId: string) => void;
@@ -557,7 +559,7 @@ async function geminiPluginLoop(
     providerAccess: contextOpts.providerAccess,
     allowWriteTools: contextOpts.allowWriteTools === true,
   });
-  const maxIterations = contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS;
+  const maxIterations = Math.min(20, Math.max(1, contextOpts.agentMaxSteps ?? (contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS)));
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
 
   for(let i=0;i<maxIterations;i++){
@@ -952,7 +954,7 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
   let seq = 0;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      const stopHeartbeat = createSseHeartbeat(controller, encoder);
+      const stopHeartbeat = createSseHeartbeat(controller, encoder, runtimeSettings.sseHeartbeatMs);
       const emit = (event: string, data: Json) => {
         try { controller.enqueue(formatSseEvent(encoder, event, data, ++seq)); } catch { /* disconnected */ }
       };
@@ -1322,7 +1324,10 @@ if (import.meta.main) Deno.serve(async (request) => {
   let agentRunId = "";
 
   try {
-    const cfg = await config();
+    const runtimeSnapshot = db ? await getSahabatRuntimeSnapshot(db) : null;
+    const runtimeSettings = runtimeSnapshot ? resolveRuntimeSettings(runtimeSnapshot) : resolveRuntimeSettings({ control_plane: {}, chat_config: {}, models: [], health: [], plugins: [], loadedAt: Date.now(), degraded: true });
+    if (runtimeSnapshot?.degraded) console.warn(JSON.stringify({ event: "sahabat_runtime_degraded", endpoint: "sahabat-desapay-payg" }));
+    const cfg = { ...(await config()), ...(runtimeSnapshot?.chat_config ?? {}) };
     const tiers = parseTiers(cfg.tiers);
     if (tiers.length === 0) return response(request, { error: "ai_model_not_configured", message: "Admin belum mengatur tier dan model aktif." }, 503);
     const defaultSpendLimit = int(cfg.default_daily_spend_limit_rp, DAILY_SPEND_LIMIT_DEFAULT, 0, 1000000);
@@ -1516,7 +1521,8 @@ if (import.meta.main) Deno.serve(async (request) => {
     const requestedMode = text(body.mode, 16).toLowerCase();
     const autonomyCandidate = text(body.autonomy_mode ?? body.autonomyMode, 16).toLowerCase();
     // Never allow raw client request to silently bypass GitHub mutation approval.
-    const autonomyMode = resolveServerAutonomyMode(autonomyCandidate, false);
+    const trustedForAuto = claims.adminRole === "super_admin" && !!(claims.firebase && typeof claims.firebase === "object" && (claims.firebase as Json).sign_in_second_factor === "totp");
+    const autonomyMode = resolveServerAutonomyMode(autonomyCandidate, runtimeSettings.allowClientAutoApprove && trustedForAuto);
     const requestedRunId = text(body.run_id ?? body.runId, 64);
     const threadId = text(body.thread_id ?? body.threadId, 128);
     const clientActiveRepo = text(body.active_repo ?? body.activeRepo, 120);
@@ -1524,17 +1530,17 @@ if (import.meta.main) Deno.serve(async (request) => {
     const bearerAuthorization = request.headers.get("authorization") || "";
     const codingMode = resolveCodingMode(requestedMode, clientActiveRepo);
 
-    const baseContext = int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 16);
+    const baseContext = Math.min(runtimeSettings.contextMaxMessages, int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 60));
     const maxContext = codingMode ? Math.min(16, Math.max(baseContext, 12)) : Math.min(baseContext, 6);
     const historyRaw = Array.isArray(body.history) ? body.history.slice(-maxContext) : [];
-    const history = historyRaw.flatMap((item) => {
+    const history = trimHistoryToTokenBudget(historyRaw.flatMap((item) => {
       if (!item || typeof item !== "object") return [];
       const rec = item as Json;
       const role = rec.role === "model" || rec.role === "assistant" ? "model" : "user";
       const content = text(rec.text ?? rec.content, isPaid || codingMode ? 4000 : 1200);
       if (!content || (role === "user" && isInternalContinuationMessage(content))) return [];
       return [{ role, parts: [{ text: content }] }];
-    });
+    }), runtimeSettings.contextMaxTokens);
     const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt].join("\n"));
 
     const requestedModel = sanitizeModelId(text(body.model, 80));
@@ -1542,15 +1548,19 @@ if (import.meta.main) Deno.serve(async (request) => {
     if (!selectedModel) return response(request, { error: "ai_model_not_configured", message: "Tier ini belum memiliki model dari Admin Dashboard." }, 503);
     const rawModelChain = Array.from(new Set([selectedModel, ...tier.models.map((m) => m.id)]));
     let modelChain = rawModelChain;
+    const registryModels = runtimeSnapshot?.models.filter((row) => row.enabled === true) ?? [];
+    if (registryModels.length > 0) {
+      const registered = new Set(registryModels.map((row) => String(row.model_id ?? "")));
+      modelChain = modelChain.filter((model) => registered.has(model));
+    }
     if (db) {
       try {
         const { data: healthData } = await db.from("ai_provider_health").select("model_id, circuit_state, cooldown_until");
-        if (Array.isArray(healthData) && healthData.length > 0) {
-          const healthy = rawModelChain.filter((m) => isModelHealthy(m, healthData as Array<{ model_id: string; circuit_state?: string; cooldown_until?: string | null }>));
-          if (healthy.length > 0) modelChain = healthy;
-        }
+        const rows = runtimeSnapshot?.health.length ? runtimeSnapshot.health : (Array.isArray(healthData) ? healthData : []);
+        if (rows.length > 0) modelChain = modelChain.filter((m) => isModelHealthy(m, rows as Array<{ model_id: string; circuit_state?: string; cooldown_until?: string | null }>));
       } catch { /* health lookup is best-effort */ }
     }
+    if (modelChain.length === 0) return response(request, { error: "ai_provider_unavailable", message: "Model sedang tidak sehat atau tidak tersedia. Coba lagi sebentar." }, 503);
 
     let refId = "";
     let quotaRemaining: number | null = null;
@@ -1584,7 +1594,8 @@ if (import.meta.main) Deno.serve(async (request) => {
     }
 
     const providerAccess = await loadToolProviderAccess(db, uid, bearerAuthorization, SUPABASE_URL);
-    const allowWriteTools = canOfferWriteTools(providerAccess);
+    const enabledPluginProviders = new Set((runtimeSnapshot?.plugins ?? []).filter((row) => row.enabled === true).map((row) => String(row.provider ?? "")));
+    const allowWriteTools = canOfferWriteTools(providerAccess) && runtimeSettings.allowMutations && Object.keys(providerAccess).some((provider) => enabledPluginProviders.has(provider) && runtimeSnapshot?.plugins.some((row) => row.provider === provider && row.allow_mutations === true));
     const integrationStatuses = getToolReauthorizationStatuses(providerAccess);
     let onAgentRunCreated: ((runId: string) => void) | undefined;
     let onIntegrationStatus: ((statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void) | undefined;
@@ -1694,7 +1705,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     } else {
       // The model may choose any tool in the server-verified connected catalog.
       // Prompt keywords never decide which integrations or tools are exposed.
-      const usePluginTools = Object.values(providerAccess).some((state) => state?.accountOwned === true);
+      const usePluginTools = Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && enabledPluginProviders.has(provider)) && runtimeSettings.autoAttachMode !== "explicit_only";
       const bearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
@@ -1726,7 +1737,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
                   {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
-                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
+                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
                 },
@@ -1892,7 +1903,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
               {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
-                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
+                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
                 },
