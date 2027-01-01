@@ -840,6 +840,21 @@ async function geminiPluginLoop(
         });
         continue;
       }
+      if (contextOpts.runId && !persistedCheckpoint.available && AGENT_MUTATING_TOOLS.has(name)) {
+        const failed: ToolStepTrace = {
+          id: stepId, title: stepTitle, status: "error", elapsedMs: 0, tool: name,
+          provider: startMeta.provider, target: startMeta.target, ok: false,
+          summary: "Mutasi diblokir karena riwayat checkpoint tidak dapat diverifikasi.",
+          code: "checkpoint_storage_unavailable",
+        };
+        steps.push(failed);
+        onToolStep?.(failed);
+        await recordAgentStep(contextOpts.runId, stepIndexBase + steps.length - 1, failed);
+        functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name,
+          response: { ok: false, code: "checkpoint_storage_unavailable", retryable: false,
+            message: "Riwayat langkah selesai tidak dapat diverifikasi; mutasi tidak dijalankan." } } });
+        continue;
+      }
       if (cacheKey && readCache.has(cacheKey)) {
         const cached = readCache.get(cacheKey)!;
         functionResponses.push({
