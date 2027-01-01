@@ -778,7 +778,7 @@ async function geminiPluginLoop(
           const failed: ToolStepTrace = {
             id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt,
             tool: name, provider: startMeta.provider, target: startMeta.target,
-            ok: false, summary: "Persetujuan tidak dapat disimpan; mutasi diblokir.",
+            ok: false, summary: "Persetujuan tidak dapat disimpan; aksi diblokir.",
             code: "approval_storage_unavailable",
           };
           steps.push(failed);
@@ -786,13 +786,13 @@ async function geminiPluginLoop(
           await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failed);
           await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "failed", last_error: "approval_storage_unavailable" });
           return { partial: true, approvalBlocked: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
-            payload: { candidates: [{ content: { parts: [{ text: "Mutasi GitHub diblokir karena layanan approval belum tersedia. Tidak ada perubahan yang dijalankan." }] } }], usageMetadata: aggregatedUsage() } };
+            payload: { candidates: [{ content: { parts: [{ text: "Aksi diblokir karena layanan approval belum tersedia. Tidak ada perubahan yang dijalankan." }] } }], usageMetadata: aggregatedUsage() } };
         }
         if (!autoApprove) {
           const approvalStep: ToolStepTrace = {
             id: stepId, title: stepTitle, status: "awaiting_approval", elapsedMs: Date.now() - stepStartedAt,
             tool: name, provider: startMeta.provider, target: startMeta.target,
-            ok: false, summary: "Menunggu persetujuan pengguna.",
+            ok: false, summary: name === "supabase_read_sql" ? "Query SQL berisiko ditahan sampai disetujui." : "Menunggu persetujuan pengguna.",
           };
           steps.push(approvalStep);
           onToolStep?.(approvalStep);
@@ -813,7 +813,7 @@ async function geminiPluginLoop(
           onApproval?.(approvalPayload);
           return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
             approval: approvalPayload,
-            payload: { candidates: [{ content: { parts: [{ text: "Saya menyiapkan perubahan GitHub. Menunggu persetujuanmu sebelum mutasi dijalankan." }] } }], usageMetadata: aggregatedUsage() } };
+            payload: { candidates: [{ content: { parts: [{ text: name === "supabase_read_sql" ? "Query SQL ini berisiko atau ambigu. Saya menahannya sampai kamu menyetujui; query belum dijalankan." : "Saya menyiapkan perubahan GitHub. Menunggu persetujuanmu sebelum mutasi dijalankan." }] } }], usageMetadata: aggregatedUsage() } };
         }
         approvalCredentials = approval;
       }
