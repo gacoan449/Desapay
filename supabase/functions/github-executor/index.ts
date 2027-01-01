@@ -359,18 +359,26 @@ async function execute(token: string, name: string, a: Args, admin?: any, userId
         });
         const {data:reads,error:readError}=await admin.from("agent_artifacts").select("metadata")
           .eq("run_id",runId).contains("metadata",{kind:"github_file_read",repo,path})
-          .order("created_at",{ascending:false}).limit(1);
+          .order("created_at",{ascending:true});
         if (readError) throw new GithubToolError({
           ok:false,status:503,code:"file_read_guard_unavailable",
           message:"Riwayat pembacaan file tidak dapat diverifikasi; overwrite diblokir.",
           retryable:false,hint:"Baca file lengkap kembali sebelum overwrite.",
         });
-        const meta=Array.isArray(reads)&&reads[0]?.metadata&&typeof reads[0].metadata==="object"
-          ? reads[0].metadata as Record<string,unknown> : {};
-        if (meta.truncated === true) throw new GithubToolError({
+        const ranges=(Array.isArray(reads)?reads:[]).map((row:any)=>row?.metadata&&typeof row.metadata==="object"?row.metadata as Record<string,unknown>:{} )
+          .filter((meta)=>Number.isFinite(Number(meta.offset))&&Number.isFinite(Number(meta.total_chars)));
+        const totalChars=ranges.reduce((max,meta)=>Math.max(max,Number(meta.total_chars)),0);
+        let coveredUntil=0;
+        for(const meta of ranges){
+          const start=Math.max(0,Number(meta.offset));
+          const end=meta.next_offset===null||meta.next_offset===undefined
+            ? Number(meta.total_chars) : Math.max(start,Number(meta.next_offset));
+          if(start<=coveredUntil) coveredUntil=Math.max(coveredUntil,end);
+        }
+        if(totalChars>0 && coveredUntil<totalChars) throw new GithubToolError({
           ok:false,status:409,code:"file_read_incomplete",
-          message:"Overwrite penuh ditolak karena pembacaan terakhir file masih terpotong.",
-          retryable:false,hint:"Baca sisa file menggunakan offset/limit atau gunakan patch terarah tervalidasi.",
+          message:"Overwrite penuh ditolak karena rentang pembacaan file belum mencakup seluruh isi.",
+          retryable:false,hint:"Baca seluruh rentang berurutan dari offset 0 sampai next_offset null sebelum overwrite.",
         });
       }
       const payload: Record<string, unknown> = {
