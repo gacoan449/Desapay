@@ -1557,7 +1557,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       const content = text(rec.text ?? rec.content, isPaid || codingMode ? 4000 : 1200);
       if (!content || (role === "user" && isInternalContinuationMessage(content))) return [];
       return [{ role, parts: [{ text: content }] }];
-    }), runtimeSettings.contextMaxTokens, runtimeSettings.contextStrategy);
+    }), Math.max(1, runtimeSettings.contextMaxTokens - estimateTokens(prompt)), runtimeSettings.contextStrategy);
     const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt].join("\n"));
 
     const requestedModel = sanitizeModelId(text(body.model, 80));
