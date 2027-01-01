@@ -4,7 +4,7 @@ import { isModelHealthy, sanitizeModelId, toGeminiThinkingConfig } from "../_sha
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
-import { resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
+import { isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { PLUGIN_READ_ONLY_RULES } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
@@ -823,8 +823,8 @@ Deno.serve(async (request) => {
   const abortController = new AbortController();
   let clientCancelled = false;
   const enabledProviders = new Set(runtimeSnapshot.plugins.filter((row) => row.enabled === true).map((row) => String(row.provider ?? "")));
-  const hasConnectedEnabledProvider = Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && enabledProviders.has(provider));
-  const usePlugins = attachmentParts.length === 0 && runtimeSettings.autoAttachMode !== "explicit_only" && hasConnectedEnabledProvider;
+  const hasConnectedEnabledProvider = Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode));
+  const usePlugins = attachmentParts.length === 0 && hasConnectedEnabledProvider;
   const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
     const task = Promise.resolve(
       supabase.rpc("record_model_health_outcome", {
