@@ -23,6 +23,7 @@ import {
 } from "../_shared/sahabat/plugins/registry.ts";
 import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
 import { executeValidatedPluginCall } from "../_shared/sahabat/plugins/validation.ts";
+import { resolvePluginFunction } from "../_shared/sahabat/plugins/endpoint.ts";
 import type { ToolProviderAccessMap, ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
 
 // Gateway verify_jwt is off for this function, so the RS256 signature is checked here.
@@ -295,16 +296,14 @@ async function runPluginTool(
   if (!definition) {
     return { data: { ok: false, code: "unknown_tool", message: "Alat tidak ditemukan dalam katalog." }, ok: false, bytesReturned: 0, truncated: false };
   }
-  let fn = "github-executor";
+  let fn = resolvePluginFunction(name);
   let payload: Record<string, unknown> = { name, args };
   if (name.startsWith("google_")) {
-    fn = "google-executor";
     const service = name.split("_")[1];
     const action = service === "drive" ? "list_files" : service === "calendar" ? "list_events"
       : name === "google_gmail_get_message" ? "get_message" : "list_messages";
     payload = { ...args, service, action };
   } else if (name.startsWith("supabase_")) {
-    fn = "supabase-user-connector";
     payload = { ...args, action: name === "supabase_list_tables" ? "list_tables" : name === "supabase_inspect_schema" ? "inspect_schema" : "execute_sql" };
   }
   const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
