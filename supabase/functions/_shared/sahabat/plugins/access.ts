@@ -22,7 +22,7 @@ export async function loadToolProviderAccess(db: any, uid: string, authorization
   const [integrationResult, registryResult] = await Promise.all([
     db.from("user_integrations").select("provider,scopes,is_active,access_token").eq("user_id", uid),
     db.from("plugin_registry").select("provider,enabled,allow_mutations,required_scopes")
-      .in("provider", ["github", "google_drive", "google_calendar", "google_gmail", "supabase_user"]),
+      .in("provider", ["github", "google_drive", "google_calendar", "google_gmail", "supabase_user", "web_search"]),
   ]);
   if (integrationResult.error) logDatabaseVerificationFailure("user_integrations", integrationResult.error);
   if (registryResult.error) logDatabaseVerificationFailure("plugin_registry", registryResult.error);
