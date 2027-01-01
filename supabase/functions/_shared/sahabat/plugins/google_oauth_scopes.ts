@@ -1,0 +1,4 @@
+import type {GoogleService} from "./google_workspace.ts";
+const READ:Record<GoogleService,string[]>={drive:["openid","email","profile","https://www.googleapis.com/auth/drive.readonly"],calendar:["openid","email","profile","https://www.googleapis.com/auth/calendar.readonly"],gmail:["openid","email","profile","https://www.googleapis.com/auth/gmail.readonly"]};
+const WRITE:Record<GoogleService,string[]>={drive:["https://www.googleapis.com/auth/drive.file","https://www.googleapis.com/auth/drive"],calendar:["https://www.googleapis.com/auth/calendar.events"],gmail:["https://www.googleapis.com/auth/gmail.compose","https://www.googleapis.com/auth/gmail.send","https://www.googleapis.com/auth/gmail.modify"]};
+export function googleOAuthScopes(service:GoogleService,allowMutations:boolean):string[]{return [...READ[service],...(allowMutations?WRITE[service]:[])];}
