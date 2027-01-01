@@ -55,9 +55,10 @@ export function resolveRuntimeSettings(snapshot: SahabatRuntimeSnapshot): Runtim
     autoAttachMode: ["always_when_connected", "intent_or_history", "explicit_only"].includes(attach) ? attach as RuntimeSettings["autoAttachMode"] : "intent_or_history",
   };
 }
-export function trimHistoryToTokenBudget<T extends { content: string }>(history: readonly T[], maxTokens: number, strategy: RuntimeSettings["contextStrategy"] = "sliding_token_budget"): T[] {
+export function trimHistoryToTokenBudget<T extends { content?: string; parts?: Array<{ text?: string }> }>(history: readonly T[], maxTokens: number, strategy: RuntimeSettings["contextStrategy"] = "sliding_token_budget"): T[] {
+  const textOf = (item: T) => typeof item.content === "string" ? item.content : (item.parts ?? []).map((part) => part.text ?? "").join("");
   if (strategy === "full_history") {
-    const total = history.reduce((sum, item) => sum + Math.max(1, Math.ceil(item.content.length / 4)), 0);
+    const total = history.reduce((sum, item) => sum + Math.max(1, Math.ceil(textOf(item).length / 4)), 0);
     if (total <= maxTokens) return [...history];
   }
   // rolling_summary intentionally uses the existing bounded sliding window in PR 2;
@@ -66,7 +67,7 @@ export function trimHistoryToTokenBudget<T extends { content: string }>(history:
   let used = 0;
   for (let i = history.length - 1; i >= 0; i--) {
     const item = history[i];
-    const cost = Math.max(1, Math.ceil(item.content.length / 4));
+    const cost = Math.max(1, Math.ceil(textOf(item).length / 4));
     if (used + cost > maxTokens && output.length > 0) break;
     if (cost > maxTokens) continue;
     output.unshift(item);
