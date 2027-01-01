@@ -53,7 +53,7 @@ export function classifyAgentAction(toolName: string, args: Record<string, unkno
   if (/^supabase_/.test(name) && /execute_sql|raw_sql/.test(name)) {
     const sql = String(args.query ?? args.sql ?? "").trim().toLowerCase();
     if (/\b(drop|truncate|delete|alter|grant|revoke|create|vacuum|refresh materialized)\b/.test(sql)) return "C";
-    if (/^(select|with|show|explain|describe)\b/.test(sql)) return "A";
+    if (/^(select|with|show|explain|describe)(\s|$)/.test(sql)) return "A";
     return "B";
   }
   if (/^supabase_/.test(name) && !/(list_tables|read|select|describe)/.test(name)) return "B";
