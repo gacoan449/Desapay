@@ -10,6 +10,7 @@ import {
   describeToolStart,
   getPluginTool,
   getToolAccessNotice,
+  MUTATING_TOOL_NAMES,
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
@@ -55,13 +56,7 @@ const db = SUPABASE_URL && SERVICE_KEY
   ? createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
   : null;
 
-const AGENT_MUTATING_TOOLS = new Set([
-  "github_create_or_update_file",
-  "github_create_pr",
-  "github_trigger_workflow",
-  "github_create_branch",
-  "github_submit_pr_bundle",
-]);
+const AGENT_MUTATING_TOOLS = MUTATING_TOOL_NAMES;
 function isMissingAgentSchema(error: unknown): boolean {
   const value = error && typeof error === "object" ? error as Record<string, unknown> : {};
   const code = String(value.code || "");
