@@ -11,6 +11,8 @@ import 'package:desapay/features/ai_chat/widgets/sahabat_approval_card.dart';
 import 'package:desapay/features/ai_chat/widgets/sahabat_composer.dart';
 import 'package:desapay/features/ai_chat/widgets/sahabat_memory_manager_sheet.dart';
 import 'package:desapay/features/ai_engine/data/sahabat_memory_client.dart';
+import 'package:desapay/features/ai_engine/data/desapay_edge_provider.dart';
+import 'package:desapay/features/ai_engine/state/sahabat_chat_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -162,4 +164,28 @@ void main() {
     expect(actions, contains('delete'));
     client.close();
   });
+  test('chat controller owns SSE deltas and terminal response state', () async {
+    final bytes = utf8.encode(
+      'event: delta\\ndata: {"text":"Halo"}\\n\\n'
+      'event: done\\ndata: {"reply":"Halo","remaining":19}\\n\\n',
+    );
+    final provider = DesapayEdgeProvider(
+      supabaseUrl: 'https://example.supabase.co',
+      publishableKey: 'test-key',
+      tokenProvider: () async => 'test-token',
+      client: MockClient((request) async => http.StreamedResponse(
+        Stream<List<int>>.value(bytes),
+        200,
+        headers: {'content-type': 'text/event-stream'},
+      )),
+    );
+    final controller = SahabatChatController(provider);
+    await controller.send(text: 'Hai', payload: const {'message': 'Hai'}, payg: true);
+    expect(controller.messages.last.content, 'Halo');
+    expect(controller.messages.last.status, 'complete');
+    expect(controller.lastTerminalData['remaining'], 19);
+    expect(controller.lastError, isNull);
+    controller.dispose();
+  });
+
 }
