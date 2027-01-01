@@ -43,6 +43,83 @@ export function resolveServerAutonomyMode(
 }
 export type AgentRiskClass = "A" | "B" | "C";
 
+/** Remove SQL comments and literals before token classification. Malformed input fails closed. */
+export function isConservativeReadOnlySql(input: string): boolean {
+  if (typeof input !== "string" || !input.trim() || input.length > 100_000) return false;
+  let clean = "";
+  let i = 0;
+  while (i < input.length) {
+    const ch = input[i], next = input[i + 1];
+    if (ch === "-" && next === "-") {
+      i += 2;
+      while (i < input.length && input[i] !== "\n" && input[i] !== "\r") i++;
+      clean += " ";
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      let depth = 1;
+      while (i < input.length && depth > 0) {
+        if (input[i] === "/" && input[i + 1] === "*") { depth++; i += 2; }
+        else if (input[i] === "*" && input[i + 1] === "/") { depth--; i += 2; }
+        else i++;
+      }
+      if (depth !== 0) return false;
+      clean += " ";
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      i++;
+      let closed = false;
+      while (i < input.length) {
+        if (input[i] === quote && input[i + 1] === quote) { i += 2; continue; }
+        if (input[i] === quote) { i++; closed = true; break; }
+        if (input[i] === "\\" && quote === "'") i += 2;
+        else i++;
+      }
+      if (!closed) return false;
+      clean += " ";
+      continue;
+    }
+    if (ch === "$") {
+      const match = input.slice(i).match(/^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/);
+      if (match) {
+        const delimiter = match[0];
+        const close = input.indexOf(delimiter, i + delimiter.length);
+        if (close < 0) return false;
+        i = close + delimiter.length;
+        clean += " ";
+        continue;
+      }
+    }
+    clean += ch;
+    i++;
+  }
+  // Only one statement is accepted. Semicolons in literals/comments were removed above.
+  if (clean.includes(";")) return false;
+  const tokens = clean.toLowerCase().match(/[a-z_][a-z0-9_$]*|[0-9]+|[^\s]/g) ?? [];
+  if (!tokens.length || (tokens[0] !== "select" && tokens[0] !== "with")) return false;
+  const forbidden = new Set([
+    "insert", "update", "delete", "merge", "truncate", "create", "alter", "drop",
+    "grant", "revoke", "execute", "call", "do", "copy", "set", "vacuum", "analyze",
+    "reindex", "lock", "prepare", "deallocate", "refresh", "into",
+  ]);
+  if (tokens.some((token) => forbidden.has(token))) return false;
+  const sideEffectFunctions = new Set([
+    "nextval", "setval", "set_config", "pg_terminate_backend", "pg_cancel_backend",
+    "dblink", "lo_import", "lo_export", "lo_unlink", "pg_advisory_lock",
+    "pg_advisory_xact_lock", "pg_notify",
+  ]);
+  for (let n = 0; n < tokens.length; n++) {
+    const token = tokens[n];
+    if (sideEffectFunctions.has(token) || token.startsWith("lo_")) return false;
+    if (token === "for" && (tokens[n + 1] === "update" || tokens[n + 1] === "share")) return false;
+  }
+  // WITH is accepted only when it ultimately contains a SELECT and no mutating keyword.
+  return tokens.includes("select");
+}
+
 /** Server-owned risk classification. Tool/model supplied labels are never trusted. */
 export function classifyAgentAction(toolName: string, args: Record<string, unknown> = {}): AgentRiskClass {
   const name = (toolName || "").trim().toLowerCase();
@@ -51,14 +128,22 @@ export function classifyAgentAction(toolName: string, args: Record<string, unkno
   if (/(delete|remove|deploy|workflow_dispatch|send_email|gmail_send|transfer|withdraw|payment|refund|drop_table|truncate)/.test(name)) return "C";
   if (/^github_/.test(name) && /(create_branch|create_or_update_file|submit_pr_bundle|update_file)/.test(name)) return "B";
   if (/^supabase_/.test(name) && /execute_sql|raw_sql/.test(name)) {
-    const sql = String(args.query ?? args.sql ?? "").trim().toLowerCase();
-    if (/\b(drop|truncate|delete|alter|grant|revoke|create|vacuum|refresh materialized)\b/.test(sql)) return "C";
-    if (/^(select|with|show|explain|describe)(\s|$)/.test(sql)) return "A";
-    return "B";
+    const sql = String(args.query ?? args.sql ?? "");
+    return isConservativeReadOnlySql(sql) ? "A" : "C";
   }
   if (/^supabase_/.test(name) && !/(list_tables|read|select|describe)/.test(name)) return "B";
   if (/(create|update|write|mutate|commit|push)/.test(name)) return "B";
   return "A";
+}
+
+/** Resume is tainted if any persisted successful external read exists, or history cannot be trusted. */
+export function resolvePersistedExternalDataTaint(
+  rows: Array<{ tool_name?: unknown; status?: unknown }> | null,
+  readFailed = false,
+  mutatingTools: ReadonlySet<string> = new Set(),
+): boolean {
+  if (readFailed || rows === null) return true;
+  return rows.some((row) => row.status === "done" && !mutatingTools.has(String(row.tool_name ?? "")));
 }
 
 /** A tainted run cannot automatically exfiltrate or publish data read from an external source. */
