@@ -80,6 +80,7 @@ Deno.test("pre-cancelled request does not call provider network", async () => {
 
 Deno.test("Anthropic streaming parses text deltas and tool use blocks", async () => {
   const sse = [
+    'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-stream-actual"}}\n\n',
     'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
     'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}\n\n',
     'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t2","name":"lookup","input":{}}}\n\n',
@@ -89,7 +90,7 @@ Deno.test("Anthropic streaming parses text deltas and tool use blocks", async ()
   const fetcher: typeof fetch = async () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(sse)); controller.close(); } }));
   const provider = new AnthropicProvider("mock-key", fetcher); const events: string[] = [];
   const result = await provider.stream(request, (event) => { if (event.type === "text_delta") events.push(event.text ?? ""); });
-  assertEquals(result.text, "hello"); assertEquals(events, ["hello"]); assertEquals(result.toolCalls[0].name, "lookup");
+  assertEquals(result.text, "hello"); assertEquals(result.model, "claude-stream-actual"); assertEquals(events, ["hello"]); assertEquals(result.toolCalls[0].name, "lookup");
 });
 Deno.test("Gemini streaming parses text, tool calls and usage", async () => {
   const sse = 'data: {"candidates":[{"content":{"parts":[{"text":"g-"},{"functionCall":{"name":"lookup","args":{"id":1}}}]}}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3}}\n\n';
