@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { escapeDriveQueryTerm, fetchWithTimeout } from "../_shared/plugins/http.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
-import { getPluginTool } from "../_shared/sahabat/plugins/registry.ts";
+import { getPluginTool, hasProviderScope } from "../_shared/sahabat/plugins/registry.ts";
 import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
 
 type Obj = Record<string,unknown>;
@@ -32,12 +32,8 @@ async function googleRequest(token:string,url:string):Promise<Obj>{
   return data;
 }
 function hasGmailReadScope(scopes: unknown): boolean {
-  if (!Array.isArray(scopes)) return false;
-  return scopes.some((s) =>
-    s === "https://www.googleapis.com/auth/gmail.readonly" ||
-    s === "https://www.googleapis.com/auth/gmail.modify" ||
-    s === "https://mail.google.com/"
-  );
+  const granted = Array.isArray(scopes) ? scopes.filter((scope): scope is string => typeof scope === "string") : [];
+  return hasProviderScope("google_gmail", "https://www.googleapis.com/auth/gmail.readonly", granted);
 }
 function requiredGoogleScopes(service: string): string[] {
   if (service === "drive") return ["https://www.googleapis.com/auth/drive.readonly"];
@@ -47,8 +43,8 @@ function requiredGoogleScopes(service: string): string[] {
 }
 function missingGoogleScopes(service: string, scopes: unknown): string[] {
   const granted = Array.isArray(scopes) ? scopes.filter((scope): scope is string => typeof scope === "string") : [];
-  if (service === "gmail" && hasGmailReadScope(granted)) return [];
-  return requiredGoogleScopes(service).filter((scope) => !granted.includes(scope));
+  const provider = ("google_" + service) as "google_drive" | "google_calendar" | "google_gmail";
+  return requiredGoogleScopes(service).filter((scope) => !hasProviderScope(provider, scope, granted));
 }
 
 function friendlyGoogleError(error: unknown, service: string): { code: string; message: string; status: number; reauth_required?: boolean } {
@@ -126,14 +122,12 @@ Deno.serve(async req=>{
       ? pluginConfig.required_scopes.filter((scope): scope is string => typeof scope === "string")
       : [];
     const missingScopes = [...new Set([...pluginScopes, ...missingGoogleScopes(service, grantedScopes)])]
-      .filter((scope) => !grantedScopes.includes(scope) &&
-        !(service === "gmail" && hasGmailReadScope(grantedScopes) &&
-          scope === "https://www.googleapis.com/auth/gmail.readonly"));
+      .filter((scope) => !hasProviderScope(provider, scope, grantedScopes));
     if(body.action==="status"){
       const profile=await googleRequest(accessToken,"https://openidconnect.googleapis.com/v1/userinfo");
       return reply({
         connected:true,service,email:profile.email??row.github_username??null,scopes:grantedScopes,
-        ...(missingScopes.length?{missing_scopes:missingScopes,reauth_required:true}:{}),
+        ...(missingScopes.length?{provider,missing_scopes:missingScopes,reauthorization_required:true,reauth_required:true}:{}),
         ...(pluginConfig?.enabled!==true?{plugin_enabled:false}:{}),
       });
     }
@@ -143,7 +137,7 @@ Deno.serve(async req=>{
     if(missingScopes.length){
       return reply({
         ok:false,error:"google_insufficient_scope",code:"google_insufficient_scope",
-        service,missing_scopes:missingScopes,reauthorization_required:true,reauth_required:true,retryable:false,
+        provider,service,missing_scopes:missingScopes,reauthorization_required:true,reauth_required:true,retryable:false,
         message:"Izin OAuth untuk layanan Google ini belum aktif. Hubungkan ulang akun dan setujui izin yang diminta di menu Integrasi.",
       },403);
     }
@@ -189,8 +183,12 @@ Deno.serve(async req=>{
     return reply({
       error:friendly.code,
       code:friendly.code,
+      provider:"google_"+requestedService,
       message:friendly.message,
-      ...(friendly.reauth_required?{reauth_required:true,retryable:false}:{}),
+      ...(friendly.reauth_required?{
+        missing_scopes:requiredGoogleScopes(requestedService),
+        reauthorization_required:true,reauth_required:true,retryable:false,
+      }:{}),
     },friendly.status);
   }
 });

@@ -286,12 +286,18 @@ Deno.serve(async(req:Request)=>{
     if(!store||!ENC_KEY) return reply({error:"connector_vault_not_configured",missing:missing()},503);
     const uid=claims.sub,body=await req.json() as Record<string,unknown>,action=String(body.action||"");
     if(action==="oauth_start") return await oauthStart(uid);
+    if(action==="connection_exists") {
+      const {data,error}=await store.from("user_supabase_connections").select("firebase_uid").eq("firebase_uid",uid).maybeSingle();
+      if(error) throw error;
+      return reply({connected:Boolean(data)});
+    }
     if(action==="status") {
       const c=await loadConnection(uid);
       if(!c) return reply({connected:false});
       const projects=await getProjects(c.access_token);
-      const grantedScopes=String(c.tokens.scope||"").split(/\s+/).filter(Boolean);
-      const databaseWrite=grantedScopes.includes("database:write");
+      const scopeVerified=typeof c.tokens.scope==="string";
+      const grantedScopes=scopeVerified?String(c.tokens.scope).split(/\s+/).filter(Boolean):[];
+      const databaseWrite=scopeVerified&&grantedScopes.includes("database:write");
       let writeAlways=false;
       if(c.project_ref) {
         const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
@@ -301,7 +307,8 @@ Deno.serve(async(req:Request)=>{
       return reply({
         connected:true,project_ref:c.project_ref,projects,
         granted_scopes:grantedScopes,
-        database_read:grantedScopes.includes("database:read"),
+        scope_verified:scopeVerified,
+        database_read:scopeVerified&&grantedScopes.includes("database:read"),
         database_write:databaseWrite,
         write_always:writeAlways,
         read_only:!databaseWrite,
@@ -324,7 +331,8 @@ Deno.serve(async(req:Request)=>{
       return reply({ok:true,project_ref:ref});
     }
     if(!c.project_ref) return reply({error:"select_a_project_first"},409);
-    const scopes=String(c.tokens.scope||"").split(/\s+/).filter(Boolean);
+    const scopeVerified=typeof c.tokens.scope==="string";
+    const scopes=scopeVerified?String(c.tokens.scope).split(/\s+/).filter(Boolean):[];
     if(action==="list_tables" || action==="execute_sql") {
       if(!policyDb) return reply({error:"plugin_policy_unavailable",code:"plugin_policy_unavailable"},503);
       const {data:pluginConfig,error:pluginConfigError}=await policyDb
@@ -337,9 +345,9 @@ Deno.serve(async(req:Request)=>{
       },pluginConfigError?503:403);
       const requiredScopes=[...new Set(["database:read",...(Array.isArray(pluginConfig.required_scopes)
         ? pluginConfig.required_scopes.filter((scope): scope is string => typeof scope === "string") : [])])];
-      const missingScopes=requiredScopes.filter((scope)=>!scopes.includes(scope));
+      const missingScopes=scopeVerified?requiredScopes.filter((scope)=>!scopes.includes(scope)):[];
       if(missingScopes.length) return reply({
-        error:"database_read_scope_missing",code:"database_read_scope_missing",
+        error:"database_read_scope_missing",code:"database_read_scope_missing",provider:"supabase",
         reauthorization_required:true,missing_scopes:missingScopes,
         message:"Izin baca database belum lengkap. Hubungkan ulang akun Supabase dan setujui scope yang diminta.",
       },403);
@@ -353,17 +361,33 @@ Deno.serve(async(req:Request)=>{
       },400);
     }
     if(action==="list_tables") {
-      const result=await queryDb(c.access_token,c.project_ref,
-        "select t.table_schema, t.table_name, json_agg(json_build_object('column_name',c.column_name,'data_type',c.data_type,'is_nullable',c.is_nullable) order by c.ordinal_position) as columns from information_schema.tables t join information_schema.columns c on c.table_schema=t.table_schema and c.table_name=t.table_name where t.table_schema not in ('pg_catalog','information_schema') and t.table_type='BASE TABLE' group by t.table_schema,t.table_name order by t.table_schema,t.table_name limit 200");
-      return reply({ok:true,result});
+      try {
+        const result=await queryDb(c.access_token,c.project_ref,
+          "select t.table_schema, t.table_name, json_agg(json_build_object('column_name',c.column_name,'data_type',c.data_type,'is_nullable',c.is_nullable) order by c.ordinal_position) as columns from information_schema.tables t join information_schema.columns c on c.table_schema=t.table_schema and c.table_name=t.table_name where t.table_schema not in ('pg_catalog','information_schema') and t.table_type='BASE TABLE' group by t.table_schema,t.table_name order by t.table_schema,t.table_name limit 200");
+        return reply({ok:true,result});
+      } catch(error) {
+        if(!scopeVerified && error instanceof Error && error.message.startsWith("supabase_api_403:")) return reply({
+          ok:false,code:"supabase_scope_unverified",provider:"supabase",missing_scopes:["database:read"],
+          reauthorization_required:true,message:"Akses baca ditolak oleh Supabase. Hubungkan ulang dan berikan izin database:read.",
+        },403);
+        throw error;
+      }
     }
     if(action==="execute_sql") {
       const raw=typeof body.query==="string"?body.query:"";
       // Permit one conventional trailing semicolon, but never multiple SQL statements.
       const q=raw.trim().replace(/;\s*$/,"").trim();
       if(!safeSelect(q)) return reply({error:"read_only_select_only"},403);
-      const result=await queryDb(c.access_token,c.project_ref,"select * from ("+q+") as _desapay_user_query limit 200");
-      return reply({ok:true,result});
+      try {
+        const result=await queryDb(c.access_token,c.project_ref,"select * from ("+q+") as _desapay_user_query limit 200");
+        return reply({ok:true,result});
+      } catch(error) {
+        if(!scopeVerified && error instanceof Error && error.message.startsWith("supabase_api_403:")) return reply({
+          ok:false,code:"supabase_scope_unverified",provider:"supabase",missing_scopes:["database:read"],
+          reauthorization_required:true,message:"Akses baca ditolak oleh Supabase. Hubungkan ulang dan berikan izin database:read.",
+        },403);
+        throw error;
+      }
     }
     if(action==="write_grant") {
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
