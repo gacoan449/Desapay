@@ -40,7 +40,7 @@ void main() {
 
     test('smart scroll, repaint isolation and reauthorization route are rendered', () {
       expect(page, contains('RepaintBoundary'));
-      expect(actions, contains('Ke bawah'));
+      expect(page, contains('Ke bawah'));
       expect(actions, contains('_userScrolledUp'));
       expect(page, contains('AnimatedBuilder'));
       expect(page, contains('SafeArea'));
