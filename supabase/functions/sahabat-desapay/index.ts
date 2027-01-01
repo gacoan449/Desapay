@@ -6,7 +6,7 @@ import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { isRetryableProviderError, readProviderError } from "../_shared/sahabat/providers/common.ts";
 import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
-import { isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
+import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { PLUGIN_READ_ONLY_RULES } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
@@ -872,9 +872,7 @@ Deno.serve(async (request) => {
   // Capability-filter candidates before selecting the primary model. If plugins can
   // be attached, never select a model whose registry explicitly disables tools.
   if (attachmentParts.length === 0 && (hasConnectedEnabledProvider || body.use_plugins === true)) {
-    requestModels = requestModels.filter((model) =>
-      runtimeSnapshot.models.find((row) => row.model_id === model)?.supports_tools === true
-    );
+    requestModels = filterModelCandidates(requestModels, runtimeSnapshot.models, { tools: true });
     if (requestModels.length === 0) {
       return Response.json({ error: "ai_model_capability_unavailable", message: "Tidak ada model aktif yang mendukung tools untuk integrasi yang diminta." }, { status: 503, headers: CORS_HEADERS });
     }
