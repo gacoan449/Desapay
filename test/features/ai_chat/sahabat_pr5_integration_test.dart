@@ -121,6 +121,10 @@ void main() {
       expect(pluginHub, isNot(contains('Colors.white')));
       expect(tokensSource, contains('surfaceElevated'));
       expect(tokensSource, contains('composerBg'));
+      final markdown = File('lib/features/ai_chat/widgets/sahabat_markdown_view.dart').readAsStringSync();
+      expect(markdown, isNot(contains('Colors.black')));
+      expect(markdown, isNot(contains('Colors.white')));
+      expect(markdown, contains('widget.view.textColor'));
     });
   });
 

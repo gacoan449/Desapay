@@ -294,7 +294,7 @@ class _CodeBlockWidgetState extends State<_CodeBlockWidget> {
       for (var i = 0; i < lines.length; i++) {
         final line = lines[i];
         final suffix = i < lines.length - 1 ? '\n' : '';
-        Color color = base.color ?? Colors.black87;
+        Color color = base.color ?? widget.view.textColor;
         if (line.startsWith('+') && !line.startsWith('+++')) {
           color = isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D);
         } else if (line.startsWith('-') && !line.startsWith('---')) {
@@ -324,7 +324,7 @@ class _CodeBlockWidgetState extends State<_CodeBlockWidget> {
         spans.add(TextSpan(text: code.substring(last, match.start), style: base));
       }
       final token = match.group(0)!;
-      Color color = base.color ?? Colors.black87;
+      Color color = base.color ?? widget.view.textColor;
       FontWeight? weight;
       FontStyle? fontStyle;
       if (match.group(1) != null) {
