@@ -224,6 +224,9 @@ async function persistToolResultCheckpoint(
   }
   return true;
 }
+function agentApprovalActionType(toolName: string): string {
+  return toolName === "github_apply_file_patch" ? "create_or_update_file" : toolName.replace(/^github_/, "");
+}
 async function findPendingApproval(uid: string, actionType: string, resourceKey: string): Promise<string> {
   if (!db) return "";
   const { data, error } = await db.from("agent_approvals").select("id")
@@ -236,7 +239,7 @@ async function createAgentApproval(
   uid: string, runId: string, toolName: string, args: Json, autoApprove: boolean, resourceKey: string,
 ): Promise<{ id: string; token: string; alreadyPending?: boolean } | null> {
   if (!db || !runId) return null;
-  const actionType = toolName.replace(/^github_/, "");
+  const actionType = agentApprovalActionType(toolName);
   // Bebaskan slot unique index yang dipegang approval kedaluwarsa.
   const { error: expireErr } = await db.from("agent_approvals")
     .update({ status: "expired", token_hash: null })
@@ -903,7 +906,7 @@ async function geminiPluginLoop(
         } });
       };
       if (resourceKey && await findPendingApproval(
-        contextOpts.userId || "", name.replace(/^github_/, ""), resourceKey,
+        contextOpts.userId || "", agentApprovalActionType(name), resourceKey,
       )) {
         respondAlreadyPending();
         continue;
@@ -993,7 +996,7 @@ async function geminiPluginLoop(
           await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "needs_approval" });
           const approvalPayload = {
             approval_id: approval.id, approval_token: approval.token,
-            action_type: name.replace(/^github_/, ""), tool_name: name,
+            action_type: agentApprovalActionType(name), tool_name: name,
             payload: {
               repo: args.repo, path: args.path, branch: args.branch,
               title: args.title, workflow: args.workflow,
