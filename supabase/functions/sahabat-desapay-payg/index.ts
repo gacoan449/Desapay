@@ -5,7 +5,7 @@ import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_sha
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
-import { isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
+import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { providerForModel } from "../_shared/sahabat/providers/index.ts";
 import { normalizeProviderOutputTokens } from "../_shared/sahabat/providers/output_tokens.ts";
 import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
@@ -1647,13 +1647,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     const requestNeedsVision = (Array.isArray(body.attachments) && body.attachments.length > 0) ||
       (Array.isArray(body.images) && body.images.length > 0);
     if (requestNeedsTools || requestNeedsVision) {
-      modelChain = modelChain.filter((model) => {
-        const row = runtimeSnapshot?.models.find((item) => item.model_id === model);
-        if (!row) return false;
-        if (requestNeedsTools && row.supports_tools !== true) return false;
-        if (requestNeedsVision && row.supports_vision !== true) return false;
-        return true;
-      });
+      modelChain = filterModelCandidates(modelChain, runtimeSnapshot?.models ?? [], { tools: requestNeedsTools, vision: requestNeedsVision });
       if (modelChain.length === 0) {
         return response(request, { error: "ai_model_capability_unavailable", message: requestNeedsVision
           ? "Tidak ada model aktif yang mendukung lampiran gambar."
