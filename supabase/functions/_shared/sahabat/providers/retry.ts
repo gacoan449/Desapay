@@ -46,3 +46,27 @@ export async function generateWithFallback(
   }
   throw lastError ?? new Error("no_provider_candidate_available");
 }
+
+/**
+ * Buffer text deltas per provider attempt and publish only the successful attempt.
+ * A retry starts from an empty buffer, so partial output from a failed attempt
+ * can never overlap the successful fallback/retry in the client stream.
+ */
+export async function withProviderStreamRetry<T>(
+  operation: (onAttemptText: (delta: string) => void) => Promise<T>,
+  onText: (delta: string) => void,
+  policy: RetryPolicy,
+  signal?: AbortSignal,
+): Promise<T> {
+  let committedDeltas: string[] = [];
+  const result = await withProviderRetry(async () => {
+    const attemptDeltas: string[] = [];
+    const value = await operation((delta) => {
+      if (delta) attemptDeltas.push(delta);
+    });
+    committedDeltas = attemptDeltas;
+    return value;
+  }, policy, signal);
+  for (const delta of committedDeltas) onText(delta);
+  return result;
+}

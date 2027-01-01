@@ -3,7 +3,7 @@ import { GeminiProvider } from "./gemini.ts";
 import { OpenAIProvider } from "./openai.ts";
 import { AnthropicProvider } from "./anthropic.ts";
 import { classifyProviderError, readProviderError } from "./common.ts";
-import { generateWithFallback } from "./retry.ts";
+import { generateWithFallback, withProviderStreamRetry } from "./retry.ts";
 import { normalizeProviderOutputTokens } from "./output_tokens.ts";
 import type { LlmProvider, ProviderRequest, ProviderResponse } from "./types.ts";
 
@@ -177,4 +177,24 @@ Deno.test("provider adapters never forward one million output tokens", async () 
   };
   await new AnthropicProvider("key", anthropicFetch).generate({ ...request, maxOutputTokens: 1_000_000 });
   assertEquals(bodies[2].max_tokens, 8192);
+});
+
+Deno.test("stream retry publishes text deltas from only the successful attempt", async () => {
+  let attempts = 0;
+  const published: string[] = [];
+  const result = await withProviderStreamRetry(async (onAttemptText) => {
+    attempts++;
+    if (attempts === 1) {
+      onAttemptText("partial from failed attempt");
+      throw Object.assign(new Error("temporary stream interruption"), { retryable: true });
+    }
+    onAttemptText("final ");
+    onAttemptText("answer");
+    return "complete";
+  }, (delta) => published.push(delta), {
+    maxRetries: 1, baseDelayMs: 1, maxDelayMs: 1, jitterRatio: 0,
+  });
+  assertEquals(result, "complete");
+  assertEquals(attempts, 2);
+  assertEquals(published, ["final ", "answer"]);
 });
