@@ -251,10 +251,10 @@ const enc = (s: string) => s.split("/").map(encodeURIComponent).join("/");
 export function sanitizeWorkflowLog(raw: string, maxChars = 12_000): { log: string; truncated: boolean } {
   const bounded = raw.length > maxChars ? raw.slice(-maxChars) : raw;
   const redacted = bounded
-    .replace(/\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b/g, "[REDACTED_GITHUB_TOKEN]")
-    .replace(/(authorization\\s*:\\s*bearer\\s+)[^\\s"'<>]+/gi, "$1[REDACTED]")
-    .replace(/(["']?(?:access_token|refresh_token|client_secret|api_key|private_key|password|token|secret)["']?\\s*[:=]\\s*["']?)[^\\s,"'}]+/gi, "$1[REDACTED]")
-    .replace(/(\\b[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY)[A-Z0-9_]*\\s*=\\s*)[^\\s]+/g, "$1[REDACTED]");
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, "[REDACTED_GITHUB_TOKEN]")
+    .replace(/(authorization\s*:\s*bearer\s+)[^\s"'<>]+/gi, "$1[REDACTED]")
+    .replace(/(["']?(?:access_token|refresh_token|client_secret|api_key|private_key|password|token|secret)["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi, "$1[REDACTED]")
+    .replace(/(\b[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY)[A-Z0-9_]*\s*=\s*)[^\s]+/g, "$1[REDACTED]");
   return { log: redacted, truncated: raw.length > maxChars };
 }
 
