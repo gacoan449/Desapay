@@ -20,8 +20,10 @@ export function resolveToolProviderAccess(
   for (const { provider, key } of mapping) {
     const plugin = registryByProvider.get(key);
     const row = provider === "supabase" ? undefined : integrationByProvider.get(key);
-    const verificationFailed = failures.registry === true ||
-      (provider === "supabase" ? failures.supabase === true || supabaseStatus?.verification_failed === true : failures.integrations === true);
+    const registryVerificationFailed = failures.registry === true;
+    const providerVerificationFailed = provider === "supabase"
+      ? failures.supabase === true || supabaseStatus?.verification_failed === true
+      : failures.integrations === true;
     const accountOwned = provider === "supabase" ? supabaseStatus?.connected === true : row !== undefined;
     const enabled = plugin?.enabled === true;
     const scopes = provider === "supabase" ? stringArray(supabaseStatus?.granted_scopes) : stringArray(row?.scopes);
@@ -33,9 +35,10 @@ export function resolveToolProviderAccess(
       : row?.is_active === true && tokenPresent;
     let unavailableReason: string | undefined;
     let verificationStatus: ToolProviderAccess["verificationStatus"];
-    if (verificationFailed) { unavailableReason = "verification_failed"; verificationStatus = "verification_failed"; }
+    if (registryVerificationFailed) { unavailableReason = "verification_failed"; verificationStatus = "verification_failed"; }
     else if (!plugin) { unavailableReason = "plugin_registry_entry_missing"; verificationStatus = "disabled"; }
     else if (!enabled) { unavailableReason = "plugin_disabled"; verificationStatus = "disabled"; }
+    else if (providerVerificationFailed) { unavailableReason = "verification_failed"; verificationStatus = "verification_failed"; }
     else if (!accountOwned) { unavailableReason = "integration_not_connected"; verificationStatus = "not_connected"; }
     else if (provider === "supabase" && supabaseStatus?.connected === true && !supabaseStatus.project_ref) {
       unavailableReason = "project_not_selected"; verificationStatus = "project_not_selected";
