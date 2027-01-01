@@ -5,9 +5,12 @@ import '../models/sahabat_stream_event.dart';
 import '../streaming/sahabat_sse_parser.dart';
 
 class SahabatRequestException implements Exception {
-  const SahabatRequestException(this.statusCode, this.safeMessage);
+  const SahabatRequestException(this.statusCode, this.safeMessage,
+      {this.code = '', this.missingScopes = const <String>[]});
   final int statusCode;
   final String safeMessage;
+  final String code;
+  final List<String> missingScopes;
   @override
   String toString() => safeMessage;
 }
@@ -49,13 +52,22 @@ class DesapayEdgeProvider {
         : response.statusCode == 429 ? 'Permintaan terlalu cepat. Coba beberapa saat lagi.'
         : response.statusCode >= 500 ? 'Layanan Sahabat sedang mengalami gangguan.'
         : 'Permintaan belum dapat diproses.';
+      var errorCode = '';
+      var missingScopes = <String>[];
       try {
-        final data = jsonDecode(raw);
-        if (data is Map && data['message'] is String && response.statusCode < 500) {
-          safe = data['message'].toString();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final data = Map<String, dynamic>.from(decoded);
+          errorCode = (data['error'] ?? data['code'] ?? '').toString();
+          final missing = data['missing_scopes'] ?? data['missing'];
+          if (missing is List) missingScopes = missing.map((value) => value.toString()).toList();
+          if (data['message'] is String && response.statusCode < 500) {
+            safe = data['message'].toString();
+          }
         }
       } catch (_) {}
-      throw SahabatRequestException(response.statusCode, safe);
+      throw SahabatRequestException(response.statusCode, safe,
+        code: errorCode, missingScopes: missingScopes);
     }
     final contentType = (response.headers['content-type'] ?? '').toLowerCase();
     if (!contentType.contains('text/event-stream')) {
