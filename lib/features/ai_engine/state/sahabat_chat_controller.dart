@@ -17,6 +17,7 @@ class SahabatChatController extends ChangeNotifier {
   bool get sending => _sending;
   List<AiMessage> get messages => _reducer.messages;
   String? lastError;
+  int? lastStatusCode;
   Map<String, dynamic> lastTerminalData = const <String, dynamic>{};
 
   void hydrate(Iterable<AiMessage> messages) {
@@ -29,6 +30,7 @@ class SahabatChatController extends ChangeNotifier {
     if (_sending || text.trim().isEmpty) return;
     _sending = true;
     lastError = null;
+    lastStatusCode = null;
     lastTerminalData = const <String, dynamic>{};
     final userId = DateTime.now().microsecondsSinceEpoch.toString();
     final assistantId = '$userId-assistant';
@@ -73,7 +75,12 @@ class SahabatChatController extends ChangeNotifier {
     } catch (error) {
       _flush();
       _reducer.appendText(assistantId, '', status: 'error');
-      lastError = error is SahabatRequestException ? error.safeMessage : 'Sahabat tidak dapat tersambung.';
+      if (error is SahabatRequestException) {
+        lastError = error.safeMessage;
+        lastStatusCode = error.statusCode;
+      } else {
+        lastError = 'Sahabat tidak dapat tersambung.';
+      }
     } finally {
       _frameBatch?.cancel();
       _frameBatch = null;
