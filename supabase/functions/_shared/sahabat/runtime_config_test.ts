@@ -76,3 +76,12 @@ Deno.test("plugin auto attach modes distinguish always, history and explicit req
   snapshot.plugins[0].auto_attach_mode = "always_when_connected";
   assertEquals(isPluginAutoAttachAllowed(snapshot, "github", "intent_or_history", false, false), true);
 });
+
+Deno.test("effective context limit is minimum of control plane, chat config, and hard cap", () => {
+  const snapshot = {
+    control_plane: { context_max_messages: 16 },
+    chat_config: { max_context_messages: 12 },
+    models: [], health: [], plugins: [], loadedAt: Date.now(), degraded: false,
+  };
+  assertEquals(resolveRuntimeSettings(snapshot).contextMaxMessages, 12);
+});
