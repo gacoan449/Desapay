@@ -1,3 +1,4 @@
+import { normalizeProviderOutputTokens } from "./output_tokens.ts";
 import { BaseLlmProvider } from "./base.ts";
 import { fetchProvider, readProviderError, normalizeUsage } from "./common.ts";
 import type { ProviderRequest, ProviderResponse, ProviderStreamEvent, ProviderToolCall } from "./types.ts";
@@ -15,7 +16,7 @@ export class AnthropicProvider extends BaseLlmProvider {
       if (last) last.content = parts;
     }
     return {
-      model: request.model, max_tokens: request.maxOutputTokens ?? 2048,
+      model: request.model, max_tokens: normalizeProviderOutputTokens("anthropic", request.model, request.maxOutputTokens),
       ...(request.system ? { system: request.system } : {}),
       messages,
       ...(request.tools?.length ? { tools: request.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters ?? tool.input_schema ?? { type: "object", properties: {} } })) } : {}),
