@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// Safely accumulates partial JSON fragments emitted for streamed tool arguments.
 class JsonAccumulator {
   final StringBuffer _buffer = StringBuffer();
@@ -17,7 +19,7 @@ class JsonAccumulator {
       return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
     } catch (_) { return null; }
   }
-  dynamic _decode(String source) => _jsonDecode(source);
+  dynamic _decode(String source) => jsonDecode(source);
   void _scan(String source) {
     var depth = 0, inString = false, escaped = false;
     for (final rune in source.runes) {
