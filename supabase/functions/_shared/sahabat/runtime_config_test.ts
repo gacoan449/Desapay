@@ -1,0 +1,31 @@
+import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { defaultSahabatRuntimeSnapshot } from "./config_cache.ts";
+import { isProviderMutationAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "./runtime_config.ts";
+
+Deno.test("Control Plane settings are bounded and consumed", () => {
+  const snapshot = defaultSahabatRuntimeSnapshot();
+  snapshot.control_plane = { agent_max_steps: 99, context_max_messages: 12, context_max_tokens: 2048, sse_heartbeat_ms: 5000, allow_client_auto_approve: true, loop_repeat_threshold: 5, timeout_budgets: { tool_call_ms: 9000 }, retry_policy: { max_retries: 4 } };
+  const cfg = resolveRuntimeSettings(snapshot);
+  assertEquals(cfg.agentMaxSteps, 20);
+  assertEquals(cfg.contextMaxMessages, 12);
+  assertEquals(cfg.contextMaxTokens, 2048);
+  assertEquals(cfg.sseHeartbeatMs, 5000);
+  assertEquals(cfg.allowClientAutoApprove, true);
+  assertEquals(cfg.loopRepeatThreshold, 5);
+  assertEquals(cfg.timeoutBudgets.toolCallMs, 9000);
+  assertEquals(cfg.retryPolicy.maxRetries, 4);
+});
+
+Deno.test("token budget keeps newest complete messages", () => {
+  const history = [{ content: "a".repeat(40) }, { content: "b".repeat(40) }, { content: "c".repeat(40) }];
+  assertEquals(trimHistoryToTokenBudget(history, 15).map((item) => item.content[0]), ["c"]);
+});
+
+Deno.test("provider mutation requires enabled plugin and server policy", () => {
+  const snapshot = defaultSahabatRuntimeSnapshot();
+  snapshot.control_plane.allow_mutations = true;
+  snapshot.plugins = [{ provider: "github", enabled: true, allow_mutations: true }];
+  assertEquals(isProviderMutationAllowed(snapshot, "github"), true);
+  snapshot.plugins[0].allow_mutations = false;
+  assertEquals(isProviderMutationAllowed(snapshot, "github"), false);
+});
