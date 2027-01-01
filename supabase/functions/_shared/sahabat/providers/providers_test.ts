@@ -77,3 +77,44 @@ Deno.test("pre-cancelled request does not call provider network", async () => {
   await assertRejects(() => provider.generate(request, controller.signal));
   assertEquals(called, false);
 });
+
+Deno.test("Anthropic streaming parses text deltas and tool use blocks", async () => {
+  const sse = [
+    'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}\n\n',
+    'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t2","name":"lookup","input":{}}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"q\\":\\"x\\"}"}}\n\n',
+    'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":4}}\n\n',
+  ].join("");
+  const fetcher: typeof fetch = async () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(sse)); controller.close(); } }));
+  const provider = new AnthropicProvider("mock-key", fetcher); const events: string[] = [];
+  const result = await provider.stream(request, (event) => { if (event.type === "text_delta") events.push(event.text ?? ""); });
+  assertEquals(result.text, "hello"); assertEquals(events, ["hello"]); assertEquals(result.toolCalls[0].name, "lookup");
+});
+Deno.test("Gemini streaming parses text, tool calls and usage", async () => {
+  const sse = 'data: {"candidates":[{"content":{"parts":[{"text":"g-"},{"functionCall":{"name":"lookup","args":{"id":1}}}]}}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3}}\n\n';
+  const fetcher: typeof fetch = async () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(sse)); controller.close(); } }));
+  const provider = new GeminiProvider("mock-key", fetcher); const events: string[] = [];
+  const result = await provider.stream(request, (event) => { if (event.type === "text_delta") events.push(event.text ?? ""); });
+  assertEquals(result.text, "g-"); assertEquals(result.toolCalls[0].name, "lookup"); assertEquals(result.usage.totalTokens, 5); assertEquals(events, ["g-"]);
+});
+Deno.test("vision capability maps images and structured output is gated", async () => {
+  let body: Record<string, unknown> = {};
+  const fetcher: typeof fetch = async (_input, init) => { body = JSON.parse(String(init?.body)); return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] })); };
+  const provider = new OpenAIProvider("mock-key", fetcher);
+  await provider.vision(request, [{ mimeType: "image/png", data: "aGVsbG8=" }]);
+  const messages = body.messages as Array<Record<string, unknown>>;
+  assertEquals(Array.isArray(messages.at(-1)?.content), true);
+  const anthropic = new AnthropicProvider("mock-key", jsonFetch({ model: "claude-mock", content: [], usage: {} }));
+  await assertRejects(() => anthropic.structuredOutput(request, { type: "object" }), Error, "unsupported");
+});
+Deno.test("retry helper retries rate limits and honors Retry-After", async () => {
+  const { withProviderRetry } = await import("./retry.ts");
+  let attempts = 0; const started = Date.now();
+  const result = await withProviderRetry(async () => {
+    attempts++;
+    if (attempts === 1) { const error = classifyProviderError(429, 5); throw error; }
+    return "ok";
+  }, { maxRetries: 1, baseDelayMs: 1, maxDelayMs: 20, jitterRatio: 0 });
+  assertEquals(result, "ok"); assertEquals(attempts, 2); assertEquals(Date.now() - started >= 4, true);
+});
