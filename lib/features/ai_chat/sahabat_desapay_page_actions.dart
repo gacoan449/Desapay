@@ -856,9 +856,6 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     }
     if (_chatController.sending) _chatController.stop();
     _requestGeneration++;
-    final abort = _activeAbort;
-    _activeAbort = null;
-    if (abort != null && !abort.isCompleted) abort.complete();
     setState(() {
       _sending = false;
       _streamStatus = '';
