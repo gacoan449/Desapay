@@ -151,7 +151,7 @@ export async function executeRuntimeBatch(
       results.push({ call, result: { ok: true, cached: true }, skipped: true });
       return;
     }
-    if (shouldStopForRepeat(counts.get(key) ?? 0, threshold + 1)) {
+    if (shouldStopForRepeat(counts.get(key) ?? 0, threshold)) {
       results.push({ call, result: { ok: false, code: "loop_repeat_threshold", retryable: false } });
       return;
     }
