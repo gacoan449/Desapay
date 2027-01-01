@@ -9,6 +9,7 @@ import { resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sah
 import { providerForModel } from "../_shared/sahabat/providers/index.ts";
 import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
 import { isRetryableProviderError } from "../_shared/sahabat/providers/common.ts";
+import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
 import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode, classifyAgentAction, requiresAgentApproval } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
@@ -498,6 +499,7 @@ async function geminiPluginLoop(
   contextOpts: {
     activeRepo?: string; activeBranch?: string; codingMode?: boolean; providerAccess?: ToolProviderAccessMap;
     allowWriteTools?: boolean; userId?: string; runId?: string; autonomyMode?: string; threadId?: string; agentMaxSteps?: number;
+    loopBudgetMs?: number; toolTimeoutMs?: number; loopRepeatThreshold?: number;
     integrationStatuses?: ReturnType<typeof getToolReauthorizationStatuses>;
     ensureAgentRun?: (repo: string, branch: string) => Promise<string>;
     onRunCreated?: (runId: string) => void;
@@ -564,6 +566,8 @@ async function geminiPluginLoop(
   });
   const maxIterations = Math.min(20, Math.max(1, contextOpts.agentMaxSteps ?? (contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS)));
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
+  const repeatedCalls = new Map<string, number>();
+  const repeatThreshold = Math.max(2, Math.min(20, contextOpts.loopRepeatThreshold ?? 3));
   let externalDataTainted = false;
 
   for(let i=0;i<maxIterations;i++){
@@ -572,7 +576,7 @@ async function geminiPluginLoop(
       return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
         payload: { candidates: [{ content: { parts: [{ text: "Proses agen dihentikan sesuai permintaan." }] } }], usageMetadata: aggregatedUsage() } };
     }
-    if (Date.now() - startedAt > PLUGIN_LOOP_BUDGET_MS) {
+    if (Date.now() - startedAt > (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS)) {
       const doneText = steps.map((s, idx) => `${idx + 1}. ${s.summary}`).join("\n");
       return {
         partial: true,
@@ -597,7 +601,7 @@ async function geminiPluginLoop(
         },
       };
     }
-    const remainingBudget = pluginCallTimeoutMs(startedAt);
+    const remainingBudget = Math.max(0, Math.min(contextOpts.toolTimeoutMs ?? 25_000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt)));
     if (remainingBudget <= 0) throw new Error("plugin_loop_budget_exhausted");
     const callController = new AbortController();
     const abortFromParent = () => callController.abort(signal.reason || "client_aborted");
@@ -655,6 +659,13 @@ async function geminiPluginLoop(
       const call=calls[callIndex];
       const name=text(call.name,80);
       const args=call.args&&typeof call.args==="object"?call.args as Json:{};
+      const repeatKey = canonicalToolCacheKey(name, args);
+      const repeatCount = (repeatedCalls.get(repeatKey) ?? 0) + 1;
+      repeatedCalls.set(repeatKey, repeatCount);
+      if (repeatCount > repeatThreshold) {
+        functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name, response: { ok: false, code: "loop_repeat_threshold", message: "Alat yang sama sudah dipanggil berulang kali tanpa kemajuan. Hentikan pengulangan dan gunakan hasil yang tersedia.", retryable: false } } });
+        continue;
+      }
       const stepId = "tool-" + (i + 1) + "-" + (callIndex + 1);
       const startMeta = describeToolStart(name, args);
       const stepTitle = startMeta.title;
@@ -816,7 +827,7 @@ async function geminiPluginLoop(
         const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
         requestBody={service,action,...args};
       }
-      const stepBudget = pluginCallTimeoutMs(startedAt);
+      const stepBudget = Math.max(0, Math.min(contextOpts.toolTimeoutMs ?? 25_000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt)));
       const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1000, stepBudget))]);
       try{
         const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () => {
@@ -1745,7 +1756,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
                   {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
-                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, ensureAgentRun,
+                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, loopBudgetMs: runtimeSettings.timeoutBudgets.loopTotalMs, toolTimeoutMs: runtimeSettings.timeoutBudgets.toolCallMs, loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
                 },
@@ -1793,9 +1804,10 @@ if (import.meta.main) Deno.serve(async (request) => {
                   maxOutputTokens: outputLimit,
                   ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? reasoningConfig(model, reasoningEffort) : { mode: "effort", effort: reasoningEffort } }),
                 };
-                const providerResult = await adapter.stream(providerRequest, (event) => {
+                const modelSignal = AbortSignal.any([streamSignal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.modelTotalMs)]);
+                const providerResult = await withProviderRetry(() => adapter.stream(providerRequest, (event) => {
                   if (event.type === "text_delta" && event.text) { emittedAnyDelta = true; emit("delta", { text: event.text }); }
-                }, streamSignal);
+                }, modelSignal), runtimeSettings.retryPolicy, modelSignal);
                 streamedPayload = { candidates: [{ content: { parts: [{ text: providerResult.text }] } }], usageMetadata: {
                   promptTokenCount: providerResult.usage.inputTokens ?? inputEstimate,
                   candidatesTokenCount: providerResult.usage.outputTokens ?? estimateTokens(providerResult.text),
@@ -1953,7 +1965,8 @@ if (import.meta.main) Deno.serve(async (request) => {
               maxOutputTokens: outputLimit,
               ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? reasoningConfig(model, reasoningEffort) : { mode: "effort", effort: reasoningEffort } }),
             };
-            const providerResult = await adapter.generate(providerRequest, request.signal);
+            const modelSignal = AbortSignal.any([request.signal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.modelTotalMs)]);
+            const providerResult = await withProviderRetry(() => adapter.generate(providerRequest, modelSignal), runtimeSettings.retryPolicy, modelSignal);
             lastModelStatus = 200;
             usedModel = providerResult.model;
             usedProvider = providerResult.provider;
