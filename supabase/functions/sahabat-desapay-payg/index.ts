@@ -1563,7 +1563,9 @@ if (import.meta.main) Deno.serve(async (request) => {
     const requestedModel = sanitizeModelId(text(body.model, 80));
     const selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || "";
     if (!selectedModel) return response(request, { error: "ai_model_not_configured", message: "Tier ini belum memiliki model dari Admin Dashboard." }, 503);
-    const rawModelChain = Array.from(new Set([selectedModel, ...tier.models.map((m) => m.id)]));
+    const modelRegistryOrder = [...(runtimeSnapshot?.models ?? [])].filter((row) => row.enabled === true).sort((a, b) => int(a.priority, 100, 0, 100000) - int(b.priority, 100, 0, 100000));
+    const fallbackOrder = tier.models.map((m) => m.id).sort((a, b) => int(modelRegistryOrder.find((row) => row.model_id === a)?.priority, 100, 0, 100000) - int(modelRegistryOrder.find((row) => row.model_id === b)?.priority, 100, 0, 100000));
+    const rawModelChain = Array.from(new Set([selectedModel, ...fallbackOrder]));
     let modelChain = rawModelChain;
     const registryModels = runtimeSnapshot?.models.filter((row) => row.enabled === true) ?? [];
     if (registryModels.length > 0) {
@@ -1590,6 +1592,10 @@ if (import.meta.main) Deno.serve(async (request) => {
       64,
       1000000,
     );
+    const selectedRegistryModel = runtimeSnapshot?.models.find((row) => row.model_id === selectedModel);
+    if (selectedRegistryModel && selectedRegistryModel.max_output_tokens_cap !== null && selectedRegistryModel.max_output_tokens_cap !== undefined) {
+      outputLimit = Math.min(outputLimit, int(selectedRegistryModel.max_output_tokens_cap, outputLimit, 64, 1000000));
+    }
     if (!isPaid) outputLimit = Math.min(outputLimit, FREE_MAX_OUTPUT_TOKENS_CEILING);
     if (!isPaid) {
       const dailyLimit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500);
