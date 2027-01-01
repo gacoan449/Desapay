@@ -27,7 +27,10 @@ export function defaultSahabatRuntimeSnapshot(now = Date.now()): SahabatRuntimeS
     chat_config: {}, models: [], health: [], plugins: [], loadedAt: now, degraded: true,
   };
 }
-function cloneSnapshot(snapshot: SahabatRuntimeSnapshot): SahabatRuntimeSnapshot {\n  return structuredClone(snapshot);\n}\nfunction asRecord(value: unknown): Record<string, unknown> {
+function cloneSnapshot(snapshot: SahabatRuntimeSnapshot): SahabatRuntimeSnapshot {
+  return structuredClone(snapshot);
+}
+function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 function asRows(value: unknown): Record<string, unknown>[] {
