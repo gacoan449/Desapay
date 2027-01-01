@@ -27,7 +27,7 @@ export async function runSahabatEvaluation(): Promise<Record<string, unknown>> {
     github: { connected: true, enabled: true, accountOwned: true, scopes: ["repo"], requiredScopes: [], allowMutations: false },
     google_calendar: { connected: true, enabled: true, accountOwned: true, scopes: ["calendar.readonly"], requiredScopes: [], allowMutations: false },
     supabase: { connected: true, enabled: true, accountOwned: true, scopes: [], requiredScopes: [], allowMutations: false },
-  } as const;
+  };
   const results = [];
   for (const test of CASES) {
     const started = performance.now();
