@@ -43,3 +43,8 @@ Deno.test("Supabase SQL classifies read, ordinary writes, and dangerous DDL sepa
   assertEquals(classifyAgentAction("supabase_execute_sql", { query: "update public.items set title = 'x' where id = 1" }), "B");
   assertEquals(classifyAgentAction("supabase_execute_sql", { query: "drop table public.items" }), "C");
 });
+
+Deno.test("protected branch and production flags always classify as class C", () => {
+  assertEquals(classifyAgentAction("github_create_or_update_file", { branch: "main" }), "C");
+  assertEquals(classifyAgentAction("supabase_update_row", { production: true }), "C");
+});
