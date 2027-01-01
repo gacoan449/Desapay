@@ -1,7 +1,7 @@
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { isModelHealthy, sanitizeModelId, toGeminiThinkingConfig } from "../_shared/sahabat/router.ts";
-import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, resolveSseTerminalEvent, sanitizeAssistantText, sseV2Aliases } from "../_shared/sahabat/sse.ts";
+import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, resolveSseTerminalEvent, createSseTerminalEmitter, sanitizeAssistantText, sseV2Aliases } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { isRetryableProviderError, readProviderError } from "../_shared/sahabat/providers/common.ts";
 import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";

@@ -9,6 +9,6 @@ Deno.test("all Supabase tools map to exact connector actions; unknown tools fail
 Deno.test("parallel and serial write requests preserve action and server approval credentials",()=>{
   for(const [tool,action] of [["supabase_prepare_write","prepare_write"],["supabase_execute_write","execute_write"],["supabase_write_grant","write_grant"]] as const){
     const r=buildSupabaseConnectorRequest(tool,{enabled:true},{id:"approval-1",token:"x".repeat(32)});
-    assertEquals(r?.action,action);assertEquals(r?.approval_id,"approval-1");assertEquals(r?.approval_token,"x".repeat(32));
+    assertEquals(r?.action,action);assertEquals(r?.agent_approval_id,"approval-1");assertEquals(r?.agent_approval_token,"x".repeat(32));
   }
 });

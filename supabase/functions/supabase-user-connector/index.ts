@@ -425,7 +425,7 @@ Deno.serve(async(req:Request)=>{
       if (enabled) {
         const approvedArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args as Record<string, unknown> : {};
         const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_write_grant", args:approvedArgs,
-          approvalId:typeof body.approval_id==="string"?body.approval_id:"", approvalToken:typeof body.approval_token==="string"?body.approval_token:"" });
+          approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
         if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
       }
       const {error}=await store.from("user_supabase_write_grants").upsert({
@@ -438,7 +438,7 @@ Deno.serve(async(req:Request)=>{
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
       const approvedArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args as Record<string, unknown> : {};
       const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_prepare_write", args:approvedArgs,
-        approvalId:typeof body.approval_id==="string"?body.approval_id:"", approvalToken:typeof body.approval_token==="string"?body.approval_token:"" });
+        approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
       if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
       const q=typeof body.query==="string"?body.query:"";
       const check=classifySupabaseWrite(q);
@@ -467,7 +467,7 @@ Deno.serve(async(req:Request)=>{
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
       const approvedArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args as Record<string, unknown> : {};
       const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_execute_write", args:approvedArgs,
-        approvalId:typeof body.approval_id==="string"?body.approval_id:"", approvalToken:typeof body.approval_token==="string"?body.approval_token:"" });
+        approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
       if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
       const approvalId=typeof body.approval_id==="string"?body.approval_id:"";
       const {data:pending,error}=await store.from("user_supabase_pending_writes").select("*").eq("id",approvalId).eq("firebase_uid",uid).eq("project_ref",c.project_ref).is("used_at",null).maybeSingle();
