@@ -41,7 +41,7 @@ export async function getSahabatRuntimeSnapshot(adminClient: RpcClient, ttlMs = 
   const cached = cacheByClient.get(adminClient as object);
   if (cached && cached.expiresAt > now) return cached.snapshot;
   try {
-    let timeoutId: number | undefined;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
       timeoutId = setTimeout(() => reject(new DOMException("runtime snapshot timeout", "TimeoutError")), Math.max(250, Math.min(timeoutMs, 30_000)));
     });
