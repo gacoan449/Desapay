@@ -21,3 +21,19 @@ Deno.test("halo does not enable coding context, extra iterations, or eager agent
 Deno.test("client autonomy cannot bypass server approval", () => {
   assertEquals(resolveServerAutonomyMode("auto", false), "ask");
 });
+
+import { classifyAgentAction, requiresAgentApproval } from "./policy.ts";
+Deno.test("server autonomy only enables auto when server policy allows it", () => {
+  assertEquals(resolveServerAutonomyMode("auto", false), "ask");
+  assertEquals(resolveServerAutonomyMode("auto", true), "auto");
+});
+Deno.test("risk class C always requires approval even in auto mode", () => {
+  assertEquals(classifyAgentAction("github_workflow_dispatch", {}), "C");
+  assertEquals(requiresAgentApproval({ riskClass: "C", autonomyMode: "auto", externalDataTainted: false }), true);
+});
+Deno.test("tainted external reads force approval for later class B writes", () => {
+  assertEquals(classifyAgentAction("github_create_or_update_file", {}), "B");
+  assertEquals(requiresAgentApproval({ riskClass: "B", autonomyMode: "auto", externalDataTainted: true }), true);
+  assertEquals(requiresAgentApproval({ riskClass: "B", autonomyMode: "auto", externalDataTainted: false }), false);
+  assertEquals(requiresAgentApproval({ riskClass: "B", autonomyMode: "ask", externalDataTainted: false }), true);
+});
