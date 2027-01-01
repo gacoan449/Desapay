@@ -9,12 +9,13 @@ import {
   describeToolStart,
   getPluginTool,
   getToolAccessNotice,
+  getToolReauthorizationStatuses,
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
 } from "../_shared/sahabat/plugins/registry.ts";
 import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
-import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
+import { executeValidatedPluginCall } from "../_shared/sahabat/plugins/validation.ts";
 import type { ToolProviderAccessMap, ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
 
 // Gateway verify_jwt is off for this function, so the RS256 signature is checked here.
@@ -286,21 +287,6 @@ async function runPluginTool(
   if (!definition) {
     return { data: { ok: false, code: "unknown_tool", message: "Alat tidak ditemukan dalam katalog." }, ok: false, bytesReturned: 0, truncated: false };
   }
-  const validation = validatePluginArguments(definition.parameters, args);
-  if (!validation.valid) {
-    return {
-      data: {
-        ok: false,
-        code: "invalid_tool_arguments",
-        message: "Argumen alat tidak sesuai skema.",
-        issues: validation.issues,
-        retryable: false,
-      },
-      ok: false,
-      bytesReturned: 0,
-      truncated: false,
-    };
-  }
   let fn = "github-executor";
   let payload: Record<string, unknown> = { name, args };
   if (name.startsWith("google_")) {
@@ -314,12 +300,19 @@ async function runPluginTool(
     payload = { ...args, action: name === "supabase_list_tables" ? "list_tables" : "execute_sql" };
   }
   const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(PLUGIN_TOOL_TIMEOUT_MS)]);
-  const res = await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/" + fn, {
-    method: "POST",
-    signal: toolSignal,
-    headers: { "Content-Type": "application/json", "Authorization": bearer },
-    body: JSON.stringify(payload),
-  });
+  const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () =>
+    await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/" + fn, {
+      method: "POST", signal: toolSignal,
+      headers: { "Content-Type": "application/json", "Authorization": bearer },
+      body: JSON.stringify(payload),
+    })
+  );
+  if (!guardedExecution.valid) return {
+    data: { ok: false, code: "invalid_tool_arguments", message: "Argumen alat tidak sesuai skema.",
+      issues: guardedExecution.issues, retryable: false },
+    ok: false, bytesReturned: 0, truncated: false,
+  };
+  const res = guardedExecution.result;
   const raw = await res.json().catch(() => ({ ok: false, code: "invalid_tool_response", message: "Respons plugin tidak valid." })) as Record<string, unknown>;
   const ok = res.ok && raw.ok !== false;
   const projected = projectAndTruncateToolResult(name, raw);
@@ -787,13 +780,6 @@ Deno.serve(async (request) => {
     ? body.tone
     : config.defaultTone;
   const systemInstruction = `${BASE_SYSTEM_INSTRUCTION} ${TONE_ADDONS[requestedTone] || TONE_ADDONS.santai}`;
-  const providerAccess = await loadToolProviderAccess(
-    supabase,
-    uid,
-    request.headers.get("authorization") || "",
-    Deno.env.get("SUPABASE_URL") || "",
-  );
-
   const dailyLimit = Math.max(1, Math.min(Number(config.dailyLimit) || 15, 500));
   const { data: quotaData, error: quotaError } = await supabase.rpc("consume_ai_chat_quota", {
     p_user_id: uid,
@@ -814,6 +800,10 @@ Deno.serve(async (request) => {
       dailyLimit, usedCount: quota.used_count, remaining: 0,
     }, { status: 429, headers: CORS_HEADERS });
   }
+  const providerAccess = await loadToolProviderAccess(
+    supabase, uid, request.headers.get("authorization") || "", Deno.env.get("SUPABASE_URL") || "",
+  );
+  const integrationStatuses = getToolReauthorizationStatuses(providerAccess);
   const refundQuota = async () => {};
   const wantsStream = body.stream === true || (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
   const abortController = new AbortController();
@@ -871,6 +861,7 @@ Deno.serve(async (request) => {
       ...(result.steps?.length ? { tool_steps: result.steps } : {}),
       ...(result.finishReason ? { finish_reason: result.finishReason } : {}),
       ...(result.truncated ? { truncated: true } : {}),
+      integration_status: integrationStatuses,
     }, { headers: CORS_HEADERS });
   }
 
@@ -891,6 +882,7 @@ Deno.serve(async (request) => {
           if (usePlugins) {
             safeEmit("status", { phase: "routing", message: "Menyiapkan akses plugin..." });
           }
+          safeEmit("integration_status", { integrations: integrationStatuses });
           const result = await generate(
             (delta) => {
               if (!delta) return;
@@ -919,6 +911,7 @@ Deno.serve(async (request) => {
               ...(result.steps?.length ? { tool_steps: result.steps } : {}),
               ...(result.finishReason ? { finish_reason: result.finishReason } : {}),
               ...(result.truncated ? { truncated: true } : {}),
+              integration_status: integrationStatuses,
             }));
             controller.close();
           } catch { /* client disconnected */ }
