@@ -118,3 +118,16 @@ Deno.test("retry helper retries rate limits and honors Retry-After", async () =>
   }, { maxRetries: 1, baseDelayMs: 1, maxDelayMs: 20, jitterRatio: 0 });
   assertEquals(result, "ok"); assertEquals(attempts, 2); assertEquals(Date.now() - started >= 4, true);
 });
+
+Deno.test("network timeout is classified as retryable while user cancellation is not", async () => {
+  const timedSignal = AbortSignal.timeout(5);
+  const timeoutFetcher: typeof fetch = async (_input, init) => await new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+  });
+  const provider = new OpenAIProvider("mock-key", timeoutFetcher);
+  const error = await assertRejects(() => provider.generate(request, timedSignal));
+  assertEquals((error as { retryable?: boolean }).retryable, true);
+  const cancelled = new AbortController(); cancelled.abort();
+  const cancelledError = await assertRejects(() => provider.generate(request, cancelled.signal));
+  assertEquals((cancelledError as { retryable?: boolean }).retryable, false);
+});
