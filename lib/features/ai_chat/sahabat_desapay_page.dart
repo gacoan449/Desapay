@@ -314,6 +314,24 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                         ),
                                       ),
                                     ),
+                                  if (m['reauthorizationRequired'] == true)
+                                    Container(
+                                      margin: const EdgeInsets.only(top: 12),
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: border)),
+                                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                        const Text('Izin konektor perlu diperbarui', style: TextStyle(fontWeight: FontWeight.w700)),
+                                        Text((m['missingScopes'] is List && (m['missingScopes'] as List).isNotEmpty)
+                                          ? 'Izin yang dibutuhkan: ${(m['missingScopes'] as List).join(', ')}'
+                                          : 'Buka Plugin Hub untuk memeriksa dan menghubungkan ulang akun.',
+                                          style: TextStyle(color: muted, fontSize: 12)),
+                                        Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                                          onPressed: _openPluginHub,
+                                          icon: const Icon(Icons.extension_rounded, size: 16),
+                                          label: const Text('Buka Plugin Hub'),
+                                        )),
+                                      ]),
+                                    ),
                                   SahabatMarkdownView(
                                     text: content,
                                     textColor: ink,
