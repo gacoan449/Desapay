@@ -68,14 +68,26 @@ export function isConservativeReadOnlySql(input: string): boolean {
       clean += " ";
       continue;
     }
-    if (ch === "'" || ch === '"') {
-      const quote = ch;
+    if (ch === '"') {
+      i++;
+      let identifier = "";
+      let closed = false;
+      while (i < input.length) {
+        if (input[i] === '"' && input[i + 1] === '"') { identifier += '"'; i += 2; continue; }
+        if (input[i] === '"') { i++; closed = true; break; }
+        identifier += input[i++];
+      }
+      if (!closed) return false;
+      clean += " " + identifier + " ";
+      continue;
+    }
+    if (ch === "'") {
       i++;
       let closed = false;
       while (i < input.length) {
-        if (input[i] === quote && input[i + 1] === quote) { i += 2; continue; }
-        if (input[i] === quote) { i++; closed = true; break; }
-        if (input[i] === "\\" && quote === "'") i += 2;
+        if (input[i] === "'" && input[i + 1] === "'") { i += 2; continue; }
+        if (input[i] === "'") { i++; closed = true; break; }
+        if (input[i] === "\\") i += 2;
         else i++;
       }
       if (!closed) return false;
