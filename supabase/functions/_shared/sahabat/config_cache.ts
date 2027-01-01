@@ -27,7 +27,7 @@ export function defaultSahabatRuntimeSnapshot(now = Date.now()): SahabatRuntimeS
     chat_config: {}, models: [], health: [], plugins: [], loadedAt: now, degraded: true,
   };
 }
-function asRecord(value: unknown): Record<string, unknown> {
+function cloneSnapshot(snapshot: SahabatRuntimeSnapshot): SahabatRuntimeSnapshot {\n  return structuredClone(snapshot);\n}\nfunction asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 function asRows(value: unknown): Record<string, unknown>[] {
@@ -39,7 +39,7 @@ export function clearSahabatRuntimeCache(client?: RpcClient): void {
 export async function getSahabatRuntimeSnapshot(adminClient: RpcClient, ttlMs = DEFAULT_TTL_MS, timeoutMs = 5_000): Promise<SahabatRuntimeSnapshot> {
   const now = Date.now();
   const cached = cacheByClient.get(adminClient as object);
-  if (cached && cached.expiresAt > now) return cached.snapshot;
+  if (cached && cached.expiresAt > now) return cloneSnapshot(cached.snapshot);
   try {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -54,7 +54,7 @@ export async function getSahabatRuntimeSnapshot(adminClient: RpcClient, ttlMs = 
     const { data, error } = result;
     if (error || !data || typeof data !== "object" || Array.isArray(data)) {
       console.error(JSON.stringify({ event: "sahabat_runtime_snapshot_load_failed", reason: error?.code || (error ? "rpc_error" : "invalid_snapshot"), stale_cache: !!cached }));
-      if (cached) return { ...cached.snapshot, degraded: true };
+      if (cached) return { ...cloneSnapshot(cached.snapshot), degraded: true };
       return defaultSahabatRuntimeSnapshot(now);
     }
     const record = data as Record<string, unknown>;
@@ -68,7 +68,7 @@ export async function getSahabatRuntimeSnapshot(adminClient: RpcClient, ttlMs = 
       ? Math.min(configuredTtl * 1000, 300_000)
       : Math.max(0, Math.min(ttlMs, 300_000));
     cacheByClient.set(adminClient as object, { snapshot, expiresAt: now + effectiveTtlMs });
-    return snapshot;
+    return cloneSnapshot(snapshot);
   } catch (error) {
     console.error(JSON.stringify({ event: "sahabat_runtime_snapshot_load_failed", reason: error instanceof Error ? error.name : "unknown_error", stale_cache: !!cached }));
     if (cached) return { ...cached.snapshot, degraded: true };
