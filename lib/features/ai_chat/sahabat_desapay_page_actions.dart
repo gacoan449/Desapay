@@ -647,18 +647,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
 
       // All text chats use the same agent-capable endpoint; attachments retain the existing upload path.
       if (attachmentsToSend.isEmpty) {
-        final paidRequest = http.AbortableRequest(
-          'POST',
-          Uri.parse('$_supabaseUrl/functions/v1/sahabat-desapay-payg'),
-          abortTrigger: abort.future,
-        );
-        paidRequest.headers.addAll({
-          'apikey': _supabaseKey,
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-          'Accept': 'text/event-stream',
-        });
-        paidRequest.body = jsonEncode({
+        final payload = <String, Object?>{
           'message': message,
           'history': history,
           'tone': _tone,
@@ -673,203 +662,15 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
           'thread_id': _activeThreadId,
           if (resumeRunId != null) 'run_id': resumeRunId,
           'refId': 'ai_${_uid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random.secure().nextInt(1 << 32)}',
-        });
-        final paidResponse = await client.send(paidRequest);
-        if (paidResponse.statusCode < 200 || paidResponse.statusCode >= 300) {
-          final raw = await paidResponse.stream.bytesToString();
-          Map<String, dynamic> errorData = {};
-          try {
-            final decoded = jsonDecode(raw);
-            if (decoded is Map) errorData = Map<String, dynamic>.from(decoded);
-          } catch (_) {}
-          errorData['_status'] = paidResponse.statusCode;
-          throw _ChatException(errorData);
-        }
-
-        final isPaidSse = (paidResponse.headers['content-type'] ?? '')
-            .toLowerCase().contains('text/event-stream');
-        if (!isPaidSse) {
-          final raw = await paidResponse.stream.bytesToString();
-          final decoded = jsonDecode(raw);
-          final data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
-          if (generation != _requestGeneration) return;
-          final billing = data['billing'] is Map ? Map<String, dynamic>.from(data['billing'] as Map) : null;
-          setState(() {
-            _messages[aiIndex]['text'] = (data['reply'] ?? 'Maaf, belum ada jawaban.').toString();
-            if (data['imageData'] is String) _messages[aiIndex]['imageData'] = data['imageData'];
-            _messages[aiIndex]['action'] = data['action'];
-            _messages[aiIndex]['sources'] = data['sources'];
-            _messages[aiIndex]['billing'] = billing;
-            if (data['tool_steps'] is List) _messages[aiIndex]['tool_steps'] = data['tool_steps'];
-            if (data['artifacts'] is List) _messages[aiIndex]['artifacts'] = (data['artifacts'] as List).whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
-            if (data['partial'] == true) _messages[aiIndex]['partial'] = true;
-            _messages[aiIndex]['streaming'] = false;
-            if (billing?['balanceAfter'] is num) _walletBalance = (billing!['balanceAfter'] as num).toInt();
-            if (billing?['amountRp'] is num) _dailySpentRp += (billing!['amountRp'] as num).toInt();
-          });
-        } else {
-          String buffer = '';
-          String currentEvent = 'message';
-          final paidSteps = <Map<String, dynamic>>[];
-          Map<String, dynamic> finalPayload = {};
-          void applyPaidPayload(Map<String, dynamic> payload) {
-            if (payload['billing'] is Map) {
-              final b = Map<String, dynamic>.from(payload['billing'] as Map);
-              _messages[aiIndex]['billing'] = b;
-              if (b['balanceAfter'] is num) _walletBalance = (b['balanceAfter'] as num).toInt();
-              if (b['amountRp'] is num) _dailySpentRp += (b['amountRp'] as num).toInt();
-            }
-            if (payload['imageData'] is String) _messages[aiIndex]['imageData'] = payload['imageData'];
-            if (payload.containsKey('action')) _messages[aiIndex]['action'] = payload['action'];
-            if (payload.containsKey('sources')) _messages[aiIndex]['sources'] = payload['sources'];
-            if (payload['tool_steps'] is List) {
-              _messages[aiIndex]['tool_steps'] = payload['tool_steps'];
-            }
-            if (payload['artifacts'] is List) {
-              _messages[aiIndex]['artifacts'] = (payload['artifacts'] as List)
-                  .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
-            }
-            if (payload['partial'] == true) _messages[aiIndex]['partial'] = true;
-            if (payload['truncated'] == true || payload['finish_reason'] == 'MAX_TOKENS') {
-              _messages[aiIndex]['truncated'] = true;
-            }
-            if (payload['run_id'] is String && payload['run_id'].toString().isNotEmpty) {
-              _activeRunId = payload['run_id'].toString();
-              _messages[aiIndex]['run_id'] = _activeRunId;
-            }
-            if (payload['approval'] is Map) {
-              _messages[aiIndex]['agentApproval'] = Map<String, dynamic>.from(payload['approval'] as Map);
-            }
-            if (payload['model_used'] is String) _lastModelUsed = payload['model_used'].toString();
-            _lastFallbackFrom = (payload['fallback_from'] ?? _lastFallbackFrom).toString();
-            if (payload['active_repo'] is String && payload['active_repo'].toString().isNotEmpty) {
-              _activeRepo = payload['active_repo'].toString();
-            }
-            if (payload['active_branch'] is String && payload['active_branch'].toString().isNotEmpty) {
-              _activeBranch = payload['active_branch'].toString();
-            }
-            if (payload['mode'] is String && payload['mode'].toString().isNotEmpty) {
-              _messages[aiIndex]['mode'] = payload['mode'].toString();
-            }
-          }
-
-          await for (final chunk in paidResponse.stream.transform(utf8.decoder)) {
-            if (generation != _requestGeneration) break;
-            buffer += chunk;
-            final lines = buffer.split('\n');
-            buffer = lines.removeLast();
-            for (final rawLine in lines) {
-              final line = rawLine.trimRight();
-              if (line.isEmpty) {
-                currentEvent = 'message';
-                continue;
-              }
-              if (line.startsWith(':') || line.startsWith('id:')) continue;
-              if (line.startsWith('event:')) {
-                currentEvent = line.substring(6).trim();
-                continue;
-              }
-              if (!line.startsWith('data:')) continue;
-              final rawData = line.startsWith('data: ') ? line.substring(6) : line.substring(5);
-              if (rawData.isEmpty) continue;
-              Map<String, dynamic> payload = {};
-              try {
-                final decoded = jsonDecode(rawData);
-                if (decoded is Map) payload = Map<String, dynamic>.from(decoded);
-              } catch (_) {
-                continue;
-              }
-              if (generation != _requestGeneration) break;
-
-              if (currentEvent == 'run') {
-                final runId = (payload['id'] ?? '').toString();
-                if (runId.isNotEmpty) {
-                  _activeRunId = runId;
-                  setState(() {
-                    _messages[aiIndex]['run_id'] = runId;
-                    _messages[aiIndex]['runStatus'] = (payload['status'] ?? 'running').toString();
-                  });
-                }
-              } else if (currentEvent == 'approval') {
-                final approvalId = (payload['approval_id'] ?? '').toString();
-                final approvalToken = (payload['approval_token'] ?? '').toString();
-                if (approvalId.isNotEmpty && approvalToken.isNotEmpty) _agentApprovalTokens[approvalId] = approvalToken;
-                setState(() {
-                  _messages[aiIndex]['agentApproval'] = payload;
-                  _messages[aiIndex]['run_id'] = (payload['run_id'] ?? _activeRunId).toString();
-                  _messages[aiIndex]['runStatus'] = 'needs_approval';
-                  _streamStatus = 'Menunggu persetujuanmu';
-                });
-              } else if (currentEvent == 'status') {
-                setState(() => _streamStatus = (payload['message'] ?? payload['status'] ?? '').toString());
-              } else if (currentEvent == 'delta') {
-                final piece = (payload['text'] ?? '').toString();
-                if (piece.isNotEmpty) _queueStreamDelta(aiIndex, piece);
-              } else if (currentEvent == 'tool_step') {
-                final id = (payload['id'] ?? payload['tool'] ?? DateTime.now().microsecondsSinceEpoch).toString();
-                final index = paidSteps.indexWhere((step) => (step['id'] ?? step['tool']).toString() == id);
-                if (index >= 0) {
-                  final prevTarget = paidSteps[index]['target'];
-                  final nextTarget = payload['target'];
-                  paidSteps[index] = {
-                    ...paidSteps[index],
-                    ...payload,
-                    if (prevTarget is Map && nextTarget is Map)
-                      'target': {...Map<String, dynamic>.from(prevTarget), ...Map<String, dynamic>.from(nextTarget)},
-                  };
-                } else {
-                  paidSteps.add({...payload, 'id': id});
-                }
-                final targetMap = payload['target'];
-                if (targetMap is Map) {
-                  final r = (targetMap['repo'] ?? '').toString();
-                  final b = (targetMap['branch'] ?? '').toString();
-                  if (r.isNotEmpty && r.contains('/')) _activeRepo = r;
-                  if (b.isNotEmpty) _activeBranch = b;
-                }
-                setState(() {
-                  _messages[aiIndex]['tool_steps'] = paidSteps.map((step) => Map<String, dynamic>.from(step)).toList();
-                  _streamStatus = (payload['title'] ?? payload['summary'] ?? _streamStatus).toString();
-                });
-              } else if (currentEvent == 'artifact') {
-                final artifacts = (_messages[aiIndex]['artifacts'] is List
-                    ? (_messages[aiIndex]['artifacts'] as List).whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
-                    : <Map<String, dynamic>>[]);
-                final artifactId = (payload['id'] ?? '').toString();
-                if (artifactId.isEmpty || !artifacts.any((item) => item['id'] == artifactId)) artifacts.add(payload);
-                setState(() => _messages[aiIndex]['artifacts'] = artifacts);
-              } else if (currentEvent == 'thought_summary') {
-                setState(() => _messages[aiIndex]['thought_summary'] = (payload['summary'] ?? '').toString());
-              } else if (currentEvent == 'done') {
-                _flushStreamDelta();
-                finalPayload = payload;
-                applyPaidPayload(payload);
-                final fullReply = (payload['reply'] ?? '').toString();
-                if (payload['run_id'] is String && payload['run_id'].toString().isNotEmpty) {
-                  _activeRunId = payload['run_id'].toString();
-                  _messages[aiIndex]['run_id'] = _activeRunId;
-                }
-                if (payload['approval'] is Map) _messages[aiIndex]['agentApproval'] = Map<String, dynamic>.from(payload['approval'] as Map);
-                if (fullReply.isNotEmpty) _messages[aiIndex]['text'] = fullReply;
-                setState(() {
-                  _streamStatus = '';
-                  _messages[aiIndex]['streaming'] = false;
-                });
-              } else if (currentEvent == 'error') {
-                throw _ChatException(payload);
-              }
-            }
-          }
-          if (generation == _requestGeneration) {
-            if (finalPayload.isEmpty && (_messages[aiIndex]['text'] ?? '').toString().isEmpty) {
-              throw _ChatException({'message': 'Aliran Sahabat terputus sebelum jawaban selesai.', '_status': 502});
-            }
-            setState(() {
-              _streamStatus = '';
-              _messages[aiIndex]['streaming'] = false;
-            });
-          }
-        }
+        };
+        _engineMessageIndex = null;
+        _chatController.hydrate(List<AiMessage>.generate(
+          aiIndex, (index) => _engineMessageFromLegacy(_messages[index], index),
+        ));
+        _engineMessageIndex = aiIndex;
+        await _chatController.send(text: message, payload: payload, payg: true);
+        if (generation != _requestGeneration) return;
+        _syncEngineController();
         await _saveThread();
         _toBottom();
         return;
