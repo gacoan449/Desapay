@@ -174,6 +174,20 @@ async function recordAgentArtifact(runId: string, artifact: SahabatArtifact): Pr
   if (error && !isMissingAgentSchema(error)) console.error("agent artifact persist failed", error.code || "db_error");
 }
 
+async function persistExternalDataTaint(runId: string): Promise<boolean> {
+  if (!db || !runId) return false;
+  const { error } = await db.from("agent_artifacts").insert({
+    run_id: runId, type: "walkthrough", title: "External data taint checkpoint",
+    content: "The agent consumed external or untrusted read data before a later mutation.",
+    metadata: { kind: "external_data_taint", source: "parallel_read_batch", tainted: true },
+  });
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent taint persist failed", error.code || "db_error");
+    return false;
+  }
+  return true;
+}
+
 type PersistedToolResult = { available: boolean; results: Map<string, Json> };
 async function loadPersistedToolResults(runId: string): Promise<PersistedToolResult> {
   const results = new Map<string, Json>();
@@ -622,6 +636,8 @@ async function geminiPluginLoop(
   const repeatedCalls = new Map<string, number>();
   const repeatThreshold = Math.max(1, Math.min(20, Math.floor(contextOpts.loopRepeatThreshold ?? 3)));
   let externalDataTainted = contextOpts.externalDataTainted === true;
+  let taintPersistedForRun = false;
+  let taintPersistenceFailed = false;
   const parallelReadResults = new Map<number, { toolRes: { ok: boolean; status: number }; rawResult: Json }>();
   const scheduledReadIndexes = new Set<number>();
 
@@ -776,6 +792,10 @@ async function geminiPluginLoop(
             persistTaint: async () => {},
           });
           externalDataTainted = externalDataTainted || batch.externalDataTainted;
+          if (batch.externalDataTainted && contextOpts.runId) {
+            taintPersistedForRun = await persistExternalDataTaint(contextOpts.runId);
+            taintPersistenceFailed = !taintPersistedForRun;
+          }
           if (batch.reason === "cancelled") throw new DOMException("Agent run cancelled", "AbortError");
           if (batch.checkpoint) {
             return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
@@ -905,10 +925,30 @@ async function geminiPluginLoop(
             contextOpts.onRunCreated?.(createdRunId);
             // Preserve reads performed before PR #194's lazy agent_run creation.
             await persistFileReadCheckpoints(createdRunId);
+            if (externalDataTainted) {
+              taintPersistedForRun = await persistExternalDataTaint(createdRunId);
+              taintPersistenceFailed = !taintPersistedForRun;
+            }
           }
         }
         // Rehydrate persisted read taint on resume; unreadable history fails closed.
         if (contextOpts.runId) externalDataTainted = externalDataTainted || await readPersistedExternalDataTaint(contextOpts.runId);
+        if (AGENT_MUTATING_TOOLS.has(name) && externalDataTainted &&
+            (!taintPersistedForRun || taintPersistenceFailed)) {
+          const failed: ToolStepTrace = {
+            id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt,
+            tool: name, provider: startMeta.provider, target: startMeta.target, ok: false,
+            summary: "Mutasi diblokir karena checkpoint data eksternal belum tersimpan.",
+            code: "taint_checkpoint_unavailable",
+          };
+          steps.push(failed);
+          onToolStep?.(failed);
+          await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failed);
+          functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name,
+            response: { ok: false, code: "taint_checkpoint_unavailable", retryable: false,
+              message: "Data eksternal belum berhasil dicatat; mutasi tidak dijalankan." } } });
+          continue;
+        }
         const autoApprove = !requiresAgentApproval({ riskClass: actionRiskClass, autonomyMode: contextOpts.autonomyMode || "ask", externalDataTainted });
         const approval = await createAgentApproval(
           contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove, resourceKey,
@@ -2356,14 +2396,18 @@ if (import.meta.main) Deno.serve(async (request) => {
   }
 });
 async function readPersistedExternalDataTaint(runId: string): Promise<boolean> {
-  // agent_steps is already part of the deployed schema; no migration/new column is required.
   // Missing DB, query errors, or an unreadable history are treated as tainted.
   if (!db || !runId) return true;
   try {
-    const { data, error } = await db.from("agent_steps").select("tool_name,status").eq("run_id", runId);
-    if (error || !Array.isArray(data)) return true;
+    const [steps, artifacts] = await Promise.all([
+      db.from("agent_steps").select("tool_name,status").eq("run_id", runId),
+      db.from("agent_artifacts").select("metadata").eq("run_id", runId)
+        .contains("metadata", { kind: "external_data_taint", tainted: true }),
+    ]);
+    if (steps.error || artifacts.error || !Array.isArray(steps.data) || !Array.isArray(artifacts.data)) return true;
+    if (artifacts.data.length > 0) return true;
     return resolvePersistedExternalDataTaint(
-      data as Array<{ tool_name?: unknown; status?: unknown }>,
+      steps.data as Array<{ tool_name?: unknown; status?: unknown }>,
       false,
       MUTATING_TOOL_NAMES,
     );
