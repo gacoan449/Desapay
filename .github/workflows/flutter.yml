@@ -77,6 +77,9 @@ jobs:
           deno check supabase/functions/_shared/sahabat/eval_harness.ts
           deno test supabase/functions/_shared/sahabat/config_cache_test.ts
           deno test supabase/functions/_shared/sahabat/runtime_config_test.ts
+          deno check supabase/functions/_shared/sahabat/memory.ts
+          deno test supabase/functions/_shared/sahabat/memory_test.ts
+          deno check supabase/functions/sahabat-memory/index.ts
           deno test supabase/functions/_shared/sahabat/router_test.ts
           deno test supabase/functions/_shared/sahabat/providers/providers_test.ts
           deno test supabase/functions/_shared/sahabat/eval_harness_test.ts
@@ -506,6 +509,8 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010002_allow_submit_pr_bundle_approval.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010003_agent_sql_approval_action_type.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010004_agent_supabase_write_approval.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010005_sahabat_user_memories.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/sahabat_user_memories_test.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/agent_sql_approval_type_test.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261229183701_agent_run_firebase_owner_read_access.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/agent_runs_rls_test.sql
