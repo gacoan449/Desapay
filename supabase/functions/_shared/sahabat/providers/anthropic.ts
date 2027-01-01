@@ -39,7 +39,7 @@ export class AnthropicProvider extends BaseLlmProvider {
     const response = await this.fetcher(`${this.baseUrl}/messages`, { method: "POST", signal, headers: { "content-type": "application/json", "x-api-key": this.apiKey, "anthropic-version": "2023-06-01" }, body: JSON.stringify(this.body(request, true)) });
     if (!response.ok) throw await readProviderError(response);
     if (!response.body) throw new Error("provider_stream_body_missing");
-    const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let text = ""; let usage = {}; const calls = new Map<string, ProviderToolCall>();
+    const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let text = ""; let usage = {}; let actualModel = request.model; const calls = new Map<string, ProviderToolCall>();
     try {
       while (true) {
         const { value, done } = await reader.read(); if (done) break;
@@ -48,6 +48,10 @@ export class AnthropicProvider extends BaseLlmProvider {
           const lines = frame.split(/\r?\n/); const eventName = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
           const data = lines.find((line) => line.startsWith("data:"))?.slice(5).trim(); if (!data) continue;
           const parsed = JSON.parse(data) as Record<string, unknown>;
+          if (eventName === "message_start" && parsed.message && typeof parsed.message === "object") {
+            const message = parsed.message as Record<string, unknown>;
+            if (typeof message.model === "string") actualModel = message.model;
+          }
           if (eventName === "content_block_delta") {
             const delta = parsed.delta && typeof parsed.delta === "object" ? parsed.delta as Record<string, unknown> : {};
             if (delta.type === "text_delta" && typeof delta.text === "string") { text += delta.text; onEvent({ type: "text_delta", text: delta.text }); }
@@ -64,6 +68,6 @@ export class AnthropicProvider extends BaseLlmProvider {
     } finally { reader.releaseLock(); }
     const toolCalls = [...calls.values()].map((call) => { const raw = call as unknown as { rawArgs?: string }; if (raw.rawArgs) { try { call.arguments = JSON.parse(raw.rawArgs); } catch { call.arguments = {}; } } return call; });
     for (const toolCall of toolCalls) onEvent({ type: "tool_call", toolCall });
-    onEvent({ type: "done" }); return { provider: this.kind, model: request.model, text, toolCalls, usage };
+    onEvent({ type: "done" }); return { provider: this.kind, model: actualModel, text, toolCalls, usage };
   }
 }
