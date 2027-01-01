@@ -110,7 +110,7 @@ verify_jwt = false
 [functions.digiflazz-test]
 verify_jwt = false
 
-# Google OAuth handlers verify Firebase RS256 tokens inside each handler.
+# Firebase RS256 ID tokens are verified inside the server-gated Web Search handler.\n[functions.web-search]\nverify_jwt = false\n\n# Google OAuth handlers verify Firebase RS256 tokens inside each handler.
 [functions.google-oauth-start]
 verify_jwt = false
 
