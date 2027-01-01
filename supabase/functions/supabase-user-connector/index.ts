@@ -3,7 +3,7 @@ import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getPluginTool } from "../_shared/sahabat/plugins/registry.ts";
 import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
 import { classifySupabaseWrite, isAllowedSupabaseReadSql } from "../_shared/sahabat/plugins/supabase_sql_policy.ts";
-import { consumeSupabaseAgentApproval } from "../_shared/sahabat/plugins/supabase_approval.ts";
+import { consumeSupabaseAgentApproval, hasExplicitUserWriteConfirmation } from "../_shared/sahabat/plugins/supabase_approval.ts";
 
 async function verifyFirebaseIdToken(token: string): Promise<{sub:string}|null> {
   const project = "desapay-9918f";
@@ -411,7 +411,7 @@ Deno.serve(async(req:Request)=>{
       const definition = getPluginTool(toolName);
       const toolArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args)
         ? body.args as Record<string, unknown>
-        : (() => { const value = { ...body }; delete value.action; delete value.approval_id; delete value.approval_token; delete value.args; return value; })();
+        : (() => { const value = { ...body }; delete value.action; delete value.agent_approval_id; delete value.agent_approval_token; delete value.approval_token; delete value.args; return value; })();
       const validation = definition ? validatePluginArguments(definition.parameters, toolArgs)
         : {valid:false,issues:[{path:"$",message:"unknown_tool"}]};
       if (!validation.valid) return reply({
@@ -466,9 +466,14 @@ Deno.serve(async(req:Request)=>{
     if(action==="execute_write") {
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
       const approvedArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args as Record<string, unknown> : {};
-      const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_execute_write", args:approvedArgs,
-        approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
-      if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
+      const hasAgentApproval = !!body.agent_approval_id || !!body.agent_approval_token;
+      if (hasAgentApproval) {
+        const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_execute_write", args:approvedArgs,
+          approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
+        if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
+      } else if (!hasExplicitUserWriteConfirmation(body)) {
+        return reply({error:"approval_required",code:"approval_required",retryable:false},403);
+      }
       const approvalId=typeof body.approval_id==="string"?body.approval_id:"";
       const {data:pending,error}=await store.from("user_supabase_pending_writes").select("*").eq("id",approvalId).eq("firebase_uid",uid).eq("project_ref",c.project_ref).is("used_at",null).maybeSingle();
       if(error) throw error;

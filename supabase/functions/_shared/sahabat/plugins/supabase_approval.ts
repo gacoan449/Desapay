@@ -1,5 +1,9 @@
 type Admin={rpc:(name:string,args:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}>};
 export type SupabaseApprovalResult={ok:true}|{ok:false;code:"approval_required"|"approval_storage_unavailable"|"approval_payload_mismatch"};
+/** Direct UI execution is accepted only as a one-time confirmation; the connector still verifies the pending row, owner, project, expiry and query hash before mutation. */
+export function hasExplicitUserWriteConfirmation(input:{confirm_once?:unknown;agent_approval_id?:unknown;agent_approval_token?:unknown}):boolean {
+ return input.confirm_once===true && !input.agent_approval_id && !input.agent_approval_token;
+}
 function stable(v:unknown):string{if(Array.isArray(v))return "["+v.map(stable).join(",")+"]";if(v&&typeof v==="object"){const o=v as Record<string,unknown>;return "{"+Object.keys(o).sort().map(k=>JSON.stringify(k)+":"+stable(o[k])).join(",")+"}";}return JSON.stringify(v)??"null";}
 async function hash(v:string):Promise<string>{const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return Array.from(new Uint8Array(d),x=>x.toString(16).padStart(2,"0")).join("");}
 export async function consumeSupabaseAgentApproval(admin:Admin|null,input:{uid:string;projectRef:string;toolName:string;args:Record<string,unknown>;approvalId:string;approvalToken:string}):Promise<SupabaseApprovalResult>{
