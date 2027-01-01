@@ -593,7 +593,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
         body: {'action': 'resume_run', 'run_id': runId});
       await _send(starter: prompt, resumeRunId: runId);
     } catch (error) {
-      if (mounted) _snack('Tidak dapat melanjutkan tugas: $error');
+      if (mounted) _snack('Tugas belum dapat dilanjutkan. Periksa koneksi dan coba lagi.');
     }
   }
 
@@ -606,11 +606,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             ? 'Tolong baca dan jelaskan isi lampiran ini.'
             : '');
     if (message.isEmpty || _sending || !_enabled) return;
-    if (message.length > 4000) {
-      _snack('Maksimal 4.000 karakter ya.');
-      return;
-    }
-
     final attachmentsToSend = hasAttachments
         ? List<Map<String, dynamic>>.from(_pendingAttachments)
         : <Map<String, dynamic>>[];
@@ -1086,7 +1081,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               : 'Maaf, Sahabat belum bisa tersambung. Periksa koneksi lalu coba lagi ya.';
           _messages[aiIndex]['streaming'] = false;
         });
-        if (mounted) _snack(e.toString());
+        if (mounted) _snack('Sahabat belum dapat tersambung. Periksa koneksi lalu coba lagi.');
       }
     } finally {
       client.close();
