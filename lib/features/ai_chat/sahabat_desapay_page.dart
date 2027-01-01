@@ -2863,23 +2863,37 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     Color accent,
   ) {
     final status = (approval['status'] ?? 'pending').toString();
-    final action = (approval['action_type'] ?? 'mutasi GitHub').toString().replaceAll('_', ' ');
+    final actionType = (approval['action_type'] ?? 'mutasi GitHub').toString();
+    final action = switch (actionType) {
+      'create_or_update_file' => 'Buat / perbarui file',
+      'create_pr' => 'Buat Pull Request',
+      'trigger_workflow' => 'Jalankan workflow',
+      'create_branch' => 'Buat branch',
+      'submit_pr_bundle' => 'Kirim bundle Pull Request',
+      'supabase_read_sql' => 'Baca SQL Supabase',
+      'supabase_write' => 'Ubah database Supabase',
+      'google_workspace_mutation' => 'Ubah Google Workspace',
+      _ => actionType.replaceAll('_', ' '),
+    };
     final details = approval['payload'] is Map
         ? Map<String, dynamic>.from(approval['payload'] as Map)
         : <String, dynamic>{};
     final pending = status == 'pending';
     final expired = status == 'expired';
-    final canDecide = pending &&
-        ((approval['approval_token'] ?? _agentApprovalTokens[(approval['approval_id'] ?? '').toString()] ?? '').toString().isNotEmpty);
+    final approvalId = (approval['approval_id'] ?? '').toString();
+    final busy = _approvalBusyIds.contains(approvalId);
+    final canDecide = pending && !busy &&
+        ((approval['approval_token'] ?? _agentApprovalTokens[approvalId] ?? '').toString().isNotEmpty);
     final statusLabel = switch (status) {
       'approved' => 'Disetujui',
       'rejected' => 'Ditolak',
       'cancelled' => 'Dibatalkan',
       'expired' => 'Kedaluwarsa',
+      _ when busy => 'Memproses…',
       _ when pending && !canDecide => 'Token tidak tersedia',
       _ => 'Menunggu persetujuan',
     };
-    final isBundle = action == 'github_submit_pr_bundle' || action == 'submit_pr_bundle';
+    final isBundle = actionType == 'github_submit_pr_bundle' || actionType == 'submit_pr_bundle';
     final bundleBase = (details['base'] ?? 'main').toString();
     final bundleHead = (details['head'] ?? details['branch'] ?? '').toString();
     final bundleFiles = details['files'] is List ? (details['files'] as List) : const [];
@@ -2929,21 +2943,21 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               style: TextStyle(fontFamily: 'monospace', fontSize: 10.5, height: 1.35, color: ink)),
           ),
         if (expired) Text('Buat permintaan baru untuk memperoleh token approval yang masih berlaku.', style: TextStyle(color: muted, fontSize: 11.5)),
-        if (pending && !canDecide)
+        if (pending && !canDecide && !busy)
           Text('Token approval tidak tersedia pada perangkat ini. Kamu tetap bisa membatalkan run atau mengirim ulang tugas.', style: TextStyle(color: muted, fontSize: 11.5)),
         if (pending) ...[
           if (canDecide) ...[
             const SizedBox(height: 12),
             Row(children: [
               Expanded(child: OutlinedButton(
-                onPressed: reject,
+                onPressed: busy ? null : reject,
                 child: const Text('Tolak'),
               )),
               const SizedBox(width: 8),
               Expanded(child: FilledButton.icon(
-                onPressed: approve,
-                icon: const Icon(Icons.check_rounded, size: 16),
-                label: const Text('Setujui & jalankan'),
+                onPressed: busy ? null : approve,
+                icon: busy ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded, size: 16),
+                label: Text(busy ? 'Memproses…' : 'Setujui & jalankan'),
               )),
             ]),
             const SizedBox(height: 5),
