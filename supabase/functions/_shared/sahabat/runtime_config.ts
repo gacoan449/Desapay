@@ -15,10 +15,12 @@ export interface RuntimeSettings {
 }
 const record = (v: unknown): Record<string, unknown> => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
 function boundedInt(v: unknown, fallback: number, min: number, max: number): number {
+  if (v === null || v === undefined || v === "") return fallback;
   const n = typeof v === "number" ? Math.floor(v) : Number(v);
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 }
 function boundedNumber(v: unknown, fallback: number, min: number, max: number): number {
+  if (v === null || v === undefined || v === "") return fallback;
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 }
@@ -27,7 +29,8 @@ export function resolveRuntimeSettings(snapshot: SahabatRuntimeSnapshot): Runtim
   const timeout = record(cp.timeout_budgets);
   const retry = record(cp.retry_policy);
   const strategy = String(cp.context_strategy ?? "sliding_token_budget");
-  const attach = String(cp.auto_attach_mode ?? "intent_or_history");
+  const pluginModes = snapshot.plugins.map((row) => String(row.auto_attach_mode ?? "")).filter(Boolean);
+  const attach = String(cp.auto_attach_mode ?? (pluginModes.includes("explicit_only") ? "explicit_only" : pluginModes.includes("always_when_connected") ? "always_when_connected" : "intent_or_history"));
   return {
     contextStrategy: ["sliding_token_budget", "rolling_summary", "full_history"].includes(strategy) ? strategy as RuntimeSettings["contextStrategy"] : "sliding_token_budget",
     contextMaxMessages: boundedInt(cp.context_max_messages, 6, 1, 60),
