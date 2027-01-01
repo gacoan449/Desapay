@@ -115,6 +115,19 @@ Deno.test("scope shortages produce structured reauthorization status", () => {
   assertEquals(statuses[0].reauthorization_required, true);
 });
 
+Deno.test("runtime executor scope errors merge into additive provider reauthorization status", () => {
+  const statuses: Array<{provider: "google_gmail" | "supabase"; missing_scopes: string[]; reauthorization_required: true}> = [];
+  assertEquals(appendToolReauthorizationStatus(statuses, {
+    provider: "supabase", missing_scopes: ["database:read"], reauthorization_required: true,
+  }), true);
+  assertEquals(appendToolReauthorizationStatus(statuses, {
+    provider: "supabase", missing_scopes: ["database:read", "database:read"], reauthorization_required: true,
+  }), true);
+  assertEquals(statuses.length, 1);
+  assertEquals(statuses[0].missing_scopes, ["database:read"]);
+  assertEquals(appendToolReauthorizationStatus(statuses, { provider: "unknown", missing_scopes: ["x"], reauthorization_required: true }), false);
+});
+
 Deno.test("GitHub file mutation schema requires branch", () => {
   const tool = ALL_PLUGIN_TOOLS.find((item) => item.name === "github_create_or_update_file")!;
   assertEquals((tool.parameters.required as string[]).includes("branch"), true);
