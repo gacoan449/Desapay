@@ -1,7 +1,7 @@
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { isModelHealthy, sanitizeModelId, toGeminiThinkingConfig } from "../_shared/sahabat/router.ts";
-import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
+import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, resolveSseTerminalEvent, sanitizeAssistantText, sseV2Aliases } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { isRetryableProviderError, readProviderError } from "../_shared/sahabat/providers/common.ts";
 import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
@@ -950,10 +950,14 @@ Deno.serve(async (request) => {
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       stopHeartbeat = createSseHeartbeat(controller, encoder, runtimeSettings.sseHeartbeatMs);
-      const safeEmit = (event: string, payload: unknown) => {
+      const writeEvent = (event: string, payload: unknown) => {
         if (event === "done" || event === "error") terminalSent = true;
         if (clientCancelled) return;
         try { controller.enqueue(encodeEvent(event, payload)); } catch { /* client disconnected */ }
+      };
+      const safeEmit = (event: string, payload: unknown) => {
+        writeEvent(event, payload);
+        for (const alias of sseV2Aliases(event, payload)) writeEvent(alias.event, alias.payload);
       };
       void (async () => {
         try {
@@ -1007,9 +1011,8 @@ Deno.serve(async (request) => {
           }
           console.error("Sahabat DesaPay stream failed", error instanceof Error ? error.message : "unknown");
         } finally {
-          if (!terminalSent && !clientCancelled) {
-            safeEmit("error", { error: "stream_terminated", message: "Aliran berakhir sebelum event terminal diterima." });
-          }
+          const terminal = resolveSseTerminalEvent(terminalSent, clientCancelled);
+          if (terminal) safeEmit(terminal.event, terminal.payload);
           stopHeartbeat?.();
         }
       })();
