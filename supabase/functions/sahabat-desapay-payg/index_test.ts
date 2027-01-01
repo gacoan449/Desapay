@@ -144,25 +144,29 @@ Deno.test("approved Supabase write actions are routed only to the selected conne
   const prepared = buildSupabaseConnectorApprovalRequest("supabase_prepare_write", {
     query: "update public.profiles set active = true where id = 7",
     project_ref: "attacker-controlled-project",
-  });
+  }, { id:"server-approval", token:"x".repeat(32) });
   assertEquals(prepared?.action, "prepare_write");
+  assertEquals(prepared?.agent_approval_id, "server-approval");
   assertEquals(prepared?.query, "update public.profiles set active = true where id = 7");
   assertEquals("project_ref" in (prepared || {}), false);
 
   const executed = buildSupabaseConnectorApprovalRequest("supabase_execute_write", {
     approval_id: "pending-write-1", project_ref: "attacker-controlled-project",
-  });
+  }, { id:"server-approval", token:"x".repeat(32) });
   assertEquals(executed?.action, "execute_write");
   assertEquals(executed?.approval_id, "pending-write-1");
+  assertEquals(executed?.agent_approval_id, "server-approval");
   assertEquals(executed?.confirm_once, true);
   assertEquals(executed?.confirm_dangerous, true);
   assertEquals("project_ref" in (executed || {}), false);
 
   const grant = buildSupabaseConnectorApprovalRequest("supabase_write_grant", {
     enabled: true, project_ref: "attacker-controlled-project",
-  });
+  }, { id:"server-approval", token:"x".repeat(32) });
   assertEquals(grant?.action, "write_grant");
   assertEquals(grant?.enabled, true);
+  assertEquals(grant?.agent_approval_id, "server-approval");
+  assertEquals((grant?.args as Record<string, unknown>).enabled, true);
   assertEquals("project_ref" in (grant || {}), false);
   assertEquals(buildSupabaseConnectorApprovalRequest("supabase_delete_project", {}), null);
 });

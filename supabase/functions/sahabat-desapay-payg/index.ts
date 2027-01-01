@@ -245,18 +245,16 @@ function agentApprovalActionType(toolName: string): string {
   return toolName.replace(/^github_/, "");
 }
 
-export function buildSupabaseConnectorApprovalRequest(toolName: string, args: Json): Json | null {
-  if (toolName === "supabase_prepare_write") {
-    return { action: "prepare_write", query: text(args.query, 12_000) };
-  }
+export function buildSupabaseConnectorApprovalRequest(
+  toolName: string, args: Json, approval: { id: string; token: string },
+): Json | null {
+  const request = buildSupabaseConnectorRequest(toolName, args, approval);
+  if (!request) return null;
   if (toolName === "supabase_execute_write") {
-    return { action: "execute_write", approval_id: text(args.approval_id, 80),
-      confirm_once: true, confirm_dangerous: true };
+    request.confirm_once = true;
+    request.confirm_dangerous = true;
   }
-  if (toolName === "supabase_write_grant") {
-    return { action: "write_grant", enabled: args.enabled === true };
-  }
-  return null;
+  return request as Json;
 }
 async function findPendingApproval(uid: string, actionType: string, resourceKey: string): Promise<string> {
   if (!db) return "";
@@ -1799,7 +1797,9 @@ if (import.meta.main) Deno.serve(async (request) => {
       const toolArgs = savedPayload.args && typeof savedPayload.args === "object" ? savedPayload.args as Json : {};
       if (!AGENT_MUTATING_TOOLS.has(toolName)) return response(request, { error: "approval_action_invalid" }, 400);
       const isSupabaseAction = toolName.startsWith("supabase_");
-      const supabaseRequest = isSupabaseAction ? buildSupabaseConnectorApprovalRequest(toolName, toolArgs) : null;
+      const supabaseRequest = isSupabaseAction
+        ? buildSupabaseConnectorApprovalRequest(toolName, toolArgs, { id: approvalId, token: approvalToken })
+        : null;
       if (isSupabaseAction && !supabaseRequest) return response(request, { error: "approval_action_invalid" }, 400);
       const executor = await fetch(SUPABASE_URL + "/functions/v1/" + (isSupabaseAction ? "supabase-user-connector" : "github-executor"), {
         method: "POST",
