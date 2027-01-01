@@ -415,6 +415,20 @@ Deno.serve(async(req:Request)=>{
       }
     }
     if(action==="write_grant" || action==="prepare_write" || action==="execute_write") {
+      if (!scopeVerified || !scopes.includes("database:write")) return reply({
+        error:"database_write_scope_missing",code:"database_write_scope_missing",
+        provider:"supabase",missing_scopes:["database:write"],reauthorization_required:true,
+        message:"Izin tulis database belum diverifikasi. Hubungkan ulang Supabase dan setujui database:write.",
+      },403);
+      if (!policyDb) return reply({error:"plugin_policy_unavailable",code:"plugin_policy_unavailable"},503);
+      const {data:writePolicy,error:writePolicyError}=await policyDb.from("plugin_registry")
+        .select("enabled,allow_mutations").eq("provider","supabase_user").maybeSingle();
+      if (writePolicyError) return reply({error:"plugin_policy_unavailable",code:"plugin_policy_unavailable"},503);
+      if (writePolicy?.enabled !== true || writePolicy.allow_mutations !== true) return reply({
+        error:writePolicy?.enabled === true ? "mutations_disabled" : "plugin_disabled",
+        code:writePolicy?.enabled === true ? "mutations_disabled" : "plugin_disabled",
+        message:"Operasi tulis Supabase dinonaktifkan oleh kebijakan server.",
+      },403);
       const toolName = action==="write_grant" ? "supabase_write_grant"
         : action==="prepare_write" ? "supabase_prepare_write" : "supabase_execute_write";
       const definition = getPluginTool(toolName);
