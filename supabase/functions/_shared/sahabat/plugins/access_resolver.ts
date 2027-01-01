@@ -24,7 +24,7 @@ export function resolveToolProviderAccess(
     const providerVerificationFailed = provider === "supabase"
       ? failures.supabase === true || supabaseStatus?.verification_failed === true
       : provider === "web_search" ? false : failures.integrations === true;
-    const accountOwned = provider === "supabase" ? supabaseStatus?.connected === true : provider === "web_search" ? webSearchConfigured : row !== undefined;
+    const accountOwned = provider === "supabase" ? supabaseStatus?.connected === true : provider === "web_search" ? true : row !== undefined;
     const enabled = plugin?.enabled === true;
     const scopes = provider === "supabase" ? stringArray(supabaseStatus?.granted_scopes) : provider === "web_search" ? [] : stringArray(row?.scopes);
     const requiredScopes = stringArray(plugin?.required_scopes);
@@ -32,7 +32,7 @@ export function resolveToolProviderAccess(
     const scopeVerified = provider === "supabase" ? supabaseStatus?.scope_verified === true : true;
     const connected = provider === "supabase"
       ? supabaseStatus?.connected === true && typeof supabaseStatus?.project_ref === "string" && !!supabaseStatus.project_ref
-      : row?.is_active === true && tokenPresent;
+      : provider === "web_search" ? webSearchConfigured : row?.is_active === true && tokenPresent;
     let unavailableReason: string | undefined;
     let verificationStatus: ToolProviderAccess["verificationStatus"];
     if (registryVerificationFailed) { unavailableReason = "verification_failed"; verificationStatus = "verification_failed"; }
