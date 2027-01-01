@@ -84,6 +84,10 @@ verify_jwt = false
 [functions.sahabat-desapay-payg]
 verify_jwt = false
 
+# Firebase RS256 ID tokens are verified inside the private memory handler.
+[functions.sahabat-memory]
+verify_jwt = false
+
 # Firebase RS256 ID tokens are verified in the game coin ledger handler.
 [functions.desapay-games]
 verify_jwt = false
@@ -104,6 +108,10 @@ verify_jwt = false
 
 # Firebase RS256 tokens are verified inside the super-admin-only Digiflazz dev test handler.
 [functions.digiflazz-test]
+verify_jwt = false
+
+# Firebase RS256 ID tokens are verified inside the server-gated Web Search handler.
+[functions.web-search]
 verify_jwt = false
 
 # Google OAuth handlers verify Firebase RS256 tokens inside each handler.

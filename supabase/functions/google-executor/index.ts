@@ -4,6 +4,9 @@ import { escapeDriveQueryTerm, fetchWithTimeout } from "../_shared/plugins/http.
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getPluginTool, hasProviderScope } from "../_shared/sahabat/plugins/registry.ts";
 import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
+import { executeGoogleWorkspace, googleActionPolicy, googleMutationAllowed, hasGoogleScope } from "../_shared/sahabat/plugins/google_workspace.ts";
+import { approvalResourceKey } from "../_shared/sahabat/approval_key.ts";
+import { isApprovedGoogleMutation } from "../_shared/sahabat/plugins/google_approval.ts";
 
 type Obj = Record<string,unknown>;
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
@@ -130,49 +133,32 @@ Deno.serve(async req=>{
     if(pluginConfig?.enabled!==true) return reply({
       ok:false,code:"plugin_disabled",message:"Integrasi Google ini dinonaktifkan oleh kebijakan server.",retryable:false,
     },403);
-    if(missingScopes.length){
-      return reply({
-        ok:false,error:"google_insufficient_scope",code:"google_insufficient_scope",
-        provider,service,missing_scopes:missingScopes,reauthorization_required:true,reauth_required:true,retryable:false,
-        message:"Izin OAuth untuk layanan Google ini belum aktif. Hubungkan ulang akun dan setujui izin yang diminta di menu Integrasi.",
-      },403);
-    }
-    const toolName = service==="drive" ? "google_drive_list_files"
-      : service==="calendar" ? "google_calendar_list_events"
-      : body.action==="get_message" ? "google_gmail_get_message" : "google_gmail_list_messages";
+    const action = typeof body.action === "string" ? body.action : "";
+    const policy = googleActionPolicy(service as "drive"|"calendar"|"gmail", action);
+    const toolName = "google_" + service + "_" + action;
     const definition = getPluginTool(toolName);
-    const args = toolName==="google_drive_list_files" || toolName==="google_gmail_list_messages"
-      ? (typeof body.query==="string" ? { query: body.query } : {})
-      : toolName==="google_gmail_get_message" ? { messageId: body.messageId } : {};
+    const args = Object.fromEntries(Object.entries(body).filter(([k])=>!["service","action","approval_id","approval_token","run_id"].includes(k)));
     if (!definition || definition.provider !== provider) return reply({error:"unsupported_google_action"},400);
     const validation = validatePluginArguments(definition.parameters,args);
-    if (!validation.valid) return reply({
-      ok:false,code:"invalid_tool_arguments",message:"Argumen alat tidak sesuai skema.",
-      issues:validation.issues,retryable:false,
-    },400);
-    let result:Obj;
-    if(service==="drive"&&body.action==="list_files"){
-      const url=new URL("https://www.googleapis.com/drive/v3/files");
-      url.searchParams.set("pageSize","30");url.searchParams.set("orderBy","modifiedTime desc");
-      const rawQuery=typeof body.query==="string"?body.query.trim().slice(0,160):"";
-      const driveQuery=rawQuery?(/[=<>]|\bcontains\b|\band\b|\bor\b/i.test(rawQuery)?escapeDriveQueryTerm(rawQuery):`fullText contains '${escapeDriveQueryTerm(rawQuery)}'`):"";
-      url.searchParams.set("q",driveQuery?("trashed = false and ("+driveQuery+")"):"trashed = false");
-      url.searchParams.set("fields","files(id,name,mimeType,modifiedTime,webViewLink),nextPageToken");
-      result=await googleRequest(accessToken,url.toString());
-    }else if(service==="calendar"&&body.action==="list_events"){
-      const url=new URL("https://www.googleapis.com/calendar/v3/calendars/primary/events");
-      url.searchParams.set("maxResults","20");url.searchParams.set("orderBy","startTime");url.searchParams.set("singleEvents","true");url.searchParams.set("timeMin",new Date().toISOString());
-      result=await googleRequest(accessToken,url.toString());
-    }else if(service==="gmail"&&body.action==="list_messages"){
-      const url=new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
-      url.searchParams.set("maxResults","20");
-      if(typeof body.query==="string"&&body.query.trim())url.searchParams.set("q",body.query.trim().slice(0,160));
-      result=await googleRequest(accessToken,url.toString());
-    }else if(service==="gmail"&&body.action==="get_message"&&typeof body.messageId==="string"){
-      const url="https://gmail.googleapis.com/gmail/v1/users/me/messages/"+encodeURIComponent(body.messageId)+"?format=full";
-      result=await googleRequest(accessToken,url);
-    }else{return reply({error:"unsupported_google_action"},400);}
-    return reply({connected:true,service,result});
+    if (!validation.valid) return reply({ok:false,code:"invalid_tool_arguments",message:"Argumen alat tidak sesuai skema.",issues:validation.issues,retryable:false},400);
+    if (policy.mutation && !googleMutationAllowed(service as "drive"|"calendar"|"gmail", pluginConfig?.allow_mutations === true)) return reply({ok:false,code:"mutations_disabled",message:"Mutasi layanan Google ini dinonaktifkan oleh kebijakan admin.",retryable:false},403);
+    if(policy.classC){
+      const approvalId=typeof body.approval_id==="string"?body.approval_id:"";
+      const approvalToken=typeof body.approval_token==="string"?body.approval_token:"";
+      if(!approvalId||!approvalToken)return reply({ok:false,code:"approval_required",message:"Aksi ini memerlukan persetujuan tersimpan sebelum dijalankan.",retryable:false},403);
+      const resourceKey=await approvalResourceKey(toolName,args);
+      const {data:approvalRow,error:approvalError}=await admin.from("agent_approvals")
+        .select("user_id,action_type,resource_key,token_hash,status,expires_at")
+        .eq("id",approvalId).eq("user_id",claims.sub).eq("action_type","google_workspace_mutation")
+        .eq("resource_key",resourceKey).eq("status","approved").gt("expires_at",new Date().toISOString()).maybeSingle();
+      if(approvalError)return reply({ok:false,code:"approval_storage_unavailable",message:"Penyimpanan persetujuan tidak tersedia; aksi diblokir.",retryable:false},503);
+      const valid=await isApprovedGoogleMutation(approvalRow,{userId:claims.sub,resourceKey,token:approvalToken});
+      if(!valid)return reply({ok:false,code:"approval_required",message:"Persetujuan tidak valid, kedaluwarsa, atau tidak cocok dengan aksi ini.",retryable:false},403);
+    }
+    const actionMissing = policy.scopes.filter(scope=>!hasGoogleScope(provider,scope,grantedScopes));
+    if(actionMissing.length) return reply({ok:false,code:"google_insufficient_scope",provider,service,missing_scopes:actionMissing,reauthorization_required:true,reauth_required:true,retryable:false},403);
+    const result=await executeGoogleWorkspace(accessToken,service as "drive"|"calendar"|"gmail",action,args);
+    return reply({connected:true,service,action,result,external_data:!policy.mutation});
   }catch(error){
     console.error("google-executor",error);
     const friendly=friendlyGoogleError(error,requestedService);

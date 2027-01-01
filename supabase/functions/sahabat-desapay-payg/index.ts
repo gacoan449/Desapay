@@ -6,6 +6,7 @@ import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEve
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { executeRuntimeBatch, shouldStopForRepeat, runtimeIdempotencyKey, loadPagedRows, persistExternalDataTaintStep } from "../_shared/sahabat/agent_runtime.ts";
 import { buildSupabaseConnectorRequest } from "../_shared/sahabat/plugins/supabase_connector_actions.ts";
+import { googleToolAction } from "../_shared/sahabat/plugins/google_workspace.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { providerForModel } from "../_shared/sahabat/providers/index.ts";
@@ -30,6 +31,7 @@ import {
 import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
 import { executeValidatedPluginCall, validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
 import { approvalResourceKey, pendingFact } from "../_shared/sahabat/approval_key.ts";
+import { loadUserMemoryContext } from "../_shared/sahabat/memory.ts";
 import type { ToolProviderAccessMap, ToolSelectionContext, ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
 // Unit tests import this module without environment permissions. Treat unavailable env access as unset.
 const readEnv = (name: string): string => {
@@ -242,6 +244,7 @@ async function persistToolResultCheckpoint(
 function agentApprovalActionType(toolName: string): string {
   if (toolName === "github_apply_file_patch") return "create_or_update_file";
   if (/^supabase_(prepare_write|execute_write|write_grant)$/.test(toolName)) return "supabase_write";
+  if (/^google_/.test(toolName) && /(send|reply|delete)/.test(toolName)) return "google_workspace_mutation";
   return toolName.replace(/^github_/, "");
 }
 
@@ -591,6 +594,7 @@ async function geminiPluginLoop(
     onRunCreated?: (runId: string) => void;
     externalDataTainted?: boolean;
     onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
+    onSource?: (citation: Json) => void;
   } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
@@ -773,7 +777,7 @@ async function geminiPluginLoop(
           const candidateName = text(candidate.name, 80);
           const candidateArgs = candidate.args && typeof candidate.args === "object" ? candidate.args as Json : {};
           const candidateDefinition = getPluginTool(candidateName);
-          const candidateAllowed = candidateDefinition &&
+          const candidateAllowed = candidateName !== "web_search" && candidateDefinition &&
             candidateDefinition.riskLevel === "read" &&
             availableTools.some((tool) => tool.name === candidateName) &&
             validatePluginArguments(candidateDefinition.parameters, candidateArgs).valid;
@@ -805,18 +809,19 @@ async function geminiPluginLoop(
               const runtimeArgs = runtimeCall.args as Json;
               const definition = getPluginTool(runtimeName)!;
               const google = runtimeName.startsWith("google_");
+              const webSearch = runtimeName === "web_search";
               const supabase = runtimeName.startsWith("supabase_");
-              const endpoint = SUPABASE_URL + "/functions/v1/" + (google ? "google-executor" : supabase ? "supabase-user-connector" : "github-executor");
+              const endpoint = SUPABASE_URL + "/functions/v1/" + (webSearch ? "web-search" : google ? "google-executor" : supabase ? "supabase-user-connector" : "github-executor");
               let requestBody: Json = { name: runtimeName, args: runtimeArgs, ...(contextOpts.runId ? { run_id: contextOpts.runId } : {}) };
               if (supabase) {
                 const mapped = buildSupabaseConnectorRequest(runtimeName, runtimeArgs);
                 if (!mapped) return { ok: false, code: "unknown_supabase_tool", externalData: false };
                 requestBody = mapped as Json;
               }
+              else if (webSearch) { requestBody = { query: runtimeArgs.query }; }
               else if (google) {
                 const service = runtimeName.startsWith("google_drive_") ? "drive" : runtimeName.startsWith("google_calendar_") ? "calendar" : "gmail";
-                const action = runtimeName === "google_drive_list_files" ? "list_files" : runtimeName === "google_calendar_list_events" ? "list_events" : runtimeName === "google_gmail_get_message" ? "get_message" : "list_messages";
-                requestBody = { service, action, ...(runtimeArgs || {}) };
+                const mapped = googleToolAction(runtimeName); if (!mapped) return { ok:false, code:"unsupported_google_action", externalData:false }; requestBody = { service:mapped.service, action:mapped.action, ...(runtimeArgs || {}) };
               }
               const guarded = await executeValidatedPluginCall(definition.parameters, runtimeArgs, async () => {
                 const toolRes = await fetch(endpoint, {
@@ -1072,8 +1077,9 @@ async function geminiPluginLoop(
       if (typeof args.branch === "string" && args.branch.trim()) activeBranch = text(args.branch, 80);
       else if (typeof args.ref === "string" && args.ref.trim()) activeBranch = text(args.ref, 80);
       const google=name.startsWith("google_");
+      const webSearch=name==="web_search";
       const supabase=name.startsWith("supabase_");
-      const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-user-connector":"github-executor");
+      const endpoint=SUPABASE_URL+"/functions/v1/"+(webSearch?"web-search":google?"google-executor":supabase?"supabase-user-connector":"github-executor");
       let requestBody:Json={
         name, args,
         ...(contextOpts.runId ? { run_id: contextOpts.runId } : {}),
@@ -1087,10 +1093,10 @@ async function geminiPluginLoop(
           continue;
         }
         requestBody = mapped as Json;
-      } else if(google){
+      } else if(webSearch){ requestBody={query:args.query,...(contextOpts.runId?{run_id:contextOpts.runId}:{})}; }
+      else if(google){
         const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
-        const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
-        requestBody={service,action,...args};
+        const mapped=googleToolAction(name); if(!mapped){functionResponses.push({functionResponse:{...(call.id?{id:call.id}:{}),name,response:{ok:false,code:"unsupported_google_action",retryable:false}}});continue;} requestBody={service:mapped.service,action:mapped.action,...args,...(contextOpts.runId?{run_id:contextOpts.runId}:{}),...(approvalCredentials?{approval_id:approvalCredentials.id,approval_token:approvalCredentials.token}:{})};
       }
       const stepBudget = Math.max(0, Math.min(contextOpts.toolTimeoutMs ?? 25_000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt)));
       const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1000, stepBudget))]);
@@ -1111,6 +1117,7 @@ async function geminiPluginLoop(
           continue;
         }
         const {toolRes,rawResult}=guardedExecution.result;
+        if(name==="web_search" && rawResult.available===true && Array.isArray(rawResult.citations)) for(const citation of rawResult.citations) contextOpts.onSource?.(citation as Json);
         if (appendToolReauthorizationStatus(integrationStatuses, rawResult as Record<string, unknown>)) {
           contextOpts.onIntegrationStatus?.(integrationStatuses);
         }
@@ -1902,7 +1909,8 @@ if (import.meta.main) Deno.serve(async (request) => {
       if (!content || (role === "user" && isInternalContinuationMessage(content))) return [];
       return [{ role, parts: [{ text: content }] }];
     }), Math.max(1, runtimeSettings.contextMaxTokens - estimateTokens(prompt)), runtimeSettings.contextStrategy);
-    const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt].join("\n"));
+    const memoryContext = db ? await loadUserMemoryContext(db, claims.sub) : "";
+    const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt, memoryContext].join("\n"));
 
     const requestedModel = sanitizeModelId(text(body.model, 80));
     let selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || "";
@@ -2155,6 +2163,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                   allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, loopBudgetMs: runtimeSettings.timeoutBudgets.loopTotalMs, toolTimeoutMs: runtimeSettings.timeoutBudgets.toolCallMs, loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
+                  onSource: (citation) => emit("source", { source: citation, tainted: true }),
                 },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
@@ -2195,7 +2204,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                 );
                 if (!adapter) throw new Error("provider_not_configured");
                 const providerRequest: ProviderRequest = {
-                  model, system: buildSystemPrompt(tone, tier, agentMode || codingMode),
+                  model, system: [buildSystemPrompt(tone, tier, agentMode || codingMode), memoryContext].filter(Boolean).join("\n\n"),
                   messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
                   maxOutputTokens: normalizeProviderOutputTokens((modelEntry?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic", model, outputLimit, modelEntry?.max_output_tokens_cap),
                   ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? resolveReasoningConfig(model, reasoningEffort, modelEntry?.reasoning_mode as "none" | "thinking_level" | "thinking_budget" | undefined) : { mode: "effort", effort: reasoningEffort } }),

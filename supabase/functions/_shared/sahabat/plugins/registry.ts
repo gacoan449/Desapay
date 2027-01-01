@@ -1,3 +1,4 @@
+import { GOOGLE_WORKSPACE_TOOLS } from "./google_workspace_tools.ts";
 import type {
   PluginToolDefinition,
   ToolProvider,
@@ -413,6 +414,20 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  ...GOOGLE_WORKSPACE_TOOLS.filter((tool) => !["google_drive_list_files","google_calendar_list_events","google_gmail_get_message"].includes(tool.name)),
+  {
+    name: "web_search",
+    provider: "web_search",
+    capability: "web.search",
+    oauthScopes: [],
+    streaming: false,
+    cancellation: "timeout_only",
+    riskLevel: "read",
+    executor: "web-search",
+    retryPolicy: { maxRetries: 1, retryOn: ["web_search_timeout", "web_search_provider_error"] },
+    description: "Search the public web using the configured server-side provider and return cited sources.",
+    parameters: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 500 } }, required: ["query"], additionalProperties: false },
+  },
 ];
 
 export const MUTATING_TOOL_NAMES = new Set(
@@ -550,9 +565,10 @@ export function getToolAccessNotice(access: ToolProviderAccessMap): string {
     google_calendar: "Google Calendar",
     google_gmail: "Gmail",
     supabase: "Supabase",
+    web_search: "Web Search",
   };
   const notes: string[] = [];
-  for (const provider of ["github", "google_drive", "google_calendar", "google_gmail", "supabase"] as ToolProvider[]) {
+  for (const provider of ["github", "google_drive", "google_calendar", "google_gmail", "supabase", "web_search"] as ToolProvider[]) {
     const state = access[provider];
     if (!state) continue;
     if (state.verificationStatus === "verification_failed") {
@@ -631,6 +647,7 @@ export function extractToolTarget(name: string, args: Record<string, unknown>): 
   else if (name.startsWith("google_calendar_")) target.service = "Google Calendar";
   else if (name.startsWith("google_gmail_")) target.service = "Gmail";
   else if (name.startsWith("supabase_")) target.service = "Supabase";
+  else if (name === "web_search") target.service = "Web Search";
   else if (name.startsWith("github_")) target.service = "GitHub";
 
   return target;

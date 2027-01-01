@@ -60,3 +60,5 @@ Deno.test("provider state distinguishes not connected, disabled, and failed veri
   assertEquals(failed.github?.verificationStatus, "verification_failed");
   assertEquals(failed.google_gmail?.verificationStatus, "disabled");
 });
+
+Deno.test("Web Search is offered only when registry and server provider secret are configured",()=>{const rows=[{provider:"web_search",enabled:true,allow_mutations:false}];const missing=resolveToolProviderAccess([],rows,null,{},false);assertEquals(missing.web_search?.enabled,true);assertEquals(missing.web_search?.connected,false);const ready=resolveToolProviderAccess([],rows,null,{},true);assertEquals(ready.web_search?.connected,true);assertEquals(ready.web_search?.accountOwned,true);const disabled=resolveToolProviderAccess([],[{provider:"web_search",enabled:false}],null,{},true);assertEquals(disabled.web_search?.enabled,false);assertEquals(disabled.web_search?.connected,true)});

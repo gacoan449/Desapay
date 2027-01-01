@@ -1,0 +1,4 @@
+import{assertEquals}from"https://deno.land/std@0.224.0/assert/mod.ts";import{googleOAuthScopes}from"./google_oauth_scopes.ts";
+Deno.test("Google Calendar requests event mutation scope when policy allows it",()=>assertEquals(googleOAuthScopes("calendar",true).includes("https://www.googleapis.com/auth/calendar.events"),true));
+Deno.test("Google Drive and Gmail stay read-only under production mutation policy",()=>{assertEquals(googleOAuthScopes("drive",false).some(x=>x.endsWith("/drive.file")||x.endsWith("/drive")),false);assertEquals(googleOAuthScopes("gmail",false).some(x=>x.includes("gmail.send")||x.includes("gmail.compose")||x.includes("gmail.modify")),false)});
+Deno.test("Google write scopes are only requested when admin allows mutations",()=>{assertEquals(googleOAuthScopes("gmail",true).includes("https://www.googleapis.com/auth/gmail.send"),true);assertEquals(googleOAuthScopes("drive",true).includes("https://www.googleapis.com/auth/drive.file"),true)});

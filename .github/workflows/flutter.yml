@@ -1,4 +1,5 @@
 name: Flutter Build APK
+# Sahabat plugin/provider changes run the complete Deno and app regression suite.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -77,6 +78,11 @@ jobs:
           deno check supabase/functions/_shared/sahabat/eval_harness.ts
           deno test supabase/functions/_shared/sahabat/config_cache_test.ts
           deno test supabase/functions/_shared/sahabat/runtime_config_test.ts
+          deno check supabase/functions/_shared/sahabat/memory.ts
+          deno test supabase/functions/_shared/sahabat/memory_test.ts
+          deno check supabase/functions/_shared/sahabat/context_manager.ts
+          deno test supabase/functions/_shared/sahabat/context_manager_test.ts
+          deno check supabase/functions/sahabat-memory/index.ts
           deno test supabase/functions/_shared/sahabat/router_test.ts
           deno test supabase/functions/_shared/sahabat/providers/providers_test.ts
           deno test supabase/functions/_shared/sahabat/eval_harness_test.ts
@@ -100,8 +106,21 @@ jobs:
           deno check supabase/functions/github-executor/index.ts
           deno test supabase/functions/github-executor/index_test.ts
           deno check supabase/functions/google-oauth-start/index.ts
+          deno check supabase/functions/web-search/index.ts
+          deno test supabase/functions/_shared/sahabat/plugins/access_resolver_test.ts
           deno check supabase/functions/google-callback/index.ts
           deno check supabase/functions/google-executor/index.ts
+          deno check supabase/functions/_shared/sahabat/plugins/google_workspace.ts
+          deno test supabase/functions/_shared/sahabat/plugins/google_workspace_test.ts
+          deno check supabase/functions/_shared/sahabat/plugins/google_approval.ts
+          deno test supabase/functions/_shared/sahabat/plugins/google_approval_test.ts
+          deno check supabase/functions/_shared/sahabat/plugins/google_oauth_scopes.ts
+          deno test supabase/functions/_shared/sahabat/plugins/google_oauth_scopes_test.ts
+          deno check supabase/functions/google-oauth-start/index.ts
+          deno check supabase/functions/_shared/sahabat/plugins/mcp_streamable_http.ts
+          deno test supabase/functions/_shared/sahabat/plugins/mcp_streamable_http_test.ts
+          deno check supabase/functions/_shared/sahabat/plugins/web_search.ts
+          deno test supabase/functions/_shared/sahabat/plugins/web_search_test.ts
           deno check supabase/functions/sahabat-desapay/index.ts
           deno check supabase/functions/sahabat-desapay-payg/index.ts
           deno test --allow-env supabase/functions/sahabat-desapay-payg/index_test.ts
@@ -386,7 +405,7 @@ jobs:
               "theme_color": "#087E70",
               "categories": ["finance", "shopping", "utilities"],
           })
-          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n")
+          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
           index_path = root / "index.html"
           html = index_path.read_text()
           html = html.replace('<base href="/">', '<base href="/desapay-pages/app/">')
@@ -506,6 +525,10 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010002_allow_submit_pr_bundle_approval.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010003_agent_sql_approval_action_type.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010004_agent_supabase_write_approval.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010005_sahabat_user_memories.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/sahabat_user_memories_test.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/202701010006_google_workspace_approval.sql
+          psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/google_workspace_approval_test.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/agent_sql_approval_type_test.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261229183701_agent_run_firebase_owner_read_access.sql
           psql -h 127.0.0.1 -U postgres -d desapay_test -v ON_ERROR_STOP=1 -f supabase/tests/agent_runs_rls_test.sql
