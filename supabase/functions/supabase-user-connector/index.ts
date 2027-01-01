@@ -411,7 +411,9 @@ Deno.serve(async(req:Request)=>{
       const definition = getPluginTool(toolName);
       const toolArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args)
         ? body.args as Record<string, unknown>
-        : (() => { const value = { ...body }; delete value.action; delete value.agent_approval_id; delete value.agent_approval_token; delete value.approval_token; delete value.args; return value; })();
+        : action === "execute_write" ? { approval_id: body.approval_id }
+        : action === "write_grant" ? { enabled: body.enabled }
+        : { query: body.query };
       const validation = definition ? validatePluginArguments(definition.parameters, toolArgs)
         : {valid:false,issues:[{path:"$",message:"unknown_tool"}]};
       if (!validation.valid) return reply({
