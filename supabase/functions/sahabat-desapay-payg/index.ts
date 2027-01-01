@@ -1989,7 +1989,6 @@ if (import.meta.main) Deno.serve(async (request) => {
               messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
               maxOutputTokens: modelEntry?.max_output_tokens_cap == null ? outputLimit : Math.min(outputLimit, int(modelEntry.max_output_tokens_cap, outputLimit, 64, 1000000)),
               ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? resolveReasoningConfig(model, reasoningEffort, modelEntry?.reasoning_mode as "none" | "thinking_level" | "thinking_budget" | undefined) : { mode: "effort", effort: reasoningEffort } }),
-              ...(modelEntry?.supports_vision === true || (!modelEntry && attachmentParts.length > 0) ? { vision: attachmentParts.flatMap((part) => "inline_data" in part ? [{ mimeType: part.inline_data.mime_type, data: part.inline_data.data }] : []) } : {}),
             };
             const modelSignal = AbortSignal.any([request.signal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.modelTotalMs)]);
             const providerResult = await withProviderRetry(() => adapter.generate(providerRequest, modelSignal), runtimeSettings.retryPolicy, modelSignal);
