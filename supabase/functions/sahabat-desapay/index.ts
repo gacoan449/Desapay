@@ -3,6 +3,8 @@ import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { isModelHealthy, sanitizeModelId, toGeminiThinkingConfig } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
+import { isRetryableProviderError, readProviderError } from "../_shared/sahabat/providers/common.ts";
+import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { PLUGIN_READ_ONLY_RULES } from "../_shared/sahabat/plugins/policy.ts";
