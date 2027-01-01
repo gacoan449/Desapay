@@ -544,6 +544,49 @@ async function execute(token: string, name: string, a: Args, admin?: any, userId
         completed,
       };
     }
+    case "github_code_search": {
+      const query=String(a.query||"").trim();
+      if (!query || query.length>200) throw new GithubToolError({ok:false,status:400,code:"invalid_search_query",message:"Query pencarian tidak valid.",retryable:false,hint:"Gunakan kata kunci kode yang lebih singkat."});
+      const perPage=Math.max(1,Math.min(30,Number(a.per_page)||20));
+      const result=await gh(token,`/search/code?q=${encodeURIComponent(query+" repo:"+repo)}&per_page=${perPage}`) as Record<string,unknown>;
+      const items=Array.isArray(result.items)?result.items as Record<string,unknown>[]:[];
+      return {repo,total_count:Number(result.total_count||0),items:items.slice(0,perPage).map(x=>({name:x.name,path:x.path,sha:x.sha,html_url:x.html_url}))};
+    }
+    case "github_read_many_files": {
+      const paths=Array.isArray(a.paths)?a.paths.filter((x):x is string=>typeof x==="string").slice(0,5):[];
+      if (!paths.length) throw new GithubToolError({ok:false,status:400,code:"paths_required",message:"Daftar path wajib diisi.",retryable:false,hint:"Kirim satu sampai lima path file."});
+      const files=[];
+      for (const path of paths) files.push(await execute(token,"github_read_file",{repo,path,ref:a.ref,offset:0,limit:8000}));
+      return {repo,files};
+    }
+    case "github_compare_refs": {
+      const base=String(a.base||"").trim(),head=String(a.head||"").trim();
+      if(!base||!head||base.length>160||head.length>160) throw new GithubToolError({ok:false,status:400,code:"invalid_compare_refs",message:"Branch atau commit pembanding tidak valid.",retryable:false,hint:"Berikan base dan head yang valid."});
+      const result=await gh(token,`/repos/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`) as Record<string,unknown>;
+      const files=Array.isArray(result.files)?result.files as Record<string,unknown>[]:[];
+      return {repo,base,head,status:result.status,ahead_by:result.ahead_by,behind_by:result.behind_by,total_commits:result.total_commits,files:files.slice(0,100).map(x=>({filename:x.filename,status:x.status,additions:x.additions,deletions:x.deletions,changes:x.changes}))};
+    }
+    case "github_list_workflows": {
+      const result=await gh(token,`/repos/${repo}/actions/workflows?per_page=100`) as Record<string,unknown>;
+      const workflows=Array.isArray(result.workflows)?result.workflows as Record<string,unknown>[]:[];
+      return {repo,total_count:Number(result.total_count||0),workflows:workflows.map(x=>({id:x.id,name:x.name,path:x.path,state:x.state}))};
+    }
+    case "github_list_workflow_runs": {
+      const workflowId=String(a.workflow_id||"").trim();
+      const suffix=workflowId?`/workflows/${encodeURIComponent(workflowId)}/runs`:"/runs";
+      const query=new URLSearchParams({per_page:String(Math.max(1,Math.min(30,Number(a.per_page)||20)))});
+      if(typeof a.branch==="string"&&a.branch.trim()) query.set("branch",a.branch.trim());
+      const result=await gh(token,`/repos/${repo}/actions${suffix}?${query.toString()}`) as Record<string,unknown>;
+      const runs=Array.isArray(result.workflow_runs)?result.workflow_runs as Record<string,unknown>[]:[];
+      return {repo,total_count:Number(result.total_count||0),workflow_runs:runs.map(x=>({id:x.id,name:x.name,event:x.event,status:x.status,conclusion:x.conclusion,head_branch:x.head_branch,head_sha:x.head_sha,run_number:x.run_number,html_url:x.html_url,created_at:x.created_at,updated_at:x.updated_at}))};
+    }
+    case "github_read_workflow_jobs": {
+      const runId=Number(a.run_id);
+      if(!Number.isSafeInteger(runId)||runId<=0) throw new GithubToolError({ok:false,status:400,code:"invalid_run_id",message:"Workflow run id tidak valid.",retryable:false,hint:"Gunakan id dari github_list_workflow_runs."});
+      const result=await gh(token,`/repos/${repo}/actions/runs/${runId}/jobs?per_page=50`) as Record<string,unknown>;
+      const jobs=Array.isArray(result.jobs)?result.jobs as Record<string,unknown>[]:[];
+      return {repo,run_id:runId,jobs:jobs.map(j=>({id:j.id,name:j.name,status:j.status,conclusion:j.conclusion,started_at:j.started_at,completed_at:j.completed_at,steps:(Array.isArray(j.steps)?j.steps as Record<string,unknown>[]:[]).map(s=>({name:s.name,status:s.status,conclusion:s.conclusion,number:s.number}))}))};
+    }
     case "github_trigger_workflow": return await gh(token,`/repos/${repo}/actions/workflows/${encodeURIComponent(String(a.workflow))}/dispatches`,"POST",{ref:a.ref,inputs:a.inputs||{}});
     default: throw new GithubToolError({
       ok: false, status: 400, code: "unknown_tool",
