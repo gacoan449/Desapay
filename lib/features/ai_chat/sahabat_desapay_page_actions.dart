@@ -471,6 +471,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   void _applyEnginePayload(Map<String, dynamic> payload, int index) {
     if (index < 0 || index >= _messages.length) return;
     if (payload['remaining'] is num) _remaining = (payload['remaining'] as num).toInt();
+    if ((payload['reply'] ?? '').toString().isNotEmpty) _messages[index]['text'] = payload['reply'].toString();
     if (payload['billing'] is Map) {
       final billing = Map<String, dynamic>.from(payload['billing'] as Map);
       _messages[index]['billing'] = billing;
@@ -640,7 +641,8 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       _messages.add(userMsg);
       _messages.add(aiMsg);
     });
-    _toBottom();
+    _userScrolledUp = false;
+    _toBottom(force: true);
 
     try {
       final historyTailOffset = hidden ? 1 : 2;
