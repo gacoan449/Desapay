@@ -470,6 +470,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
 
   void _applyEnginePayload(Map<String, dynamic> payload, int index) {
     if (index < 0 || index >= _messages.length) return;
+    if (payload['remaining'] is num) _remaining = (payload['remaining'] as num).toInt();
     if (payload['billing'] is Map) {
       final billing = Map<String, dynamic>.from(payload['billing'] as Map);
       _messages[index]['billing'] = billing;
@@ -555,9 +556,6 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         case 'reasoning_summary':
           _messages[index]['thought_summary'] = (data['summary'] ?? '').toString();
           break;
-        case 'response':
-          _applyEnginePayload(data, index);
-          break;
       }
     }
     setState(() {
@@ -567,7 +565,16 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       if (steps.isNotEmpty) _messages[index]['tool_steps'] = steps;
       if (artifacts.isNotEmpty) _messages[index]['artifacts'] = artifacts;
       if (sources.isNotEmpty) _messages[index]['sources'] = sources;
-      if (terminal.isNotEmpty) _applyEnginePayload(terminal, index);
+      if (terminal.isNotEmpty && _appliedEngineTerminalMessageId != assistant.id) {
+        _applyEnginePayload(terminal, index);
+        _appliedEngineTerminalMessageId = assistant.id;
+      }
+      final errorCode = (terminal['error'] ?? terminal['code'] ?? terminal['error_code'] ?? '').toString();
+      final missing = terminal['missing_scopes'] ?? terminal['missing'];
+      if (errorCode == 'reauthorization_required' || errorCode == 'missing_scopes' || missing is List && missing.isNotEmpty) {
+        _messages[index]['reauthorizationRequired'] = true;
+        _messages[index]['missingScopes'] = missing is List ? missing.map((value) => value.toString()).toList() : <String>[];
+      }
       if (_chatController.lastError != null && assistant.content.isEmpty) {
         _messages[index]['streaming'] = false;
       }
@@ -591,8 +598,6 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     _activeRunId = resumeRunId ?? '';
     _pendingRunPrompt = message;
     final generation = ++_requestGeneration;
-    final abort = Completer<void>();
-    _activeAbort = abort;
     _input.clear();
 
     final userMsg = <String, dynamic>{
@@ -628,10 +633,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     });
     _toBottom();
 
-    final client = http.Client();
     try {
-      final token = await _requireAuthToken();
-      final uri = Uri.parse('$_supabaseUrl/functions/v1/sahabat-desapay');
       final historyTailOffset = hidden ? 1 : 2;
       final history = _messages.length > historyTailOffset
           ? _messages
@@ -669,6 +671,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         aiIndex, (index) => _engineMessageFromLegacy(_messages[index], index),
       ));
       _engineMessageIndex = aiIndex;
+      _appliedEngineTerminalMessageId = null;
       await _chatController.send(
         text: message,
         payload: payload,
@@ -715,9 +718,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         if (mounted) _snack('Sahabat belum dapat tersambung. Periksa koneksi lalu coba lagi.');
       }
     } finally {
-      client.close();
       if (generation == _requestGeneration) {
-        _activeAbort = null;
         if (mounted) {
           setState(() {
             _sending = false;
@@ -854,10 +855,6 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       } catch (_) { /* local stream is still stopped below */ }
     }
     if (_chatController.sending) _chatController.stop();
-    _streamUpdateTimer?.cancel();
-    _streamUpdateTimer = null;
-    _pendingStreamDelta = '';
-    _pendingStreamIndex = null;
     _requestGeneration++;
     final abort = _activeAbort;
     _activeAbort = null;
@@ -881,27 +878,6 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   void _repeatLast() {
     final previous = _messages.where((x) => x['role'] == 'user').toList();
     if (previous.isNotEmpty) _send(starter: previous.last['text']?.toString());
-  }
-
-  void _queueStreamDelta(int index, String piece) {
-    _pendingStreamIndex = index;
-    _pendingStreamDelta += piece;
-    _streamUpdateTimer ??= Timer(const Duration(milliseconds: 80), _flushStreamDelta);
-  }
-
-  void _flushStreamDelta() {
-    _streamUpdateTimer?.cancel();
-    _streamUpdateTimer = null;
-    final index = _pendingStreamIndex;
-    final piece = _pendingStreamDelta;
-    _pendingStreamIndex = null;
-    _pendingStreamDelta = '';
-    if (!mounted || index == null || piece.isEmpty || index >= _messages.length) return;
-    setState(() {
-      _streamStatus = '';
-      _messages[index]['text'] = '${_messages[index]['text'] ?? ''}$piece';
-    });
-    _toBottom();
   }
 
   void _handleScrollPosition() {
