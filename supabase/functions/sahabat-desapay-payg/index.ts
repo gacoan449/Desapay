@@ -748,10 +748,11 @@ async function geminiPluginLoop(
         tool: name, provider: startMeta.provider, target: startMeta.target,
         ok: false, summary: startMeta.summary,
       });
-      if (AGENT_MUTATING_TOOLS.has(name)) {
+      if (requiresPolicyApproval) {
         if (contextOpts.ensureAgentRun) {
+          const effectiveRiskLevel = actionRiskClass === "A" ? definition.riskLevel : "write";
           const createdRunId = await ensureAgentRunForToolCall(
-            definition.riskLevel, contextOpts.runId || "",
+            effectiveRiskLevel, contextOpts.runId || "",
             () => contextOpts.ensureAgentRun!(activeRepo, activeBranch),
           );
           if (createdRunId && !contextOpts.runId) {
@@ -761,8 +762,7 @@ async function geminiPluginLoop(
         }
         // Rehydrate persisted read taint on resume; unreadable history fails closed.
         if (contextOpts.runId) externalDataTainted = externalDataTainted || await readPersistedExternalDataTaint(contextOpts.runId);
-        const riskClass = classifyAgentAction(name, args);
-        const autoApprove = !requiresAgentApproval({ riskClass, autonomyMode: contextOpts.autonomyMode || "ask", externalDataTainted });
+        const autoApprove = !requiresAgentApproval({ riskClass: actionRiskClass, autonomyMode: contextOpts.autonomyMode || "ask", externalDataTainted });
         const approval = await createAgentApproval(
           contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove, resourceKey,
         );
