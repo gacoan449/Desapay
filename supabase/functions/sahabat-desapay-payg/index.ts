@@ -5,6 +5,7 @@ import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_sha
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, resolveSseTerminalEvent, sanitizeAssistantText, sseV2Aliases } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { executeRuntimeBatch, shouldStopForRepeat } from "../_shared/sahabat/agent_runtime.ts";
+import { buildSupabaseConnectorRequest } from "../_shared/sahabat/plugins/supabase_connector_actions.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { providerForModel } from "../_shared/sahabat/providers/index.ts";
@@ -253,6 +254,7 @@ async function findPendingApproval(uid: string, actionType: string, resourceKey:
 }
 async function createAgentApproval(
   uid: string, runId: string, toolName: string, args: Json, autoApprove: boolean, resourceKey: string,
+  projectRef = "",
 ): Promise<{ id: string; token: string; alreadyPending?: boolean } | null> {
   if (!db || !runId) return null;
   const actionType = agentApprovalActionType(toolName);
@@ -267,7 +269,7 @@ async function createAgentApproval(
   const token = crypto.randomUUID() + crypto.randomUUID();
   const { data, error } = await db.from("agent_approvals").insert({
     run_id: runId, user_id: uid, action_type: actionType, resource_key: resourceKey,
-    payload: { tool_name: toolName, args },
+    payload: { tool_name: toolName, args, ...(projectRef ? { project_ref: projectRef } : {}) },
     token_hash: await hashAgentToken(token),
     expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     status: autoApprove ? "approved" : "pending",
@@ -786,7 +788,11 @@ async function geminiPluginLoop(
               const supabase = runtimeName.startsWith("supabase_");
               const endpoint = SUPABASE_URL + "/functions/v1/" + (google ? "google-executor" : supabase ? "supabase-user-connector" : "github-executor");
               let requestBody: Json = { name: runtimeName, args: runtimeArgs, ...(contextOpts.runId ? { run_id: contextOpts.runId } : {}) };
-              if (supabase) requestBody = { action: runtimeName === "supabase_list_tables" ? "list_tables" : runtimeName === "supabase_inspect_schema" ? "inspect_schema" : "execute_sql", ...(runtimeArgs || {}) };
+              if (supabase) {
+                const mapped = buildSupabaseConnectorRequest(runtimeName, runtimeArgs);
+                if (!mapped) return { ok: false, code: "unknown_supabase_tool", externalData: false };
+                requestBody = mapped as Json;
+              }
               else if (google) {
                 const service = runtimeName.startsWith("google_drive_") ? "drive" : runtimeName.startsWith("google_calendar_") ? "calendar" : "gmail";
                 const action = runtimeName === "google_drive_list_files" ? "list_files" : runtimeName === "google_calendar_list_events" ? "list_events" : runtimeName === "google_gmail_get_message" ? "get_message" : "list_messages";
@@ -977,6 +983,7 @@ async function geminiPluginLoop(
         const autoApprove = !requiresAgentApproval({ riskClass: actionRiskClass, autonomyMode: contextOpts.autonomyMode || "ask", externalDataTainted });
         const approval = await createAgentApproval(
           contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove, resourceKey,
+          name.startsWith("supabase_") ? contextOpts.providerAccess?.supabase?.projectRef || "" : "",
         );
         if (approval?.alreadyPending) {
           // Tutup baris "running" yang sudah terlanjur dikirim ke UI.
@@ -1041,7 +1048,13 @@ async function geminiPluginLoop(
         ...(approvalCredentials ? { approval_id: approvalCredentials.id, approval_token: approvalCredentials.token } : {}),
       };
       if(supabase){
-        requestBody={action:name==="supabase_list_tables"?"list_tables":"execute_sql",...(args||{})};
+        const mapped = buildSupabaseConnectorRequest(name, args, approvalCredentials);
+        if (!mapped) {
+          functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name,
+            response: { ok: false, code: "unknown_supabase_tool", retryable: false } } });
+          continue;
+        }
+        requestBody = mapped as Json;
       } else if(google){
         const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
         const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
