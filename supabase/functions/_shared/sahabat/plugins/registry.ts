@@ -9,6 +9,10 @@ import type {
 
 const DEFAULT_MAX_TOOL_JSON_CHARS = 48_000;
 
+/** Shared routing policy injected into both Sahabat chat runtimes. */
+export const GITHUB_CHANGE_BUNDLE_ROUTING_RULES =
+  "Untuk tugas GitHub yang dalam SATU permintaan mencakup membuat atau mengubah satu/lebih file DAN membuka/membuat Pull Request, WAJIB panggil github_submit_pr_bundle tepat SATU KALI dengan repo, base, head, title, body, dan seluruh files dalam satu paket. Jangan pecah tugas gabungan itu menjadi github_create_branch → github_create_or_update_file → github_create_pr, jangan panggil tool satuan berurutan, dan jangan meminta approval terpisah untuk tiap langkah. Satu pemanggilan github_submit_pr_bundle menghasilkan satu approval action_type submit_pr_bundle yang mencakup branch, semua file, dan PR. Tool github_create_branch hanya boleh dipakai jika pengguna secara eksplisit meminta membuat branch saja; github_create_or_update_file hanya jika pengguna secara eksplisit meminta perubahan file tanpa PR; github_create_pr hanya jika pengguna secara eksplisit meminta PR untuk branch yang sudah ada tanpa meminta perubahan file. Jika permintaan gabungan tidak menyebut detail branch atau PR, tentukan nama branch, base main, judul, dan deskripsi yang masuk akal dari tugas, lalu tetap gunakan bundle. Jangan gunakan tool satuan sebagai pengganti bundle karena detail dapat disusun sendiri.";
+
 function cleanStr(v: unknown, max = 160): string {
   return typeof v === "string" ? v.trim().slice(0, max) : "";
 }
@@ -90,7 +94,7 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
     riskLevel: "write",
     executor: "github-executor",
     retryPolicy: { maxRetries: 0, retryOn: [] },
-    description: "Create or update a UTF-8 file on a NON-protected branch (never main/master).",
+    description: "ONLY for an explicitly standalone request to create/update a file WITHOUT opening a Pull Request. If the same user task also asks to open/create a PR, do NOT call this tool; use github_submit_pr_bundle once for branch + file(s) + PR approval.",
     parameters: {
       type: "object",
       properties: {
@@ -114,7 +118,7 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
     riskLevel: "write",
     executor: "github-executor",
     retryPolicy: { maxRetries: 0, retryOn: [] },
-    description: "Create a new branch from an existing base branch.",
+    description: "ONLY when the user explicitly asks to create a branch and nothing else. For any combined file-change + Pull Request task, do NOT call this tool; use github_submit_pr_bundle once.",
     parameters: {
       type: "object",
       properties: {
@@ -136,7 +140,7 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
     riskLevel: "write",
     executor: "github-executor",
     retryPolicy: { maxRetries: 0, retryOn: [] },
-    description: "Create a pull request from a head branch to a base branch.",
+    description: "ONLY when the user explicitly asks to open a PR for an already-existing branch and does NOT ask to create/change files. For combined file-change + PR tasks, use github_submit_pr_bundle once instead.",
     parameters: {
       type: "object",
       properties: {
@@ -153,7 +157,7 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
   {
     name: "github_submit_pr_bundle",
     provider: "github",
-    modelVisible: false,
+    modelVisible: true,
     capability: "repository.change_bundle.submit",
     oauthScopes: ["repo"],
     streaming: false,
@@ -161,7 +165,7 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
     riskLevel: "write",
     executor: "github-executor",
     retryPolicy: { maxRetries: 0, retryOn: [] },
-    description: "Create or reuse a non-protected branch, commit the supplied file changes, and open or reuse a pull request. Requires approval.",
+    description: "PREFERRED and REQUIRED for one task that asks to create/update file(s) AND open/create a Pull Request. Call exactly once with repo, base, head, title, body, and every file; this single call creates/reuses the branch, commits all files, and opens/reuses the PR under ONE approval action_type submit_pr_bundle. Never split into github_create_branch, github_create_or_update_file, and github_create_pr. Use single-action tools only when the user explicitly requests that one isolated action. Requires one approval.",
     parameters: {
       type: "object",
       properties: {
