@@ -50,8 +50,8 @@ export function classifyAgentAction(toolName: string, args: Record<string, unkno
   if (/^github_/.test(name) && /(create_branch|create_or_update_file|submit_pr_bundle|update_file)/.test(name)) return "B";
   if (/^supabase_/.test(name) && /execute_sql|raw_sql/.test(name)) {
     const sql = String(args.query ?? args.sql ?? "").trim().toLowerCase();
-    if (/\\b(drop|truncate|delete|alter|grant|revoke|create|vacuum|refresh materialized)\\b/.test(sql)) return "C";
-    if (/^(select|with|show|explain|describe)\\b/.test(sql)) return "A";
+    if (/\b(drop|truncate|delete|alter|grant|revoke|create|vacuum|refresh materialized)\b/.test(sql)) return "C";
+    if (/^(select|with|show|explain|describe)\b/.test(sql)) return "A";
     return "B";
   }
   if (/^supabase_/.test(name) && !/(list_tables|read|select|describe)/.test(name)) return "B";
