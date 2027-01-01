@@ -193,8 +193,8 @@ class _SseMockClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async => http.StreamedResponse(
     Stream<List<int>>.value(utf8.encode(
-      'event: delta\\ndata: {"text":"Halo"}\\n\\n'
-      'event: done\\ndata: {"reply":"Halo","remaining":19}\\n\\n',
+      'event: delta\ndata: {"text":"Halo"}\n\n'
+      'event: done\ndata: {"reply":"Halo","remaining":19}\n\n',
     )),
     200,
     headers: {'content-type': 'text/event-stream'},
