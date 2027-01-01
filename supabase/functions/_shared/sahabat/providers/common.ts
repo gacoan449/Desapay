@@ -74,4 +74,16 @@ export async function fetchProvider(fetcher: typeof fetch, input: RequestInfo | 
     error.kind = "retryable"; error.retryable = true; error.cause = cause; throw error;
   }
 }
+export function isRetryableProviderError(value: unknown): boolean {
+  if (value && typeof value === "object" && typeof (value as Record<string, unknown>).retryable === "boolean") {
+    return (value as Record<string, unknown>).retryable === true;
+  }
+  const message = value instanceof Error ? value.message : String(value ?? "");
+  const status = message.match(/(?:http_|status[=: ]+)(\d{3})/i);
+  if (status) {
+    const code = Number(status[1]);
+    return code === 408 || code === 425 || code === 429 || code >= 500;
+  }
+  return /timeout|timed out|network|connection reset|temporarily unavailable/i.test(message);
+}
 
