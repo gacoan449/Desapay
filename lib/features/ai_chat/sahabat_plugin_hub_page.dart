@@ -376,6 +376,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         p.name.toLowerCase().contains(query) ||
         p.description.toLowerCase().contains(query)).toList();
     final installed = filtered.where((p) => p.connected).toList();
+    final available = filtered.where((p) => !p.connected).toList();
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -427,9 +428,9 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
                   else
                     for (final item in installed) _pluginRow(item),
                   const SizedBox(height: 20),
-                  const Text('Semua plugin', style: TextStyle(color: Color(0xFFE6E6E6), fontSize: 17, fontWeight: FontWeight.w700)),
+                  const Text('Tersedia', style: TextStyle(color: Color(0xFFE6E6E6), fontSize: 17, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 10),
-                  for (final item in filtered) _pluginRow(item),
+                  for (final item in available) _pluginRow(item),
                   const SizedBox(height: 12),
                   if (_error != null)
                     Container(
