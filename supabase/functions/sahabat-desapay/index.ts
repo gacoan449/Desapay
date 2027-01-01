@@ -587,10 +587,10 @@ async function generateWithPlugins(opts: {
       }
     } catch (error) {
       if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
-      status = 502;
+      status = error && typeof error === "object" && "status" in error ? Number((error as { status?: unknown }).status) : 502;
       detail = error instanceof Error ? error.message.slice(0, 160) : "upstream_error";
       console.error("Sahabat tool exception", safeModel, detail);
-      if (emittedAnyForModel) return { ok: false, status, detail, text: "" };
+      if (!isRetryableProviderError(error) || emittedAnyForModel) return { ok: false, status: Number.isFinite(status) ? status : 502, detail, text: "" };
     }
   }
   return { ok: false, status, detail, text: "" };
@@ -617,7 +617,7 @@ async function generateWithFallback(opts: {
     const relayAbort = () => attemptController.abort();
     opts.signal.addEventListener("abort", relayAbort, { once: true });
     const startedAt = Date.now();
-    const timeout = setTimeout(() => attemptController.abort(), opts.timeoutBudgets.modelTotalMs);
+    const timeout = setTimeout(() => attemptController.abort(new DOMException("model timeout", "TimeoutError")), opts.timeoutBudgets.modelTotalMs);
     try {
       const response = await withProviderRetry(async () => {
         const upstream = await requestGeminiStream({
@@ -641,7 +641,8 @@ async function generateWithFallback(opts: {
       }
       opts.onOutcome?.(model, false, `http_${result.status}`, null);
       console.error("Sahabat upstream failed", model, result.status, result.detail ?? "");
-      if (result.text || !(result.status === 400 || result.status === 404 || result.status === 429 || result.status >= 500)) {
+      const retryableStatus = result.status === 408 || result.status === 425 || result.status === 429 || result.status >= 500;
+      if (!retryableStatus || result.text) {
         return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: result.text };
       }
       if (modelIndex === opts.models.length - 1) return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: "" };
@@ -649,8 +650,9 @@ async function generateWithFallback(opts: {
       if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
       opts.onOutcome?.(model, false, "timeout_or_network", null);
       console.error("Sahabat upstream exception", model, error instanceof Error ? error.message.slice(0, 240) : "unknown");
-      if (modelIndex === opts.models.length - 1) {
-        return { ok: false, status: 502, detail: error instanceof Error ? error.message.slice(0, 160) : "upstream_error", text: "" };
+      if (!isRetryableProviderError(error) || modelIndex === opts.models.length - 1) {
+        const status = error && typeof error === "object" && "status" in error ? Number((error as { status?: unknown }).status) : 502;
+        return { ok: false, status: Number.isFinite(status) ? status : 502, detail: error instanceof Error ? error.message.slice(0, 160) : "upstream_error", text: "" };
       }
     } finally {
       clearTimeout(timeout);
