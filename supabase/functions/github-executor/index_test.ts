@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { hasApprovalCredentials, matchesApprovalPayload, sanitizeWorkflowLog } from "./index.ts";
+import { applyExactTextPatches, hasApprovalCredentials, matchesApprovalPayload, sanitizeWorkflowLog } from "./index.ts";
 
 Deno.test("GitHub mutating tools reject missing approval id or token", () => {
   for (const name of [
@@ -56,4 +56,18 @@ Deno.test("GitHub Actions logs redact credentials and cap untrusted output", () 
   const capped = sanitizeWorkflowLog("x".repeat(120), 40);
   assertEquals(capped.log.length, 40);
   assertEquals(capped.truncated, true);
+});
+
+Deno.test("targeted GitHub patches require exact unique matches", () => {
+  assertEquals(applyExactTextPatches("alpha\\nbeta\\ngamma", [
+    { search: "beta", replace: "BETA" },
+  ]), "alpha\\nBETA\\ngamma");
+  let duplicateRejected = false;
+  try { applyExactTextPatches("same same", [{ search: "same", replace: "new" }]); }
+  catch { duplicateRejected = true; }
+  assertEquals(duplicateRejected, true);
+  let missingRejected = false;
+  try { applyExactTextPatches("alpha", [{ search: "missing", replace: "new" }]); }
+  catch { missingRejected = true; }
+  assertEquals(missingRejected, true);
 });
