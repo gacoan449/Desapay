@@ -15,6 +15,8 @@ import '../home/models/home_banner.dart';
 import '../home/repositories/home_banner_repository.dart';
 import 'widgets/sahabat_markdown_view.dart';
 import 'widgets/sahabat_composer.dart';
+import 'widgets/sahabat_memory_manager_sheet.dart';
+import '../ai_engine/data/sahabat_memory_client.dart';
 import 'widgets/sahabat_task_card.dart';
 import 'widgets/sahabat_artifact_card.dart';
 import 'widgets/slim_chat_promo_strip.dart';
@@ -2339,6 +2341,28 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     });
   }
 
+  Future<void> _showMemoryManager() async {
+    final client = SahabatMemoryClient(
+      supabaseUrl: _supabaseUrl,
+      publishableKey: _supabaseKey,
+      tokenProvider: _requireAuthToken,
+    );
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        builder: (_) => FractionallySizedBox(
+          heightFactor: .82,
+          child: SahabatMemoryManagerSheet(client: client),
+        ),
+      );
+    } finally {
+      client.close();
+    }
+  }
+
   Future<void> _openPluginHub() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -2748,6 +2772,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                     switch (value) {
                       case 'history': _history(); break;
                       case 'plugins': _openPluginHub(); break;
+                      case 'memory': _showMemoryManager(); break;
                       case 'reasoning': _showReasoningPicker(); break;
                       case 'back': Navigator.pop(context); break;
                     }
@@ -2755,6 +2780,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'history', child: Text('Riwayat obrolan')),
                     PopupMenuItem(value: 'plugins', child: Text('Plugin')),
+                    PopupMenuItem(value: 'memory', child: Text('Memori Sahabat')),
                     PopupMenuItem(value: 'reasoning', child: Text('Penalaran')),
                     PopupMenuItem(value: 'back', child: Text('Kembali')),
                   ]),
