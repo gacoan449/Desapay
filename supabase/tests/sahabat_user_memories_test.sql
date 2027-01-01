@@ -110,7 +110,7 @@ $$;
 
 reset role;
 
-do $
+do $memory_test$
 begin
   if not exists (
     select 1 from public.sahabat_user_memories
@@ -120,6 +120,6 @@ begin
     raise exception 'user A affected user B memory';
   end if;
 end;
-$;
+$memory_test$;
 
 rollback;
