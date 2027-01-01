@@ -147,7 +147,11 @@ export function formatSseEvent(
   seq?: number,
 ): Uint8Array {
   const idLine = typeof seq === "number" ? `id: ${seq}\n` : "";
-  return encoder.encode(`${idLine}event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+  // Additive protocol metadata: event name and all legacy payload fields stay intact.
+  const versioned = payload && typeof payload === "object" && !Array.isArray(payload)
+    ? { ...(payload as Record<string, unknown>), schema_version: 2, event_version: 2 }
+    : { data: payload, schema_version: 2, event_version: 2 };
+  return encoder.encode(`${idLine}event: ${event}\ndata: ${JSON.stringify(versioned)}\n\n`);
 }
 
 export function createSseHeartbeat(
@@ -155,7 +159,7 @@ export function createSseHeartbeat(
   encoder: TextEncoder,
   intervalMs = 15_000,
 ): () => void {
-  const payload = encoder.encode(": ping\n\n");
+  const payload = encoder.encode(`: ping\nevent: heartbeat\ndata: {"schema_version":2,"event_version":2,"ts":${Date.now()}}\n\n`);
   let stopped = false;
 
   const timer = setInterval(() => {
