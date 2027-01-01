@@ -131,3 +131,15 @@ Deno.test("network timeout is classified as retryable while user cancellation is
   const cancelledError = await assertRejects(() => provider.generate(request, cancelled.signal));
   assertEquals((cancelledError as { retryable?: boolean }).retryable, false);
 });
+
+Deno.test("retry helper retries plain timeout exceptions", async () => {
+  const { withProviderRetry } = await import("./retry.ts");
+  let attempts = 0;
+  const result = await withProviderRetry(async () => {
+    attempts++;
+    if (attempts === 1) throw new DOMException("request timed out", "TimeoutError");
+    return "recovered";
+  }, { maxRetries: 1, baseDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 });
+  assertEquals(result, "recovered");
+  assertEquals(attempts, 2);
+});
