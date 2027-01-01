@@ -804,7 +804,8 @@ async function geminiPluginLoop(
             payload: {
               repo: args.repo, path: args.path, branch: args.branch,
               title: args.title, workflow: args.workflow,
-              content_preview: typeof args.content === "string" ? args.content.slice(0, 1800) : "",\n              ...(name === "supabase_read_sql" ? { query_preview: String(args.query ?? "").slice(0, 1800) } : {}),
+              content_preview: typeof args.content === "string" ? args.content.slice(0, 1800) : "",
+              ...(name === "supabase_read_sql" ? { query_preview: String(args.query ?? "").slice(0, 1800) } : {}),
             },
             expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
             run_id: contextOpts.runId || "",
