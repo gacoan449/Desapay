@@ -172,10 +172,6 @@ void main() {
     client.close();
   });
   test('chat controller owns SSE deltas and terminal response state', () async {
-    final bytes = utf8.encode(
-      'event: delta\\ndata: {"text":"Halo"}\\n\\n'
-      'event: done\\ndata: {"reply":"Halo","remaining":19}\\n\\n',
-    );
     final provider = DesapayEdgeProvider(
       supabaseUrl: 'https://example.supabase.co',
       publishableKey: 'test-key',
