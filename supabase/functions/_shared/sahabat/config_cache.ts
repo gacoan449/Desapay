@@ -1,73 +1,63 @@
+/** Server-side cache for the authoritative Sahabat runtime snapshot. */
 export interface SahabatRuntimeSnapshot {
-  models?: Record<string, unknown>[];
-  health?: Record<string, unknown>[];
-  settings?: Record<string, unknown>;
+  control_plane: Record<string, unknown>;
+  chat_config: Record<string, unknown>;
+  models: Record<string, unknown>[];
+  health: Record<string, unknown>[];
+  plugins: Record<string, unknown>[];
   loadedAt: number;
-  degraded?: boolean;
+  degraded: boolean;
 }
-
 interface RpcClient {
-  rpc: (
-    fn: string,
-    args?: Record<string, unknown>,
-  ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+  rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>;
 }
-
-interface CacheEntry {
-  snapshot: SahabatRuntimeSnapshot;
-  expiresAt: number;
-}
-
+interface CacheEntry { snapshot: SahabatRuntimeSnapshot; expiresAt: number; }
 const DEFAULT_TTL_MS = 30_000;
-let cached: CacheEntry | null = null;
+const cacheByClient = new WeakMap<object, CacheEntry>();
 
-export function clearSahabatRuntimeCache(): void {
-  cached = null;
+export function defaultSahabatRuntimeSnapshot(now = Date.now()): SahabatRuntimeSnapshot {
+  return {
+    control_plane: {
+      context_strategy: "sliding_token_budget", context_max_messages: 6, context_max_tokens: 8192,
+      agent_max_steps: 8, loop_repeat_threshold: 3, allow_client_auto_approve: false,
+      sse_heartbeat_ms: 15_000, allow_mutations: false,
+      timeout_budgets: { config_ms: 5000, ttft_ms: 25000, model_total_ms: 45000, tool_call_ms: 25000, loop_total_ms: 90000, image_ms: 45000 },
+      retry_policy: { max_retries: 2, base_delay_ms: 400, max_delay_ms: 4000, jitter_ratio: 0.25 },
+    },
+    chat_config: {}, models: [], health: [], plugins: [], loadedAt: now, degraded: true,
+  };
 }
-
-export async function getSahabatRuntimeSnapshot(
-  adminClient: RpcClient,
-  ttlMs = DEFAULT_TTL_MS,
-): Promise<SahabatRuntimeSnapshot> {
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+function asRows(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => !!item && typeof item === "object" && !Array.isArray(item)) : [];
+}
+export function clearSahabatRuntimeCache(client?: RpcClient): void {
+  if (client) cacheByClient.delete(client as object);
+}
+export async function getSahabatRuntimeSnapshot(adminClient: RpcClient, ttlMs = DEFAULT_TTL_MS): Promise<SahabatRuntimeSnapshot> {
   const now = Date.now();
-  if (cached && cached.expiresAt > now) {
-    return cached.snapshot;
-  }
-
+  const cached = cacheByClient.get(adminClient as object);
+  if (cached && cached.expiresAt > now) return cached.snapshot;
   try {
     const { data, error } = await adminClient.rpc("get_ai_runtime_snapshot");
-    if (error || !data || typeof data !== "object") {
-      if (cached) {
-        return { ...cached.snapshot, degraded: true };
-      }
-      return { loadedAt: now, degraded: true };
+    if (error || !data || typeof data !== "object" || Array.isArray(data)) {
+      console.error(JSON.stringify({ event: "sahabat_runtime_snapshot_load_failed", reason: error?.code || (error ? "rpc_error" : "invalid_snapshot"), stale_cache: !!cached }));
+      if (cached) return { ...cached.snapshot, degraded: true };
+      return defaultSahabatRuntimeSnapshot(now);
     }
-
     const record = data as Record<string, unknown>;
     const snapshot: SahabatRuntimeSnapshot = {
-      models: Array.isArray(record.models)
-        ? (record.models as Record<string, unknown>[])
-        : undefined,
-      health: Array.isArray(record.health)
-        ? (record.health as Record<string, unknown>[])
-        : undefined,
-      settings:
-        record.settings && typeof record.settings === "object"
-          ? (record.settings as Record<string, unknown>)
-          : undefined,
-      loadedAt: now,
-      degraded: false,
+      control_plane: asRecord(record.control_plane ?? record.settings),
+      chat_config: asRecord(record.chat_config), models: asRows(record.models),
+      health: asRows(record.health), plugins: asRows(record.plugins), loadedAt: now, degraded: false,
     };
-
-    cached = {
-      snapshot,
-      expiresAt: now + Math.max(0, ttlMs),
-    };
+    cacheByClient.set(adminClient as object, { snapshot, expiresAt: now + Math.max(0, Math.min(ttlMs, 300_000)) });
     return snapshot;
-  } catch {
-    if (cached) {
-      return { ...cached.snapshot, degraded: true };
-    }
-    return { loadedAt: now, degraded: true };
+  } catch (error) {
+    console.error(JSON.stringify({ event: "sahabat_runtime_snapshot_load_failed", reason: error instanceof Error ? error.name : "unknown_error", stale_cache: !!cached }));
+    if (cached) return { ...cached.snapshot, degraded: true };
+    return defaultSahabatRuntimeSnapshot(now);
   }
 }
