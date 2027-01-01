@@ -16,6 +16,18 @@ export const PLUGIN_READ_ONLY_RULES =
  * Resolves effective autonomy mode safely on the server.
  * Never trusts raw client `autonomy_mode: "auto"` for mutating GitHub tools.
  */
+export function resolveCodingMode(requestedMode: string, activeRepo: string): boolean {
+  return requestedMode.trim().toLowerCase() === "coding" || activeRepo.trim().length > 0;
+}
+
+export async function ensureAgentRunForToolCall(
+  riskLevel: "read" | "write" | "dispatch",
+  existingRunId: string,
+  createRun: () => Promise<string>,
+): Promise<string> {
+  if (existingRunId || riskLevel === "read") return existingRunId;
+  return await createRun();
+}
 export function resolveServerAutonomyMode(
   requested: string,
   serverAllowsAuto: boolean,

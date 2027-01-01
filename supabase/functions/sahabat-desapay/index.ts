@@ -7,11 +7,17 @@ import { PLUGIN_READ_ONLY_RULES } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
+  getPluginTool,
+  getToolAccessNotice,
+  getToolReauthorizationStatuses,
+  appendToolReauthorizationStatus,
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
 } from "../_shared/sahabat/plugins/registry.ts";
-import type { ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
+import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
+import { executeValidatedPluginCall } from "../_shared/sahabat/plugins/validation.ts";
+import type { ToolProviderAccessMap, ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
 
 // Gateway verify_jwt is off for this function, so the RS256 signature is checked here.
 async function firebaseUidFromVerifiedRequest(request: Request): Promise<string | null> {
@@ -268,12 +274,6 @@ async function readGeminiSse(
   return { ok: true, status: 200, text: fullText.trim(), finishReason: finishReason || undefined, truncated };
 }
 
-function wantsPlugin(message: string, history: ClientHistoryItem[]): boolean {
-  const prevUserTexts = history.filter((h) => h.role === "user" && h.content !== message).map((h) => h.content);
-  const tools = selectToolsForTurn(message, { allowWriteTools: false, historyTexts: prevUserTexts });
-  return tools.length > 0;
-}
-
 async function runPluginTool(
   bearer: string,
   name: string,
@@ -283,6 +283,10 @@ async function runPluginTool(
 ): Promise<{ data: Record<string, unknown>; ok: boolean; bytesReturned: number; truncated: boolean }> {
   if (!allowedNames.has(name)) {
     return { data: { ok: false, code: "tool_not_allowed", message: "Alat tidak diizinkan pada mode ini." }, ok: false, bytesReturned: 0, truncated: false };
+  }
+  const definition = getPluginTool(name);
+  if (!definition) {
+    return { data: { ok: false, code: "unknown_tool", message: "Alat tidak ditemukan dalam katalog." }, ok: false, bytesReturned: 0, truncated: false };
   }
   let fn = "github-executor";
   let payload: Record<string, unknown> = { name, args };
@@ -297,12 +301,19 @@ async function runPluginTool(
     payload = { ...args, action: name === "supabase_list_tables" ? "list_tables" : "execute_sql" };
   }
   const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(PLUGIN_TOOL_TIMEOUT_MS)]);
-  const res = await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/" + fn, {
-    method: "POST",
-    signal: toolSignal,
-    headers: { "Content-Type": "application/json", "Authorization": bearer },
-    body: JSON.stringify(payload),
-  });
+  const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () =>
+    await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/" + fn, {
+      method: "POST", signal: toolSignal,
+      headers: { "Content-Type": "application/json", "Authorization": bearer },
+      body: JSON.stringify(payload),
+    })
+  );
+  if (!guardedExecution.valid) return {
+    data: { ok: false, code: "invalid_tool_arguments", message: "Argumen alat tidak sesuai skema.",
+      issues: guardedExecution.issues, retryable: false },
+    ok: false, bytesReturned: 0, truncated: false,
+  };
+  const res = guardedExecution.result;
   const raw = await res.json().catch(() => ({ ok: false, code: "invalid_tool_response", message: "Respons plugin tidak valid." })) as Record<string, unknown>;
   const ok = res.ok && raw.ok !== false;
   const projected = projectAndTruncateToolResult(name, raw);
@@ -401,19 +412,24 @@ async function generateWithPlugins(opts: {
   systemInstruction: string;
   history: ClientHistoryItem[];
   message: string;
+  providerAccess: ToolProviderAccessMap;
   maxOutputTokens: number;
   models: string[];
   signal: AbortSignal;
   onText: (delta: string) => void;
   onToolStep?: (step: ToolStepTrace) => void;
   onStatus?: (message: string, phase: string) => void;
+  integrationStatuses: ReturnType<typeof getToolReauthorizationStatuses>;
+  onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
 }): Promise<{ ok: true; text: string; model: string; steps: ToolStepTrace[]; finishReason?: string; truncated?: boolean } | { ok: false; status: number; detail: string; text: string }> {
   const deadline = AbortSignal.any([opts.signal, AbortSignal.timeout(110_000)]);
   let status = 502;
   let detail = "upstream_error";
   const steps: ToolStepTrace[] = [];
-  const prevUserTexts = opts.history.filter((h) => h.role === "user" && h.content !== opts.message).map((h) => h.content);
-  const selectedTools = selectToolsForTurn(opts.message, { allowWriteTools: false, historyTexts: prevUserTexts });
+  const selectedTools = selectToolsForTurn(opts.message, {
+    providerAccess: opts.providerAccess,
+    allowWriteTools: false,
+  });
   const allowedNames = new Set(selectedTools.map((t) => t.name));
 
   for (const model of opts.models) {
@@ -435,7 +451,7 @@ async function generateWithPlugins(opts: {
             signal: AbortSignal.any([deadline, AbortSignal.timeout(MODEL_STREAM_TIMEOUT_MS)]),
             headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
             body: JSON.stringify({
-              system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES }] },
+              system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) }] },
               contents,
               ...(selectedTools.length > 0 ? {
                 tools: [{ functionDeclarations: selectedTools }],
@@ -495,6 +511,9 @@ async function generateWithPlugins(opts: {
 
           try {
             const toolOut = await runPluginTool(opts.bearer, toolName, toolArgs, allowedNames, deadline);
+            if (appendToolReauthorizationStatus(opts.integrationStatuses, toolOut.data)) {
+              opts.onIntegrationStatus?.(opts.integrationStatuses);
+            }
             const resultMeta = describeToolResult(toolName, toolArgs, toolOut.ok, toolOut.data);
             const doneTrace: ToolStepTrace = {
               id: stepId,
@@ -767,7 +786,6 @@ Deno.serve(async (request) => {
     ? body.tone
     : config.defaultTone;
   const systemInstruction = `${BASE_SYSTEM_INSTRUCTION} ${TONE_ADDONS[requestedTone] || TONE_ADDONS.santai}`;
-
   const dailyLimit = Math.max(1, Math.min(Number(config.dailyLimit) || 15, 500));
   const { data: quotaData, error: quotaError } = await supabase.rpc("consume_ai_chat_quota", {
     p_user_id: uid,
@@ -788,11 +806,16 @@ Deno.serve(async (request) => {
       dailyLimit, usedCount: quota.used_count, remaining: 0,
     }, { status: 429, headers: CORS_HEADERS });
   }
+  const providerAccess = await loadToolProviderAccess(
+    supabase, uid, request.headers.get("authorization") || "", Deno.env.get("SUPABASE_URL") || "",
+  );
+  const integrationStatuses = getToolReauthorizationStatuses(providerAccess);
   const refundQuota = async () => {};
   const wantsStream = body.stream === true || (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
   const abortController = new AbortController();
   let clientCancelled = false;
-  const usePlugins = attachmentParts.length === 0 && wantsPlugin(message, history);
+  const usePlugins = attachmentParts.length === 0 &&
+    Object.values(providerAccess).some((state) => state?.accountOwned === true);
   const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
     const task = Promise.resolve(
       supabase.rpc("record_model_health_outcome", {
@@ -810,11 +833,12 @@ Deno.serve(async (request) => {
     onText: (delta: string) => void,
     onToolStep?: (step: ToolStepTrace) => void,
     onStatus?: (message: string, phase: string) => void,
+    onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void,
   ) => usePlugins
     ? generateWithPlugins({
       apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message,
-      maxOutputTokens: config.maxOutputTokens, models: freeTierModels, signal: abortController.signal,
-      onText, onToolStep, onStatus,
+      providerAccess, maxOutputTokens: config.maxOutputTokens, models: freeTierModels, signal: abortController.signal,
+      onText, onToolStep, onStatus, integrationStatuses, onIntegrationStatus,
     })
     : generateWithFallback({
       apiKey: geminiApiKey, systemInstruction, history, message,
@@ -844,6 +868,7 @@ Deno.serve(async (request) => {
       ...(result.steps?.length ? { tool_steps: result.steps } : {}),
       ...(result.finishReason ? { finish_reason: result.finishReason } : {}),
       ...(result.truncated ? { truncated: true } : {}),
+      integration_status: integrationStatuses,
     }, { headers: CORS_HEADERS });
   }
 
@@ -864,6 +889,7 @@ Deno.serve(async (request) => {
           if (usePlugins) {
             safeEmit("status", { phase: "routing", message: "Menyiapkan akses plugin..." });
           }
+          safeEmit("integration_status", { integrations: integrationStatuses });
           const result = await generate(
             (delta) => {
               if (!delta) return;
@@ -875,6 +901,7 @@ Deno.serve(async (request) => {
             (statusMessage, phase) => {
               safeEmit("status", { phase, message: statusMessage });
             },
+            (statuses) => safeEmit("integration_status", { integrations: statuses }),
           );
           if (clientCancelled) return;
           if (!result.ok) {
@@ -892,6 +919,7 @@ Deno.serve(async (request) => {
               ...(result.steps?.length ? { tool_steps: result.steps } : {}),
               ...(result.finishReason ? { finish_reason: result.finishReason } : {}),
               ...(result.truncated ? { truncated: true } : {}),
+              integration_status: integrationStatuses,
             }));
             controller.close();
           } catch { /* client disconnected */ }

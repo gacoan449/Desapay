@@ -1,18 +1,12 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
+import { ALL_PLUGIN_TOOLS, getGeminiFunctionDeclarations, getPluginTool, MUTATING_TOOL_NAMES } from "../_shared/sahabat/plugins/registry.ts";
+import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
 
 type Args = Record<string, string | number | boolean | undefined>;
 const cors = {"Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, apikey, content-type", "Access-Control-Allow-Methods":"POST, OPTIONS", "Content-Type":"application/json"};
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status, headers:cors});
-const tools = [
-  {name:"github_list_repos",description:"List repositories accessible to the connected GitHub user.",parameters:{type:"OBJECT",properties:{visibility:{type:"STRING",enum:["all","public","private"]},per_page:{type:"INTEGER"}},required:[]}},
-  {name:"github_list_files",description:"List exact file and folder paths in a repository. Omit path to list the repository root, or provide a folder path. Use this before reading files; never guess paths.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo"]}},
-  {name:"github_read_file",description:"Read a UTF-8 text file using its exact path. Use github_list_files first; do not use this tool on folders or binary files.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},ref:{type:"STRING"}},required:["repo","path"]}},
-  {name:"github_create_or_update_file",description:"Create or update a UTF-8 file on a branch. Existing files are read first to obtain SHA.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},path:{type:"STRING"},content:{type:"STRING"},message:{type:"STRING"},branch:{type:"STRING"}},required:["repo","path","content","message"]}},
-  {name:"github_create_branch",description:"Create a branch from an existing base branch.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},branch:{type:"STRING"},base:{type:"STRING"}},required:["repo","branch"]}},
-  {name:"github_create_pr",description:"Create a pull request.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},title:{type:"STRING"},body:{type:"STRING"},head:{type:"STRING"},base:{type:"STRING"}},required:["repo","title","head","base"]}},
-  {name:"github_trigger_workflow",description:"Dispatch a GitHub Actions workflow by filename or ID.",parameters:{type:"OBJECT",properties:{repo:{type:"STRING"},workflow:{type:"STRING"},ref:{type:"STRING"},inputs:{type:"OBJECT"}},required:["repo","workflow","ref"]}},
-];
+const tools = getGeminiFunctionDeclarations("github");
 async function decryptToken(value: string, secret: string): Promise<string> {
   const parts = value.split(".");
   if (parts.length !== 3 || parts[0] !== "v1") throw new Error("stored_token_format_invalid");
@@ -26,10 +20,7 @@ async function decryptToken(value: string, secret: string): Promise<string> {
 const GH_TIMEOUT_MS = 18_000;
 const MAX_WRITE_CONTENT_BYTES = 512_000;
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
-const MUTATING_TOOLS = new Set([
-  "github_create_or_update_file", "github_create_pr", "github_trigger_workflow", "github_create_branch",
-  "github_submit_pr_bundle",
-]);
+const MUTATING_TOOLS = MUTATING_TOOL_NAMES;
 
 function assertSafeRepoPath(rawPath: unknown, required = false): string {
   const cleaned = String(rawPath ?? "").trim().replaceAll("\\", "/");
@@ -564,14 +555,53 @@ if (import.meta.main) Deno.serve(async req => {
         throw statusError;
       }
     }
+    const {data: pluginConfig,error: pluginConfigError}=await admin
+      .from("plugin_registry").select("enabled,allow_mutations,required_scopes")
+      .eq("provider","github").maybeSingle();
+    if(pluginConfigError) throw pluginConfigError;
     if(body.action === "tools") {
       if(!integration?.is_active) return reply({error:"github_not_connected",tools:[]},403);
-      return reply({connected:true,tools:[{functionDeclarations:tools}]});
+      if(pluginConfig?.enabled!==true) return reply({error:"plugin_disabled",tools:[]},403);
+      const granted = Array.isArray(integration.scopes) ? integration.scopes : [];
+      const pluginScopes = Array.isArray(pluginConfig.required_scopes) ? pluginConfig.required_scopes : [];
+      const authorized = ALL_PLUGIN_TOOLS.filter((tool) =>
+        tool.provider === "github" && tool.oauthScopes.every((scope) => granted.includes(scope)) &&
+        pluginScopes.every((scope) => granted.includes(scope)) &&
+        (tool.riskLevel === "read" || pluginConfig.allow_mutations === true)
+      );
+      const names = new Set(authorized.map((tool) => tool.name));
+      return reply({connected:true,tools:[{functionDeclarations:tools.filter((tool) => names.has(tool.name))}]});
     }
+    if(pluginConfig?.enabled!==true) return reply({
+      ok:false,status:403,code:"plugin_disabled",message:"Integrasi GitHub sedang dinonaktifkan oleh kebijakan server.",
+      retryable:false,hint:"Coba lagi setelah administrator mengaktifkan integrasi.",
+    },403);
     if(!integration?.is_active) return reply({ok:false,status:403,code:"github_not_connected",message:"Hubungkan akun GitHub terlebih dahulu.",retryable:false,hint:"Buka Plugin Hub untuk menghubungkan akun GitHub."},403);
-    const token=await decryptToken(integration.access_token,encryptionKey);
     const name=String(body.name||""); const args=(body.args||{}) as Args;
-    if(!tools.some(t=>t.name===name)) return reply({ok:false,status:400,code:"unknown_tool",message:`Tool '${name}' tidak dikenal.`,retryable:false,hint:"Gunakan salah satu tool GitHub yang tersedia."},400);
+    const definition = getPluginTool(name);
+    if(!definition || definition.provider !== "github") return reply({ok:false,status:400,code:"unknown_tool",message:`Tool '${name}' tidak dikenal.`,retryable:false,hint:"Gunakan salah satu tool GitHub yang tersedia."},400);
+    const grantedScopes = Array.isArray(integration.scopes) ? integration.scopes : [];
+    const pluginScopes = Array.isArray(pluginConfig.required_scopes) ? pluginConfig.required_scopes : [];
+    const missingScopes = [...new Set([...pluginScopes, ...definition.oauthScopes])]
+      .filter((scope) => !grantedScopes.includes(scope));
+    if (missingScopes.length) return reply({
+      ok:false,status:403,code:"github_insufficient_scope",
+      message:"Izin OAuth GitHub belum mencukupi. Hubungkan ulang GitHub dan setujui izin yang diminta.",
+      reauthorization_required:true,missing_scopes:missingScopes,retryable:false,
+      hint:"Buka Plugin Hub, putuskan koneksi GitHub lalu hubungkan kembali dengan scope yang diminta.",
+    },403);
+    if (definition.riskLevel !== "read" && pluginConfig.allow_mutations !== true) return reply({
+      ok:false,status:403,code:"mutations_disabled",
+      message:"Mutasi GitHub dinonaktifkan oleh kebijakan administrator.",
+      retryable:false,hint:"Gunakan hanya alat baca sampai administrator mengizinkan mutasi.",
+    },403);
+    const validation = validatePluginArguments(definition.parameters, args);
+    if (!validation.valid) return reply({
+      ok:false,status:400,code:"invalid_tool_arguments",
+      message:"Argumen alat tidak sesuai skema.",issues:validation.issues,retryable:false,
+      hint:"Perbaiki argumen sesuai parameter alat yang tersedia.",
+    },400);
+    const token=await decryptToken(integration.access_token,encryptionKey);
     if (MUTATING_TOOLS.has(name)) {
       if (!hasApprovalCredentials(name, body as Record<string, unknown>)) {
         return reply({ok:false,status:403,code:"approval_required_or_invalid",message:"Persetujuan wajib, kedaluwarsa, sudah digunakan, atau bukan milik akun ini.",retryable:false,hint:"Minta persetujuan baru dari kartu Approval Sahabat."},403);

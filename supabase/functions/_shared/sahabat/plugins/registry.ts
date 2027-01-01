@@ -1,6 +1,7 @@
 import type {
   PluginToolDefinition,
   ToolProvider,
+  ToolProviderAccessMap,
   ToolSelectionContext,
   ToolTarget,
 } from "./types.ts";
@@ -12,203 +13,486 @@ function cleanStr(v: unknown, max = 160): string {
 }
 
 export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
-  // GitHub (read)
   {
     name: "github_list_repos",
     provider: "github",
+    capability: "repository.list",
+    oauthScopes: ["repo", "read:user"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "read",
+    executor: "github-executor",
+    retryPolicy: { maxRetries: 1, retryOn: ["github_timeout", "github_rate_limited", "github_api_5xx"] },
     description: "List GitHub repositories accessible to the connected user.",
     parameters: {
-      type: "OBJECT",
-      properties: { visibility: { type: "STRING" }, per_page: { type: "INTEGER" } },
+      type: "object",
+      properties: {
+        visibility: { type: "string", enum: ["all", "public", "private"] },
+        per_page: { type: "integer", minimum: 1, maximum: 100 },
+      },
+      additionalProperties: false,
     },
   },
   {
     name: "github_list_files",
     provider: "github",
+    capability: "repository.contents.list",
+    oauthScopes: ["repo"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "read",
+    executor: "github-executor",
+    retryPolicy: { maxRetries: 1, retryOn: ["github_timeout", "github_rate_limited", "github_api_5xx"] },
     description: "List exact file and folder paths in a repository. Omit path to list root. Always use this before reading files.",
     parameters: {
-      type: "OBJECT",
-      properties: { repo: { type: "STRING" }, path: { type: "STRING" }, ref: { type: "STRING" } },
+      type: "object",
+      properties: {
+        repo: { type: "string", minLength: 3, maxLength: 200 },
+        path: { type: "string", maxLength: 500 },
+        ref: { type: "string", maxLength: 160 },
+      },
       required: ["repo"],
+      additionalProperties: false,
     },
   },
   {
     name: "github_read_file",
     provider: "github",
+    capability: "repository.contents.read",
+    oauthScopes: ["repo"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "read",
+    executor: "github-executor",
+    retryPolicy: { maxRetries: 1, retryOn: ["github_timeout", "github_rate_limited", "github_api_5xx"] },
     description: "Read a UTF-8 repository file using its exact path.",
     parameters: {
-      type: "OBJECT",
-      properties: { repo: { type: "STRING" }, path: { type: "STRING" }, ref: { type: "STRING" } },
+      type: "object",
+      properties: {
+        repo: { type: "string", minLength: 3, maxLength: 200 },
+        path: { type: "string", minLength: 1, maxLength: 500 },
+        ref: { type: "string", maxLength: 160 },
+      },
       required: ["repo", "path"],
+      additionalProperties: false,
     },
   },
-  // GitHub (write / dispatch)
   {
     name: "github_create_or_update_file",
     provider: "github",
+    capability: "repository.contents.write",
+    oauthScopes: ["repo"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "write",
+    executor: "github-executor",
+    retryPolicy: { maxRetries: 0, retryOn: [] },
     description: "Create or update a UTF-8 file on a NON-protected branch (never main/master).",
     parameters: {
-      type: "OBJECT",
+      type: "object",
       properties: {
-        repo: { type: "STRING" },
-        path: { type: "STRING" },
-        content: { type: "STRING" },
-        message: { type: "STRING" },
-        branch: { type: "STRING" },
+        repo: { type: "string", minLength: 3, maxLength: 200 },
+        path: { type: "string", minLength: 1, maxLength: 500 },
+        content: { type: "string", maxLength: 512000 },
+        message: { type: "string", minLength: 1, maxLength: 200 },
+        branch: { type: "string", minLength: 1, maxLength: 160 },
       },
       required: ["repo", "path", "content", "message", "branch"],
+      additionalProperties: false,
     },
   },
   {
     name: "github_create_branch",
     provider: "github",
+    capability: "repository.branch.create",
+    oauthScopes: ["repo"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "write",
-    description: "Create a new branch (e.g. ai/topic) from an existing base branch.",
+    executor: "github-executor",
+    retryPolicy: { maxRetries: 0, retryOn: [] },
+    description: "Create a new branch from an existing base branch.",
     parameters: {
-      type: "OBJECT",
-      properties: { repo: { type: "STRING" }, branch: { type: "STRING" }, base: { type: "STRING" } },
+      type: "object",
+      properties: {
+        repo: { type: "string", minLength: 3, maxLength: 200 },
+        branch: { type: "string", minLength: 1, maxLength: 160 },
+        base: { type: "string", maxLength: 160 },
+      },
       required: ["repo", "branch"],
+      additionalProperties: false,
     },
   },
   {
     name: "github_create_pr",
     provider: "github",
+    capability: "repository.pull_request.create",
+    oauthScopes: ["repo"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "write",
-    description: "Create a pull request from head branch to base branch.",
+    executor: "github-executor",
+    retryPolicy: { maxRetries: 0, retryOn: [] },
+    description: "Create a pull request from a head branch to a base branch.",
     parameters: {
-      type: "OBJECT",
+      type: "object",
       properties: {
-        repo: { type: "STRING" },
-        title: { type: "STRING" },
-        body: { type: "STRING" },
-        head: { type: "STRING" },
-        base: { type: "STRING" },
+        repo: { type: "string", minLength: 3, maxLength: 200 },
+        title: { type: "string", minLength: 1, maxLength: 300 },
+        body: { type: "string", maxLength: 60000 },
+        head: { type: "string", minLength: 1, maxLength: 160 },
+        base: { type: "string", minLength: 1, maxLength: 160 },
       },
       required: ["repo", "title", "head", "base"],
+      additionalProperties: false,
     },
   },
   {
     name: "github_submit_pr_bundle",
     provider: "github",
+    modelVisible: false,
+    capability: "repository.change_bundle.submit",
+    oauthScopes: ["repo"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "write",
-    description: "Submit a single approval bundle to idempotently create a non-protected branch (ai/*) if missing, commit/update one or more UTF-8 files, and open a pull request if none exists yet.",
+    executor: "github-executor",
+    retryPolicy: { maxRetries: 0, retryOn: [] },
+    description: "Create or reuse a non-protected branch, commit the supplied file changes, and open or reuse a pull request. Requires approval.",
     parameters: {
-      type: "OBJECT",
+      type: "object",
       properties: {
-        repo: { type: "STRING" },
-        base: { type: "STRING" },
-        head: { type: "STRING" },
-        title: { type: "STRING" },
-        body: { type: "STRING" },
+        repo: { type: "string", minLength: 3, maxLength: 200 },
+        base: { type: "string", maxLength: 160 },
+        head: { type: "string", minLength: 1, maxLength: 160 },
+        title: { type: "string", minLength: 1, maxLength: 300 },
+        body: { type: "string", maxLength: 60000 },
         files: {
-          type: "ARRAY",
+          type: "array",
+          minItems: 1,
+          maxItems: 30,
           items: {
-            type: "OBJECT",
+            type: "object",
             properties: {
-              path: { type: "STRING" },
-              content: { type: "STRING" },
-              message: { type: "STRING" },
+              path: { type: "string", minLength: 1, maxLength: 500 },
+              content: { type: "string", minLength: 1, maxLength: 512000 },
+              message: { type: "string", maxLength: 200 },
             },
             required: ["path", "content"],
+            additionalProperties: false,
           },
         },
       },
       required: ["repo", "head", "title", "files"],
+      additionalProperties: false,
     },
   },
   {
     name: "github_trigger_workflow",
     provider: "github",
+    capability: "repository.workflow.dispatch",
+    oauthScopes: ["repo", "workflow"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "dispatch",
+    executor: "github-executor",
+    retryPolicy: { maxRetries: 0, retryOn: [] },
     description: "Dispatch a GitHub Actions workflow.",
     parameters: {
-      type: "OBJECT",
+      type: "object",
       properties: {
-        repo: { type: "STRING" },
-        workflow: { type: "STRING" },
-        ref: { type: "STRING" },
-        inputs: { type: "OBJECT" },
+        repo: { type: "string", minLength: 3, maxLength: 200 },
+        workflow: { type: "string", minLength: 1, maxLength: 200 },
+        ref: { type: "string", minLength: 1, maxLength: 160 },
+        inputs: { type: "object" },
       },
       required: ["repo", "workflow", "ref"],
+      additionalProperties: false,
     },
   },
-  // Google Workspace (read)
   {
     name: "google_drive_list_files",
     provider: "google_drive",
+    capability: "drive.files.read",
+    oauthScopes: ["https://www.googleapis.com/auth/drive.readonly"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "read",
+    executor: "google-executor",
+    retryPolicy: { maxRetries: 1, retryOn: ["google_timeout", "google_api_5xx"] },
     description: "Search or list files in the connected Google Drive.",
-    parameters: { type: "OBJECT", properties: { query: { type: "STRING" } } },
+    parameters: {
+      type: "object",
+      properties: { query: { type: "string", maxLength: 160 } },
+      additionalProperties: false,
+    },
   },
   {
     name: "google_calendar_list_events",
     provider: "google_calendar",
+    capability: "calendar.events.read",
+    oauthScopes: ["https://www.googleapis.com/auth/calendar.readonly"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "read",
+    executor: "google-executor",
+    retryPolicy: { maxRetries: 1, retryOn: ["google_timeout", "google_api_5xx"] },
     description: "List upcoming events in the connected Google Calendar.",
-    parameters: { type: "OBJECT", properties: {} },
+    parameters: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "google_gmail_list_messages",
     provider: "google_gmail",
+    capability: "gmail.messages.list",
+    oauthScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "read",
+    executor: "google-executor",
+    retryPolicy: { maxRetries: 1, retryOn: ["google_timeout", "google_api_5xx"] },
     description: "Search email messages in the connected Gmail account.",
-    parameters: { type: "OBJECT", properties: { query: { type: "STRING" } } },
+    parameters: {
+      type: "object",
+      properties: { query: { type: "string", maxLength: 160 } },
+      additionalProperties: false,
+    },
   },
   {
     name: "google_gmail_get_message",
     provider: "google_gmail",
+    capability: "gmail.messages.read",
+    oauthScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "read",
+    executor: "google-executor",
+    retryPolicy: { maxRetries: 1, retryOn: ["google_timeout", "google_api_5xx"] },
     description: "Read one email from the connected Gmail account by message ID.",
-    parameters: { type: "OBJECT", properties: { messageId: { type: "STRING" } }, required: ["messageId"] },
+    parameters: {
+      type: "object",
+      properties: { messageId: { type: "string", minLength: 1, maxLength: 200 } },
+      required: ["messageId"],
+      additionalProperties: false,
+    },
   },
-  // Supabase User Connector (read)
   {
     name: "supabase_list_tables",
     provider: "supabase",
+    capability: "database.schema.read",
+    oauthScopes: ["database:read"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "read",
+    executor: "supabase-user-connector",
+    retryPolicy: { maxRetries: 1, retryOn: ["supabase_timeout", "supabase_api_5xx"] },
     description: "List tables and columns in the user-connected Supabase project (read-only).",
-    parameters: { type: "OBJECT", properties: {} },
+    parameters: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "supabase_read_sql",
     provider: "supabase",
+    capability: "database.query.read",
+    oauthScopes: ["database:read"],
+    streaming: false,
+    cancellation: "timeout_only",
     riskLevel: "read",
+    executor: "supabase-user-connector",
+    retryPolicy: { maxRetries: 1, retryOn: ["supabase_timeout", "supabase_api_5xx"] },
     description: "Execute a read-only SELECT query in the user-connected Supabase project. Max 200 rows; no writes.",
-    parameters: { type: "OBJECT", properties: { query: { type: "STRING" } }, required: ["query"] },
+    parameters: {
+      type: "object",
+      properties: { query: { type: "string", minLength: 6, maxLength: 12000 } },
+      required: ["query"],
+      additionalProperties: false,
+    },
   },
 ];
 
 export const MUTATING_TOOL_NAMES = new Set(
-  ALL_PLUGIN_TOOLS.filter((t) => t.riskLevel !== "read").map((t) => t.name),
+  ALL_PLUGIN_TOOLS.filter((tool) => tool.riskLevel !== "read").map((tool) => tool.name),
 );
 
 export function getPluginTool(name: string): PluginToolDefinition | undefined {
-  return ALL_PLUGIN_TOOLS.find((t) => t.name === name);
+  return ALL_PLUGIN_TOOLS.find((tool) => tool.name === name);
 }
 
-export function asksForGithub(input: string): boolean {
-  const value = input.toLowerCase().replace(/\s+/g, " ").trim();
-  if (/\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not)\b.{0,55}\b(github|repo|repository)\b/.test(value)) {
-    return false;
+function toGeminiSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const output: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === "additionalProperties" || key === "$schema" || key === "$id") continue;
+    if (key === "type" && typeof value === "string") {
+      output[key] = value.toUpperCase();
+    } else if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
+      const properties: Record<string, unknown> = {};
+      for (const [name, child] of Object.entries(value as Record<string, unknown>)) {
+        if (child && typeof child === "object" && !Array.isArray(child)) {
+          properties[name] = toGeminiSchema(child as Record<string, unknown>);
+        }
+      }
+      output[key] = properties;
+    } else if (key === "items" && value && typeof value === "object" && !Array.isArray(value)) {
+      output[key] = toGeminiSchema(value as Record<string, unknown>);
+    } else if (value !== undefined) {
+      output[key] = value;
+    }
   }
-  return (
-    /\b(github|repo|reponya|repository|branch|pull request|workflow|commit|push|merge)\b/.test(value) &&
-    /\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|unduh|download|buat|ubah|edit|perbarui|hapus|commit|push|merge|perbaiki|deploy|jalankan|repo|reponya|repository|github)\b/.test(value)
-  ) || /\b(daftar|tampilkan|lihat|buka|cek|periksa|cari|baca|ambil|buat|ubah|edit|perbarui|hapus|perbaiki|deploy)\b.{0,80}\b(github|repo|repository|branch|pull request|workflow)\b/.test(value);
+  return output;
 }
 
-export function asksForGithubWrite(input: string): boolean {
-  const value = input.toLowerCase().replace(/\s+/g, " ").trim();
-  if (/\b(bukan|jangan|tidak|nggak|enggak|tanpa|never|not)\b.{0,55}\b(ubah|edit|perbarui|buat|hapus|commit|push|merge|branch|pr|pull request|workflow|deploy)\b/.test(value)) {
-    return false;
+export function getGeminiFunctionDeclarations(provider?: ToolProvider): Array<{
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}> {
+  return ALL_PLUGIN_TOOLS
+    .filter((tool) => tool.modelVisible !== false)
+    .filter((tool) => provider === undefined || tool.provider === provider)
+    .map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: toGeminiSchema(tool.parameters),
+    }));
+}
+
+export function hasProviderScope(provider: ToolProvider, requiredScope: string, grantedScopes: readonly string[]): boolean {
+  if (provider === "google_gmail" && requiredScope === "https://www.googleapis.com/auth/gmail.readonly") {
+    return grantedScopes.some((scope) => [
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/gmail.modify",
+      "https://mail.google.com/",
+    ].includes(scope));
   }
-  const hasMutationVerb = /\b(buat(?:in)?|bikin(?:in)?|ubah|edit|perbarui|update|create|modify|write|tulis|hapus|delete|commit|push|merge|perbaiki|fix|implementasi|implement|refactor|tambah|tambahkan|add|deploy|jalankan|trigger|dispatch)\b/.test(value);
-  const hasGithubTarget = /\b(github|repo|reponya|repository|branch|pull request|pr|workflow|commit|push|merge|file|kode|code|bug|fitur|feature)\b/.test(value);
-  return hasMutationVerb && hasGithubTarget;
+  return grantedScopes.includes(requiredScope);
+}
+export function canOfferWriteTools(access: ToolProviderAccessMap): boolean {
+  return ALL_PLUGIN_TOOLS.some((tool) => {
+    if (tool.modelVisible === false || tool.riskLevel === "read") return false;
+    const state = access[tool.provider];
+    if (!state?.connected || !state.enabled || !state.accountOwned ||
+      !state.allowMutations || state.verificationStatus === "verification_failed") return false;
+    return [...state.requiredScopes, ...tool.oauthScopes]
+      .every((scope) => hasProviderScope(tool.provider, scope, state.scopes));
+  });
+}
+export function getToolReauthorizationStatuses(access: ToolProviderAccessMap): Array<{
+  provider: ToolProvider; missing_scopes: string[]; reauthorization_required: true;
+}> {
+  const statuses: Array<{ provider: ToolProvider; missing_scopes: string[]; reauthorization_required: true }> = [];
+  const providers: ToolProvider[] = ["github", "google_drive", "google_calendar", "google_gmail", "supabase"];
+  for (const provider of providers) {
+    const state = access[provider];
+    if (!state?.connected || !state.enabled || !state.accountOwned) continue;
+    if (provider === "supabase" && state.scopeVerified === false) continue;
+    const missing = new Set<string>();
+    for (const tool of ALL_PLUGIN_TOOLS.filter((item) => item.provider === provider && item.modelVisible !== false)) {
+      for (const scope of [...state.requiredScopes, ...tool.oauthScopes]) {
+        if (!hasProviderScope(provider, scope, state.scopes)) missing.add(scope);
+      }
+    }
+    if (missing.size) statuses.push({ provider, missing_scopes: Array.from(missing).sort(), reauthorization_required: true });
+  }
+  return statuses;
+}
+export function appendToolReauthorizationStatus(
+  statuses: Array<{ provider: ToolProvider; missing_scopes: string[]; reauthorization_required: true }>,
+  result: Record<string, unknown>,
+): boolean {
+  if (result.reauthorization_required !== true || typeof result.provider !== "string" || !Array.isArray(result.missing_scopes)) return false;
+  const providers: ToolProvider[] = ["github", "google_drive", "google_calendar", "google_gmail", "supabase"];
+  if (!providers.includes(result.provider as ToolProvider)) return false;
+  const provider = result.provider as ToolProvider;
+  const missing = result.missing_scopes.filter((scope): scope is string => typeof scope === "string");
+  if (!missing.length) return false;
+  const existing = statuses.find((item) => item.provider === provider);
+  if (existing) {
+    existing.missing_scopes = Array.from(new Set([...existing.missing_scopes, ...missing])).sort();
+  } else statuses.push({ provider, missing_scopes: Array.from(new Set(missing)).sort(), reauthorization_required: true });
+  return true;
+}
+
+export function selectToolsForTurn(
+  _prompt: string,
+  context: ToolSelectionContext = {},
+): Array<{ name: string; description: string; parameters: Record<string, unknown> }> {
+  const access = context.providerAccess ?? {};
+  return ALL_PLUGIN_TOOLS
+    .filter((tool) => tool.modelVisible !== false)
+    .filter((tool) => {
+      const provider = access[tool.provider];
+      if (!provider || !provider.connected || !provider.enabled || !provider.accountOwned ||
+        provider.verificationStatus === "verification_failed" ||
+        provider.unavailableReason === "project_not_selected" ||
+        provider.unavailableReason === "insufficient_scopes") return false;
+      if (tool.riskLevel !== "read" &&
+        (context.allowWriteTools !== true || provider.allowMutations !== true)) return false;
+      if (tool.provider === "supabase" && provider.scopeVerified === false) return true;
+      const required = new Set([...provider.requiredScopes, ...tool.oauthScopes]);
+      return Array.from(required).every((scope) => hasProviderScope(tool.provider, scope, provider.scopes));
+    })
+    .map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: toGeminiSchema(tool.parameters),
+    }));
+}
+
+export function getToolAccessNotice(access: ToolProviderAccessMap): string {
+  const labels: Record<ToolProvider, string> = {
+    github: "GitHub",
+    google_drive: "Google Drive",
+    google_calendar: "Google Calendar",
+    google_gmail: "Gmail",
+    supabase: "Supabase",
+  };
+  const notes: string[] = [];
+  for (const provider of ["github", "google_drive", "google_calendar", "google_gmail", "supabase"] as ToolProvider[]) {
+    const state = access[provider];
+    if (!state) continue;
+    if (state.verificationStatus === "verification_failed") {
+      notes.push(labels[provider] + ": gagal diverifikasi oleh server. Jangan menyimpulkan bahwa akun belum terhubung; coba lagi setelah layanan verifikasi pulih.");
+      continue;
+    }
+    if (!state.enabled || state.verificationStatus === "disabled") {
+      notes.push(labels[provider] + ": dinonaktifkan oleh registry admin; jangan menjalankan atau menyebutnya siap.");
+      continue;
+    }
+    if (state.unavailableReason === "project_not_selected") {
+      notes.push("Supabase: akun terhubung tetapi project belum dipilih; minta pengguna memilih project Supabase terlebih dahulu.");
+      continue;
+    }
+    if (state.unavailableReason === "insufficient_scopes") {
+      const missing = ["database:read", ...state.requiredScopes].filter((scope) => !hasProviderScope(provider, scope, state.scopes));
+      notes.push("Supabase: akun terhubung tetapi izin OAuth belum lengkap (" + missing.join(", ") +
+        "); minta pengguna menghubungkan ulang dan menyetujui scope tersebut.");
+      continue;
+    }
+    if (!state.connected) {
+      notes.push(labels[provider] + ": sesi koneksi tidak aktif; jangan mengklaim dapat mengaksesnya.");
+      continue;
+    }
+    const providerTools = ALL_PLUGIN_TOOLS.filter((tool) => tool.provider === provider);
+    const missingByTool = providerTools.flatMap((tool) => {
+      const required = new Set([...state.requiredScopes, ...tool.oauthScopes]);
+      const missing = Array.from(required).filter((scope) => !hasProviderScope(provider, scope, state.scopes));
+      return missing.length ? [{ name: tool.name, scopes: missing }] : [];
+    });
+    if (provider === "supabase" && state.scopeVerified === false) {
+      notes.push("Supabase: koneksi dan project terverifikasi, tetapi metadata scope token lama tidak tersedia. Izin baca akan diverifikasi oleh Management API saat dipakai; operasi tulis tetap tidak tersedia.");
+      continue;
+    }
+    if (missingByTool.length > 0) {
+      const detail = missingByTool.map((item) => item.name + " (" + item.scopes.join(", ") + ")");
+      notes.push(
+        labels[provider] + ": akun terhubung tetapi sebagian alat belum memiliki izin OAuth yang diperlukan: " +
+        detail.join("; ") + ". Minta pengguna menghubungkan ulang dan menyetujui scope yang disebutkan sebelum memakai alat terkait.",
+      );
+      continue;
+    }
+    notes.push(labels[provider] + ": terhubung dan memiliki scope yang diperlukan untuk seluruh alat yang terdaftar.");
+  }
+  return notes.length
+    ? " Status integrasi yang diverifikasi server: " + notes.join(" ")
+    : " Status integrasi belum tersedia; jangan mengklaim plugin terhubung atau siap digunakan.";
 }
 
 export function isInternalContinuationMessage(content: string): boolean {
@@ -218,64 +502,6 @@ export function isInternalContinuationMessage(content: string): boolean {
     value.includes("langsung lanjutkan langkah berikutnya") ||
     (value.includes("sudah disetujui dan selesai dieksekusi") && value.includes("jangan minta persetujuan lagi"))
   );
-}
-
-export function asksForSupabase(input: string): boolean {
-  const s = input.toLowerCase();
-  return /\b(supabase|database|basis data|tabel|table|query sql|sql|postgres|postgre|log database)\b/.test(s);
-}
-
-export function requestedGoogleServices(input: string): ToolProvider[] {
-  const value = input.toLowerCase();
-  const services: ToolProvider[] = [];
-  if (/\b(gmail|email|e-mail|kotak masuk|inbox|surat elektronik)\b/.test(value)) {
-    services.push("google_gmail");
-  }
-  if (/\b(google drive|drive|file di drive|berkas di drive)\b/.test(value)) {
-    services.push("google_drive");
-  }
-  if (/\b(google calendar|calendar|kalender|agenda)\b/.test(value)) {
-    services.push("google_calendar");
-  }
-  return services;
-}
-
-export function selectToolsForTurn(
-  prompt: string,
-  context: ToolSelectionContext = {},
-): Array<{ name: string; description: string; parameters: Record<string, unknown> }> {
-  const followUpRef = /\b(file|folder|isi|isinya|buka|baca|nomor|lanjut|yang itu|tadi)\b/i.test(prompt);
-  const recentUserText = followUpRef && Array.isArray(context.historyTexts)
-    ? context.historyTexts.slice(-2).join(" ")
-    : "";
-  const combined = `${prompt} ${recentUserText}`.trim();
-
-  const googleServices = new Set<ToolProvider>(requestedGoogleServices(combined));
-  const includeAllGoogle = context.googleConnected === true;
-  const wantsSupabase = asksForSupabase(combined);
-  const allowWrite = context.allowWriteTools !== false;
-
-  const asksGithubNow = asksForGithub(combined);
-  const hasExplicitNonGithubIntent = (googleServices.size > 0 || wantsSupabase) && !asksGithubNow;
-  const wantsGithubRead = asksGithubNow ||
-    (!hasExplicitNonGithubIntent && (context.codingMode === true || !!context.activeRepo));
-  const wantsGithubWrite = allowWrite && (
-    asksForGithubWrite(prompt) ||
-    (followUpRef &&
-      /\b(lanjut|terapkan|eksekusi|kirim|commit|push|buat|ubah|edit|perbarui|pr|branch)\b/i.test(prompt) &&
-      asksForGithub(recentUserText))
-  );
-
-  return ALL_PLUGIN_TOOLS
-    .filter((tool) => {
-      if (!allowWrite && tool.riskLevel !== "read") return false;
-      if (tool.provider === "github") {
-        return tool.riskLevel === "read" ? wantsGithubRead : wantsGithubWrite;
-      }
-      if (tool.provider === "supabase") return wantsSupabase;
-      return includeAllGoogle || googleServices.has(tool.provider);
-    })
-    .map(({ name, description, parameters }) => ({ name, description, parameters }));
 }
 
 export function extractToolTarget(name: string, args: Record<string, unknown>): ToolTarget {

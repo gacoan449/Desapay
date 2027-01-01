@@ -1,0 +1,136 @@
+import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
+import {
+  ALL_PLUGIN_TOOLS,
+  getGeminiFunctionDeclarations,
+  getToolAccessNotice,
+  selectToolsForTurn,
+  canOfferWriteTools,
+  getToolReauthorizationStatuses,
+  appendToolReauthorizationStatus,
+} from "./registry.ts";
+import type { ToolProviderAccessMap } from "./types.ts";
+
+const github: NonNullable<ToolProviderAccessMap["github"]> = {
+  connected: true,
+  enabled: true,
+  accountOwned: true,
+  scopes: ["repo", "read:user", "workflow"],
+  requiredScopes: [],
+  allowMutations: true,
+};
+
+Deno.test("catalog metadata is centralized and declarations mirror it", () => {
+  assertEquals(ALL_PLUGIN_TOOLS.length, 14);
+  for (const tool of ALL_PLUGIN_TOOLS) {
+    assertEquals(typeof tool.capability, "string");
+    assertEquals(Array.isArray(tool.oauthScopes), true);
+    assertEquals(typeof tool.streaming, "boolean");
+    assertEquals(typeof tool.cancellation, "string");
+    assertEquals(["read", "write", "dispatch"].includes(tool.riskLevel), true);
+    assertEquals(typeof tool.executor, "string");
+    assertEquals(typeof tool.retryPolicy.maxRetries, "number");
+  }
+  assertEquals(getGeminiFunctionDeclarations("github").length, 7);
+  assertEquals(getGeminiFunctionDeclarations().some((tool) => tool.name === "github_submit_pr_bundle"), false);
+});
+
+Deno.test("authorized tools are independent of current and previous prompt text", () => {
+  const first = selectToolsForTurn("selamat pagi", {
+    providerAccess: { github },
+    allowWriteTools: false,
+  }).map((tool) => tool.name);
+  const second = selectToolsForTurn("cek gmail dan kalender", {
+    providerAccess: { github },
+    allowWriteTools: false,
+  }).map((tool) => tool.name);
+  assertEquals(first, second);
+  assertEquals(first.includes("github_read_file"), true);
+  assertEquals(first.includes("github_submit_pr_bundle"), false);
+  assertEquals(first.includes("github_create_pr"), false);
+});
+
+Deno.test("tool-level OAuth scope checks keep only tools with actual grants", () => {
+  const tools = selectToolsForTurn("apapun", {
+    providerAccess: { github: { ...github, scopes: ["repo", "read:user"] } },
+    allowWriteTools: true,
+  });
+  assertEquals(tools.some((tool) => tool.name === "github_read_file"), true);
+  assertEquals(tools.some((tool) => tool.name === "github_trigger_workflow"), false);
+});
+
+Deno.test("provider registry state, connection ownership, and write flag fail closed", () => {
+  const base = { ...github };
+  for (const patch of [
+    { enabled: false },
+    { connected: false },
+    { accountOwned: false },
+  ]) {
+    assertEquals(selectToolsForTurn("unrelated", {
+      providerAccess: { github: { ...base, ...patch } },
+      allowWriteTools: true,
+    }).length, 0);
+  }
+  const readOnly = selectToolsForTurn("unrelated", {
+    providerAccess: { github },
+    allowWriteTools: false,
+  });
+  assertEquals(readOnly.every((tool) => tool.name.startsWith("github_") &&
+    !["github_create_branch", "github_create_or_update_file", "github_create_pr",
+      "github_trigger_workflow", "github_submit_pr_bundle"].includes(tool.name)), true);
+});
+
+Deno.test("access notice tells connected users exactly which scopes must be reauthorized", () => {
+  const notice = getToolAccessNotice({
+    github: { ...github, scopes: ["read:user"] },
+  });
+  assertStringIncludes(notice, "akun terhubung");
+  assertStringIncludes(notice, "repo");
+  assertStringIncludes(notice, "workflow");
+  assertStringIncludes(notice, "menghubungkan ulang");
+});
+
+Deno.test("read diagnostics and follow-up writes are selected by server policy, not prompt wording", () => {
+  const access: ToolProviderAccessMap = { github };
+  const allowWriteTools = canOfferWriteTools(access);
+  assertEquals(canOfferWriteTools({ github: { ...github, scopes: [] } }), false);
+  const read = selectToolsForTurn("cek project saya dan cari penyebab error", { providerAccess: access, allowWriteTools });
+  const followUp = selectToolsForTurn("sekarang perbaiki", { providerAccess: access, allowWriteTools });
+  assertEquals(read.some((tool) => tool.name === "github_read_file"), true);
+  assertEquals(followUp.some((tool) => tool.name === "github_create_or_update_file"), true);
+});
+Deno.test("Gmail catalog accepts the same read-scope aliases as google-executor", () => {
+  for (const scope of ["https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.modify","https://mail.google.com/"]) {
+    const tools = selectToolsForTurn("halo", { providerAccess: { google_gmail: {
+      connected: true, enabled: true, accountOwned: true, scopes: [scope], requiredScopes: [], allowMutations: false,
+    } }, allowWriteTools: false });
+    assertEquals(tools.some((tool) => tool.name === "google_gmail_list_messages"), true);
+    assertEquals(tools.some((tool) => tool.name === "google_gmail_get_message"), true);
+  }
+});
+Deno.test("scope shortages produce structured reauthorization status", () => {
+  const statuses = getToolReauthorizationStatuses({ google_gmail: {
+    connected: true, enabled: true, accountOwned: true, scopes: ["openid","email"], requiredScopes: [], allowMutations: false,
+  } });
+  assertEquals(statuses.length, 1);
+  assertEquals(statuses[0].provider, "google_gmail");
+  assertEquals(statuses[0].missing_scopes.includes("https://www.googleapis.com/auth/gmail.readonly"), true);
+  assertEquals(statuses[0].reauthorization_required, true);
+});
+
+Deno.test("runtime executor scope errors merge into additive provider reauthorization status", () => {
+  const statuses: Array<{provider: "google_gmail" | "supabase"; missing_scopes: string[]; reauthorization_required: true}> = [];
+  assertEquals(appendToolReauthorizationStatus(statuses, {
+    provider: "supabase", missing_scopes: ["database:read"], reauthorization_required: true,
+  }), true);
+  assertEquals(appendToolReauthorizationStatus(statuses, {
+    provider: "supabase", missing_scopes: ["database:read", "database:read"], reauthorization_required: true,
+  }), true);
+  assertEquals(statuses.length, 1);
+  assertEquals(statuses[0].missing_scopes, ["database:read"]);
+  assertEquals(appendToolReauthorizationStatus(statuses, { provider: "unknown", missing_scopes: ["x"], reauthorization_required: true }), false);
+});
+
+Deno.test("GitHub file mutation schema requires branch", () => {
+  const tool = ALL_PLUGIN_TOOLS.find((item) => item.name === "github_create_or_update_file")!;
+  assertEquals((tool.parameters.required as string[]).includes("branch"), true);
+});
