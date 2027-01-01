@@ -173,6 +173,43 @@ async function recordAgentArtifact(runId: string, artifact: SahabatArtifact): Pr
   });
   if (error && !isMissingAgentSchema(error)) console.error("agent artifact persist failed", error.code || "db_error");
 }
+
+type PersistedToolResult = { available: boolean; results: Map<string, Json> };
+async function loadPersistedToolResults(runId: string): Promise<PersistedToolResult> {
+  const results = new Map<string, Json>();
+  if (!db || !runId) return { available: false, results };
+  const { data, error } = await db.from("agent_artifacts").select("metadata")
+    .eq("run_id", runId).contains("metadata", { kind: "agent_tool_result" })
+    .order("created_at", { ascending: true });
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent checkpoint load failed", error.code || "db_error");
+    return { available: false, results };
+  }
+  for (const row of data || []) {
+    const metadata = row.metadata && typeof row.metadata === "object" ? row.metadata as Json : {};
+    const key = typeof metadata.idempotency_key === "string" ? metadata.idempotency_key : "";
+    const result = metadata.result && typeof metadata.result === "object" ? metadata.result as Json : null;
+    if (key && result) results.set(key, result);
+  }
+  return { available: true, results };
+}
+async function persistToolResultCheckpoint(
+  runId: string, toolName: string, idempotencyKey: string, result: Json,
+): Promise<boolean> {
+  if (!db || !runId || !idempotencyKey) return false;
+  const serialized = JSON.stringify(result);
+  if (serialized.length > 20_000) return false;
+  const { error } = await db.from("agent_artifacts").insert({
+    run_id: runId, type: "walkthrough", title: "Agent completed tool checkpoint",
+    content: "Completed result for " + toolName,
+    metadata: { kind: "agent_tool_result", tool_name: toolName, idempotency_key: idempotencyKey, result },
+  });
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent checkpoint persist failed", error.code || "db_error");
+    return false;
+  }
+  return true;
+}
 async function findPendingApproval(uid: string, actionType: string, resourceKey: string): Promise<string> {
   if (!db) return "";
   const { data, error } = await db.from("agent_approvals").select("id")
@@ -548,6 +585,7 @@ async function geminiPluginLoop(
         }
       : {};
   const stepIndexBase = await nextAgentStepIndex(contextOpts.runId || "");
+  const persistedCheckpoint = contextOpts.runId ? await loadPersistedToolResults(contextOpts.runId) : { available: true, results: new Map<string, Json>() };
   let activeRepo = contextOpts.activeRepo || "";
   let activeBranch = contextOpts.activeBranch || "";
   const repoContext = activeRepo
@@ -674,7 +712,16 @@ async function geminiPluginLoop(
       const call=calls[callIndex];
       const name=text(call.name,80);
       const args=call.args&&typeof call.args==="object"?call.args as Json:{};
-      const repeatKey = canonicalToolCacheKey(name, args);
+      const idempotencyKey = canonicalToolCacheKey(name, args);
+      const resumedResult = persistedCheckpoint.results.get(idempotencyKey);
+      if (resumedResult) {
+        functionResponses.push({ functionResponse: {
+          ...(call.id ? { id: call.id } : {}), name,
+          response: { ...resumedResult, cached: true, resumed_from_checkpoint: true },
+        } });
+        continue;
+      }
+      const repeatKey = idempotencyKey;
       const repeatCount = (repeatedCalls.get(repeatKey) ?? 0) + 1;
       repeatedCalls.set(repeatKey, repeatCount);
       if (shouldStopForRepeat(repeatCount, repeatThreshold)) {
@@ -892,6 +939,10 @@ async function geminiPluginLoop(
         const projected = projectAndTruncateToolResult(name, rawResult);
         const result = projected.payload;
         if (ok) {
+          const checkpointResult = await persistToolResultCheckpoint(
+            contextOpts.runId || "", name, idempotencyKey, result as Json,
+          );
+          if (checkpointResult) persistedCheckpoint.results.set(idempotencyKey, result as Json);
           const structured = buildStructuredToolArtifact(name, args, rawResult);
           if (structured) {
             onArtifact?.(structured);
