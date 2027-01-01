@@ -1642,7 +1642,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     final now = DateTime.now();
     if (DateUtils.isSameDay(date, now)) return 'Hari ini';
     if (DateUtils.isSameDay(date, now.subtract(const Duration(days: 1)))) return 'Kemarin';
-    return DateFormat('d MMM', 'id_ID').format(date);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    return '${date.day} ${months[date.month - 1]}';
   }
 
   Future<void> _history() async {
@@ -1684,7 +1685,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                 ),
                 const SizedBox(height: 10),
                 Wrap(spacing: 7, children: [
-                  for (final option in const [('all', 'Semua'), ('needs_you', 'Perlu Anda'), ('running', 'Berjalan')])
+                  for (final option in const [('all', 'Semua'), ('needs_you', 'Perlu persetujuan'), ('running', 'Berjalan')])
                     ChoiceChip(
                       label: Text(option.$2),
                       selected: historyFilter == option.$1,
@@ -2673,6 +2674,22 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               ),
               SlimChatPromoStrip(banners: _chatBanners, visible: _chatMode != 'coding' && !keyboardOpen),
 
+              if (_pendingAttachments.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+                  child: Align(alignment: Alignment.centerLeft, child: Wrap(spacing: 6, runSpacing: 4,
+                    children: [
+                      for (int idx = 0; idx < _pendingAttachments.length; idx++)
+                        InputChip(
+                          avatar: Icon((_pendingAttachments[idx]['mimeType'] ?? '').toString().startsWith('image/')
+                            ? Icons.image_outlined : Icons.description_outlined, size: 15),
+                          label: Text((_pendingAttachments[idx]['name'] ?? 'File').toString(),
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onDeleted: () => setState(() => _pendingAttachments.removeAt(idx)),
+                        ),
+                    ],
+                  )),
+                ),
               SafeArea(top: false, child: SahabatComposer(
                 controller: _input, sending: _sending, enabled: _enabled,
                 onChanged: (_) => setState(() {}), onPlus: _showComposerOptions,
