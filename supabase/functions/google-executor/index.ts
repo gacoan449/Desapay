@@ -4,7 +4,7 @@ import { escapeDriveQueryTerm, fetchWithTimeout } from "../_shared/plugins/http.
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getPluginTool, hasProviderScope } from "../_shared/sahabat/plugins/registry.ts";
 import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
-import { executeGoogleWorkspace, googleActionPolicy, hasGoogleScope } from "../_shared/sahabat/plugins/google_workspace.ts";
+import { executeGoogleWorkspace, googleActionPolicy, googleMutationAllowed, hasGoogleScope } from "../_shared/sahabat/plugins/google_workspace.ts";
 
 type Obj = Record<string,unknown>;
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
@@ -139,7 +139,7 @@ Deno.serve(async req=>{
     if (!definition || definition.provider !== provider) return reply({error:"unsupported_google_action"},400);
     const validation = validatePluginArguments(definition.parameters,args);
     if (!validation.valid) return reply({ok:false,code:"invalid_tool_arguments",message:"Argumen alat tidak sesuai skema.",issues:validation.issues,retryable:false},400);
-    if (policy.mutation && pluginConfig?.allow_mutations !== true) return reply({ok:false,code:"mutations_disabled",message:"Mutasi layanan Google ini dinonaktifkan oleh kebijakan admin.",retryable:false},403);
+    if (policy.mutation && !googleMutationAllowed(service as "drive"|"calendar"|"gmail", pluginConfig?.allow_mutations === true)) return reply({ok:false,code:"mutations_disabled",message:"Mutasi layanan Google ini dinonaktifkan oleh kebijakan admin.",retryable:false},403);
     const actionMissing = policy.scopes.filter(scope=>!hasGoogleScope(provider,scope,grantedScopes));
     if(actionMissing.length) return reply({ok:false,code:"google_insufficient_scope",provider,service,missing_scopes:actionMissing,reauthorization_required:true,reauth_required:true,retryable:false},403);
     const result=await executeGoogleWorkspace(accessToken,service as "drive"|"calendar"|"gmail",action,args);
