@@ -54,3 +54,12 @@ Deno.test("failed refresh returns stale snapshot marked degraded", async () => {
   assertEquals(stale.control_plane.agent_max_steps, 5);
   assertEquals(stale.degraded, true);
 });
+
+Deno.test("runtime snapshot RPC timeout falls back without hanging", async () => {
+  const client = { rpc: () => new Promise<{ data: unknown; error: null }>(() => {}) };
+  clearSahabatRuntimeCache(client);
+  const started = Date.now();
+  const snapshot = await getSahabatRuntimeSnapshot(client, 0, 250);
+  assertEquals(snapshot.degraded, true);
+  assertEquals(Date.now() - started < 2_000, true);
+});
