@@ -2163,6 +2163,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                   allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, loopBudgetMs: runtimeSettings.timeoutBudgets.loopTotalMs, toolTimeoutMs: runtimeSettings.timeoutBudgets.toolCallMs, loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
+                  onSource: (citation) => emit("source", { source: citation, tainted: true }),
                 },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
