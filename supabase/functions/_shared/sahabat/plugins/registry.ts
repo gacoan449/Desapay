@@ -359,7 +359,9 @@ export function selectToolsForTurn(
   return ALL_PLUGIN_TOOLS
     .filter((tool) => {
       const provider = access[tool.provider];
-      if (!provider || !provider.connected || !provider.enabled || !provider.accountOwned) return false;
+      if (!provider || !provider.connected || !provider.enabled || !provider.accountOwned ||
+        provider.unavailableReason === "project_not_selected" ||
+        provider.unavailableReason === "insufficient_scopes") return false;
       if (tool.riskLevel !== "read" &&
         (context.allowWriteTools !== true || provider.allowMutations !== true)) return false;
       const required = new Set([...provider.requiredScopes, ...tool.oauthScopes]);
@@ -384,12 +386,26 @@ export function getToolAccessNotice(access: ToolProviderAccessMap): string {
   for (const provider of ["github", "google_drive", "google_calendar", "google_gmail", "supabase"] as ToolProvider[]) {
     const state = access[provider];
     if (!state) continue;
-    if (!state.accountOwned || !state.connected) {
-      notes.push(labels[provider] + ": belum terhubung atau sesi tidak aktif; jangan mengklaim dapat mengaksesnya.");
+    if (!state.accountOwned) {
+      notes.push(labels[provider] + ": belum terhubung atau kepemilikan sesi tidak dapat diverifikasi; jangan mengklaim dapat mengaksesnya.");
       continue;
     }
     if (!state.enabled) {
       notes.push(labels[provider] + ": dinonaktifkan oleh registry admin; jangan menjalankan atau menyebutnya siap.");
+      continue;
+    }
+    if (state.unavailableReason === "project_not_selected") {
+      notes.push("Supabase: akun terhubung tetapi project belum dipilih; minta pengguna memilih project Supabase terlebih dahulu.");
+      continue;
+    }
+    if (state.unavailableReason === "insufficient_scopes") {
+      const missing = ["database:read", ...state.requiredScopes].filter((scope) => !state.scopes.includes(scope));
+      notes.push("Supabase: akun terhubung tetapi izin OAuth belum lengkap (" + missing.join(", ") +
+        "); minta pengguna menghubungkan ulang dan menyetujui scope tersebut.");
+      continue;
+    }
+    if (!state.connected) {
+      notes.push(labels[provider] + ": sesi koneksi tidak aktif; jangan mengklaim dapat mengaksesnya.");
       continue;
     }
     const providerTools = ALL_PLUGIN_TOOLS.filter((tool) => tool.provider === provider);

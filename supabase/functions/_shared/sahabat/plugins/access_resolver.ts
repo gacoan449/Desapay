@@ -39,7 +39,6 @@ export function resolveToolProviderAccess(
   for (const { provider, key } of mapping) {
     const plugin = registryByProvider.get(key);
     const row = provider === "supabase" ? undefined : integrationByProvider.get(key);
-    const externalOwned = provider === "supabase" && supabaseStatus !== null;
     const accountOwned = provider === "supabase" ? supabaseStatus?.connected === true : row !== undefined;
     const enabled = plugin?.enabled === true;
     const scopes = provider === "supabase"
@@ -47,7 +46,7 @@ export function resolveToolProviderAccess(
       : stringArray(row?.scopes);
     const requiredScopes = stringArray(plugin?.required_scopes);
     const tokenPresent = typeof row?.access_token === "string" && row.access_token.length > 0;
-    let connected = provider === "supabase"
+    const connected = provider === "supabase"
       ? supabaseStatus?.connected === true && supabaseStatus?.database_read === true &&
         typeof supabaseStatus?.project_ref === "string" && !!supabaseStatus.project_ref
       : row?.is_active === true && tokenPresent;
@@ -55,7 +54,9 @@ export function resolveToolProviderAccess(
     if (!plugin) unavailableReason = "plugin_registry_entry_missing";
     else if (!enabled) unavailableReason = "plugin_disabled";
     else if (!accountOwned) unavailableReason = "integration_not_owned_or_unverified";
-    else if (provider === "supabase" && supabaseStatus?.connected === true && !supabaseStatus.project_ref) {
+    else if (provider === "supabase" && supabaseStatus?.connected === true && supabaseStatus.database_read !== true) {
+      unavailableReason = "insufficient_scopes";
+    } else if (provider === "supabase" && supabaseStatus?.connected === true && !supabaseStatus.project_ref) {
       unavailableReason = "project_not_selected";
     } else if (!connected) unavailableReason = "integration_not_connected_or_inactive";
 

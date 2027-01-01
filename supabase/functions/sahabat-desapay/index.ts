@@ -430,7 +430,6 @@ async function generateWithPlugins(opts: {
   let status = 502;
   let detail = "upstream_error";
   const steps: ToolStepTrace[] = [];
-  const prevUserTexts = opts.history.filter((h) => h.role === "user" && h.content !== opts.message).map((h) => h.content);
   const selectedTools = selectToolsForTurn(opts.message, {
     providerAccess: opts.providerAccess,
     allowWriteTools: false,

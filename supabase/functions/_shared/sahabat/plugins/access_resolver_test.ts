@@ -32,6 +32,7 @@ Deno.test("Supabase requires a verified connection, read scope, and selected pro
   });
   assertEquals(noProject.supabase?.accountOwned, true);
   assertEquals(noProject.supabase?.connected, false);
+  assertEquals(noProject.supabase?.unavailableReason, "project_not_selected");
   const ready = resolveToolProviderAccess([], registry, {
     connected: true, database_read: true, project_ref: "abcdefghijklmnopqrst", granted_scopes: ["database:read"],
   });

@@ -492,7 +492,7 @@ async function readPaygPluginStreamTurn(
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
-  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; googleConnected?: boolean; providerAccess?: ToolProviderAccessMap; userId?: string; runId?: string; autonomyMode?: string; threadId?: string } = {},
+  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; providerAccess?: ToolProviderAccessMap; userId?: string; runId?: string; autonomyMode?: string; threadId?: string } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
   onApproval?: (approval: Json) => void,
@@ -547,7 +547,6 @@ async function geminiPluginLoop(
     await loadPendingFact(contextOpts.userId || "", contextOpts.threadId || "");
   const reportedPending = new Set<string>();
   let toolsLocked = false;
-  const prevUserTexts = history.filter((h) => h.role === "user").map((h) => h.parts[0]?.text || "").filter(Boolean);
   const availableTools = selectToolsForTurn(prompt, {
     providerAccess: contextOpts.providerAccess,
     allowWriteTools: contextOpts.codingMode === true,
@@ -1495,9 +1494,6 @@ if (import.meta.main) Deno.serve(async (request) => {
     const bearerAuthorization = request.headers.get("authorization") || "";
     const providerAccess = await loadToolProviderAccess(db, uid, bearerAuthorization, SUPABASE_URL);
     const githubConnected = providerAccess.github?.connected === true;
-    const googleConnected = [
-      providerAccess.google_drive, providerAccess.google_calendar, providerAccess.google_gmail,
-    ].some((state) => state?.connected === true);
     const codingMode = requestedMode === "coding" ||
       (requestedMode !== "santai" && (
         clientActiveRepo.length > 0 || (agentMode && githubConnected)
@@ -1693,7 +1689,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
-                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, providerAccess, userId: uid, runId: agentRunId, autonomyMode, threadId },
+                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess, userId: uid, runId: agentRunId, autonomyMode, threadId },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
                     emit("thought_summary", {
@@ -1853,7 +1849,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
-              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, googleConnected, providerAccess, userId: uid, runId: agentRunId, autonomyMode, threadId },
+              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess, userId: uid, runId: agentRunId, autonomyMode, threadId },
             );
             candidatePayload = loopResult.payload;
             toolSteps = loopResult.steps;
