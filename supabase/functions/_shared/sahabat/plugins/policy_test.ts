@@ -22,7 +22,7 @@ Deno.test("client autonomy cannot bypass server approval", () => {
   assertEquals(resolveServerAutonomyMode("auto", false), "ask");
 });
 
-import { classifyAgentAction, requiresAgentApproval, resolveTrustedAutonomyMode } from "./policy.ts";
+import { classifyAgentAction, isConservativeReadOnlySql, requiresAgentApproval, resolvePersistedExternalDataTaint, resolveTrustedAutonomyMode } from "./policy.ts";
 Deno.test("server autonomy only enables auto when server policy allows it", () => {
   assertEquals(resolveServerAutonomyMode("auto", false), "ask");
   assertEquals(resolveServerAutonomyMode("auto", true), "auto");
@@ -53,4 +53,42 @@ Deno.test("auto autonomy requires both server permission and trusted user", () =
   assertEquals(resolveTrustedAutonomyMode("auto", true, true), "auto");
   assertEquals(resolveTrustedAutonomyMode("auto", true, false), "ask");
   assertEquals(resolveTrustedAutonomyMode("auto", false, true), "ask");
+});
+
+Deno.test("SQL classifier rejects adversarial CTE DML, multiple statements, comments, and side effects", () => {
+  const unsafe = [
+    "WITH changed AS (UPDATE public.items SET title='x' RETURNING *) SELECT * FROM changed",
+    "WITH added AS (INSERT INTO public.items(title) VALUES ('x') RETURNING *) SELECT * FROM added",
+    "SELECT 1; UPDATE public.items SET title='x'",
+    "SELECT 1 -- safe\\n; UPDATE public.items SET title='x'",
+    "/* lead */ SELECT 1; /* hidden */ DELETE FROM public.items",
+    "EXECUTE 'DELETE FROM public.items'",
+    "CALL public.do_work()",
+    "DO $$ BEGIN UPDATE public.items SET title='x'; END $$",
+    "SELECT nextval('seq')",
+    "SELECT setval('seq', 2)",
+    "SELECT set_config('role','postgres',false)",
+    "SELECT pg_terminate_backend(1)",
+    "SELECT dblink('x','select 1')",
+    "SELECT lo_import('/tmp/x')",
+    "SELECT * FROM items FOR UPDATE",
+    "SELECT 1 /* unterminated",
+    "SELECT $$unterminated",
+  ];
+  for (const sql of unsafe) {
+    assertEquals(isConservativeReadOnlySql(sql), false, sql);
+    assertEquals(classifyAgentAction("supabase_execute_sql", { query: sql }), "C", sql);
+  }
+  assertEquals(isConservativeReadOnlySql("/* lead */ SELECT id, title FROM public.items WHERE id = 1"), true);
+  assertEquals(isConservativeReadOnlySql("WITH rows AS (SELECT id FROM public.items) SELECT * FROM rows"), true);
+  assertEquals(isConservativeReadOnlySql("SELECT 'UPDATE; DELETE' AS note, $$DROP TABLE$$ AS literal"), true);
+});
+
+Deno.test("persisted external reads taint resumed runs and failed history reads fail closed", () => {
+  const mutating = new Set(["github_create_or_update_file", "github_create_branch"]);
+  assertEquals(resolvePersistedExternalDataTaint([{ tool_name: "github_read_file", status: "done" }], false, mutating), true);
+  assertEquals(resolvePersistedExternalDataTaint([{ tool_name: "github_create_branch", status: "done" }], false, mutating), false);
+  assertEquals(resolvePersistedExternalDataTaint([], false, mutating), false);
+  assertEquals(resolvePersistedExternalDataTaint(null, true, mutating), true);
+  assertEquals(requiresAgentApproval({ riskClass: "B", autonomyMode: "auto", externalDataTainted: true }), true);
 });
