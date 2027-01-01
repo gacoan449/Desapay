@@ -868,7 +868,7 @@ Deno.serve(async (request) => {
   const abortController = new AbortController();
   let clientCancelled = false;
   const enabledProviders = new Set(runtimeSnapshot.plugins.filter((row) => row.enabled === true).map((row) => String(row.provider ?? "")));
-  const hasConnectedEnabledProvider = Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode, history.length > 0, body.use_plugins === true));
+  const hasConnectedEnabledProvider = Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode, history.length > 0 || message.length > 0, body.use_plugins === true));
   const primaryModelSupportsTools = runtimeSnapshot.models.find((row) => row.model_id === requestModels[0])?.supports_tools !== false;
   const usePlugins = attachmentParts.length === 0 && primaryModelSupportsTools && hasConnectedEnabledProvider;
   const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
