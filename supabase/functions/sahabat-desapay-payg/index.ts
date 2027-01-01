@@ -1080,7 +1080,7 @@ async function geminiPluginLoop(
         ...(approvalCredentials ? { approval_id: approvalCredentials.id, approval_token: approvalCredentials.token } : {}),
       };
       if(supabase){
-        const mapped = buildSupabaseConnectorRequest(name, args, approvalCredentials);
+        const mapped = buildSupabaseConnectorApprovalRequest(name, args, approvalCredentials);
         if (!mapped) {
           functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name,
             response: { ok: false, code: "unknown_supabase_tool", retryable: false } } });
