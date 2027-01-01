@@ -6,7 +6,8 @@ on:
     paths:
       - "supabase/functions/sahabat-desapay-payg/**"
       - "supabase/functions/sahabat-desapay/**"
-      - "supabase/functions/sahabat-memory/**"\n      - "supabase/functions/web-search/**"
+      - "supabase/functions/sahabat-memory/**"
+      - "supabase/functions/web-search/**"
       - "supabase/functions/github-oauth-start/**"
       - "supabase/functions/github-callback/**"
       - "supabase/functions/github-executor/**"
