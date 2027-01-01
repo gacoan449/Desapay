@@ -10,7 +10,7 @@ import { providerForModel } from "../_shared/sahabat/providers/index.ts";
 import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
 import { isRetryableProviderError } from "../_shared/sahabat/providers/common.ts";
 import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
-import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveTrustedAutonomyMode, classifyAgentAction, requiresAgentApproval } from "../_shared/sahabat/plugins/policy.ts";
+import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveTrustedAutonomyMode, classifyAgentAction, requiresAgentApproval, resolvePersistedExternalDataTaint } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
@@ -502,7 +502,7 @@ async function geminiPluginLoop(
     loopBudgetMs?: number; toolTimeoutMs?: number; loopRepeatThreshold?: number;
     integrationStatuses?: ReturnType<typeof getToolReauthorizationStatuses>;
     ensureAgentRun?: (repo: string, branch: string) => Promise<string>;
-    onRunCreated?: (runId: string) => void;
+    onRunCreated?: (runId: string) => void;\n    externalDataTainted?: boolean;
     onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
   } = {},
   onToolStep?: (step: ToolStepTrace) => void,
@@ -568,7 +568,7 @@ async function geminiPluginLoop(
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
   const repeatedCalls = new Map<string, number>();
   const repeatThreshold = Math.max(2, Math.min(20, contextOpts.loopRepeatThreshold ?? 3));
-  let externalDataTainted = false;
+  let externalDataTainted = contextOpts.externalDataTainted === true;
 
   for(let i=0;i<maxIterations;i++){
     if (contextOpts.userId && contextOpts.runId && await agentRunCancelled(contextOpts.userId, contextOpts.runId)) {
@@ -2132,3 +2132,20 @@ if (import.meta.main) Deno.serve(async (request) => {
     return response(request, { error: safeErrorMessage(error, "request_failed") }, status);
   }
 });
+async function readPersistedExternalDataTaint(runId: string): Promise<boolean> {
+  // agent_steps is already part of the deployed schema; no migration/new column is required.
+  // Missing DB, query errors, or an unreadable history are treated as tainted.
+  if (!db || !runId) return true;
+  try {
+    const { data, error } = await db.from("agent_steps").select("tool_name,status").eq("run_id", runId);
+    if (error || !Array.isArray(data)) return true;
+    return resolvePersistedExternalDataTaint(
+      data as Array<{ tool_name?: unknown; status?: unknown }>,
+      false,
+      MUTATING_TOOL_NAMES,
+    );
+  } catch {
+    return true;
+  }
+}
+
