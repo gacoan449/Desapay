@@ -433,7 +433,7 @@ class _ParagraphBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final style = TextStyle(color: v.textColor, fontSize: 15.5, height: 1.55);
+    final style = TextStyle(color: v.textColor, fontSize: 15.5, height: 1.58, letterSpacing: -.1);
     return SelectableText.rich(v._buildInline(text, style));
   }
 }

@@ -17,6 +17,7 @@ import 'widgets/sahabat_markdown_view.dart';
 import 'widgets/sahabat_history_drawer.dart';
 import '../ai_engine/theme/sahabat_theme_tokens.dart';
 import 'widgets/sahabat_composer.dart';
+import 'widgets/sahabat_sheets.dart';
 import 'widgets/sahabat_memory_manager_sheet.dart';
 import '../ai_engine/data/sahabat_memory_client.dart';
 import '../ai_engine/data/desapay_edge_provider.dart';

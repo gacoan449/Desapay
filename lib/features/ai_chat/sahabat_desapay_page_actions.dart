@@ -1377,31 +1377,18 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   }
 
   Future<void> _showComposerOptions() async {
-    await showModalBottomSheet<void>(context: context, isScrollControlled: true,
-      backgroundColor: Colors.transparent, builder: (sheetContext) => SafeArea(
-        child: Container(margin: const EdgeInsets.all(10), padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: Theme.of(sheetContext).colorScheme.surface,
-            borderRadius: BorderRadius.circular(24)),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(leading: const Icon(Icons.attach_file), title: const Text('Lampirkan file atau foto'),
-              onTap: () { Navigator.pop(sheetContext); _pickAttachment(); }),
-            if (_isAgentMode || _chatMode == 'coding') ...[
-              ListTile(leading: const Icon(Icons.folder_outlined), title: const Text('Pilih repository'),
-                onTap: () { Navigator.pop(sheetContext); _editActiveContext(repository: true); }),
-              ListTile(leading: const Icon(Icons.account_tree_outlined), title: const Text('Pilih branch'),
-                onTap: () { Navigator.pop(sheetContext); _editActiveContext(repository: false); }),
-              ListTile(leading: const Icon(Icons.tune), title: const Text('Ubah otonomi Tanya / Tinjau'),
-                onTap: () { setState(() => _autonomyMode = _autonomyMode == 'ask' ? 'review' : 'ask'); Navigator.pop(sheetContext); }),
-            ],
-            ListTile(leading: const Icon(Icons.chat_bubble_outline), title: const Text('Ganti mode Santai / Coding'),
-              onTap: () { setState(() => _chatMode = _chatMode == 'coding' ? 'santai' : 'coding'); Navigator.pop(sheetContext); }),
-            ListTile(leading: const Icon(Icons.extension_outlined), title: const Text('Status plugin'),
-              onTap: () { Navigator.pop(sheetContext); _openPluginHub(); }),
-            ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('Model dan konteks'),
-              onTap: () { Navigator.pop(sheetContext); _openModelPicker(); }),
-          ]),
-        ),
-      ),
+    await SahabatSheets.showComposerOptions(
+      context: context,
+      autonomyMode: _autonomyMode,
+      chatMode: _chatMode,
+      showAgentActions: _isAgentMode || _chatMode == 'coding',
+      onAutonomyChanged: (value) => setState(() => _autonomyMode = value),
+      onChatModeChanged: (value) => setState(() => _chatMode = value),
+      onPickAttachment: _pickAttachment,
+      onChooseRepository: () => _editActiveContext(repository: true),
+      onChooseBranch: () => _editActiveContext(repository: false),
+      onOpenPlugins: _openPluginHub,
+      onOpenModelPicker: _openModelPicker,
     );
   }
 

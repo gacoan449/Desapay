@@ -22,8 +22,43 @@ class _SahabatApprovalCardState extends State<SahabatApprovalCard>{
  const SizedBox(height:9),Text(summary.isEmpty?'Tinjau tindakan sebelum melanjutkan.':summary,style:TextStyle(color:t.muted,fontSize:12,height:1.4)),
  TextButton(onPressed:()=>setState(()=>details=!details),child:Text(details?'Sembunyikan detail teknis':'Detail teknis')),
  if(details)ConstrainedBox(constraints:const BoxConstraints(maxHeight:180),child:SingleChildScrollView(child:SelectableText(widget.approval.toString(),style:TextStyle(color:t.muted,fontSize:11)))),
- if(status=='pending'||status=='awaiting_approval')Row(children:[Expanded(child:OutlinedButton(onPressed:busy?null:()=>decide(false),child:const Text('Tolak'))),
- const SizedBox(width:10),Expanded(child:FilledButton(onPressed:busy?null:()=>decide(true),child:Text(busy?'Memproses…':'Setujui')))])
+ if(status=='pending'||status=='awaiting_approval')
+ Padding(
+  padding: const EdgeInsets.only(top: 4),
+  child: Row(
+   children: [
+    Expanded(
+     child: OutlinedButton(
+      onPressed: busy ? null : () => decide(false),
+      style: OutlinedButton.styleFrom(
+       minimumSize: const Size(0, 44),
+       foregroundColor: t.textPrimary,
+       side: BorderSide(color: t.borderHairline),
+       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      child: const Text('Tolak', maxLines: 1, overflow: TextOverflow.ellipsis),
+     ),
+    ),
+    const SizedBox(width: 10),
+    Expanded(
+     child: FilledButton(
+      onPressed: busy ? null : () => decide(true),
+      style: FilledButton.styleFrom(
+       minimumSize: const Size(0, 44),
+       backgroundColor: t.accent,
+       foregroundColor: t.chipActiveText,
+       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      child: Text(
+       busy ? 'Memproses...' : 'Setujui',
+       maxLines: 1,
+       overflow: TextOverflow.ellipsis,
+      ),
+     ),
+    ),
+   ],
+  ),
+ )
  else Text(status=='approved'?'Disetujui • selesai':'Ditolak',style:TextStyle(color:t.muted,fontWeight:FontWeight.w600))
  ]));}
 }
