@@ -105,14 +105,21 @@ begin
   ) then
     raise exception 'owner memory delete failed';
   end if;
-  if not exists (
-    select 1 from public.sahabat_user_memories
-     where user_id = 'firebase-user-b' and memory_key = 'language'
-  ) then
-    raise exception 'user A affected user B memory';
-  end if;
 end;
 $$;
 
 reset role;
+
+do $
+begin
+  if not exists (
+    select 1 from public.sahabat_user_memories
+     where user_id = 'firebase-user-b' and memory_key = 'language'
+       and content = 'English'
+  ) then
+    raise exception 'user A affected user B memory';
+  end if;
+end;
+$;
+
 rollback;
