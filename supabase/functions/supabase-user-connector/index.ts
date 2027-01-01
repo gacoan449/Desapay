@@ -165,7 +165,7 @@ async function queryDb(accessToken:string,ref:string,query:string) {
   });
 }
 
-function classifyWrite(query:string): {ok:boolean;risk:"normal"|"dangerous";reason?:string} {
+export function classifyWrite(query:string): {ok:boolean;risk:"normal"|"dangerous";reason?:string} {
   const q=query.trim();
   if(!q || q.length>12000 || q.includes("\0") || /--|\/\*|\*\//.test(q)) return {ok:false,risk:"dangerous",reason:"invalid_or_oversized_sql"};
   // One statement only. A trailing semicolon is allowed.
@@ -184,6 +184,9 @@ async function queryDbWrite(accessToken:string,ref:string,query:string) {
   return management(accessToken,"/v1/projects/"+encodeURIComponent(ref)+"/database/query",{
     method:"POST",body:JSON.stringify({query})
   });
+}
+export function isAllowedSupabaseReadSql(query: string): boolean {
+  return isConservativeReadOnlySql(query);
 }
 function safeSelect(q:string) {
   const s=q.trim();
@@ -399,7 +402,7 @@ Deno.serve(async(req:Request)=>{
       const raw=typeof body.query==="string"?body.query:"";
       // Permit one conventional trailing semicolon, but never multiple SQL statements.
       const q=raw.trim().replace(/;\s*$/,"").trim();
-      if(!isConservativeReadOnlySql(q)) return reply({error:"read_only_select_only"},403);
+      if(!isAllowedSupabaseReadSql(q)) return reply({error:"read_only_select_only"},403);
       try {
         const result=await queryDb(c.access_token,c.project_ref,"select * from ("+q+") as _desapay_user_query limit 200");
         return reply({ok:true,result});
