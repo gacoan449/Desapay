@@ -248,6 +248,22 @@ async function gh(token: string, path: string, method = "GET", body?: unknown) {
   return data;
 }
 const enc = (s: string) => s.split("/").map(encodeURIComponent).join("/");
+export function applyExactTextPatches(
+  source: string,
+  patches: readonly { search: string; replace: string }[],
+): string {
+  let output = source;
+  for (const patch of patches) {
+    if (!patch.search) throw new Error("patch_search_empty");
+    const first = output.indexOf(patch.search);
+    if (first < 0 || output.indexOf(patch.search, first + patch.search.length) >= 0) {
+      throw new Error("patch_match_must_be_unique");
+    }
+    output = output.slice(0, first) + patch.replace + output.slice(first + patch.search.length);
+  }
+  return output;
+}
+
 export function sanitizeWorkflowLog(raw: string, maxChars = 12_000): { log: string; truncated: boolean } {
   const bounded = raw.length > maxChars ? raw.slice(-maxChars) : raw;
   const redacted = bounded
@@ -598,6 +614,57 @@ async function execute(token: string, name: string, a: Args, admin?: any, userId
       const result=await gh(token,`/repos/${repo}/actions/runs/${runId}/jobs?per_page=50`) as Record<string,unknown>;
       const jobs=Array.isArray(result.jobs)?result.jobs as Record<string,unknown>[]:[];
       return {repo,run_id:runId,jobs:jobs.map(j=>({id:j.id,name:j.name,status:j.status,conclusion:j.conclusion,started_at:j.started_at,completed_at:j.completed_at,steps:(Array.isArray(j.steps)?j.steps as Record<string,unknown>[]:[]).map(s=>({name:s.name,status:s.status,conclusion:s.conclusion,number:s.number}))}))};
+    }
+    case "github_verify_file": {
+      const path = assertSafeRepoPath(a.path, true);
+      const ref = String(a.ref || "");
+      if (!ref) throw new GithubToolError({ok:false,status:400,code:"branch_required",message:"Branch/ref wajib diisi.",retryable:false,hint:"Berikan branch yang akan diverifikasi."});
+      const result = await gh(token, `/repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(ref)}`) as Record<string,unknown>;
+      if (result.type !== "file" || typeof result.sha !== "string") throw new GithubToolError({ok:false,status:404,code:"file_not_found",message:"File tidak ditemukan pada branch tersebut.",retryable:false,hint:"Periksa path dan branch."});
+      const expected = typeof a.expected_sha === "string" ? a.expected_sha : "";
+      return { repo, path, ref, exists:true, sha:result.sha, size:Number(result.size || 0),
+        verified: expected ? result.sha === expected : true, expected_sha: expected || null };
+    }
+    case "github_apply_file_patch": {
+      const path = assertSafeRepoPath(a.path, true);
+      const branch = await assertWritableBranch(String(a.branch || ""), token, repo);
+      const old = await gh(token, `/repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(branch)}`) as Record<string,unknown>;
+      if (old.type !== "file" || old.encoding !== "base64" || typeof old.content !== "string" || typeof old.sha !== "string") {
+        throw new GithubToolError({ok:false,status:400,code:"patch_file_unavailable",message:"File tidak tersedia sebagai teks yang dapat dipatch.",retryable:false,hint:"Gunakan file teks dan baca ulang sebelum patch."});
+      }
+      if (old.sha !== String(a.expected_sha || "")) throw new GithubToolError({
+        ok:false,status:409,code:"patch_sha_conflict",message:"SHA file berubah sejak terakhir dibaca; patch dibatalkan.",retryable:false,
+        hint:"Baca ulang file dan susun ulang patch berdasarkan SHA terbaru.",
+      });
+      if (Number(old.size || 0) > 1_000_000) throw new GithubToolError({
+        ok:false,status:413,code:"patch_file_too_large",message:"File melebihi batas aman patch otomatis.",retryable:false,
+        hint:"Pecah perubahan menjadi patch yang lebih kecil atau ubah file secara manual.",
+      });
+      let source: string;
+      try {
+        const decoded = atob(String(old.content).replace(/[\\s]/g, ""));
+        source = new TextDecoder("utf-8", {fatal:true}).decode(Uint8Array.from(decoded, ch => ch.charCodeAt(0)));
+      } catch {
+        throw new GithubToolError({ok:false,status:400,code:"patch_file_not_utf8",message:"File bukan teks UTF-8 yang valid.",retryable:false,hint:"Gunakan file teks UTF-8."});
+      }
+      const patches = Array.isArray(a.patches) ? a.patches as Array<{search:string;replace:string}> : [];
+      let updated: string;
+      try { updated = applyExactTextPatches(source, patches); }
+      catch (error) {
+        const code = error instanceof Error ? error.message : "patch_invalid";
+        throw new GithubToolError({ok:false,status:409,code,message:"Patch harus cocok tepat satu kali pada setiap bagian file.",retryable:false,hint:"Baca ulang file dan pastikan setiap potongan pencarian unik."});
+      }
+      if (updated === source) return {repo,branch,path,status:"unchanged",verified:true,sha:old.sha};
+      const saved = await gh(token, `/repos/${repo}/contents/${enc(path)}`, "PUT", {
+        message:String(a.message), content:encodeBase64Utf8(updated), branch, sha:old.sha,
+      }) as Record<string,unknown>;
+      const savedContent = saved.content && typeof saved.content === "object" ? saved.content as Record<string,unknown> : {};
+      const expectedNewSha = typeof savedContent.sha === "string" ? savedContent.sha : "";
+      const verify = await gh(token, `/repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(branch)}`) as Record<string,unknown>;
+      const verified = Boolean(expectedNewSha && verify.sha === expectedNewSha);
+      if (!verified) throw new GithubToolError({ok:false,status:502,code:"post_mutation_verification_failed",message:"Patch terkirim tetapi verifikasi pascamutasi gagal.",retryable:false,hint:"Jangan ulangi patch; periksa branch dan commit terbaru."});
+      const commit = saved.commit && typeof saved.commit === "object" ? saved.commit as Record<string,unknown> : {};
+      return {repo,branch,path,status:"patched",verified:true,sha:expectedNewSha,commit_sha:typeof commit.sha==="string"?commit.sha:null};
     }
     case "github_read_workflow_logs": {
       const jobId = Number(a.job_id);
