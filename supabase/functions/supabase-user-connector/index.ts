@@ -282,7 +282,7 @@ Deno.serve(async(req:Request)=>{
       let writeAlways=false;
       if(c.project_ref) {
         const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
-        if(grantError) throw grantError;
+        if(grantError) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
         writeAlways=grant?.enabled===true;
       }
       return reply({
@@ -472,7 +472,7 @@ Deno.serve(async(req:Request)=>{
         firebase_uid:uid,project_ref:c.project_ref,query_text:q.trim(),query_hash:hash,risk_level:check.risk,
         expires_at:new Date(Date.now()+5*60*1000).toISOString()
       }).select("id,expires_at,risk_level").single();
-      if(error) throw error;
+      if(error) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       if(grant?.enabled===true && check.risk==="normal") {
         const {data:claimed,error:claimError}=await store.from("user_supabase_pending_writes").update({used_at:new Date().toISOString()}).eq("id",pending.id).is("used_at",null).select("id").maybeSingle();
         if(claimError || !claimed) throw claimError || new Error("write_approval_claim_failed");
@@ -501,16 +501,16 @@ Deno.serve(async(req:Request)=>{
       }
       const approvalId=typeof body.approval_id==="string"?body.approval_id:"";
       const {data:pending,error}=await store.from("user_supabase_pending_writes").select("*").eq("id",approvalId).eq("firebase_uid",uid).eq("project_ref",c.project_ref).is("used_at",null).maybeSingle();
-      if(error) throw error;
+      if(error) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       if(!pending || new Date(pending.expires_at).getTime()<Date.now()) return reply({error:"approval_expired_or_invalid"},409);
       const hash=await sha256(String(pending.query_text).trim().replace(/;\s*$/,""));
       if(hash!==pending.query_hash) return reply({error:"approval_query_mismatch"},409);
       if(pending.risk_level==="dangerous" && body.confirm_dangerous!==true) return reply({error:"dangerous_operation_confirmation_required",risk_level:"dangerous"},403);
       const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
-      if(grantError) throw grantError;
+      if(grantError) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       if(pending.risk_level==="normal" && grant?.enabled!==true && body.confirm_once!==true) return reply({error:"explicit_approval_required"},403);
       const {data:claimed,error:claimError}=await store.from("user_supabase_pending_writes").update({used_at:new Date().toISOString()}).eq("id",approvalId).eq("firebase_uid",uid).is("used_at",null).select("id").maybeSingle();
-      if(claimError) throw claimError;
+      if(claimError) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       if(!claimed) return reply({error:"approval_already_used"},409);
       const result=await queryDbWrite(c.access_token,c.project_ref,String(pending.query_text));
       console.info("[supabase-write] executed",{uid_hash:(await sha256(uid)).slice(0,12),project_ref:c.project_ref,risk_level:pending.risk_level,approval_id:approvalId});
