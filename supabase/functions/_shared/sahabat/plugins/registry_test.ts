@@ -4,11 +4,14 @@ import {
   getGeminiFunctionDeclarations,
   getToolAccessNotice,
   selectToolsForTurn,
+  GITHUB_CHANGE_BUNDLE_ROUTING_RULES,
+  approvalActionTypeForTool,
   canOfferWriteTools,
   getToolReauthorizationStatuses,
   appendToolReauthorizationStatus,
 } from "./registry.ts";
 import type { ToolProviderAccessMap } from "./types.ts";
+import { approvalResourceKey } from "../approval_key.ts";
 
 const github: NonNullable<ToolProviderAccessMap["github"]> = {
   connected: true,
@@ -34,8 +37,8 @@ Deno.test("catalog metadata is centralized and declarations mirror it", () => {
     assertEquals(typeof tool.executor, "string");
     assertEquals(typeof tool.retryPolicy.maxRetries, "number");
   }
-  assertEquals(getGeminiFunctionDeclarations("github").length, 16);
-  assertEquals(getGeminiFunctionDeclarations().some((tool) => tool.name === "github_submit_pr_bundle"), false);
+  assertEquals(getGeminiFunctionDeclarations("github").length, 17);
+  assertEquals(getGeminiFunctionDeclarations().some((tool) => tool.name === "github_submit_pr_bundle"), true);
 });
 
 Deno.test("authorized tools are independent of current and previous prompt text", () => {
@@ -166,4 +169,49 @@ Deno.test("workflow logs, file verification, targeted patch, and Supabase connec
     assertEquals(tool?.riskLevel, risk, name);
     assertEquals(tool?.executor, executor, name);
   }
+});
+
+
+Deno.test("combined GitHub file change + PR routes to one visible bundle and one submit_pr_bundle approval", async () => {
+  const declarations = getGeminiFunctionDeclarations("github");
+  const bundle = declarations.filter((tool) => tool.name === "github_submit_pr_bundle");
+  assertEquals(bundle.length, 1);
+  assertEquals(approvalActionTypeForTool("github_submit_pr_bundle"), "submit_pr_bundle");
+  assertEquals(approvalActionTypeForTool("github_create_branch"), "create_branch");
+  assertEquals(approvalActionTypeForTool("github_create_or_update_file"), "create_or_update_file");
+  assertEquals(approvalActionTypeForTool("github_create_pr"), "create_pr");
+  assertStringIncludes(bundle[0].description, "exactly once");
+  assertStringIncludes(bundle[0].description, "ONE approval action_type submit_pr_bundle");
+
+  const selected = selectToolsForTurn("buat fitur lalu buat PR", {
+    providerAccess: { github },
+    allowWriteTools: true,
+  });
+  assertEquals(selected.some((tool) => tool.name === "github_submit_pr_bundle"), true);
+  assertStringIncludes(GITHUB_CHANGE_BUNDLE_ROUTING_RULES, "WAJIB panggil github_submit_pr_bundle tepat SATU KALI");
+  assertStringIncludes(GITHUB_CHANGE_BUNDLE_ROUTING_RULES, "hanya boleh dipakai jika pengguna secara eksplisit");
+  assertStringIncludes(
+    ALL_PLUGIN_TOOLS.find((tool) => tool.name === "github_create_branch")!.description,
+    "ONLY when the user explicitly asks",
+  );
+  assertStringIncludes(
+    ALL_PLUGIN_TOOLS.find((tool) => tool.name === "github_create_or_update_file")!.description,
+    "WITHOUT opening a Pull Request",
+  );
+  assertStringIncludes(
+    ALL_PLUGIN_TOOLS.find((tool) => tool.name === "github_create_pr")!.description,
+    "already-existing branch",
+  );
+
+  const args = {
+    repo: "gacoan449/Desapay",
+    base: "main",
+    head: "ai/add-feature",
+    title: "feat: add feature",
+    files: [{ path: "README.md", content: "feature" }],
+  };
+  const bundleApprovalKey = await approvalResourceKey("github_submit_pr_bundle", args);
+  const persistedApprovalKey = await approvalResourceKey("submit_pr_bundle", args);
+  assertEquals(bundleApprovalKey, persistedApprovalKey);
+  assertEquals(bundleApprovalKey.length > 0, true);
 });

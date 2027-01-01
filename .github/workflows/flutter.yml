@@ -48,6 +48,8 @@ jobs:
       - name: Type-check Supabase Edge Functions
         run: |
           deno check supabase/functions/admin-cs/index.ts
+          deno check supabase/functions/sahabat-desapay/index.ts
+          deno check supabase/functions/sahabat-desapay-payg/index.ts
           deno check supabase/functions/_shared/firebase_jwt.ts
           deno check supabase/functions/pin/index.ts
           deno check supabase/functions/request-withdrawal/index.ts

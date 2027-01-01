@@ -20,6 +20,7 @@ import {
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
+  GITHUB_CHANGE_BUNDLE_ROUTING_RULES,
 } from "../_shared/sahabat/plugins/registry.ts";
 import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
 import { executeValidatedPluginCall } from "../_shared/sahabat/plugins/validation.ts";
@@ -62,7 +63,7 @@ const BASE_SYSTEM_INSTRUCTION =
   "Gunakan bahasa Indonesia santai yang sopan. Jawab inti pertanyaan lebih dulu dan nyaman dibaca di layar HP. Sesuaikan panjang jawaban dengan kebutuhan: singkat untuk obrolan, lengkap untuk pertanyaan yang butuh penjelasan. " +
   "Jika pengguna bertanya tentang cara isi saldo, transaksi PPOB (pulsa, data, token PLN, PDAM, BPJS, e-wallet), " +
   "atau belanja sayur/sembako di Belanjaku, bantu arahkan dengan ramah ke menu terkait. " +
-  "Jangan pernah meminta PIN, OTP, password, atau data kartu pribadi pengguna.";
+  "Jangan pernah meminta PIN, OTP, password, atau data kartu pribadi pengguna." + GITHUB_CHANGE_BUNDLE_ROUTING_RULES;
 
 const QUOTA_EXHAUSTED_MESSAGE =
   "Kuota ngobrol gratis hari ini sudah habis nih. Yuk transaksi atau balik lagi besok ya!";
