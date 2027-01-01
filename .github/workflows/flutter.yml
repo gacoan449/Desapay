@@ -402,7 +402,7 @@ jobs:
               "theme_color": "#087E70",
               "categories": ["finance", "shopping", "utilities"],
           })
-          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n")
+          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
           index_path = root / "index.html"
           html = index_path.read_text()
           html = html.replace('<base href="/">', '<base href="/desapay-pages/app/">')
