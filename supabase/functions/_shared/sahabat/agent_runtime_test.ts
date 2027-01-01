@@ -76,3 +76,20 @@ Deno.test("large file is returned in bounded chunks with explicit resume metadat
   assertEquals(second.truncated,false);
   assertEquals(second.next_offset,null);
 });
+
+Deno.test("runtime repeat threshold stops at the configured count", async () => {
+  let executions = 0;
+  const call = { name: "read_same", args: { path: "a" }, risk: "read" as const };
+  const out = await executeRuntimeBatch([call, call, call], [], {
+    maxSteps: 8, maxTokens: 100, usedTokens: 0, startedAt: Date.now(),
+    loopTimeoutMs: 1000, toolTimeoutMs: 1000,
+  }, {
+    repeatThreshold: 3,
+    execute: async () => { executions++; return { ok: true }; },
+    persistStep: async () => {},
+    persistTaint: async () => {},
+  });
+  assertEquals(executions, 0);
+  assertEquals(out.results.length, 3);
+  assertEquals(out.results.every((item) => item.result.code === "loop_repeat_threshold"), true);
+});
