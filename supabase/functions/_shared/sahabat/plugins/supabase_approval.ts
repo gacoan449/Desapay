@@ -17,7 +17,7 @@ export async function verifyUserConfirmedSupabaseGrant(
   if(!pending)return {ok:false,code:"approval_required"};
   if(pending.risk_level!=="normal"||!Number.isFinite(Date.parse(pending.expires_at))||Date.parse(pending.expires_at)<=now)
     return {ok:false,code:"approval_payload_mismatch"};
-  const query=pending.query_text.trim().replace(/;\\s*$/,"");
+  const query=pending.query_text.trim().replace(/;\s*$/,"");
   if(await hash(query)!==pending.query_hash)return {ok:false,code:"approval_payload_mismatch"};
   return {ok:true};
 }
