@@ -1,6 +1,7 @@
 import type {
   PluginToolDefinition,
   ToolProvider,
+  ToolProviderAccessMap,
   ToolSelectionContext,
   ToolTarget,
 } from "./types.ts";
@@ -427,6 +428,15 @@ export function getToolAccessNotice(access: ToolProviderAccessMap): string {
   return notes.length
     ? " Status integrasi yang diverifikasi server: " + notes.join(" ")
     : " Status integrasi belum tersedia; jangan mengklaim plugin terhubung atau siap digunakan.";
+}
+
+export function isInternalContinuationMessage(content: string): boolean {
+  const value = content.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!value) return false;
+  return (
+    value.includes("langsung lanjutkan langkah berikutnya") ||
+    (value.includes("sudah disetujui dan selesai dieksekusi") && value.includes("jangan minta persetujuan lagi"))
+  );
 }
 
 export function extractToolTarget(name: string, args: Record<string, unknown>): ToolTarget {
