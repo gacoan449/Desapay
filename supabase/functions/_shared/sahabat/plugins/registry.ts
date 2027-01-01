@@ -9,6 +9,14 @@ import type {
 
 const DEFAULT_MAX_TOOL_JSON_CHARS = 48_000;
 
+/** Map a model-visible tool call to the single persisted approval action type. */
+export function approvalActionTypeForTool(toolName: string): string {
+  if (toolName === "github_apply_file_patch") return "create_or_update_file";
+  if (/^supabase_(prepare_write|execute_write|write_grant)$/.test(toolName)) return "supabase_write";
+  if (/^google_/.test(toolName) && /(send|reply|delete)/.test(toolName)) return "google_workspace_mutation";
+  return toolName.replace(/^github_/, "");
+}
+
 /** Shared routing policy injected into both Sahabat chat runtimes. */
 export const GITHUB_CHANGE_BUNDLE_ROUTING_RULES =
   "Untuk tugas GitHub yang dalam SATU permintaan mencakup membuat atau mengubah satu/lebih file DAN membuka/membuat Pull Request, WAJIB panggil github_submit_pr_bundle tepat SATU KALI dengan repo, base, head, title, body, dan seluruh files dalam satu paket. Jangan pecah tugas gabungan itu menjadi github_create_branch → github_create_or_update_file → github_create_pr, jangan panggil tool satuan berurutan, dan jangan meminta approval terpisah untuk tiap langkah. Satu pemanggilan github_submit_pr_bundle menghasilkan satu approval action_type submit_pr_bundle yang mencakup branch, semua file, dan PR. Tool github_create_branch hanya boleh dipakai jika pengguna secara eksplisit meminta membuat branch saja; github_create_or_update_file hanya jika pengguna secara eksplisit meminta perubahan file tanpa PR; github_create_pr hanya jika pengguna secara eksplisit meminta PR untuk branch yang sudah ada tanpa meminta perubahan file. Jika permintaan gabungan tidak menyebut detail branch atau PR, tentukan nama branch, base main, judul, dan deskripsi yang masuk akal dari tugas, lalu tetap gunakan bundle. Jangan gunakan tool satuan sebagai pengganti bundle karena detail dapat disusun sendiri.";
