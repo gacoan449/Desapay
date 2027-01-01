@@ -1,6 +1,6 @@
 import {
   assertFullOverwriteAllowed, executeRuntimeBatch, executeWithRuntimeRetry,
-  resumeCompletedKeys, runtimeIdempotencyKey, shouldStopForRepeat, sliceFileContent,
+  resumeCompletedKeys, runtimeIdempotencyKey, shouldStopForRepeat, sliceFileContent, hasCompleteFileReadCoverage,
 } from "./agent_runtime.ts";
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
@@ -92,4 +92,14 @@ Deno.test("runtime repeat threshold stops at the configured count", async () => 
   assertEquals(executions, 0);
   assertEquals(out.results.length, 3);
   assertEquals(out.results.every((item) => item.result.code === "loop_repeat_threshold"), true);
+});
+
+Deno.test("overwrite requires contiguous coverage of every file range",()=>{
+  assertEquals(hasCompleteFileReadCoverage([{offset:0,total_chars:50000,next_offset:40000}]),false);
+  assertEquals(hasCompleteFileReadCoverage([
+    {offset:0,total_chars:50000,next_offset:40000},
+    {offset:40000,total_chars:50000,next_offset:null},
+  ]),true);
+  assertEquals(hasCompleteFileReadCoverage([{offset:40000,total_chars:50000,next_offset:null}]),false);
+  assertEquals(hasCompleteFileReadCoverage([]),false);
 });
