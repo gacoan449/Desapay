@@ -103,7 +103,9 @@ class _SahabatMemoryManagerSheetState extends State<SahabatMemoryManagerSheet> {
         if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_error!, style: const TextStyle(color: Colors.red))),
         if (_loading) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
         else if (_items.isEmpty) const Padding(padding: EdgeInsets.all(22), child: Center(child: Text('Belum ada memori tersimpan.')))
-        else Flexible(child: ListView.separated(
+        else ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .55),
+          child: ListView.separated(
           shrinkWrap: true, itemCount: _items.length, separatorBuilder: (_, __) => const Divider(height: 1),
           itemBuilder: (context, index) {
             final item = _items[index];
@@ -116,7 +118,8 @@ class _SahabatMemoryManagerSheetState extends State<SahabatMemoryManagerSheet> {
                 ],
               ));
           },
-        )),
+        ),
+        ),
         if (_saving) const LinearProgressIndicator(),
       ]),
     ),
