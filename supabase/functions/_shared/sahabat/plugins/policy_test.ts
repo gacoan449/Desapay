@@ -70,6 +70,7 @@ Deno.test("SQL classifier rejects adversarial CTE DML, multiple statements, comm
     "SELECT set_config('role','postgres',false)",
     "SELECT pg_terminate_backend(1)",
     "SELECT dblink('x','select 1')",
+    "SELECT dblink_exec('x','delete from items')",
     "SELECT lo_import('/tmp/x')",
     "SELECT * FROM items FOR UPDATE",
     "SELECT 1 /* unterminated",
