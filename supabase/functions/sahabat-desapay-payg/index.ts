@@ -8,6 +8,7 @@ import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { providerForModel } from "../_shared/sahabat/providers/index.ts";
 import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
+import { isRetryableProviderError } from "../_shared/sahabat/providers/common.ts";
 import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode, classifyAgentAction, requiresAgentApproval } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
@@ -1696,7 +1697,7 @@ if (import.meta.main) Deno.serve(async (request) => {
         try {
           const generated = await geminiImagePrompt(model, prompt, history, request.signal);
           imagePrompt = generated.prompt;
-          usedModel = model;
+          if (usePluginTools) usedModel = model;
           if (model !== selectedModel) fallbackFrom = selectedModel;
           break;
         } catch (error) {
@@ -1805,11 +1806,12 @@ if (import.meta.main) Deno.serve(async (request) => {
                 streamedProvider = providerResult.provider;
               }
               if (!streamedPayload || !visibleAnswer(streamedPayload)) { streamedPayload = null; continue; }
-              streamedModel = model;
+              if (usePluginTools) streamedModel = model;
               if (model !== selectedModel) streamedFallback = selectedModel;
               break;
             } catch (error) {
               if (streamSignal.aborted || emittedAnyDelta) break;
+              if (!isRetryableProviderError(error)) throw error;
               const message = error instanceof Error ? error.message : "model_failed";
               const match = message.match(/(?:gemini_plugin_tool_http_|model_http_)(\d+)/);
               if (match) lastStatus = Number(match[1]);
