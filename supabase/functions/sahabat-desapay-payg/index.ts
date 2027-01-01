@@ -1567,6 +1567,12 @@ if (import.meta.main) Deno.serve(async (request) => {
     const fallbackOrder = tier.models.map((m) => m.id).sort((a, b) => int(modelRegistryOrder.find((row) => row.model_id === a)?.priority, 100, 0, 100000) - int(modelRegistryOrder.find((row) => row.model_id === b)?.priority, 100, 0, 100000));
     const rawModelChain = Array.from(new Set([selectedModel, ...fallbackOrder]));
     let modelChain = rawModelChain;
+    if (attachmentParts.length > 0) {
+      modelChain = modelChain.filter((model) => {
+        const row = runtimeSnapshot?.models.find((item) => item.model_id === model);
+        return row ? row.supports_vision === true : true;
+      });
+    }
     const registryModels = runtimeSnapshot?.models.filter((row) => row.enabled === true) ?? [];
     if (registryModels.length > 0) {
       const registered = new Set(registryModels.map((row) => String(row.model_id ?? "")));
@@ -1744,7 +1750,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       // The model may choose any tool in the server-verified connected catalog.
       // Prompt keywords never decide which integrations or tools are exposed.
       const selectedModelSupportsTools = selectedRegistryModel?.supports_tools !== false;
-      const usePluginTools = selectedModelSupportsTools && Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode));
+      const usePluginTools = selectedModelSupportsTools && String(selectedRegistryModel?.provider ?? "google_gemini") === "google_gemini" && Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode));
       const bearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
@@ -1822,8 +1828,9 @@ if (import.meta.main) Deno.serve(async (request) => {
                 const providerRequest: ProviderRequest = {
                   model, system: buildSystemPrompt(tone, tier, agentMode || codingMode),
                   messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
-                  maxOutputTokens: outputLimit,
-                  ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? reasoningConfig(model, reasoningEffort) : { mode: "effort", effort: reasoningEffort } }),
+                  maxOutputTokens: modelEntry?.max_output_tokens_cap == null ? outputLimit : Math.min(outputLimit, int(modelEntry.max_output_tokens_cap, outputLimit, 64, 1000000)),
+                  ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? resolveReasoningConfig(model, reasoningEffort, modelEntry?.reasoning_mode as "none" | "thinking_level" | "thinking_budget" | undefined) : { mode: "effort", effort: reasoningEffort } }),
+                  ...(modelEntry?.supports_vision === true || (!modelEntry && attachmentParts.length > 0) ? { vision: attachmentParts.flatMap((part) => "inline_data" in part ? [{ mimeType: part.inline_data.mime_type, data: part.inline_data.data }] : []) } : {}),
                 };
                 const modelSignal = AbortSignal.any([streamSignal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.modelTotalMs)]);
                 const providerResult = await withProviderRetry(() => adapter.stream(providerRequest, (event) => {
@@ -1983,8 +1990,9 @@ if (import.meta.main) Deno.serve(async (request) => {
             const providerRequest: ProviderRequest = {
               model, system: buildSystemPrompt(tone, tier, agentMode || codingMode),
               messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
-              maxOutputTokens: outputLimit,
-              ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? reasoningConfig(model, reasoningEffort) : { mode: "effort", effort: reasoningEffort } }),
+              maxOutputTokens: modelEntry?.max_output_tokens_cap == null ? outputLimit : Math.min(outputLimit, int(modelEntry.max_output_tokens_cap, outputLimit, 64, 1000000)),
+              ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? resolveReasoningConfig(model, reasoningEffort, modelEntry?.reasoning_mode as "none" | "thinking_level" | "thinking_budget" | undefined) : { mode: "effort", effort: reasoningEffort } }),
+              ...(modelEntry?.supports_vision === true || (!modelEntry && attachmentParts.length > 0) ? { vision: attachmentParts.flatMap((part) => "inline_data" in part ? [{ mimeType: part.inline_data.mime_type, data: part.inline_data.data }] : []) } : {}),
             };
             const modelSignal = AbortSignal.any([request.signal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.modelTotalMs)]);
             const providerResult = await withProviderRetry(() => adapter.generate(providerRequest, modelSignal), runtimeSettings.retryPolicy, modelSignal);
