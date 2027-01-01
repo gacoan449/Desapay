@@ -280,6 +280,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                           final isAi = m['role'] == 'ai';
                           final isStreaming = m['streaming'] == true;
                           final content = (m['text'] ?? '').toString();
+                          final previousPrompt = i > 0 && _messages[i - 1]['role'] != 'ai'
+                              ? (_messages[i - 1]['text'] ?? '').toString()
+                              : '';
                           final action = m['action'];
 
                           if (!isAi) {
@@ -287,23 +290,23 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                 (content.startsWith('Mutasi GitHub "') && content.contains('sudah DISETUJUI'));
                             if (isHiddenInternal) return const SizedBox.shrink();
                             return Padding(
-                              padding: const EdgeInsets.only(bottom: 18, left: 34),
+                              padding: const EdgeInsets.only(bottom: 18),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                    decoration: BoxDecoration(
-                                      color: tokens.userBubbleBg,
-                                      borderRadius: const BorderRadius.only(
-                                        topLeft: Radius.circular(20),
-                                        topRight: Radius.circular(20),
-                                        bottomLeft: Radius.circular(20),
-                                        bottomRight: Radius.circular(6),
-                                      ),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: MediaQuery.sizeOf(context).width * .82,
                                     ),
-                                    child: Text(content, style: TextStyle(
-                                      color: tokens.userBubbleText, fontSize: 15, height: 1.4)),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                      decoration: BoxDecoration(
+                                        color: tokens.userBubbleBg,
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Text(content, style: TextStyle(
+                                        color: tokens.userBubbleText, fontSize: 15, height: 1.4)),
+                                    ),
                                   ),
                                   Padding(
                                     padding: const EdgeInsets.only(top: 2, right: 2),
@@ -504,14 +507,27 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                 if (content.isNotEmpty && !isStreaming)
                                   Align(
                                     alignment: Alignment.centerLeft,
-                                    child: IconButton(
-                                      tooltip: 'Salin jawaban',
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: () {
-                                        Clipboard.setData(ClipboardData(text: content));
-                                        _snack('Jawaban disalin.');
-                                      },
-                                      icon: Icon(Icons.copy_rounded, size: 18, color: muted),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Salin jawaban',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () {
+                                            Clipboard.setData(ClipboardData(text: content));
+                                            _snack('Jawaban disalin.');
+                                          },
+                                          icon: Icon(Icons.copy_rounded, size: 18, color: muted),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Buat ulang',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: _sending || previousPrompt.isEmpty
+                                              ? null
+                                              : () => _send(starter: previousPrompt),
+                                          icon: Icon(Icons.refresh_rounded, size: 18, color: muted),
+                                        ),
+                                      ],
                                     ),
                                   ),
                               ],

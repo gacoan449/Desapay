@@ -510,7 +510,9 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     );
   }
 
-  Widget _pluginRow(_PluginItem item) => Padding(
+  Widget _pluginRow(_PluginItem item) {
+    final tokens = SahabatThemeTokens.of(context);
+    return Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: InkWell(
       onTap: item.loading ? null : item.action,
@@ -556,6 +558,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
       ),
     ),
   );
+  }
 }
 
 class _PluginItem {

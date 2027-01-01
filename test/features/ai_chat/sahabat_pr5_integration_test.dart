@@ -50,6 +50,8 @@ void main() {
       expect(page, contains('Ke bawah'));
       expect(actions, contains('_userScrolledUp'));
       expect(page, contains('AnimatedBuilder'));
+      expect(page, contains("tooltip: 'Buat ulang'"));
+      expect(page, contains('!isStreaming'));
       expect(page, contains('SafeArea'));
       expect(composerSource, contains('minLines: 1'));
       expect(composerSource, contains('maxLines: 1'));
