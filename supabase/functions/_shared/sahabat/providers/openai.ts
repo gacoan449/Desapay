@@ -49,7 +49,7 @@ export class OpenAIProvider extends BaseLlmProvider {
     const response = await this.fetcher(`${this.baseUrl}/chat/completions`, { method: "POST", signal, headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` }, body: JSON.stringify(this.body(request, true)) });
     if (!response.ok) throw await readProviderError(response);
     if (!response.body) throw new Error("provider_stream_body_missing");
-    const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let text = ""; let usage = {}; const calls = new Map<number, ProviderToolCall>();
+    const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let text = ""; let usage = {}; let actualModel = request.model; const calls = new Map<number, ProviderToolCall>();
     try {
       while (true) {
         const { value, done } = await reader.read(); if (done) break;
@@ -58,6 +58,7 @@ export class OpenAIProvider extends BaseLlmProvider {
           const data = frame.split(/\r?\n/).find((line) => line.startsWith("data:"))?.slice(5).trim();
           if (!data || data === "[DONE]") continue;
           const parsed = JSON.parse(data) as Record<string, unknown>;
+          if (typeof parsed.model === "string") actualModel = parsed.model;
           const choice = (Array.isArray(parsed.choices) ? parsed.choices[0] : undefined) as Record<string, unknown> | undefined;
           const delta = choice?.delta && typeof choice.delta === "object" ? choice.delta as Record<string, unknown> : {};
           if (typeof delta.content === "string" && delta.content) { text += delta.content; onEvent({ type: "text_delta", text: delta.content }); }
@@ -78,6 +79,6 @@ export class OpenAIProvider extends BaseLlmProvider {
     });
     for (const toolCall of toolCalls) onEvent({ type: "tool_call", toolCall });
     onEvent({ type: "done" });
-    return { provider: this.kind, model: request.model, text, toolCalls, usage };
+    return { provider: this.kind, model: actualModel, text, toolCalls, usage };
   }
 }
