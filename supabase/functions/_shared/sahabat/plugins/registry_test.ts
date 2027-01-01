@@ -37,8 +37,8 @@ Deno.test("catalog metadata is centralized and declarations mirror it", () => {
     assertEquals(typeof tool.executor, "string");
     assertEquals(typeof tool.retryPolicy.maxRetries, "number");
   }
-  assertEquals(getGeminiFunctionDeclarations("github").length, 16);
-  assertEquals(getGeminiFunctionDeclarations().some((tool) => tool.name === "github_submit_pr_bundle"), false);
+  assertEquals(getGeminiFunctionDeclarations("github").length, 17);
+  assertEquals(getGeminiFunctionDeclarations().some((tool) => tool.name === "github_submit_pr_bundle"), true);
 });
 
 Deno.test("authorized tools are independent of current and previous prompt text", () => {
