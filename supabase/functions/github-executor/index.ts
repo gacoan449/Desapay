@@ -1,4 +1,4 @@
-import { sliceFileContent } from "../_shared/sahabat/agent_runtime.ts";
+import { hasCompleteFileReadCoverage, sliceFileContent } from "../_shared/sahabat/agent_runtime.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { ALL_PLUGIN_TOOLS, getGeminiFunctionDeclarations, getPluginTool, MUTATING_TOOL_NAMES } from "../_shared/sahabat/plugins/registry.ts";
@@ -367,15 +367,7 @@ async function execute(token: string, name: string, a: Args, admin?: any, userId
         });
         const ranges=(Array.isArray(reads)?reads:[]).map((row:any)=>row?.metadata&&typeof row.metadata==="object"?row.metadata as Record<string,unknown>:{} )
           .filter((meta)=>Number.isFinite(Number(meta.offset))&&Number.isFinite(Number(meta.total_chars)));
-        const totalChars=ranges.reduce((max,meta)=>Math.max(max,Number(meta.total_chars)),0);
-        let coveredUntil=0;
-        for(const meta of ranges){
-          const start=Math.max(0,Number(meta.offset));
-          const end=meta.next_offset===null||meta.next_offset===undefined
-            ? Number(meta.total_chars) : Math.max(start,Number(meta.next_offset));
-          if(start<=coveredUntil) coveredUntil=Math.max(coveredUntil,end);
-        }
-        if(totalChars>0 && coveredUntil<totalChars) throw new GithubToolError({
+        if(!hasCompleteFileReadCoverage(ranges)) throw new GithubToolError({
           ok:false,status:409,code:"file_read_incomplete",
           message:"Overwrite penuh ditolak karena rentang pembacaan file belum mencakup seluruh isi.",
           retryable:false,hint:"Baca seluruh rentang berurutan dari offset 0 sampai next_offset null sebelum overwrite.",
