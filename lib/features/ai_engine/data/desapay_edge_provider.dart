@@ -44,6 +44,8 @@ class DesapayEdgeProvider {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final raw = await response.stream.bytesToString();
       var safe = response.statusCode == 401 ? 'Sesi login berakhir. Silakan masuk kembali.'
+        : response.statusCode == 402 ? 'Saldo belum mencukupi untuk permintaan ini.'
+        : response.statusCode == 403 ? 'Izin akses konektor perlu diperiksa di Plugin Hub.'
         : response.statusCode == 429 ? 'Permintaan terlalu cepat. Coba beberapa saat lagi.'
         : response.statusCode >= 500 ? 'Layanan Sahabat sedang mengalami gangguan.'
         : 'Permintaan belum dapat diproses.';
