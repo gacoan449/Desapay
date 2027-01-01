@@ -2211,6 +2211,8 @@ if (import.meta.main) Deno.serve(async (request) => {
           } else {
             await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
           }
+          emit("usage", { input_tokens: inputTokens, output_tokens: outputTokens,
+            ...(billing && typeof billing === "object" ? { billing } : {}) });
           if (agentRunId && !streamedApproval) {
             const cancelled = await agentRunCancelled(uid, agentRunId);
             await updateAgentRun(uid, agentRunId, {
