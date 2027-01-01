@@ -324,7 +324,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
       ),
       _PluginItem(
         name: 'Google Drive',
-        description: 'Cari dan baca file di Google Drive',
+        description: 'Baca file Google Drive. Perubahan file dinonaktifkan oleh server.',
         icon: Icons.add_to_drive_rounded,
         color: const Color(0xFF34A853),
         status: _driveConnected ? 'Terhubung' : 'Hubungkan',
@@ -344,13 +344,22 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
       ),
       _PluginItem(
         name: 'Gmail',
-        description: 'Cari dan baca email (akses baca saja)',
+        description: 'Baca email Gmail saja. Pengiriman dan perubahan dinonaktifkan oleh server.',
         icon: Icons.mail_rounded,
         color: const Color(0xFFEA4335),
         status: _gmailConnected ? 'Terhubung' : 'Hubungkan',
         connected: _gmailConnected,
         loading: _connecting == 'google_gmail',
         action: _gmailConnected ? () => _showConnectedInfo('gmail') : () => _connectGoogle('gmail'),
+      ),
+      _PluginItem(
+        name: 'Pencarian Web',
+        description: 'Pencarian web sedang dinonaktifkan oleh konfigurasi server.',
+        icon: Icons.public_rounded,
+        color: const Color(0xFF60A5FA),
+        status: 'Nonaktif di server',
+        connected: false,
+        action: null,
       ),
       _PluginItem(
         name: 'Outlook Email',
