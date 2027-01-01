@@ -56,6 +56,7 @@ jobs:
           deno test supabase/functions/_shared/sahabat/plugins/access_resolver_test.ts
           deno test supabase/functions/_shared/sahabat/plugins/access_test.ts
           deno test supabase/functions/_shared/sahabat/plugins/policy_test.ts
+          deno check supabase/functions/_shared/sahabat/plugins/supabase_sql_policy.ts
           deno check supabase/functions/_shared/sahabat/agent_runtime.ts
           deno test supabase/functions/_shared/sahabat/agent_runtime_test.ts
           deno test supabase/functions/_shared/sahabat/sse_test.ts
@@ -101,7 +102,7 @@ jobs:
           deno check supabase/functions/sahabat-desapay-payg/index.ts
           deno test --allow-env supabase/functions/sahabat-desapay-payg/index_test.ts
           deno check supabase/functions/supabase-user-connector/index.ts
-          deno test --allow-env supabase/functions/supabase-user-connector/index_test.ts
+          deno test supabase/functions/supabase-user-connector/index_test.ts
           deno test supabase/functions/sahabat-desapay/index_test.ts
           deno check supabase/functions/pricing/index.ts
           deno check supabase/functions/pricing/pricing_engine.ts
