@@ -358,7 +358,7 @@ async function execute(token: string, name: string, a: Args, admin?: any, userId
           retryable:false,hint:"Gunakan run_id yang valid milik akun terhubung.",
         });
         const {data:reads,error:readError}=await admin.from("agent_artifacts").select("metadata")
-          .eq("run_id",runId).contains("metadata",{kind:"github_file_read",repo,path,branch})
+          .eq("run_id",runId).contains("metadata",{kind:"github_file_read",repo,path})
           .order("created_at",{ascending:false}).limit(1);
         if (readError) throw new GithubToolError({
           ok:false,status:503,code:"file_read_guard_unavailable",
