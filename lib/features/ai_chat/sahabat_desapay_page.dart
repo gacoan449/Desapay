@@ -17,6 +17,9 @@ import 'widgets/sahabat_markdown_view.dart';
 import 'widgets/sahabat_composer.dart';
 import 'widgets/sahabat_memory_manager_sheet.dart';
 import '../ai_engine/data/sahabat_memory_client.dart';
+import '../ai_engine/data/desapay_edge_provider.dart';
+import '../ai_engine/models/ai_message.dart';
+import '../ai_engine/state/sahabat_chat_controller.dart';
 import 'widgets/sahabat_task_card.dart';
 import 'widgets/sahabat_artifact_card.dart';
 import 'widgets/slim_chat_promo_strip.dart';
@@ -47,6 +50,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final HomeBannerRepository _bannerRepository = HomeBannerRepository();
+  late final SahabatChatController _chatController;
+  int? _engineMessageIndex;
   late final Stream<List<HomeBanner>> _chatBanners;
   final List<Map<String, dynamic>> _messages = [];
   List<Map<String, dynamic>> _threads = [];
@@ -113,6 +118,12 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   void initState() {
     super.initState();
     _chatBanners = _bannerRepository.watchBanners(includeDefaults: false, placement: 'chat_ai');
+    _chatController = SahabatChatController(DesapayEdgeProvider(
+      supabaseUrl: _supabaseUrl,
+      publishableKey: _supabaseKey,
+      tokenProvider: _requireAuthToken,
+    ));
+    _chatController.addListener(_syncEngineController);
     WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(_handleScrollPosition);
     _loadLocal();
@@ -132,6 +143,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     final channel = _agentRunChannel;
     if (channel != null) unawaited(Supabase.instance.client.removeChannel(channel).then<void>((_) {}));
     _input.dispose();
+    _chatController.removeListener(_syncEngineController);
+    _chatController.dispose();
     _scroll.removeListener(_handleScrollPosition);
     _scroll.dispose();
     super.dispose();
