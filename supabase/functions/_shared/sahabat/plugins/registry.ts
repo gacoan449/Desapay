@@ -97,7 +97,7 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
         message: { type: "string", minLength: 1, maxLength: 200 },
         branch: { type: "string", minLength: 1, maxLength: 160 },
       },
-      required: ["repo", "path", "content", "message"],
+      required: ["repo", "path", "content", "message", "branch"],
       additionalProperties: false,
     },
   },

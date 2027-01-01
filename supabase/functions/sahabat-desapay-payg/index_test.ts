@@ -1,5 +1,7 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { buildStructuredToolArtifact, extractSahabatArtifacts, filterPluginFunctions, pluginCallTimeoutMs } from "./index.ts";
+import { canOfferWriteTools } from "../_shared/sahabat/plugins/registry.ts";
+import { resolveCodingMode, resolveServerAutonomyMode } from "../_shared/sahabat/plugins/policy.ts";
 
 const githubAccess = {
   connected: true, enabled: true, accountOwned: true,
@@ -115,4 +117,25 @@ Deno.test("buildStructuredToolArtifact creates artifacts from commit, branch, an
     result: { branch_meta: { repo: "gacoan449/Desapay", branch: "ai/new", base: "main" } },
   });
   assertEquals(branch?.metadata?.kind, "branch");
+});
+
+Deno.test("repository diagnosis and follow-up fix expose tools from server policy, not coding mode", () => {
+  const access = { github: githubAccess };
+  const allowWriteTools = canOfferWriteTools(access);
+  assertEquals(resolveCodingMode("santai", ""), false);
+  const diagnose = filterPluginFunctions("cek project saya dan cari penyebab error", {
+    providerAccess: access, allowWriteTools,
+  });
+  assertEquals(diagnose.some((tool) => tool.name === "github_read_file"), true);
+  const fix = filterPluginFunctions("sekarang perbaiki", {
+    providerAccess: access, allowWriteTools,
+  });
+  assertEquals(fix.some((tool) => tool.name === "github_create_or_update_file"), true);
+});
+Deno.test("write tools remain unavailable when server allowWriteTools is false and approval remains ask", () => {
+  const tools = filterPluginFunctions("sekarang perbaiki", {
+    providerAccess: { github: githubAccess }, allowWriteTools: false,
+  });
+  assertEquals(tools.some((tool) => tool.name === "github_create_or_update_file"), false);
+  assertEquals(resolveServerAutonomyMode("auto", false), "ask");
 });

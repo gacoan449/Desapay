@@ -31,10 +31,6 @@ async function googleRequest(token:string,url:string):Promise<Obj>{
   if(!res.ok){const e=data.error;const detail=typeof e==="object"&&e!==null?(e as Obj).message:e;throw new Error("google_api_"+res.status+":"+(detail??"request_failed"));}
   return data;
 }
-function hasGmailReadScope(scopes: unknown): boolean {
-  const granted = Array.isArray(scopes) ? scopes.filter((scope): scope is string => typeof scope === "string") : [];
-  return hasProviderScope("google_gmail", "https://www.googleapis.com/auth/gmail.readonly", granted);
-}
 function requiredGoogleScopes(service: string): string[] {
   if (service === "drive") return ["https://www.googleapis.com/auth/drive.readonly"];
   if (service === "calendar") return ["https://www.googleapis.com/auth/calendar.readonly"];
@@ -79,7 +75,7 @@ Deno.serve(async req=>{
     const service=typeof body.service==="string"?body.service:"";
     requestedService=service;
     if(!["drive","calendar","gmail"].includes(service))return reply({error:"unsupported_google_service"},400);
-    const provider="google_"+service;
+    const provider=("google_"+service) as "google_drive" | "google_calendar" | "google_gmail";
     const admin=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
     const {data:row,error}=await admin.from("user_integrations").select("access_token,github_username,scopes,is_active").eq("user_id",claims.sub).eq("provider",provider).maybeSingle();
     if(error)throw error;
