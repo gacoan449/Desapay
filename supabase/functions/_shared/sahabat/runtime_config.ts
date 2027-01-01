@@ -82,3 +82,10 @@ export function isProviderMutationAllowed(snapshot: SahabatRuntimeSnapshot, prov
   const row = snapshot.plugins.find((item) => String(item.provider ?? "") === provider);
   return !!row && row.enabled === true && row.allow_mutations === true && snapshot.control_plane.allow_mutations !== false;
 }
+export function isPluginAutoAttachAllowed(snapshot: SahabatRuntimeSnapshot, provider: string, fallbackMode: RuntimeSettings["autoAttachMode"]): boolean {
+  const row = snapshot.plugins.find((item) => String(item.provider ?? "") === provider);
+  if (!row || row.enabled !== true) return false;
+  const mode = String(row.auto_attach_mode ?? fallbackMode);
+  return mode === "always_when_connected" || mode === "intent_or_history";
+}
+
