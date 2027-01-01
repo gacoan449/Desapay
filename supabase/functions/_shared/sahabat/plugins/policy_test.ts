@@ -60,7 +60,7 @@ Deno.test("SQL classifier rejects adversarial CTE DML, multiple statements, comm
     "WITH changed AS (UPDATE public.items SET title='x' RETURNING *) SELECT * FROM changed",
     "WITH added AS (INSERT INTO public.items(title) VALUES ('x') RETURNING *) SELECT * FROM added",
     "SELECT 1; UPDATE public.items SET title='x'",
-    "SELECT 1 -- safe\n; UPDATE public.items SET title='x'",
+    "SELECT 1 -- safe\\n; UPDATE public.items SET title='x'",
     "/* lead */ SELECT 1; /* hidden */ DELETE FROM public.items",
     "EXECUTE 'DELETE FROM public.items'",
     "CALL public.do_work()",
@@ -108,4 +108,22 @@ Deno.test("registered supabase_read_sql tool uses the conservative SQL classifie
   assertEquals(classifyAgentAction("supabase_read_sql", { query: "SELECT id FROM public.items" }), "A");
   assertEquals(classifyAgentAction("supabase_read_sql", { query: "WITH x AS (UPDATE public.items SET title='x' RETURNING *) SELECT * FROM x" }), "C");
   assertEquals(classifyAgentAction("supabase_read_sql", { query: "SELECT 1; DELETE FROM public.items" }), "C");
+});
+
+Deno.test("SQL classifier keeps multi-column SELECT in read-only class A", () => {
+  const sql = "SELECT id, name, created_at FROM public.items LIMIT 10";
+  assertEquals(isConservativeReadOnlySql(sql), true);
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: sql }), "A");
+});
+
+Deno.test("SQL classifier ignores mutation keywords inside string literals", () => {
+  const sql = "SELECT 'UPDATE foo SET bar = 1; DELETE FROM x; DROP TABLE y' AS note FROM public.items";
+  assertEquals(isConservativeReadOnlySql(sql), true);
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: sql }), "A");
+});
+
+Deno.test("SQL classifier keeps a pure read-only CTE in read-only class A", () => {
+  const sql = "WITH active AS (SELECT id, name FROM public.items) SELECT id, name FROM active";
+  assertEquals(isConservativeReadOnlySql(sql), true);
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: sql }), "A");
 });
