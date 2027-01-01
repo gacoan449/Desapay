@@ -213,3 +213,19 @@ export function sliceFileContent(content: string, rawOffset = 0, rawLimit = 40_0
     next_offset: next < totalChars ? next : null,
   };
 }
+
+export function hasCompleteFileReadCoverage(
+  ranges: readonly { offset: unknown; total_chars: unknown; next_offset: unknown }[],
+): boolean {
+  if (!ranges.length) return false;
+  const total = ranges.reduce((max, row) => Math.max(max, Number(row.total_chars) || 0), 0);
+  if (total <= 0) return false;
+  let covered = 0;
+  for (const row of ranges) {
+    const start = Math.max(0, Number(row.offset) || 0);
+    const end = row.next_offset === null || row.next_offset === undefined
+      ? Number(row.total_chars) : Math.max(start, Number(row.next_offset) || start);
+    if (start <= covered) covered = Math.max(covered, end);
+  }
+  return covered >= total;
+}
