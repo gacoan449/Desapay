@@ -1801,10 +1801,15 @@ if (import.meta.main) Deno.serve(async (request) => {
           let lastStatus = 0;
           for (const model of modelChain) {
             const attemptStartedAt = Date.now();
+            const modelEntry = runtimeSnapshot?.models.find((row) => String(row.model_id ?? "") === model);
+            const modelOutputLimit = normalizeProviderOutputTokens(
+              (modelEntry?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic",
+              model, outputLimit, modelEntry?.max_output_tokens_cap,
+            );
             try {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
-                  model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
+                  model, prompt, history, tone, modelOutputLimit, bearer, streamSignal, reasoningEffort,
                   {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
                   allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, loopBudgetMs: runtimeSettings.timeoutBudgets.loopTotalMs, toolTimeoutMs: runtimeSettings.timeoutBudgets.toolCallMs, loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, ensureAgentRun,
@@ -1986,11 +1991,16 @@ if (import.meta.main) Deno.serve(async (request) => {
         }, runtimeSettings.sseHeartbeatMs);
       }
       for (const model of modelChain) {
+        const modelEntry = runtimeSnapshot?.models.find((row) => String(row.model_id ?? "") === model);
+        const modelOutputLimit = normalizeProviderOutputTokens(
+          (modelEntry?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic",
+          model, outputLimit, modelEntry?.max_output_tokens_cap,
+        );
         try {
           let candidatePayload: Json;
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
-              model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
+              model, prompt, history, tone, modelOutputLimit, bearer, request.signal, reasoningEffort,
               {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
                   allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, loopBudgetMs: runtimeSettings.timeoutBudgets.loopTotalMs, toolTimeoutMs: runtimeSettings.timeoutBudgets.toolCallMs, loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, ensureAgentRun,
