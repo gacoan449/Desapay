@@ -1833,9 +1833,12 @@ if (import.meta.main) Deno.serve(async (request) => {
                   ...(modelEntry?.supports_vision === true || (!modelEntry && attachmentParts.length > 0) ? { vision: attachmentParts.flatMap((part) => "inline_data" in part ? [{ mimeType: part.inline_data.mime_type, data: part.inline_data.data }] : []) } : {}),
                 };
                 const modelSignal = AbortSignal.any([streamSignal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.modelTotalMs)]);
-                const providerResult = await withProviderRetry(() => adapter.stream(providerRequest, (event) => {
-                  if (event.type === "text_delta" && event.text) { emittedAnyDelta = true; emit("delta", { text: event.text }); }
-                }, modelSignal), runtimeSettings.retryPolicy, modelSignal);
+                const providerResult = modelEntry?.supports_stream === false
+                  ? await withProviderRetry(() => adapter.generate(providerRequest, modelSignal), runtimeSettings.retryPolicy, modelSignal)
+                  : await withProviderRetry(() => adapter.stream(providerRequest, (event) => {
+                    if (event.type === "text_delta" && event.text) { emittedAnyDelta = true; emit("delta", { text: event.text }); }
+                  }, modelSignal), runtimeSettings.retryPolicy, modelSignal);
+                if (!emittedAnyDelta && providerResult.text) { emittedAnyDelta = true; emit("delta", { text: providerResult.text }); }
                 streamedPayload = { candidates: [{ content: { parts: [{ text: providerResult.text }] } }], usageMetadata: {
                   promptTokenCount: providerResult.usage.inputTokens ?? inputEstimate,
                   candidatesTokenCount: providerResult.usage.outputTokens ?? estimateTokens(providerResult.text),
