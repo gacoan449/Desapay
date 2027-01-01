@@ -22,7 +22,7 @@ Deno.test("client autonomy cannot bypass server approval", () => {
   assertEquals(resolveServerAutonomyMode("auto", false), "ask");
 });
 
-import { classifyAgentAction, requiresAgentApproval } from "./policy.ts";
+import { classifyAgentAction, requiresAgentApproval, resolveTrustedAutonomyMode } from "./policy.ts";
 Deno.test("server autonomy only enables auto when server policy allows it", () => {
   assertEquals(resolveServerAutonomyMode("auto", false), "ask");
   assertEquals(resolveServerAutonomyMode("auto", true), "auto");
@@ -47,4 +47,10 @@ Deno.test("Supabase SQL classifies read, ordinary writes, and dangerous DDL sepa
 Deno.test("protected branch and production flags always classify as class C", () => {
   assertEquals(classifyAgentAction("github_create_or_update_file", { branch: "main" }), "C");
   assertEquals(classifyAgentAction("supabase_update_row", { production: true }), "C");
+});
+
+Deno.test("auto autonomy requires both server permission and trusted user", () => {
+  assertEquals(resolveTrustedAutonomyMode("auto", true, true), "auto");
+  assertEquals(resolveTrustedAutonomyMode("auto", true, false), "ask");
+  assertEquals(resolveTrustedAutonomyMode("auto", false, true), "ask");
 });
