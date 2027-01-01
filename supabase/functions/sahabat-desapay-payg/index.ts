@@ -932,7 +932,13 @@ async function geminiPluginLoop(
           }
         }
         // Rehydrate persisted read taint on resume; unreadable history fails closed.
-        if (contextOpts.runId) externalDataTainted = externalDataTainted || await readPersistedExternalDataTaint(contextOpts.runId);
+        if (contextOpts.runId) {
+          externalDataTainted = externalDataTainted || await readPersistedExternalDataTaint(contextOpts.runId);
+          if (externalDataTainted && !taintPersistedForRun) {
+            taintPersistedForRun = await persistExternalDataTaint(contextOpts.runId);
+            taintPersistenceFailed = !taintPersistedForRun;
+          }
+        }
         if (AGENT_MUTATING_TOOLS.has(name) && externalDataTainted &&
             (!taintPersistedForRun || taintPersistenceFailed)) {
           const failed: ToolStepTrace = {
