@@ -10,7 +10,7 @@ import { providerForModel } from "../_shared/sahabat/providers/index.ts";
 import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
 import { isRetryableProviderError } from "../_shared/sahabat/providers/common.ts";
 import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
-import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode, classifyAgentAction, requiresAgentApproval } from "../_shared/sahabat/plugins/policy.ts";
+import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode, resolveTrustedAutonomyMode, classifyAgentAction, requiresAgentApproval } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
@@ -1539,7 +1539,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     const autonomyCandidate = text(body.autonomy_mode ?? body.autonomyMode, 16).toLowerCase();
     // Never allow raw client request to silently bypass GitHub mutation approval.
     const trustedForAuto = claims.adminRole === "super_admin" && !!(claims.firebase && typeof claims.firebase === "object" && (claims.firebase as Json).sign_in_second_factor === "totp");
-    const autonomyMode = resolveServerAutonomyMode(autonomyCandidate, runtimeSettings.allowClientAutoApprove && trustedForAuto);
+    const autonomyMode = resolveTrustedAutonomyMode(autonomyCandidate, runtimeSettings.allowClientAutoApprove, trustedForAuto);
     const requestedRunId = text(body.run_id ?? body.runId, 64);
     const threadId = text(body.thread_id ?? body.threadId, 128);
     const clientActiveRepo = text(body.active_repo ?? body.activeRepo, 120);
