@@ -131,13 +131,6 @@ Deno.serve(async req=>{
     if(pluginConfig?.enabled!==true) return reply({
       ok:false,code:"plugin_disabled",message:"Integrasi Google ini dinonaktifkan oleh kebijakan server.",retryable:false,
     },403);
-    if(missingScopes.length){
-      return reply({
-        ok:false,error:"google_insufficient_scope",code:"google_insufficient_scope",
-        provider,service,missing_scopes:missingScopes,reauthorization_required:true,reauth_required:true,retryable:false,
-        message:"Izin OAuth untuk layanan Google ini belum aktif. Hubungkan ulang akun dan setujui izin yang diminta di menu Integrasi.",
-      },403);
-    }
     const action = typeof body.action === "string" ? body.action : "";
     const policy = googleActionPolicy(service as "drive"|"calendar"|"gmail", action);
     const toolName = "google_" + service + "_" + action;
