@@ -15,6 +15,8 @@ class _SahabatMemoryManagerSheetState extends State<SahabatMemoryManagerSheet> {
   bool _loading = true;
   String? _error;
   bool _saving = false;
+  final List<TextEditingController> _retainedControllers = [];
+  final List<ValueNotifier<String>> _retainedCategories = [];
 
   @override
   void initState() {
@@ -35,6 +37,8 @@ class _SahabatMemoryManagerSheetState extends State<SahabatMemoryManagerSheet> {
   Future<void> _edit([SahabatMemoryItem? existing]) async {
     final controller = TextEditingController(text: existing?.content ?? '');
     final category = ValueNotifier<String>(existing?.category ?? 'general');
+    _retainedControllers.add(controller);
+    _retainedCategories.add(category);
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -58,9 +62,7 @@ class _SahabatMemoryManagerSheetState extends State<SahabatMemoryManagerSheet> {
       ),
     );
     final text = controller.text.trim();
-    controller.dispose();
     final selectedCategory = category.value;
-    category.dispose();
     if (saved != true || text.isEmpty || !mounted) return;
     setState(() { _saving = true; _error = null; });
     try {
@@ -86,6 +88,13 @@ class _SahabatMemoryManagerSheetState extends State<SahabatMemoryManagerSheet> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _retainedControllers) { controller.dispose(); }
+    for (final category in _retainedCategories) { category.dispose(); }
+    super.dispose();
   }
 
   @override
