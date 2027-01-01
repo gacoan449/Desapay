@@ -409,8 +409,9 @@ Deno.serve(async(req:Request)=>{
       const toolName = action==="write_grant" ? "supabase_write_grant"
         : action==="prepare_write" ? "supabase_prepare_write" : "supabase_execute_write";
       const definition = getPluginTool(toolName);
-      const toolArgs = { ...body };
-      delete toolArgs.action;
+      const toolArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args)
+        ? body.args as Record<string, unknown>
+        : (() => { const value = { ...body }; delete value.action; delete value.approval_id; delete value.approval_token; delete value.args; return value; })();
       const validation = definition ? validatePluginArguments(definition.parameters, toolArgs)
         : {valid:false,issues:[{path:"$",message:"unknown_tool"}]};
       if (!validation.valid) return reply({
