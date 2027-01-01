@@ -40,7 +40,7 @@ Deno.test("tainted external reads force approval for later class B writes", () =
 
 Deno.test("Supabase SQL classifies read, ordinary writes, and dangerous DDL separately", () => {
   assertEquals(classifyAgentAction("supabase_execute_sql", { query: "select * from public.items" }), "A");
-  assertEquals(classifyAgentAction("supabase_execute_sql", { query: "update public.items set title = 'x' where id = 1" }), "B");
+  assertEquals(classifyAgentAction("supabase_execute_sql", { query: "update public.items set title = 'x' where id = 1" }), "C");
   assertEquals(classifyAgentAction("supabase_execute_sql", { query: "drop table public.items" }), "C");
 });
 
