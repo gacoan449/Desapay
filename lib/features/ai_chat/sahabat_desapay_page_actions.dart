@@ -458,6 +458,123 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     }
   }
 
+  AiMessage _engineMessageFromLegacy(Map<String, dynamic> message, int index) {
+    return AiMessage(
+      id: (message['id'] ?? 'legacy-$index').toString(),
+      role: message['role'] == 'user' ? AiMessageRole.user : AiMessageRole.assistant,
+      content: (message['text'] ?? '').toString(),
+      status: message['streaming'] == true ? 'streaming' : 'complete',
+      runId: message['run_id']?.toString(),
+    );
+  }
+
+  void _applyEnginePayload(Map<String, dynamic> payload, int index) {
+    if (index < 0 || index >= _messages.length) return;
+    if (payload['billing'] is Map) {
+      final billing = Map<String, dynamic>.from(payload['billing'] as Map);
+      _messages[index]['billing'] = billing;
+      if (billing['balanceAfter'] is num) _walletBalance = (billing['balanceAfter'] as num).toInt();
+      if (billing['amountRp'] is num) _dailySpentRp += (billing['amountRp'] as num).toInt();
+    }
+    if (payload['imageData'] is String) _messages[index]['imageData'] = payload['imageData'];
+    if (payload.containsKey('action')) _messages[index]['action'] = payload['action'];
+    if (payload['sources'] is List) _messages[index]['sources'] = payload['sources'];
+    if (payload['tool_steps'] is List) _messages[index]['tool_steps'] = payload['tool_steps'];
+    if (payload['artifacts'] is List) {
+      _messages[index]['artifacts'] = (payload['artifacts'] as List)
+          .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    }
+    if (payload['partial'] == true) _messages[index]['partial'] = true;
+    if (payload['truncated'] == true || payload['finish_reason'] == 'MAX_TOKENS') {
+      _messages[index]['truncated'] = true;
+    }
+    if (payload['run_id'] is String && payload['run_id'].toString().isNotEmpty) {
+      _activeRunId = payload['run_id'].toString();
+      _messages[index]['run_id'] = _activeRunId;
+    }
+    if (payload['approval'] is Map) {
+      final approval = Map<String, dynamic>.from(payload['approval'] as Map);
+      _messages[index]['agentApproval'] = approval;
+      final id = (approval['approval_id'] ?? '').toString();
+      final token = (approval['approval_token'] ?? '').toString();
+      if (id.isNotEmpty && token.isNotEmpty) _agentApprovalTokens[id] = token;
+    }
+    if (payload['model_used'] is String) _lastModelUsed = payload['model_used'].toString();
+    if (payload['fallback_from'] is String) _lastFallbackFrom = payload['fallback_from'].toString();
+    if (payload['active_repo'] is String && payload['active_repo'].toString().isNotEmpty) {
+      _activeRepo = payload['active_repo'].toString();
+    }
+    if (payload['active_branch'] is String && payload['active_branch'].toString().isNotEmpty) {
+      _activeBranch = payload['active_branch'].toString();
+    }
+  }
+
+  void _syncEngineController() {
+    final index = _engineMessageIndex;
+    if (!mounted || index == null || index < 0 || index >= _messages.length) return;
+    final assistant = _chatController.messages.reversed.cast<AiMessage?>().firstWhere(
+      (message) => message?.role == AiMessageRole.assistant,
+      orElse: () => null,
+    );
+    if (assistant == null) return;
+    final terminal = _chatController.lastTerminalData;
+    final parts = assistant.parts;
+    final steps = <Map<String, dynamic>>[];
+    final artifacts = <Map<String, dynamic>>[];
+    final sources = <Map<String, dynamic>>[];
+    for (final part in parts) {
+      final data = Map<String, dynamic>.from(part.data);
+      switch (part.type) {
+        case 'tool_step':
+          final id = (data['id'] ?? data['tool'] ?? '').toString();
+          final existing = steps.indexWhere((step) => (step['id'] ?? step['tool']).toString() == id);
+          if (existing < 0) { steps.add(data); } else { steps[existing] = {...steps[existing], ...data}; }
+          break;
+        case 'run':
+          final runId = (data['id'] ?? data['run_id'] ?? '').toString();
+          if (runId.isNotEmpty) { _activeRunId = runId; _messages[index]['run_id'] = runId; }
+          _messages[index]['runStatus'] = (data['status'] ?? 'running').toString();
+          break;
+        case 'approval':
+          final approval = data['approval'] is Map
+              ? Map<String, dynamic>.from(data['approval'] as Map) : data;
+          _messages[index]['agentApproval'] = approval;
+          final approvalId = (approval['approval_id'] ?? '').toString();
+          final approvalToken = (approval['approval_token'] ?? '').toString();
+          if (approvalId.isNotEmpty && approvalToken.isNotEmpty) _agentApprovalTokens[approvalId] = approvalToken;
+          _messages[index]['runStatus'] = 'needs_approval';
+          break;
+        case 'artifact':
+          artifacts.add(data);
+          break;
+        case 'source':
+          sources.add(data);
+          break;
+        case 'status':
+          _streamStatus = (data['message'] ?? data['status'] ?? '').toString();
+          break;
+        case 'reasoning_summary':
+          _messages[index]['thought_summary'] = (data['summary'] ?? '').toString();
+          break;
+        case 'response':
+          _applyEnginePayload(data, index);
+          break;
+      }
+    }
+    setState(() {
+      _messages[index]['text'] = assistant.content.isNotEmpty
+          ? assistant.content : (_chatController.lastError ?? _messages[index]['text'] ?? '');
+      _messages[index]['streaming'] = _chatController.sending;
+      if (steps.isNotEmpty) _messages[index]['tool_steps'] = steps;
+      if (artifacts.isNotEmpty) _messages[index]['artifacts'] = artifacts;
+      if (sources.isNotEmpty) _messages[index]['sources'] = sources;
+      if (terminal.isNotEmpty) _applyEnginePayload(terminal, index);
+      if (_chatController.lastError != null && assistant.content.isEmpty) {
+        _messages[index]['streaming'] = false;
+      }
+    });
+  }
+
   Future<void> _send({String? starter, String? resumeRunId, bool hidden = false}) async {
     final rawMessage = (starter ?? _input.text).trim();
     final hasAttachments = starter == null && _pendingAttachments.isNotEmpty;
