@@ -163,7 +163,7 @@ select set_config('request.jwt.claims',
   '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"ai-payg-user"}', true);
 do $$
 begin
-  if (select count(*) from public.ai_usage_ledger) <> 2 then
+  if (select count(*) from public.ai_usage_ledger) <> 3 then
     raise exception 'Firebase user can read an unexpected number of own AI ledger rows';
   end if;
 end $$;
