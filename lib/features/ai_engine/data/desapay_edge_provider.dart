@@ -55,6 +55,20 @@ class DesapayEdgeProvider {
       } catch (_) {}
       throw SahabatRequestException(response.statusCode, safe);
     }
+    final contentType = (response.headers['content-type'] ?? '').toLowerCase();
+    if (!contentType.contains('text/event-stream')) {
+      final raw = await response.stream.bytesToString();
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final data = Map<String, dynamic>.from(decoded);
+          yield StructuredStreamEvent('response', data);
+          yield TerminalStreamEvent.done(data);
+          return;
+        }
+      } catch (_) {}
+      throw const SahabatRequestException(502, 'Respons Sahabat tidak dapat dibaca.');
+    }
     var receivedFirstByte = false;
     final guarded = response.stream.map((chunk) {
       if (chunk.isNotEmpty) receivedFirstByte = true;
