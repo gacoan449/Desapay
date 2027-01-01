@@ -140,6 +140,33 @@ export function extractSseData(eventBlock: string): string {
   return dataLines.join("\n");
 }
 
+export function sseV2Aliases(event: string, payload: unknown): Array<{ event: string; payload: unknown }> {
+  if (event === "delta") return [{ event: "text_delta", payload }];
+  if (event === "thought_summary") return [{ event: "reasoning_summary", payload }];
+  if (event === "tool_step") {
+    const status = payload && typeof payload === "object"
+      ? String((payload as Record<string, unknown>).status ?? "") : "";
+    const aliases: Array<{ event: string; payload: unknown }> = [{ event: "tool_status", payload }];
+    if (status === "running") aliases.push({ event: "tool_start", payload });
+    if (status === "done" || status === "error" || status === "skipped") aliases.push({ event: "tool_result", payload });
+    return aliases;
+  }
+  return [];
+}
+
+export function resolveSseTerminalEvent(
+  terminalSent: boolean,
+  aborted: boolean,
+  error?: unknown,
+): { event: "done" | "error"; payload: Record<string, unknown> } | null {
+  if (terminalSent || aborted) return null;
+  if (error !== undefined) return {
+    event: "error",
+    payload: { error: "stream_failed", message: error instanceof Error ? error.message : "stream_failed" },
+  };
+  return { event: "done", payload: { status: "completed", compatibility: "legacy_terminal_fallback" } };
+}
+
 export function formatSseEvent(
   encoder: TextEncoder,
   event: string,
