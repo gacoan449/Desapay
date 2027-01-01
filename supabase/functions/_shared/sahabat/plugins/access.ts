@@ -48,7 +48,9 @@ export async function loadToolProviderAccess(db: any, uid: string, authorization
       }
     }
   }
+  let webSearchConfigured = false;
+  try { webSearchConfigured = Boolean(Deno.env.get("WEB_SEARCH_API_ENDPOINT")?.trim() && Deno.env.get("WEB_SEARCH_API_KEY")?.trim()); } catch { webSearchConfigured = false; }
   return resolveToolProviderAccess(integrations, registry, supabaseStatus, {
     integrations: Boolean(integrationResult.error), registry: Boolean(registryResult.error), supabase: supabaseVerificationFailed,
-  });
+  }, webSearchConfigured);
 }
