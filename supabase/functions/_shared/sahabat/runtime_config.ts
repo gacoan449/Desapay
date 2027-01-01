@@ -102,3 +102,19 @@ export function isPluginAutoAttachAllowed(
   return mode === "explicit_only" && explicitlyRequested;
 }
 
+
+/** Filter model candidates before selection; missing capability metadata fails closed when required. */
+export function filterModelCandidates(
+  candidates: readonly string[],
+  registry: readonly Record<string, unknown>[],
+  requirements: { tools?: boolean; vision?: boolean },
+): string[] {
+  if (!requirements.tools && !requirements.vision) return [...candidates];
+  return candidates.filter((modelId) => {
+    const row = registry.find((item) => item.model_id === modelId);
+    if (!row) return false;
+    if (requirements.tools && row.supports_tools !== true) return false;
+    if (requirements.vision && row.supports_vision !== true) return false;
+    return true;
+  });
+}
