@@ -8,7 +8,7 @@ const PROVIDER_HARD_CAP: Record<ProviderKind, number> = {
   openai: 8192,
   anthropic: 8192,
 };
-const SAFE_FALLBACK = 2048;
+const MODEL_HARD_CAP: Record<string, number> = {\n  // Production registry models are capped conservatively at 8k even when DB cap is null.\n  "gemma-4-26b-a4b-it": 8192,\n  "gemini-3.1-flash-lite": 8192,\n  "gemini-3.5-flash-lite": 8192,\n};\nconst SAFE_FALLBACK = 2048;
 
 export function normalizeProviderOutputTokens(
   provider: ProviderKind,
@@ -19,7 +19,7 @@ export function normalizeProviderOutputTokens(
   // Model-specific overrides can be added here when a verified API limit is
   // available. The provider ceiling remains the conservative fallback.
   const modelId = String(model || "").toLowerCase();
-  const modelCap = provider === "google_gemini" && modelId.startsWith("gemma-") ? 8192 : PROVIDER_HARD_CAP[provider];
+  const modelCap = MODEL_HARD_CAP[modelId] ?? PROVIDER_HARD_CAP[provider];
   const hardCap = Math.min(PROVIDER_HARD_CAP[provider], modelCap);
   const parsed = typeof requested === "number" ? requested : Number(requested);
   const safeRequested = Number.isFinite(parsed) && parsed > 0
