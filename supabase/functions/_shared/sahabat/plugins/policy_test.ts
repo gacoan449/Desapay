@@ -93,3 +93,9 @@ Deno.test("persisted external reads taint resumed runs and failed history reads 
   assertEquals(resolvePersistedExternalDataTaint(null, true, mutating), true);
   assertEquals(requiresAgentApproval({ riskClass: "B", autonomyMode: "auto", externalDataTainted: true }), true);
 });
+
+Deno.test("SQL classifier allows known pure aggregates and rejects unknown function calls", () => {
+  assertEquals(isConservativeReadOnlySql("SELECT count(*) FROM public.items"), true);
+  assertEquals(isConservativeReadOnlySql("SELECT public.unknown_side_effect()"), false);
+  assertEquals(classifyAgentAction("supabase_execute_sql", { query: "SELECT public.unknown_side_effect()" }), "C");
+});
