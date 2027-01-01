@@ -2417,7 +2417,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                         controller: _scroll,
                         padding: EdgeInsets.fromLTRB(17, MediaQuery.paddingOf(context).top + 68, 17, MediaQuery.viewInsetsOf(context).bottom + 116),
                         itemCount: _messages.length,
-                        itemBuilder: (c, i) {
+                        itemBuilder: (c, i) => RepaintBoundary(
+                          key: ValueKey(_messages[i]['id'] ?? i),
+                          child: Builder(builder: (c) {
                           final m = _messages[i];
                           final isAi = m['role'] == 'ai';
                           final isStreaming = m['streaming'] == true;
@@ -2641,7 +2643,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                               ],
                             ),
                           );
-                        },
+                          }),
+                        ),
                       ),
                   ),
                 )),
