@@ -54,3 +54,11 @@ Deno.test("degraded snapshot disables auto approval, mutations and plugin auto a
   assertEquals(cfg.autoAttachMode, "explicit_only");
   assertEquals(isProviderMutationAllowed(snapshot, "github"), false);
 });
+
+Deno.test("global mutation kill switch overrides provider allow_mutations", () => {
+  const snapshot = defaultSahabatRuntimeSnapshot();
+  snapshot.degraded = false;
+  snapshot.control_plane.allow_mutations = false;
+  snapshot.plugins = [{ provider: "github", enabled: true, allow_mutations: true }];
+  assertEquals(isProviderMutationAllowed(snapshot, "github"), false);
+});
