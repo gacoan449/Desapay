@@ -179,7 +179,7 @@ Deno.test("provider adapters never forward one million output tokens", async () 
   assertEquals(bodies[2].max_tokens, 8192);
 });
 
-Deno.test("stream retry publishes text deltas from only the successful attempt", async () => {
+Deno.test("stream retry publishes only successful attempt deltas", async () => {
   let attempts = 0;
   const published: string[] = [];
   const result = await withProviderStreamRetry(async (onAttemptText) => {
@@ -188,13 +188,13 @@ Deno.test("stream retry publishes text deltas from only the successful attempt",
       onAttemptText("partial from failed attempt");
       throw Object.assign(new Error("temporary stream interruption"), { retryable: true });
     }
-    onAttemptText("final ");
-    onAttemptText("answer");
+    onAttemptText("answer ");
+    onAttemptText("continues");
     return "complete";
   }, (delta) => published.push(delta), {
     maxRetries: 1, baseDelayMs: 1, maxDelayMs: 1, jitterRatio: 0,
   });
   assertEquals(result, "complete");
   assertEquals(attempts, 2);
-  assertEquals(published, ["final ", "answer"]);
+  assertEquals(published, ["answer ", "continues"]);
 });
