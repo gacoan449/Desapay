@@ -577,5 +577,12 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     );
   }
 
+}
+
+class _ChatException implements Exception {
+  final Map<String, dynamic> data;
+  int get status => (data['_status'] as int?) ?? 400;
+  _ChatException(this.data);
+  @override
   String toString() => data['message']?.toString() ?? 'Chat gagal';
 }
