@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getPluginTool } from "../_shared/sahabat/plugins/registry.ts";
 import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
+import { isConservativeReadOnlySql } from "../_shared/sahabat/plugins/policy.ts";
 
 async function verifyFirebaseIdToken(token: string): Promise<{sub:string}|null> {
   const project = "desapay-9918f";
@@ -398,7 +399,7 @@ Deno.serve(async(req:Request)=>{
       const raw=typeof body.query==="string"?body.query:"";
       // Permit one conventional trailing semicolon, but never multiple SQL statements.
       const q=raw.trim().replace(/;\s*$/,"").trim();
-      if(!safeSelect(q)) return reply({error:"read_only_select_only"},403);
+      if(!isConservativeReadOnlySql(q)) return reply({error:"read_only_select_only"},403);
       try {
         const result=await queryDb(c.access_token,c.project_ref,"select * from ("+q+") as _desapay_user_query limit 200");
         return reply({ok:true,result});
