@@ -541,11 +541,15 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         case 'approval':
           final approval = data['approval'] is Map
               ? Map<String, dynamic>.from(data['approval'] as Map) : data;
-          _messages[index]['agentApproval'] = approval;
-          final approvalId = (approval['approval_id'] ?? '').toString();
-          final approvalToken = (approval['approval_token'] ?? '').toString();
-          if (approvalId.isNotEmpty && approvalToken.isNotEmpty) _agentApprovalTokens[approvalId] = approvalToken;
-          _messages[index]['runStatus'] = 'needs_approval';
+          if (approval.containsKey('action_type') || approval.containsKey('approval_token')) {
+            _messages[index]['agentApproval'] = approval;
+            final approvalId = (approval['approval_id'] ?? '').toString();
+            final approvalToken = (approval['approval_token'] ?? '').toString();
+            if (approvalId.isNotEmpty && approvalToken.isNotEmpty) _agentApprovalTokens[approvalId] = approvalToken;
+            _messages[index]['runStatus'] = 'needs_approval';
+          } else {
+            _messages[index]['supabaseApproval'] = approval;
+          }
           break;
         case 'artifact':
           artifacts.add(data);
