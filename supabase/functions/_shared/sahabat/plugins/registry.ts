@@ -1,3 +1,4 @@
+import { GOOGLE_WORKSPACE_TOOLS } from "./google_workspace_tools.ts";
 import type {
   PluginToolDefinition,
   ToolProvider,
@@ -413,6 +414,7 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  ...GOOGLE_WORKSPACE_TOOLS.filter((tool) => !["google_drive_list_files","google_calendar_list_events","google_gmail_get_message"].includes(tool.name)),
 ];
 
 export const MUTATING_TOOL_NAMES = new Set(
