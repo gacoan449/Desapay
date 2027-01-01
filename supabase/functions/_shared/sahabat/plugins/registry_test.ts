@@ -20,7 +20,8 @@ const github: NonNullable<ToolProviderAccessMap["github"]> = {
 };
 
 Deno.test("catalog metadata is centralized and declarations mirror it", () => {
-  assertEquals(ALL_PLUGIN_TOOLS.length, 41);
+  assertEquals(ALL_PLUGIN_TOOLS.length, 42);
+  assertEquals(ALL_PLUGIN_TOOLS.some((tool) => tool.name === "web_search" && tool.riskLevel === "read"), true);
   assertEquals(ALL_PLUGIN_TOOLS.some((tool) => tool.name === "google_calendar_delete_event" && tool.riskLevel === "dispatch"), true);
   assertEquals(ALL_PLUGIN_TOOLS.some((tool) => tool.name === "google_gmail_send_message" && tool.riskLevel === "dispatch"), true);
   assertEquals(ALL_PLUGIN_TOOLS.some((tool) => tool.name === "google_drive_organize_file" && tool.riskLevel === "write"), true);
