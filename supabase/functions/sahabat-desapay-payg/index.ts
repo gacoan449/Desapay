@@ -826,6 +826,7 @@ async function geminiPluginLoop(
       const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-user-connector":"github-executor");
       let requestBody:Json={
         name, args,
+        ...(contextOpts.runId ? { run_id: contextOpts.runId } : {}),
         ...(approvalCredentials ? { approval_id: approvalCredentials.id, approval_token: approvalCredentials.token } : {}),
       };
       if(supabase){
@@ -855,6 +856,28 @@ async function geminiPluginLoop(
           contextOpts.onIntegrationStatus?.(integrationStatuses);
         }
         const ok = toolRes.ok && rawResult.ok !== false;
+        if (ok && name === "github_read_file" && contextOpts.runId) {
+          const readResult = rawResult.result && typeof rawResult.result === "object"
+            ? rawResult.result as Json : {};
+          const metadata = {
+            kind: "github_file_read",
+            repo: text(args.repo, 200),
+            path: text(args.path, 500),
+            branch: text(args.ref || activeBranch, 160),
+            truncated: readResult.truncated === true,
+            total_chars: Number(readResult.total_chars || 0),
+            total_lines: Number(readResult.total_lines || 0),
+            offset: Number(readResult.offset || 0),
+            next_offset: readResult.next_offset ?? null,
+            sha: text(readResult.sha, 80),
+          };
+          await recordAgentArtifact(contextOpts.runId, {
+            type: "walkthrough",
+            title: "GitHub file read checkpoint",
+            content: "Read checkpoint metadata for " + metadata.repo + "/" + metadata.path,
+            metadata,
+          });
+        }
         if (ok && !AGENT_MUTATING_TOOLS.has(name)) externalDataTainted = true;
         const projected = projectAndTruncateToolResult(name, rawResult);
         const result = projected.payload;
@@ -1474,7 +1497,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       const executor = await fetch(SUPABASE_URL + "/functions/v1/github-executor", {
         method: "POST",
         headers: { "content-type": "application/json", "authorization": "Bearer " + bearer },
-        body: JSON.stringify({ name: toolName, args: toolArgs, approval_id: approvalId, approval_token: approvalToken }),
+        body: JSON.stringify({ name: toolName, args: toolArgs, run_id: String(approval.run_id), approval_id: approvalId, approval_token: approvalToken }),
       });
       const executorResult = await executor.json().catch(() => ({})) as Json;
       if (!executor.ok || executorResult.ok !== true) {
