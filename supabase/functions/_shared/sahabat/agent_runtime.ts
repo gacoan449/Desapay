@@ -195,3 +195,18 @@ export async function executeRuntimeBatch(
     hooks.signal?.removeEventListener("abort", abort);
   }
 }
+
+export function sliceFileContent(content: string, rawOffset = 0, rawLimit = 40_000) {
+  const totalChars = content.length;
+  const offset = Math.max(0, Math.min(totalChars, Number.isSafeInteger(rawOffset) ? rawOffset : 0));
+  const limit = Math.max(1000, Math.min(40_000, Number.isSafeInteger(rawLimit) ? rawLimit : 40_000));
+  const next = Math.min(totalChars, offset + limit);
+  return {
+    content: content.slice(offset, next),
+    truncated: next < totalChars,
+    total_chars: totalChars,
+    total_lines: content.split("\n").length,
+    offset,
+    next_offset: next < totalChars ? next : null,
+  };
+}
