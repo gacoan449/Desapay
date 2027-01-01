@@ -20,8 +20,8 @@ export async function withProviderRetry<T>(operation: () => Promise<T>, policy: 
       if (!error.retryable || attempt >= max || signal?.aborted) throw unknownError;
       const exponential = Math.min(policy.maxDelayMs, policy.baseDelayMs * 2 ** attempt);
       const jitter = exponential * Math.max(0, Math.min(1, policy.jitterRatio)) * Math.random();
-      const delay = error.retryAfterMs ?? Math.min(policy.maxDelayMs, exponential + jitter);
-      await wait(Math.min(policy.maxDelayMs, Math.max(0, delay)), signal);
+      const delay = error.retryAfterMs !== undefined ? Math.min(300_000, Math.max(0, error.retryAfterMs)) : Math.min(policy.maxDelayMs, exponential + jitter);
+      await wait(delay, signal);
     }
   }
 }
