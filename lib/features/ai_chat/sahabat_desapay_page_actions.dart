@@ -3,6 +3,16 @@ part of 'sahabat_desapay_page.dart';
 extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   Future<void> _loadLocal() async {
     final p = await SharedPreferences.getInstance();
+    final savedChatMode = p.getString('${_storageKey}_chat_mode');
+    final savedAutonomyMode = p.getString('${_storageKey}_autonomy_mode');
+    if (savedChatMode != null &&
+        const ['auto', 'santai', 'casual', 'coding'].contains(savedChatMode)) {
+      _chatMode = savedChatMode == 'casual' ? 'santai' : savedChatMode;
+    }
+    if (savedAutonomyMode != null &&
+        const ['ask', 'review'].contains(savedAutonomyMode)) {
+      _autonomyMode = savedAutonomyMode;
+    }
     final raw = p.getString(_storageKey);
     if (raw != null) {
       try {
@@ -969,6 +979,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
 
   Future<void> _openModelPicker() async {
     if (_tiers.isEmpty) return;
+    final tokens = SahabatThemeTokens.of(context);
     final displayTiers = [..._tiers]
       ..sort((a, b) {
         final aFree = a['id']?.toString() == 'gratis';
@@ -980,85 +991,66 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      backgroundColor: tokens.surface,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
       builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, refreshSheet) {
-          return Container(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.9,
+        builder: (sheetContext, refreshSheet) => SafeArea(
+          child: Container(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheetContext).height * .9),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+              border: Border.all(color: tokens.borderHairline),
             ),
-            decoration: const BoxDecoration(
-              color: Color(0xFF0E1628),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              border: Border(
-                top: BorderSide(color: Color(0xFF1F2B44), width: 1),
-              ),
-            ),
-            padding: EdgeInsets.fromLTRB(
-              20,
-              12,
-              20,
-              MediaQuery.viewPaddingOf(sheetContext).bottom + 20,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 44,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF334155),
-                    borderRadius: BorderRadius.circular(999),
+            padding: EdgeInsets.fromLTRB(20, 12, 20,
+                MediaQuery.viewPaddingOf(sheetContext).bottom + 20),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 36, height: 4,
+                    decoration: BoxDecoration(
+                      color: tokens.textSecondary.withOpacity(.32),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 18),
-                Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF2563EB).withOpacity(0.16),
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: const Color(0xFF3B82F6).withOpacity(0.35)),
+                  const SizedBox(height: 18),
+                  Container(
+                    width: 58, height: 58,
+                    decoration: BoxDecoration(
+                      color: tokens.accentSoft,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: tokens.borderHairline),
+                    ),
+                    child: Icon(Icons.smart_toy_rounded, color: tokens.accent, size: 34),
                   ),
-                  child: const Icon(
-                    Icons.smart_toy_rounded,
-                    color: Color(0xFF60A5FA),
-                    size: 38,
+                  const SizedBox(height: 12),
+                  Text('Pilih Model Sahabat DesaPay',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800,
+                          color: tokens.textPrimary)),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Pindah kapan saja. Gratis tanpa potong saldo; model berbayar hanya ditagih saat dipakai.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13.5, height: 1.4,
+                        color: tokens.textSecondary),
                   ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Pilih Model Sahabat DesaPay',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Pindah kapan saja. Gratis tanpa potong saldo; model berbayar hanya ditagih saat dipakai.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    height: 1.4,
-                    color: Color(0xFF94A3B8),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                for (final tier in displayTiers) ...[
-                  Builder(
-                    builder: (_) {
+                  const SizedBox(height: 20),
+                  for (final tier in displayTiers) ...[
+                    Builder(builder: (_) {
                       final tierId = tier['id'].toString();
                       final isSelected = tempTierId == tierId;
                       final isPaid = tier['paid'] == true;
                       final meta = _tierMeta(tier);
                       final displayLabel = tierId == 'sedang'
-                          ? 'Plus'
-                          : (tier['label'] ?? tierId).toString();
+                          ? 'Plus' : (tier['label'] ?? tierId).toString();
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.only(bottom: 10),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(18),
                           onTap: () => refreshSheet(() => tempTierId = tierId),
@@ -1066,168 +1058,91 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                             duration: const Duration(milliseconds: 180),
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
-                              color: isSelected
-                                  ? (tierId == 'gratis'
-                                      ? const Color(0xFF064E3B)
-                                      : const Color(0xFF152544))
-                                  : const Color(0xFF141E33),
-                              borderRadius: BorderRadius.circular(20),
+                              color: isSelected ? tokens.accentSoft : tokens.surfaceElevated,
+                              borderRadius: BorderRadius.circular(18),
                               border: Border.all(
-                                color: isSelected
-                                    ? (tierId == 'gratis'
-                                        ? const Color(0xFF19D99A)
-                                        : const Color(0xFF3B82F6))
-                                    : const Color(0xFF23304A),
-                                width: isSelected ? 2 : 1,
+                                color: isSelected ? tokens.accent : tokens.borderHairline,
+                                width: isSelected ? 1.5 : 1,
                               ),
-                              boxShadow: isSelected && tierId == 'gratis'
-                                  ? [
-                                      BoxShadow(
-                                        color: const Color(0xFF19D99A).withOpacity(0.16),
-                                        blurRadius: 18,
-                                        spreadRadius: 1,
-                                      ),
-                                    ]
-                                  : null,
                             ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 48,
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    color: meta.accent.withOpacity(0.16),
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: meta.accent.withOpacity(0.35),
-                                    ),
-                                  ),
-                                  child: Icon(meta.icon, color: meta.accent, size: 25),
+                            child: Row(children: [
+                              Container(
+                                width: 44, height: 44,
+                                decoration: BoxDecoration(
+                                  color: meta.accent.withOpacity(.14),
+                                  borderRadius: BorderRadius.circular(13),
                                 ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 4,
-                                        crossAxisAlignment: WrapCrossAlignment.center,
-                                        children: [
-                                          Text(
-                                            displayLabel,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 16.5,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                          if (tierId == 'gratis')
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 9,
-                                                vertical: 3,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: meta.accent.withOpacity(0.18),
-                                                borderRadius: BorderRadius.circular(999),
-                                              ),
-                                              child: Text(
-                                                meta.badge,
-                                                style: TextStyle(
-                                                  color: meta.accent,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
+                                child: Icon(meta.icon, color: meta.accent, size: 23),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(displayLabel,
+                                      style: TextStyle(color: tokens.textPrimary,
+                                        fontSize: 15.5, fontWeight: FontWeight.w700)),
+                                    const SizedBox(height: 4),
+                                    Text(meta.description,
+                                      style: TextStyle(color: tokens.textSecondary,
+                                        fontSize: 12.5, height: 1.3)),
+                                    if (tierId == 'gratis') ...[
                                       const SizedBox(height: 5),
-                                      Text(
-                                        meta.description,
-                                        style: const TextStyle(
-                                          color: Color(0xFF94A3B8),
-                                          fontSize: 12.5,
-                                          height: 1.3,
-                                        ),
-                                      ),
+                                      Text(meta.badge, style: TextStyle(color: meta.accent,
+                                        fontSize: 11, fontWeight: FontWeight.w700)),
                                     ],
-                                  ),
+                                  ],
                                 ),
-                                const SizedBox(width: 10),
-                                if (isSelected)
-                                  Icon(
-                                    Icons.check_circle_rounded,
-                                    color: tierId == 'gratis'
-                                        ? const Color(0xFF19D99A)
-                                        : const Color(0xFF3B82F6),
-                                    size: 26,
-                                  )
-                                else if (isPaid)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 11,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF1F2B44),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: const Text(
-                                      'Pakai Saldo',
-                                      style: TextStyle(
-                                        color: Color(0xFFCBD5E1),
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
+                              ),
+                              if (isSelected)
+                                Icon(Icons.check_circle_rounded, color: tokens.accent, size: 24)
+                              else if (isPaid)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(color: tokens.composerBg,
+                                    borderRadius: BorderRadius.circular(999)),
+                                  child: Text('Pakai Saldo',
+                                    style: TextStyle(color: tokens.textSecondary,
+                                      fontSize: 11, fontWeight: FontWeight.w600)),
+                                ),
+                            ]),
                           ),
                         ),
                       );
-                    },
+                    }),
+                  ],
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity, height: 48,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: tokens.accent,
+                        foregroundColor: tokens.chipActiveText,
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: () {
+                        _selectTier(tempTierId);
+                        Navigator.pop(sheetContext);
+                      },
+                      child: const Text('Gunakan Model Ini',
+                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+                    ),
                   ),
                 ],
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2563EB),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                    onPressed: () {
-                      _selectTier(tempTierId);
-                      Navigator.pop(sheetContext);
-                    },
-                    child: const Text(
-                      'Gunakan Model Ini',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
 
   Future<void> _showReasoningPicker() async {
+    final tokens = SahabatThemeTokens.of(context);
     final selected = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: const Color(0xFF171717),
+      backgroundColor: tokens.surface,
+      elevation: 0,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -1238,7 +1153,8 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Penalaran', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
+              Text('Penalaran', style: TextStyle(color: tokens.textPrimary,
+                  fontSize: 18, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               for (final option in const [
                 ('minimal', 'Minimal', 'Lebih cepat untuk pertanyaan sederhana'),
@@ -1248,11 +1164,13 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
-                  title: Text(option.$2, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                  subtitle: Text(option.$3, style: const TextStyle(color: Color(0xFFAAAAAA), fontSize: 12)),
+                  title: Text(option.$2, style: TextStyle(color: tokens.textPrimary,
+                      fontWeight: FontWeight.w600)),
+                  subtitle: Text(option.$3,
+                      style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
                   trailing: _reasoningEffort == option.$1
-                      ? const Icon(Icons.check_circle, color: Color(0xFF3ECF8E))
-                      : const Icon(Icons.circle_outlined, color: Color(0xFF777777)),
+                      ? Icon(Icons.check_circle, color: tokens.accent)
+                      : Icon(Icons.circle_outlined, color: tokens.textSecondary),
                   onTap: () => Navigator.pop(sheetContext, option.$1),
                 ),
             ],
@@ -1265,155 +1183,70 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     }
   }
 
-  String _threadDateLabel(Object? raw) {
-    final date = DateTime.tryParse((raw ?? '').toString());
-    if (date == null) return 'Tanggal tidak diketahui';
-    final now = DateTime.now();
-    if (DateUtils.isSameDay(date, now)) return 'Hari ini';
-    if (DateUtils.isSameDay(date, now.subtract(const Duration(days: 1)))) return 'Kemarin';
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-    return '${date.day} ${months[date.month - 1]}';
+  void _history() {
+    _scaffoldKey.currentState?.openDrawer();
   }
 
-  Future<void> _history() async {
-    final search = TextEditingController();
-    String historyFilter = 'all';
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF111111),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, refreshSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            18, 18, 18, MediaQuery.viewInsetsOf(sheetContext).bottom + 16,
-          ),
-          child: SizedBox(
-            height: MediaQuery.sizeOf(sheetContext).height * .68,
-            child: Column(
-              children: [
-                const Text('Riwayat Obrolan', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: search,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search, color: Color(0xFFBDBDBD)),
-                    hintText: 'Cari obrolan...',
-                    hintStyle: const TextStyle(color: Color(0xFF999999)),
-                    filled: true,
-                    fillColor: const Color(0xFF242424),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFF3B82F6))),
-                  ),
-                  onChanged: (_) => refreshSheet(() {}),
-                ),
-                const SizedBox(height: 10),
-                Wrap(spacing: 7, children: [
-                  for (final option in const [('all', 'Semua'), ('needs_you', 'Perlu persetujuan'), ('running', 'Berjalan')])
-                    ChoiceChip(
-                      label: Text(option.$2),
-                      selected: historyFilter == option.$1,
-                      onSelected: (_) => refreshSheet(() => historyFilter = option.$1),
-                    ),
-                ]),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: ListView(
-                    children: [
-                      for (final thread in _threads.where((item) {
-                        if (!(item['title'] ?? '').toString().toLowerCase().contains(search.text.toLowerCase())) return false;
-                        final messages = (item['messages'] as List? ?? []).whereType<Map>().toList();
-                        final needsYou = messages.any((message) {
-                          final approval = message['agentApproval'];
-                          final status = (message['agentApprovalStatus'] ?? (approval is Map ? approval['status'] : 'pending')).toString();
-                          return approval is Map && status == 'pending';
-                        });
-                        final running = messages.any((message) =>
-                          message['streaming'] == true ||
-                          ['queued', 'running'].contains((message['runStatus'] ?? '').toString()));
-                        return historyFilter == 'all' ||
-                          (historyFilter == 'needs_you' && needsYou) ||
-                          (historyFilter == 'running' && running);
-                      }))
-                        InkWell(
-                          onTap: () {
-                            setState(() {
-                              for (final item in _threads) { item['active'] = false; }
-                              thread['active'] = true;
-                              _activeThreadId = (thread['id'] ?? '').toString();
-                              _messages
-                                ..clear()
-                                ..addAll((thread['messages'] as List? ?? [])
-                                  .whereType<Map>()
-                                  .map((item) {
-                                    final message = Map<String, dynamic>.from(item);
-                                    final approval = message['agentApproval'];
-                                    if (approval is Map) {
-                                      final copy = Map<String, dynamic>.from(approval);
-                                      final approvalId = (copy['approval_id'] ?? '').toString();
-                                      if (_agentApprovalTokens.containsKey(approvalId)) {
-                                        copy['approval_token'] = _agentApprovalTokens[approvalId];
-                                      }
-                                      message['agentApproval'] = copy;
-                                    }
-                                    return message;
-                                  }));
-                            });
-                            _persist();
-                            Navigator.pop(sheetContext);
-                            _toBottom();
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 2),
-                            child: Row(
-                              children: [
-                                Icon(thread['pinned'] == true ? Icons.push_pin_outlined : Icons.chat_bubble_outline, color: const Color(0xFF60A5FA), size: 21),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text((thread['title'] ?? 'Obrolan').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
-                                      const SizedBox(height: 3),
-                                      Text(_threadDateLabel(thread['updated']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF929292), fontSize: 11)),
-                                    ],
-                                  ),
-                                ),
-                                PopupMenuButton<String>(
-                                  icon: const Icon(Icons.more_vert, color: Color(0xFFAAAAAA), size: 20),
-                                  onSelected: (value) async {
-                                    if (value == 'pin') {
-                                      thread['pinned'] = thread['pinned'] != true;
-                                    } else if (value == 'delete') {
-                                      _threads.remove(thread);
-                                    }
-                                    await _persist();
-                                    refreshSheet(() {});
-                                  },
-                                  itemBuilder: (_) => const [
-                                    PopupMenuItem(value: 'pin', child: Text('Pin / Lepas pin')),
-                                    PopupMenuItem(value: 'delete', child: Text('Hapus')),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    search.dispose();
+  Future<void> _setAutonomyMode(String value) async {
+    if (!const ['ask', 'review'].contains(value)) return;
+    if (mounted) setState(() => _autonomyMode = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('${_storageKey}_autonomy_mode', value);
+  }
+
+  Future<void> _setChatMode(String value) async {
+    if (!const ['santai', 'coding', 'auto'].contains(value)) return;
+    if (mounted) setState(() => _chatMode = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('${_storageKey}_chat_mode', value);
+  }
+
+  Future<void> _pinThread(Map<String, dynamic> thread) async {
+    setState(() {
+      thread['pinned'] = thread['pinned'] != true;
+    });
+    await _persist();
+  }
+
+  Future<void> _deleteThread(Map<String, dynamic> thread) async {
+    final threadId = (thread['id'] ?? '').toString();
+    setState(() {
+      _threads.removeWhere((item) => (item['id'] ?? '').toString() == threadId);
+      if (_activeThreadId == threadId) {
+        _activeThreadId = '';
+        _messages.clear();
+      }
+    });
+    await _persist();
+  }
+
+  void _selectThread(Map<String, dynamic> thread) {
+    setState(() {
+      for (final item in _threads) {
+        item['active'] = false;
+      }
+      thread['active'] = true;
+      _activeThreadId = (thread['id'] ?? '').toString();
+      _messages
+        ..clear()
+        ..addAll((thread['messages'] as List? ?? [])
+            .whereType<Map>()
+            .map((item) {
+          final message = Map<String, dynamic>.from(item);
+          final approval = message['agentApproval'];
+          if (approval is Map) {
+            final copy = Map<String, dynamic>.from(approval);
+            final approvalId = (copy['approval_id'] ?? '').toString();
+            if (_agentApprovalTokens.containsKey(approvalId)) {
+              copy['approval_token'] = _agentApprovalTokens[approvalId];
+            }
+            message['agentApproval'] = copy;
+          }
+          return message;
+        }));
+    });
+    _persist();
+    _toBottom();
   }
 
   Future<void> _pickImage(ImageSource source) async {
@@ -1495,41 +1328,29 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   }
 
   Future<void> _showComposerOptions() async {
-    await showModalBottomSheet<void>(context: context, isScrollControlled: true,
-      backgroundColor: Colors.transparent, builder: (sheetContext) => SafeArea(
-        child: Container(margin: const EdgeInsets.all(10), padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: Theme.of(sheetContext).colorScheme.surface,
-            borderRadius: BorderRadius.circular(24)),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(leading: const Icon(Icons.attach_file), title: const Text('Lampirkan file atau foto'),
-              onTap: () { Navigator.pop(sheetContext); _pickAttachment(); }),
-            if (_isAgentMode || _chatMode == 'coding') ...[
-              ListTile(leading: const Icon(Icons.folder_outlined), title: const Text('Pilih repository'),
-                onTap: () { Navigator.pop(sheetContext); _editActiveContext(repository: true); }),
-              ListTile(leading: const Icon(Icons.account_tree_outlined), title: const Text('Pilih branch'),
-                onTap: () { Navigator.pop(sheetContext); _editActiveContext(repository: false); }),
-              ListTile(leading: const Icon(Icons.tune), title: const Text('Ubah otonomi Tanya / Tinjau'),
-                onTap: () { setState(() => _autonomyMode = _autonomyMode == 'ask' ? 'review' : 'ask'); Navigator.pop(sheetContext); }),
-            ],
-            ListTile(leading: const Icon(Icons.chat_bubble_outline), title: const Text('Ganti mode Santai / Coding'),
-              onTap: () { setState(() => _chatMode = _chatMode == 'coding' ? 'santai' : 'coding'); Navigator.pop(sheetContext); }),
-            ListTile(leading: const Icon(Icons.extension_outlined), title: const Text('Status plugin'),
-              onTap: () { Navigator.pop(sheetContext); _openPluginHub(); }),
-            ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('Model dan konteks'),
-              onTap: () { Navigator.pop(sheetContext); _openModelPicker(); }),
-          ]),
-        ),
-      ),
+    await SahabatSheets.showComposerOptions(
+      context: context,
+      autonomyMode: _autonomyMode,
+      chatMode: _chatMode,
+      showAgentActions: _isAgentMode || _chatMode == 'coding',
+      onAutonomyChanged: _setAutonomyMode,
+      onChatModeChanged: _setChatMode,
+      onPickAttachment: _pickAttachment,
+      onChooseRepository: () => _editActiveContext(repository: true),
+      onChooseBranch: () => _editActiveContext(repository: false),
+      onOpenPlugins: _openPluginHub,
+      onOpenModelPicker: _openModelPicker,
     );
   }
 
   Future<void> _pickAttachment() async {
+    final tokens = SahabatThemeTokens.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final sheetBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF4F7FB);
-    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final ink = isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A);
-    final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final sheetBg = tokens.surface;
+    final cardBg = tokens.surfaceElevated;
+    final border = tokens.borderHairline;
+    final ink = tokens.textPrimary;
+    final muted = tokens.textSecondary;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -1545,7 +1366,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
             border: Border.all(color: border),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(isDark ? 0.45 : 0.14),
+                color: tokens.textPrimary.withOpacity(isDark ? 0.45 : 0.14),
                 blurRadius: 24,
                 offset: const Offset(0, 8),
               ),
@@ -1566,10 +1387,10 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                         Color(0xFFF59E0B),
                       ],
                     ).createShader(bounds),
-                    child: const Icon(
+                    child: Icon(
                       Icons.auto_awesome,
                       size: 26,
-                      color: Colors.white,
+                      color: tokens.chipActiveText,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1605,19 +1426,19 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                         ),
                       ],
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           Icons.bolt_rounded,
                           size: 13,
-                          color: Colors.white,
+                          color: tokens.chipActiveText,
                         ),
                         SizedBox(width: 2),
                         Text(
                           'Lampiran',
                           style: TextStyle(
-                            color: Colors.white,
+                            color: tokens.chipActiveText,
                             fontSize: 9.5,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 0.4,
@@ -1664,6 +1485,9 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                     ink: ink,
                     muted: muted,
                     isDark: isDark,
+                    highlightColor: tokens.chipActiveText,
+                    foregroundColor: tokens.chipActiveText,
+                    shadowColor: tokens.textPrimary,
                     icon: Icons.camera_alt_rounded,
                     gradColors: const [Color(0xFF475569), Color(0xFF6366F1)],
                     title: 'Kamera',
@@ -1681,6 +1505,9 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                     ink: ink,
                     muted: muted,
                     isDark: isDark,
+                    highlightColor: tokens.chipActiveText,
+                    foregroundColor: tokens.chipActiveText,
+                    shadowColor: tokens.textPrimary,
                     icon: Icons.photo_library_rounded,
                     gradColors: const [Color(0xFF38BDF8), Color(0xFFA855F7)],
                     title: 'Galeri',
@@ -1698,6 +1525,9 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                     ink: ink,
                     muted: muted,
                     isDark: isDark,
+                    highlightColor: tokens.chipActiveText,
+                    foregroundColor: tokens.chipActiveText,
+                    shadowColor: tokens.textPrimary,
                     icon: Icons.picture_as_pdf_rounded,
                     gradColors: const [Color(0xFFEF4444), Color(0xFFF97316)],
                     title: 'Baca PDF',
@@ -1718,6 +1548,9 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                     ink: ink,
                     muted: muted,
                     isDark: isDark,
+                    highlightColor: tokens.chipActiveText,
+                    foregroundColor: tokens.chipActiveText,
+                    shadowColor: tokens.textPrimary,
                     icon: Icons.qr_code_scanner_rounded,
                     gradColors: const [Color(0xFF10B981), Color(0xFF0EA5E9)],
                     title: 'Scan Struk',
@@ -1735,6 +1568,9 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                     ink: ink,
                     muted: muted,
                     isDark: isDark,
+                    highlightColor: tokens.chipActiveText,
+                    foregroundColor: tokens.chipActiveText,
+                    shadowColor: tokens.textPrimary,
                     icon: Icons.mic_rounded,
                     gradColors: const [Color(0xFF6366F1), Color(0xFFEC4899)],
                     title: 'Rekam Suara',
@@ -1752,6 +1588,9 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                     ink: ink,
                     muted: muted,
                     isDark: isDark,
+                    highlightColor: tokens.chipActiveText,
+                    foregroundColor: tokens.chipActiveText,
+                    shadowColor: tokens.textPrimary,
                     icon: Icons.extension_rounded,
                     gradColors: const [Color(0xFF22C55E), Color(0xFF8B5CF6)],
                     title: 'Plugin Hub',
@@ -1778,6 +1617,9 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     required Color ink,
     required Color muted,
     required bool isDark,
+    required Color highlightColor,
+    required Color foregroundColor,
+    required Color shadowColor,
     required IconData icon,
     required List<Color> gradColors,
     required String title,
@@ -1797,7 +1639,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
           border: Border.all(color: border),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.22 : 0.05),
+              color: shadowColor.withOpacity(isDark ? 0.22 : 0.05),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
@@ -1842,8 +1684,8 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                                 decoration: BoxDecoration(
                                   gradient: LinearGradient(
                                     colors: [
-                                      Colors.white.withOpacity(0.38),
-                                      Colors.white.withOpacity(0.04),
+                                      highlightColor.withOpacity(0.38),
+                                      highlightColor.withOpacity(0.04),
                                     ],
                                     begin: Alignment.topCenter,
                                     end: Alignment.bottomCenter,
@@ -1852,7 +1694,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                               ),
                             ),
                             Center(
-                              child: Icon(icon, size: 30, color: Colors.white),
+                              child: Icon(icon, size: 30, color: foregroundColor),
                             ),
                           ],
                         ),
@@ -1912,7 +1754,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                       style: TextStyle(
                         fontSize: 8.5,
                         fontWeight: FontWeight.w800,
-                        color: badgeGradient != null ? Colors.white : muted,
+                        color: badgeGradient != null ? foregroundColor : muted,
                       ),
                     ),
                   ),
@@ -2014,6 +1856,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     required String label,
     required bool isDark,
     required Color border,
+    required Color surface,
     required Color ink,
     required VoidCallback onTap,
   }) {
@@ -2023,14 +1866,14 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF141E30) : Colors.white,
+          color: surface,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isDark ? const Color(0xFF24324B) : const Color(0xFFE2E8F0),
+            color: border,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.16 : 0.03),
+              color: ink.withOpacity(isDark ? 0.16 : 0.03),
               blurRadius: 6,
               offset: const Offset(0, 2),
             ),
@@ -2238,7 +2081,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(color: Colors.black.withOpacity(.08), borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(color: ink.withOpacity(.08), borderRadius: BorderRadius.circular(10)),
           child: SelectableText(sql, style: TextStyle(color: ink, fontFamily: 'monospace', fontSize: 12)),
         ),
         const SizedBox(height: 12),
@@ -2263,9 +2106,10 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     required Color ink,
     required Color muted,
     required Color accent,
+    required Color heroForeground,
   }) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
       child: Column(
         children: [
           Container(
@@ -2299,8 +2143,8 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: [
-                            Colors.white.withOpacity(0.24),
-                            Colors.white.withOpacity(0.02),
+                            heroForeground.withOpacity(0.24),
+                            heroForeground.withOpacity(0.02),
                           ],
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
@@ -2318,7 +2162,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                       height: 120,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: Colors.white.withOpacity(0.10),
+                        color: heroForeground.withOpacity(0.10),
                       ),
                     ),
                   ),
@@ -2332,13 +2176,13 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.18),
+                            color: heroForeground.withOpacity(0.18),
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(
-                              color: Colors.white.withOpacity(0.32),
+                              color: heroForeground.withOpacity(0.32),
                             ),
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
@@ -2350,7 +2194,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                               Text(
                                 'Asisten DesaPay',
                                 style: TextStyle(
-                                  color: Colors.white,
+                                  color: heroForeground,
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 0.2,
@@ -2364,23 +2208,23 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                           width: 56,
                           height: 56,
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.20),
+                            color: heroForeground.withOpacity(0.20),
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(
-                              color: Colors.white.withOpacity(0.38),
+                              color: heroForeground.withOpacity(0.38),
                             ),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.auto_awesome,
                             size: 32,
-                            color: Colors.white,
+                            color: heroForeground,
                           ),
                         ),
                         const SizedBox(height: 12),
-                        const Text(
+                        Text(
                           'Halo, Sahabat DesaPay!',
                           style: TextStyle(
-                            color: Colors.white,
+                            color: heroForeground,
                             fontSize: 21,
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.2,
@@ -2391,7 +2235,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                           'Asisten AI cepat untuk cek transaksi, koin, PPOB, dan belanja harianmu.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: Colors.white.withOpacity(0.92),
+                            color: heroForeground.withOpacity(0.92),
                             height: 1.4,
                             fontSize: 13,
                           ),
@@ -2452,7 +2296,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                       child: Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: isDark ? surface : Colors.white,
+                          color: isDark ? surface : heroForeground,
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(
                             color: isDark
@@ -2461,7 +2305,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(
+                              color: ink.withOpacity(
                                 isDark ? 0.18 : 0.04,
                               ),
                               blurRadius: 10,

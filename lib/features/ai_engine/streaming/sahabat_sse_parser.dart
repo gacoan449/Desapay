@@ -23,15 +23,26 @@ class SahabatSseParser {
         if (data.isNotEmpty) {
           final raw = data.join('\n');
           final decoded = _decode(raw);
+          final frameId = id;
           final event = decoded == null
-              ? UnknownStreamEvent(eventName, {'raw': raw, if (id.isNotEmpty) 'id': id})
-              : SahabatStreamEvent.fromMap({...decoded, 'type': decoded['type'] ?? eventName});
+              ? UnknownStreamEvent(eventName, {'raw': raw, if (frameId.isNotEmpty) 'id': frameId})
+              : SahabatStreamEvent.fromMap({
+                  ...decoded,
+                  'type': decoded['type'] ?? eventName,
+                  if (frameId.isNotEmpty &&
+                      decoded['eventId'] == null &&
+                      decoded['event_id'] == null &&
+                      decoded['id'] == null)
+                    'eventId': frameId,
+                });
           yield event;
           terminal = event is TerminalStreamEvent;
+          id = '';
         } else if (eventName == 'heartbeat') {
           yield const HeartbeatEvent();
         }
         eventName = 'message';
+        id = '';
         data.clear();
         continue;
       }
@@ -50,7 +61,15 @@ class SahabatSseParser {
       final raw = data.join('\n');
       final decoded = _decode(raw);
       if (decoded != null) {
-        yield SahabatStreamEvent.fromMap({...decoded, 'type': decoded['type'] ?? eventName});
+        yield SahabatStreamEvent.fromMap({
+          ...decoded,
+          'type': decoded['type'] ?? eventName,
+          if (id.isNotEmpty &&
+              decoded['eventId'] == null &&
+              decoded['event_id'] == null &&
+              decoded['id'] == null)
+            'eventId': id,
+        });
       }
     }
   }

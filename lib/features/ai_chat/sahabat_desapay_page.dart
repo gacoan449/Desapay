@@ -14,7 +14,10 @@ import '../../services/hybrid_backend_service.dart';
 import '../home/models/home_banner.dart';
 import '../home/repositories/home_banner_repository.dart';
 import 'widgets/sahabat_markdown_view.dart';
+import 'widgets/sahabat_history_drawer.dart';
+import '../ai_engine/theme/sahabat_theme_tokens.dart';
 import 'widgets/sahabat_composer.dart';
+import 'widgets/sahabat_sheets.dart';
 import 'widgets/sahabat_memory_manager_sheet.dart';
 import '../ai_engine/data/sahabat_memory_client.dart';
 import '../ai_engine/data/desapay_edge_provider.dart';
@@ -47,6 +50,7 @@ class SahabatDesaPayPage extends StatefulWidget {
 }
 
 class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBindingObserver {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final _input = TextEditingController();
   final _scroll = ScrollController();
   bool _userScrolledUp = false;
@@ -158,13 +162,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF0B1220) : Colors.white;
-    final surface = isDark ? const Color(0xFF141E30) : const Color(0xFFF4F7FD);
-    final border = isDark ? const Color(0xFF24324B) : const Color(0xFFE7ECF4);
-    final ink = isDark ? const Color(0xFFE6EDF7) : const Color(0xFF17243A);
-    final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF7C899A);
-    final accent = isDark ? _sky : _blue;
-    final codeBg = isDark ? const Color(0xFF111927) : const Color(0xFFF1F5F9);
+    final tokens = SahabatThemeTokens.of(context);
+    final bg = tokens.canvas;
+    final surface = tokens.surface;
+    final border = tokens.borderHairline;
+    final ink = tokens.textPrimary;
+    final muted = tokens.textSecondary;
+    final accent = tokens.accent;
+    final codeBg = tokens.surfaceElevated;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     final overlay = isDark
@@ -182,7 +187,68 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlay,
       child: Scaffold(
+        key: _scaffoldKey,
         backgroundColor: bg,
+        extendBodyBehindAppBar: false,
+        drawer: SahabatHistoryDrawer(
+          threads: _threads,
+          onSelect: _selectThread,
+          activeThreadId: _activeThreadId,
+          currentTierLabel: (_activeTier['label'] ?? 'Gratis').toString(),
+          userInitial: _uid.isNotEmpty ? _uid.substring(0, 1).toUpperCase() : 'D',
+          onNewChat: _newChat,
+          onOpenPlugins: _openPluginHub,
+          onOpenMemory: _showMemoryManager,
+          onPinThread: _pinThread,
+          onDeleteThread: _deleteThread,
+        ),
+        appBar: AppBar(
+          backgroundColor: tokens.canvas,
+          foregroundColor: tokens.textPrimary,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          centerTitle: true,
+          automaticallyImplyLeading: false,
+          leadingWidth: 56,
+          leading: IconButton(
+            tooltip: 'Menu',
+            icon: const Icon(Icons.menu_rounded, size: 23),
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+          ),
+          title: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: _openModelPicker,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: tokens.borderHairline),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(_tierMeta(_activeTier).icon, color: tokens.accent, size: 15),
+                  const SizedBox(width: 6),
+                  Text(
+                    (_activeTier['label'] ?? _selectedTierId).toString(),
+                    style: TextStyle(color: tokens.textPrimary, fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  Icon(Icons.expand_more_rounded, color: tokens.textSecondary, size: 17),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Obrolan baru',
+              onPressed: _newChat,
+              icon: const Icon(Icons.edit_square, size: 21),
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
         body: Stack(
         children: [
           Positioned.fill(
@@ -200,12 +266,13 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                         ink: ink,
                         muted: muted,
                         accent: accent,
+                        heroForeground: tokens.chipActiveText,
                       )
                     : AnimatedBuilder(
                         animation: _chatController,
                         builder: (context, _) => ListView.builder(
                         controller: _scroll,
-                        padding: EdgeInsets.fromLTRB(17, MediaQuery.paddingOf(context).top + 68, 17, MediaQuery.viewInsetsOf(context).bottom + 116),
+                        padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.viewInsetsOf(context).bottom + 116),
                         itemCount: _messages.length,
                         itemBuilder: (c, i) => RepaintBoundary(
                           key: ValueKey(_messages[i]['id'] ?? i),
@@ -214,6 +281,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                           final isAi = m['role'] == 'ai';
                           final isStreaming = m['streaming'] == true;
                           final content = (m['text'] ?? '').toString();
+                          final previousPrompt = i > 0 && _messages[i - 1]['role'] != 'ai'
+                              ? (_messages[i - 1]['text'] ?? '').toString()
+                              : '';
                           final action = m['action'];
 
                           if (!isAi) {
@@ -221,23 +291,23 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                 (content.startsWith('Mutasi GitHub "') && content.contains('sudah DISETUJUI'));
                             if (isHiddenInternal) return const SizedBox.shrink();
                             return Padding(
-                              padding: const EdgeInsets.only(bottom: 18, left: 34),
+                              padding: const EdgeInsets.only(bottom: 18),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                    decoration: BoxDecoration(
-                                      color: _blue,
-                                      borderRadius: const BorderRadius.only(
-                                        topLeft: Radius.circular(20),
-                                        topRight: Radius.circular(20),
-                                        bottomLeft: Radius.circular(20),
-                                        bottomRight: Radius.circular(6),
-                                      ),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: MediaQuery.sizeOf(context).width * .82,
                                     ),
-                                    child: Text(content, style: const TextStyle(
-                                      color: Colors.white, fontSize: 15, height: 1.4)),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                      decoration: BoxDecoration(
+                                        color: tokens.userBubbleBg,
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Text(content, style: TextStyle(
+                                        color: tokens.userBubbleText, fontSize: 15, height: 1.4)),
+                                    ),
                                   ),
                                   Padding(
                                     padding: const EdgeInsets.only(top: 2, right: 2),
@@ -438,14 +508,27 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                 if (content.isNotEmpty && !isStreaming)
                                   Align(
                                     alignment: Alignment.centerLeft,
-                                    child: IconButton(
-                                      tooltip: 'Salin jawaban',
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: () {
-                                        Clipboard.setData(ClipboardData(text: content));
-                                        _snack('Jawaban disalin.');
-                                      },
-                                      icon: Icon(Icons.copy_rounded, size: 18, color: muted),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Salin jawaban',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () {
+                                            Clipboard.setData(ClipboardData(text: content));
+                                            _snack('Jawaban disalin.');
+                                          },
+                                          icon: Icon(Icons.copy_rounded, size: 18, color: muted),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Buat ulang',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: _sending || previousPrompt.isEmpty
+                                              ? null
+                                              : () => _send(starter: previousPrompt),
+                                          icon: Icon(Icons.refresh_rounded, size: 18, color: muted),
+                                        ),
+                                      ],
                                     ),
                                   ),
                               ],
@@ -538,51 +621,17 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                     _toBottom(force: true);
                     if (mounted) setState(() => _showScrollToBottom = false);
                   },
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.south_rounded, color: Colors.white, size: 17),
-                      SizedBox(width: 6),
-                      Text('Ke bawah', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                      Icon(Icons.south_rounded, color: tokens.chipActiveText, size: 17),
+                      const SizedBox(width: 6),
+                      Text('Ke bawah', style: TextStyle(color: tokens.chipActiveText, fontWeight: FontWeight.w600)),
                     ]),
                   ),
                 ),
               ),
             ),
-          Positioned(top: 0, left: 0, right: 0,
-            child: Container(color: bg, child: SafeArea(bottom: false, child: SizedBox(height: 52,
-              child: Row(children: [
-                PopupMenuButton<String>(tooltip: 'Riwayat dan menu', icon: Icon(Icons.menu_rounded, color: accent),
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'history': _history(); break;
-                      case 'plugins': _openPluginHub(); break;
-                      case 'memory': _showMemoryManager(); break;
-                      case 'reasoning': _showReasoningPicker(); break;
-                      case 'back': Navigator.pop(context); break;
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'history', child: Text('Riwayat obrolan')),
-                    PopupMenuItem(value: 'plugins', child: Text('Plugin')),
-                    PopupMenuItem(value: 'memory', child: Text('Memori Sahabat')),
-                    PopupMenuItem(value: 'reasoning', child: Text('Penalaran')),
-                    PopupMenuItem(value: 'back', child: Text('Kembali')),
-                  ]),
-                const Spacer(),
-                if (_tiers.isNotEmpty) InkWell(borderRadius: BorderRadius.circular(999), onTap: _openModelPicker,
-                  child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                    decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(999), border: Border.all(color: border)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(_tierMeta(_activeTier).icon, color: accent, size: 15), const SizedBox(width: 6),
-                      Text((_activeTier['label'] ?? _selectedTierId).toString(), style: TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w700)),
-                      Icon(Icons.expand_more_rounded, color: muted, size: 17),
-                    ]))),
-                IconButton(tooltip: 'Obrolan baru', onPressed: _newChat, icon: Icon(Icons.edit_square, color: accent)),
-                const SizedBox(width: 6),
-              ]),
-            ))),
-          ),
 
         ],
       ),

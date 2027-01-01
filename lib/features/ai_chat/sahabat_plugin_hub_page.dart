@@ -5,6 +5,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import '../ai_engine/theme/sahabat_theme_tokens.dart';
+import 'utils/sahabat_plugin_deduplicator.dart';
 
 const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const _supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -218,11 +220,13 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     final projects = (info['projects'] is List ? info['projects'] as List : const [])
         .whereType<Map>().map((p) => Map<String, dynamic>.from(p)).toList();
     final selected = info['project_ref']?.toString();
-    showDialog<void>(context: context, builder: (ctx) => AlertDialog(
-      backgroundColor: const Color(0xFF202020),
-      title: const Text('Supabase terhubung', style: TextStyle(color: Colors.white)),
+    showDialog<void>(context: context, builder: (ctx) {
+      final tokens = SahabatThemeTokens.of(ctx);
+      return AlertDialog(
+      backgroundColor: tokens.surface,
+      title: Text('Supabase terhubung', style: TextStyle(color: tokens.textPrimary)),
       content: Text('Proyek aktif: ${projects.firstWhere((p) => p['ref'] == selected, orElse: () => {'name': selected ?? 'Belum dipilih'})['name']}\nAutentikasi: OAuth\nAkses database: ${info['database_write'] == true ? 'Read & Write (persetujuan per perubahan)' : 'Read Only'}\nIzin selalu: ${info['write_always'] == true ? 'Aktif untuk proyek ini' : 'Nonaktif'}',
-        style: const TextStyle(color: Color(0xFFCCCCCC))),
+        style: TextStyle(color: tokens.textSecondary)),
       actions: [
         if (info['write_always'] == true)
           TextButton(onPressed: () async {
@@ -242,7 +246,8 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
           catch (e) { if (mounted) setState(() => _error = e.toString()); }
         }, child: const Text('Putuskan koneksi')),
       ],
-    ));
+    );
+    });
   }
 
   Future<void> _completeSupabaseOAuth() async {
@@ -260,16 +265,19 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
 
   Future<void> _chooseSupabaseProject(List<Map<String, dynamic>> projects) async {
     if (!mounted || projects.isEmpty) return;
-    final selected = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      backgroundColor: const Color(0xFF202020),
-      title: const Text('Pilih proyek Supabase', style: TextStyle(color: Colors.white)),
+    final selected = await showDialog<String>(context: context, builder: (ctx) {
+      final tokens = SahabatThemeTokens.of(ctx);
+      return AlertDialog(
+      backgroundColor: tokens.surface,
+      title: Text('Pilih proyek Supabase', style: TextStyle(color: tokens.textPrimary)),
       content: SizedBox(width: double.maxFinite, child: ListView(shrinkWrap: true, children: [
         for (final project in projects)
-          ListTile(title: Text(project['name']?.toString() ?? project['ref'].toString(), style: const TextStyle(color: Colors.white)),
-            subtitle: Text(project['ref']?.toString() ?? '', style: const TextStyle(color: Color(0xFFAAAAAA))),
+          ListTile(title: Text(project['name']?.toString() ?? project['ref'].toString(), style: TextStyle(color: tokens.textPrimary)),
+            subtitle: Text(project['ref']?.toString() ?? '', style: TextStyle(color: tokens.textSecondary)),
             onTap: () => Navigator.pop(ctx, project['ref']?.toString())),
       ])),
-    ));
+    );
+    });
     if (selected == null || !mounted) return;
     try {
       await _call('supabase-user-connector', {'action':'select_project','project_ref':selected});
@@ -300,9 +308,11 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
 
   @override
   Widget build(BuildContext context) {
+    final tokens = SahabatThemeTokens.of(context);
     final query = _search.text.trim().toLowerCase();
     final all = <_PluginItem>[
       _PluginItem(
+        id: 'supabase',
         name: 'Supabase',
         description: 'Hubungkan akun Supabase dengan OAuth resmi untuk bantuan SQL, pemeriksaan, dan debugging database',
         icon: Icons.storage_rounded,
@@ -313,6 +323,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         action: _supabaseConnected ? _showSupabaseInfo : _connectSupabase,
       ),
       _PluginItem(
+        id: 'github',
         name: 'GitHub',
         description: 'Kelola repository, file, branch, Pull Request, dan workflow',
         icon: Icons.code_rounded,
@@ -323,6 +334,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         action: _githubConnected ? () => _showConnectedInfo('github') : _connectGithub,
       ),
       _PluginItem(
+        id: 'google_drive',
         name: 'Google Drive',
         description: 'Baca file Google Drive. Perubahan file dinonaktifkan oleh server.',
         icon: Icons.add_to_drive_rounded,
@@ -333,6 +345,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         action: _driveConnected ? () => _showConnectedInfo('drive') : () => _connectGoogle('drive'),
       ),
       _PluginItem(
+        id: 'google_calendar',
         name: 'Google Calendar',
         description: 'Lihat agenda kalender',
         icon: Icons.calendar_month_rounded,
@@ -343,6 +356,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         action: _calendarConnected ? () => _showConnectedInfo('calendar') : () => _connectGoogle('calendar'),
       ),
       _PluginItem(
+        id: 'gmail',
         name: 'Gmail',
         description: 'Baca email Gmail saja. Pengiriman dan perubahan dinonaktifkan oleh server.',
         icon: Icons.mail_rounded,
@@ -353,6 +367,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         action: _gmailConnected ? () => _showConnectedInfo('gmail') : () => _connectGoogle('gmail'),
       ),
       _PluginItem(
+        id: 'web_search',
         name: 'Pencarian Web',
         description: 'Pencarian web sedang dinonaktifkan oleh konfigurasi server.',
         icon: Icons.public_rounded,
@@ -362,6 +377,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         action: null,
       ),
       _PluginItem(
+        id: 'outlook_email',
         name: 'Outlook Email',
         description: 'Integrasi Outlook belum tersedia',
         icon: Icons.mark_email_unread_rounded,
@@ -371,6 +387,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         action: null,
       ),
       _PluginItem(
+        id: 'sahabat_tools',
         name: 'Sahabat DesaPay Tools',
         description: 'Tools bawaan untuk analisis transaksi, ringkas struk, dan bantuan bisnis',
         icon: Icons.auto_awesome_rounded,
@@ -384,21 +401,29 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         query.isEmpty ||
         p.name.toLowerCase().contains(query) ||
         p.description.toLowerCase().contains(query)).toList();
-    final installed = filtered.where((p) => p.connected).toList();
-    final available = filtered.where((p) => !p.connected).toList();
+
+    final sections = deduplicateSahabatPlugins(
+      filtered,
+      idOf: (item) => item.id,
+      isConnected: (item) => item.connected,
+    );
+    final installed = sections.connected;
+    final available = sections.available;
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: tokens.canvas,
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
+        backgroundColor: tokens.canvas,
+        foregroundColor: tokens.textPrimary,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
           tooltip: 'Kembali',
           onPressed: () => Navigator.pop(context),
           icon: const Icon(Icons.arrow_back_rounded),
           style: IconButton.styleFrom(
-            backgroundColor: const Color(0xFF242424),
+            foregroundColor: tokens.textPrimary,
+            backgroundColor: tokens.surfaceElevated,
             shape: const CircleBorder(),
           ),
         ),
@@ -414,13 +439,13 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
                 children: [
                   Row(
                     children: [
-                      const Expanded(
-                        child: Text('Terhubung', style: TextStyle(color: Color(0xFFE6E6E6), fontSize: 17, fontWeight: FontWeight.w700)),
+                      Expanded(
+                        child: Text('Terhubung', style: TextStyle(color: tokens.textPrimary, fontSize: 17, fontWeight: FontWeight.w700)),
                       ),
                       IconButton(
                         tooltip: 'Periksa koneksi',
                         onPressed: _loading ? null : () => _refreshStatus(),
-                        icon: Icon(Icons.refresh_rounded, color: _loading ? Colors.grey : const Color(0xFFBDBDBD)),
+                        icon: Icon(Icons.refresh_rounded, color: _loading ? tokens.textSecondary : tokens.textPrimary),
                       ),
                     ],
                   ),
@@ -430,14 +455,14 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
                       child: Center(child: CircularProgressIndicator()),
                     )
                   else if (installed.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 14),
-                      child: Text('Belum ada integrasi eksternal yang aktif.', style: TextStyle(color: Color(0xFF999999), fontSize: 13)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Text('Belum ada integrasi eksternal yang aktif.', style: TextStyle(color: tokens.textSecondary, fontSize: 13)),
                     )
                   else
                     for (final item in installed) _pluginRow(item),
                   const SizedBox(height: 20),
-                  const Text('Tersedia', style: TextStyle(color: Color(0xFFE6E6E6), fontSize: 17, fontWeight: FontWeight.w700)),
+                  Text('Tersedia', style: TextStyle(color: tokens.textPrimary, fontSize: 17, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 10),
                   for (final item in available) _pluginRow(item),
                   const SizedBox(height: 12),
@@ -445,35 +470,37 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
                     Container(
                       padding: const EdgeInsets.all(13),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF351B22),
+                        color: tokens.danger.withOpacity(.10),
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFF74323E)),
+                        border: Border.all(color: tokens.danger.withOpacity(.35)),
                       ),
-                      child: Text(_error!, style: const TextStyle(color: Color(0xFFFFC4C4), fontSize: 12.5, height: 1.4)),
+                      child: Text(_error!, style: TextStyle(color: tokens.danger, fontSize: 12.5, height: 1.4)),
                     ),
                   const SizedBox(height: 14),
-                  const Text(
+                  Text(
                     'Supabase memakai OAuth resmi. Pengguna mengizinkan akses akun sendiri; query database dibatasi read-only dan maksimal 200 baris.',
-                    style: TextStyle(color: Color(0xFF8F8F8F), fontSize: 11.5, height: 1.4),
+                    style: TextStyle(color: tokens.textSecondary, fontSize: 11.5, height: 1.4),
                   ),
                 ],
               ),
             ),
             Container(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              color: Colors.black,
+              color: tokens.canvas,
               child: TextField(
                 controller: _search,
                 onChanged: (_) => setState(() {}),
-                style: const TextStyle(color: Colors.white),
+                style: TextStyle(color: tokens.textPrimary),
                 decoration: InputDecoration(
                   hintText: 'Cari plugin',
-                  hintStyle: const TextStyle(color: Color(0xFFBDBDBD)),
-                  prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFFBDBDBD)),
+                  hintStyle: TextStyle(color: tokens.textSecondary),
+                  prefixIcon: Icon(Icons.search_rounded, color: tokens.textSecondary),
                   filled: true,
-                  fillColor: const Color(0xFF303030),
+                  fillColor: tokens.composerBg,
                   contentPadding: const EdgeInsets.symmetric(vertical: 14),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(32), borderSide: BorderSide.none),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(32), borderSide: BorderSide(color: tokens.borderHairline)),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(32), borderSide: BorderSide(color: tokens.accent)),
                 ),
               ),
             ),
@@ -483,7 +510,9 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
     );
   }
 
-  Widget _pluginRow(_PluginItem item) => Padding(
+  Widget _pluginRow(_PluginItem item) {
+    final tokens = SahabatThemeTokens.of(context);
+    return Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: InkWell(
       onTap: item.loading ? null : item.action,
@@ -496,7 +525,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
               width: 58,
               height: 58,
               decoration: BoxDecoration(
-                border: Border.all(color: const Color(0xFF303030)),
+                border: Border.all(color: tokens.borderHairline),
                 borderRadius: BorderRadius.circular(15),
               ),
               child: Icon(item.icon, color: item.color, size: 32),
@@ -506,32 +535,34 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(item.name, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+                  Text(item.name, style: TextStyle(color: tokens.textPrimary, fontSize: 16, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
-                  Text(item.description, style: const TextStyle(color: Color(0xFFBDBDBD), fontSize: 12.5, height: 1.35)),
+                  Text(item.description, style: TextStyle(color: tokens.textSecondary, fontSize: 12.5, height: 1.35)),
                   if (item.name == 'GitHub' && _githubConnected && _githubUsername != null)
-                    Text('Akun: ' + _githubUsername!, style: const TextStyle(color: Color(0xFF34D399), fontSize: 11.5)),
+                    Text('Akun: ' + _githubUsername!, style: TextStyle(color: tokens.success, fontSize: 11.5)),
                   if ((item.name == 'Google Drive' || item.name == 'Google Calendar' || item.name == 'Gmail') &&
                       item.connected && _googleEmail != null)
-                    Text('Akun: ' + _googleEmail!, style: const TextStyle(color: Color(0xFF34D399), fontSize: 11.5)),
+                    Text('Akun: ' + _googleEmail!, style: TextStyle(color: tokens.success, fontSize: 11.5)),
                 ],
               ),
             ),
             const SizedBox(width: 8),
             if (item.loading)
-              const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+              SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: tokens.accent))
             else if (item.connected)
-              const Icon(Icons.check_circle_rounded, color: Color(0xFF34D399), size: 24)
+              Icon(Icons.check_circle_rounded, color: tokens.success, size: 24)
             else
-              Text(item.status, style: TextStyle(color: item.action == null ? const Color(0xFF777777) : const Color(0xFF7EB7FF), fontSize: 11.5, fontWeight: FontWeight.w600)),
+              Text(item.status, style: TextStyle(color: item.action == null ? tokens.textSecondary : tokens.accent, fontSize: 11.5, fontWeight: FontWeight.w600)),
           ],
         ),
       ),
     ),
   );
+  }
 }
 
 class _PluginItem {
+  final String id;
   final String name;
   final String description;
   final IconData icon;
@@ -542,6 +573,7 @@ class _PluginItem {
   final VoidCallback? action;
 
   const _PluginItem({
+    required this.id,
     required this.name,
     required this.description,
     required this.icon,

@@ -10,6 +10,9 @@ import 'package:http/testing.dart';
 import 'package:desapay/features/ai_chat/widgets/sahabat_approval_card.dart';
 import 'package:desapay/features/ai_chat/widgets/sahabat_composer.dart';
 import 'package:desapay/features/ai_chat/widgets/sahabat_memory_manager_sheet.dart';
+import 'package:desapay/features/ai_chat/widgets/sahabat_history_drawer.dart';
+import 'package:desapay/features/ai_chat/widgets/sahabat_sheets.dart';
+import 'package:desapay/features/ai_engine/theme/sahabat_theme_tokens.dart';
 import 'package:desapay/features/ai_engine/data/sahabat_memory_client.dart';
 import 'package:desapay/features/ai_engine/data/desapay_edge_provider.dart';
 import 'package:desapay/features/ai_engine/state/sahabat_chat_controller.dart';
@@ -22,12 +25,16 @@ void main() {
     late String actions;
     late String pluginHub;
     late String composerSource;
+    late String drawerSource;
+    late String tokensSource;
 
     setUpAll(() {
       page = File('lib/features/ai_chat/sahabat_desapay_page.dart').readAsStringSync();
       actions = File('lib/features/ai_chat/sahabat_desapay_page_actions.dart').readAsStringSync();
       pluginHub = File('lib/features/ai_chat/sahabat_plugin_hub_page.dart').readAsStringSync();
       composerSource = File('lib/features/ai_chat/widgets/sahabat_composer.dart').readAsStringSync();
+      drawerSource = File('lib/features/ai_chat/widgets/sahabat_history_drawer.dart').readAsStringSync();
+      tokensSource = File('lib/features/ai_engine/theme/sahabat_theme_tokens.dart').readAsStringSync();
     });
 
     test('page stays modular and has no legacy input/output hard cap', () {
@@ -43,12 +50,24 @@ void main() {
       expect(page, contains('Ke bawah'));
       expect(actions, contains('_userScrolledUp'));
       expect(page, contains('AnimatedBuilder'));
+      expect(page, contains("tooltip: 'Buat ulang'"));
+      expect(page, contains('!isStreaming'));
       expect(page, contains('SafeArea'));
-      expect(composerSource, contains('minLines:1,maxLines:1'));
+      expect(composerSource, contains('minLines: 1'));
+      expect(composerSource, contains('maxLines: 1'));
       expect(actions, contains('_chatController.send'));
       expect(actions, isNot(contains('http.AbortableRequest')));
       expect(page, contains('Buka Plugin Hub'));
       expect(actions, contains('reauthorization_required'));
+    });
+
+    test('editorial reply typography and approval controls stay bounded', () {
+      final markdown = File('lib/features/ai_chat/widgets/sahabat_markdown_view.dart').readAsStringSync();
+      final approval = File('lib/features/ai_chat/widgets/sahabat_approval_card.dart').readAsStringSync();
+      expect(markdown, contains('height: 1.58'));
+      expect(approval, contains('minimumSize: const Size(0, 44)'));
+      expect(approval, contains('maxLines: 1'));
+      expect(approval, contains('Expanded('));
     });
 
     test('all eight approval action types have Indonesian labels and busy lock', () {
@@ -62,15 +81,50 @@ void main() {
       expect(actions, contains('_approvalBusyIds.contains(approvalId)'));
     });
 
-    test('history and plugin hub use localized dates and no connected duplicates', () {
-      expect(actions, contains("'Hari ini'"));
-      expect(actions, contains("'Kemarin'"));
-      expect(actions, contains("'Perlu persetujuan'"));
-      expect(actions, contains("'Berjalan'"));
-      expect(pluginHub, contains("final available = filtered.where((p) => !p.connected).toList()"));
+    test('three-slot AppBar, hero spacing and full-height drawer are wired', () {
+      expect(page, contains('extendBodyBehindAppBar: false'));
+      expect(page, contains('SahabatThemeTokens.of(context)'));
+      expect(drawerSource, contains('SahabatThemeTokens.of(context)'));
+      expect(pluginHub, contains('SahabatThemeTokens.of(context)'));
+      expect(File('lib/features/ai_chat/widgets/sahabat_sheets.dart').readAsStringSync(), contains('SahabatThemeTokens.of(context)'));
+      expect(page, contains('centerTitle: true'));
+      expect(page, contains('leading: IconButton'));
+      expect(page, contains('title: InkWell'));
+      expect(page, contains("tooltip: 'Obrolan baru'"));
+      expect(page, contains('EdgeInsets.fromLTRB(16, 12, 16'));
+      expect(drawerSource, contains("clamp(280.0, 360.0)"));
+      expect(drawerSource, contains("Navigator.of(context).pop()"));
+      expect(drawerSource, contains("'Perlu persetujuan'"));
+      expect(drawerSource, contains("'Berjalan'"));
+      expect(drawerSource, contains("'Hari ini'"));
+      expect(drawerSource, contains("'Kemarin'"));
+    });
+
+    test('autonomy and chat mode persist per user and restore on next load', () {
+      expect(actions, contains("SharedPreferences.getInstance()"));
+      expect(actions, contains("_storageKey}_autonomy_mode"));
+      expect(actions, contains("_storageKey}_chat_mode"));
+      expect(actions, contains("setString"));
+      expect(actions, contains("_setAutonomyMode"));
+      expect(actions, contains("_setChatMode"));
+      expect(actions, contains("savedAutonomyMode"));
+      expect(actions, contains("savedChatMode"));
+    });
+
+    test('plugin sections use stable normalized IDs and one theme', () {
+      expect(pluginHub, contains('deduplicateSahabatPlugins'));
+      expect(pluginHub, contains('SahabatThemeTokens.of(context)'));
       expect(pluginHub, contains("'Tersedia'"));
       expect(pluginHub, contains('Perubahan file dinonaktifkan oleh server'));
       expect(pluginHub, contains('Pencarian web sedang dinonaktifkan'));
+      expect(pluginHub, isNot(contains('Colors.black')));
+      expect(pluginHub, isNot(contains('Colors.white')));
+      expect(tokensSource, contains('surfaceElevated'));
+      expect(tokensSource, contains('composerBg'));
+      final markdown = File('lib/features/ai_chat/widgets/sahabat_markdown_view.dart').readAsStringSync();
+      expect(markdown, isNot(contains('Colors.black')));
+      expect(markdown, isNot(contains('Colors.white')));
+      expect(markdown, contains('widget.view.textColor'));
     });
   });
 
@@ -91,7 +145,78 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
+      expect(tester.getSize(find.byIcon(Icons.arrow_upward_rounded)).width, greaterThan(0));
       controller.dispose();
+    });
+  }
+
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    testWidgets('history drawer follows $brightness surface tokens', (tester) async {
+      final tokens = brightness == Brightness.dark
+          ? SahabatThemeTokens.dark
+          : SahabatThemeTokens.light;
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(brightness: brightness),
+        home: Scaffold(
+          drawer: SahabatHistoryDrawer(
+            threads: const [
+              {'id': 't1', 'title': 'Halo', 'updated': '2027-01-02T00:00:00.000'},
+            ],
+            activeThreadId: 't1',
+            onSelect: (_) {},
+          ),
+          body: const SizedBox.expand(),
+        ),
+      ));
+      tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
+      await tester.pumpAndSettle();
+      final drawer = tester.widget<Drawer>(find.byType(Drawer));
+      expect(drawer.backgroundColor, tokens.surface);
+    });
+  }
+
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    testWidgets('composer + sheet keeps autonomy and mode interactive in $brightness', (tester) async {
+      var autonomy = 'ask';
+      var mode = 'santai';
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(brightness: brightness),
+        home: Builder(builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => SahabatSheets.showComposerOptions(
+                context: context,
+                autonomyMode: autonomy,
+                chatMode: mode,
+                showAgentActions: true,
+                onAutonomyChanged: (value) => autonomy = value,
+                onChatModeChanged: (value) => mode = value,
+                onPickAttachment: () {},
+                onChooseRepository: () {},
+                onChooseBranch: () {},
+                onOpenPlugins: () {},
+                onOpenModelPicker: () {},
+              ),
+              child: const Text('Open settings'),
+            ),
+          ),
+        )),
+      ));
+      await tester.tap(find.text('Open settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tinjau'));
+      await tester.pumpAndSettle();
+      expect(autonomy, 'review');
+      expect(find.text('Mode obrolan'), findsOneWidget);
+      await tester.tap(find.text('Coding'));
+      await tester.pumpAndSettle();
+      expect(mode, 'coding');
+      expect(find.text('Tinjau'), findsOneWidget);
+      expect(find.text('Coding'), findsOneWidget);
     });
   }
 
@@ -125,7 +250,7 @@ void main() {
     ))));
     await tester.tap(find.text('Setujui'));
     await tester.pump();
-    await tester.tap(find.text('Memproses…'));
+    await tester.tap(find.text('Memproses...'));
     await tester.pump();
     expect(calls, 1);
     gate.complete();
