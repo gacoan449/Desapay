@@ -402,6 +402,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       if (mounted) _snack('Approval gagal diproses. Periksa koneksi dan coba lagi.');
     } finally {
       _approvalBusyIds.remove(approvalId);
+      if (mounted) setState(() {});
     }
   }
 
@@ -436,7 +437,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       await _saveThread();
       _snack('Run dibatalkan. Approval yang masih tertunda ikut dicabut.');
     } catch (error) {
-      if (mounted) _snack('Tidak dapat membatalkan run: $error');
+      if (mounted) _snack('Run belum dapat dibatalkan. Periksa koneksi lalu coba lagi.');
     }
   }
 
@@ -811,7 +812,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         client.close();
       }
     } catch (e) {
-      if (mounted) _snack('Tidak dapat menjalankan SQL: $e');
+      if (mounted) _snack('Permintaan Supabase belum dapat dijalankan. Periksa koneksi dan izin lalu coba lagi.');
     }
   }
 
@@ -1444,7 +1445,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         });
       });
     } catch (e) {
-      _snack('Gagal mengambil gambar: $e');
+      _snack('Gambar belum dapat dipilih. Periksa izin aplikasi lalu coba lagi.');
     }
   }
 
@@ -1485,7 +1486,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         });
       });
     } catch (e) {
-      _snack('Gagal memilih dokumen: $e');
+      _snack('Dokumen belum dapat dipilih. Periksa izin aplikasi lalu coba lagi.');
     }
   }
 
