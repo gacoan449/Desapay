@@ -946,10 +946,12 @@ Deno.serve(async (request) => {
   const encodeEvent = (event: string, payload: unknown) =>
     formatSseEvent(encoder, event, payload, ++sseSeq);
   let stopHeartbeat: (() => void) | null = null;
+  let terminalSent = false;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       stopHeartbeat = createSseHeartbeat(controller, encoder, runtimeSettings.sseHeartbeatMs);
       const safeEmit = (event: string, payload: unknown) => {
+        if (event === "done" || event === "error") terminalSent = true;
         if (clientCancelled) return;
         try { controller.enqueue(encodeEvent(event, payload)); } catch { /* client disconnected */ }
       };
@@ -1005,6 +1007,9 @@ Deno.serve(async (request) => {
           }
           console.error("Sahabat DesaPay stream failed", error instanceof Error ? error.message : "unknown");
         } finally {
+          if (!terminalSent && !clientCancelled) {
+            safeEmit("error", { error: "stream_terminated", message: "Aliran berakhir sebelum event terminal diterima." });
+          }
           stopHeartbeat?.();
         }
       })();
