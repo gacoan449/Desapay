@@ -1096,6 +1096,24 @@ async function geminiPluginLoop(
             contextOpts.runId || "", name, idempotencyKey, result as Json,
           );
           if (checkpointResult) persistedCheckpoint.results.set(idempotencyKey, result as Json);
+          if (AGENT_MUTATING_TOOLS.has(name) && contextOpts.runId && !checkpointResult) {
+            const uncertain: ToolStepTrace = {
+              id: stepId, title: "Hasil mutasi belum dapat dipastikan", status: "error",
+              elapsedMs: Date.now() - stepStartedAt, tool: name, provider: startMeta.provider,
+              target: startMeta.target, ok: false,
+              summary: "Executor mengonfirmasi aksi, tetapi checkpoint idempotensi gagal disimpan. Jangan ulangi aksi sebelum memeriksa target.",
+              code: "mutation_checkpoint_unavailable",
+            };
+            steps.push(uncertain);
+            onToolStep?.(uncertain);
+            await recordAgentStep(contextOpts.runId, stepIndexBase + steps.length - 1, uncertain);
+            await updateAgentRun(contextOpts.userId || "", contextOpts.runId, {
+              status: "failed", last_error: "mutation_checkpoint_unavailable",
+            });
+            return { partial: true, approvalBlocked: true, steps, activeRepo: activeRepo || undefined,
+              activeBranch: activeBranch || undefined,
+              payload: { candidates: [{ content: { parts: [{ text: "Aksi mutasi mungkin sudah berhasil, tetapi penyimpanan checkpoint gagal. Saya menghentikan proses agar tidak mengeksekusi ulang. Periksa file/database target terlebih dahulu; jangan tekan Coba Lagi untuk aksi yang sama." }] } }], usageMetadata: aggregatedUsage() } };
+          }
           const structured = buildStructuredToolArtifact(name, args, rawResult);
           if (structured) {
             onArtifact?.(structured);
@@ -1657,6 +1675,15 @@ if (import.meta.main) Deno.serve(async (request) => {
     if (body.action === "cancel_run" || body.action === "resume_run") {
       const runId = text(body.run_id ?? body.runId, 64);
       if (!db || !runId) return response(request, { error: "agent_run_unavailable" }, 503);
+      if (body.action === "resume_run") {
+        const { data: priorRun, error: priorRunError } = await db.from("agent_runs")
+          .select("last_error").eq("id", runId).eq("user_id", uid).maybeSingle();
+        if (priorRunError) return response(request, { error: "agent_run_lookup_failed" }, 503);
+        if (priorRun?.last_error === "mutation_checkpoint_unavailable") {
+          return response(request, { error: "mutation_outcome_unknown_manual_review",
+            message: "Hasil mutasi sebelumnya belum dapat diverifikasi. Periksa target terlebih dahulu; run ini tidak dapat di-resume otomatis." }, 409);
+        }
+      }
       const values = body.action === "cancel_run"
         ? { cancel_requested: true, status: "cancelled", updated_at: new Date().toISOString() }
         : { cancel_requested: false, status: "queued", last_error: null, updated_at: new Date().toISOString() };
