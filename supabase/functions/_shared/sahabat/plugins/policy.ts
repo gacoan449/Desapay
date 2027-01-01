@@ -41,3 +41,27 @@ export function resolveServerAutonomyMode(
   }
   return "ask";
 }
+export type AgentRiskClass = "A" | "B" | "C";
+
+/** Server-owned risk classification. Tool/model supplied labels are never trusted. */
+export function classifyAgentAction(toolName: string, args: Record<string, unknown> = {}): AgentRiskClass {
+  const name = (toolName || "").trim().toLowerCase();
+  if (/(delete|remove|deploy|workflow_dispatch|send_email|gmail_send|transfer|withdraw|payment|refund|execute_sql|drop_table|truncate)/.test(name)) return "C";
+  if (/^github_/.test(name) && /(create_branch|create_or_update_file|submit_pr_bundle|update_file)/.test(name)) return "B";
+  if (/^supabase_/.test(name) && !/(list_tables|read|select|describe)/.test(name)) return "C";
+  if (args.production === true || args.permanent === true || args.external_recipient === true) return "C";
+  if (/(create|update|write|mutate|commit|push)/.test(name)) return "B";
+  return "A";
+}
+
+/** A tainted run cannot automatically exfiltrate or publish data read from an external source. */
+export function requiresAgentApproval(input: {
+  riskClass: AgentRiskClass;
+  autonomyMode: string;
+  externalDataTainted: boolean;
+}): boolean {
+  if (input.riskClass === "C") return true;
+  if (input.riskClass === "A") return false;
+  return input.autonomyMode !== "auto" || input.externalDataTainted;
+}
+
