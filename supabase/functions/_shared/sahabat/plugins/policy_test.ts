@@ -21,3 +21,109 @@ Deno.test("halo does not enable coding context, extra iterations, or eager agent
 Deno.test("client autonomy cannot bypass server approval", () => {
   assertEquals(resolveServerAutonomyMode("auto", false), "ask");
 });
+
+import { classifyAgentAction, isConservativeReadOnlySql, requiresAgentApproval, resolvePersistedExternalDataTaint, resolveTrustedAutonomyMode } from "./policy.ts";
+Deno.test("server autonomy only enables auto when server policy allows it", () => {
+  assertEquals(resolveServerAutonomyMode("auto", false), "ask");
+  assertEquals(resolveServerAutonomyMode("auto", true), "auto");
+});
+Deno.test("risk class C always requires approval even in auto mode", () => {
+  assertEquals(classifyAgentAction("github_workflow_dispatch", {}), "C");
+  assertEquals(requiresAgentApproval({ riskClass: "C", autonomyMode: "auto", externalDataTainted: false }), true);
+});
+Deno.test("tainted external reads force approval for later class B writes", () => {
+  assertEquals(classifyAgentAction("github_create_or_update_file", {}), "B");
+  assertEquals(requiresAgentApproval({ riskClass: "B", autonomyMode: "auto", externalDataTainted: true }), true);
+  assertEquals(requiresAgentApproval({ riskClass: "B", autonomyMode: "auto", externalDataTainted: false }), false);
+  assertEquals(requiresAgentApproval({ riskClass: "B", autonomyMode: "ask", externalDataTainted: false }), true);
+});
+
+Deno.test("Supabase SQL classifies read, ordinary writes, and dangerous DDL separately", () => {
+  assertEquals(classifyAgentAction("supabase_execute_sql", { query: "select * from public.items" }), "A");
+  assertEquals(classifyAgentAction("supabase_execute_sql", { query: "update public.items set title = 'x' where id = 1" }), "C");
+  assertEquals(classifyAgentAction("supabase_execute_sql", { query: "drop table public.items" }), "C");
+});
+
+Deno.test("protected branch and production flags always classify as class C", () => {
+  assertEquals(classifyAgentAction("github_create_or_update_file", { branch: "main" }), "C");
+  assertEquals(classifyAgentAction("supabase_update_row", { production: true }), "C");
+});
+
+Deno.test("auto autonomy requires both server permission and trusted user", () => {
+  assertEquals(resolveTrustedAutonomyMode("auto", true, true), "auto");
+  assertEquals(resolveTrustedAutonomyMode("auto", true, false), "ask");
+  assertEquals(resolveTrustedAutonomyMode("auto", false, true), "ask");
+});
+
+Deno.test("SQL classifier rejects adversarial CTE DML, multiple statements, comments, and side effects", () => {
+  const unsafe = [
+    "WITH changed AS (UPDATE public.items SET title='x' RETURNING *) SELECT * FROM changed",
+    "WITH added AS (INSERT INTO public.items(title) VALUES ('x') RETURNING *) SELECT * FROM added",
+    "SELECT 1; UPDATE public.items SET title='x'",
+    "SELECT 1 -- safe\n; UPDATE public.items SET title='x'",
+    "/* lead */ SELECT 1; /* hidden */ DELETE FROM public.items",
+    "EXECUTE 'DELETE FROM public.items'",
+    "CALL public.do_work()",
+    "DO $$ BEGIN UPDATE public.items SET title='x'; END $$",
+    "SELECT nextval('seq')",
+    "SELECT setval('seq', 2)",
+    "SELECT set_config('role','postgres',false)",
+    "SELECT pg_terminate_backend(1)",
+    "SELECT dblink('x','select 1')",
+    "SELECT dblink_exec('x','delete from items')",
+    "SELECT lo_import('/tmp/x')",
+    "SELECT * FROM items FOR UPDATE",
+    "SELECT 1 /* unterminated",
+    "SELECT $$unterminated",
+  ];
+  for (const sql of unsafe) {
+    assertEquals(isConservativeReadOnlySql(sql), false, sql);
+    assertEquals(classifyAgentAction("supabase_execute_sql", { query: sql }), "C", sql);
+  }
+  assertEquals(isConservativeReadOnlySql("/* lead */ SELECT id, title FROM public.items WHERE id = 1"), true);
+  assertEquals(isConservativeReadOnlySql("WITH rows AS (SELECT id FROM public.items) SELECT * FROM rows"), true);
+  assertEquals(isConservativeReadOnlySql("SELECT 'UPDATE; DELETE' AS note, $$DROP TABLE$$ AS literal"), true);
+});
+
+Deno.test("persisted external reads taint resumed runs and failed history reads fail closed", () => {
+  const mutating = new Set(["github_create_or_update_file", "github_create_branch"]);
+  assertEquals(resolvePersistedExternalDataTaint([{ tool_name: "github_read_file", status: "done" }], false, mutating), true);
+  assertEquals(resolvePersistedExternalDataTaint([{ tool_name: "github_create_branch", status: "done" }], false, mutating), false);
+  assertEquals(resolvePersistedExternalDataTaint([], false, mutating), false);
+  assertEquals(resolvePersistedExternalDataTaint(null, true, mutating), true);
+  assertEquals(requiresAgentApproval({ riskClass: "B", autonomyMode: "auto", externalDataTainted: true }), true);
+});
+
+Deno.test("SQL classifier allows known pure aggregates and rejects unknown function calls", () => {
+  assertEquals(isConservativeReadOnlySql("SELECT count(*) FROM public.items"), true);
+  assertEquals(isConservativeReadOnlySql("SELECT public.unknown_side_effect()"), false);
+  assertEquals(classifyAgentAction("supabase_execute_sql", { query: "SELECT public.unknown_side_effect()" }), "C");
+});
+
+Deno.test("SQL classifier does not hide quoted function identifiers", () => {
+  assertEquals(isConservativeReadOnlySql('SELECT "pg_terminate_backend"(1)'), false);
+});
+
+Deno.test("registered supabase_read_sql tool uses the conservative SQL classifier", () => {
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: "SELECT id FROM public.items" }), "A");
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: "WITH x AS (UPDATE public.items SET title='x' RETURNING *) SELECT * FROM x" }), "C");
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: "SELECT 1; DELETE FROM public.items" }), "C");
+});
+
+Deno.test("SQL classifier keeps multi-column SELECT in read-only class A", () => {
+  const sql = "SELECT id, name, created_at FROM public.items LIMIT 10";
+  assertEquals(isConservativeReadOnlySql(sql), true);
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: sql }), "A");
+});
+
+Deno.test("SQL classifier ignores mutation keywords inside string literals", () => {
+  const sql = "SELECT 'UPDATE foo SET bar = 1; DELETE FROM x; DROP TABLE y' AS note FROM public.items";
+  assertEquals(isConservativeReadOnlySql(sql), true);
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: sql }), "A");
+});
+
+Deno.test("SQL classifier keeps a pure read-only CTE in read-only class A", () => {
+  const sql = "WITH active AS (SELECT id, name FROM public.items) SELECT id, name FROM active";
+  assertEquals(isConservativeReadOnlySql(sql), true);
+  assertEquals(classifyAgentAction("supabase_read_sql", { query: sql }), "A");
+});

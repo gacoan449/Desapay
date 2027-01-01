@@ -4,7 +4,14 @@ import { sendFcmPayload } from "../_shared/fcm.ts";
 import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
-import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode } from "../_shared/sahabat/plugins/policy.ts";
+import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
+import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
+import { providerForModel } from "../_shared/sahabat/providers/index.ts";
+import { normalizeProviderOutputTokens } from "../_shared/sahabat/providers/output_tokens.ts";
+import type { ProviderRequest } from "../_shared/sahabat/providers/types.ts";
+import { isRetryableProviderError } from "../_shared/sahabat/providers/common.ts";
+import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
+import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveTrustedAutonomyMode, classifyAgentAction, requiresAgentApproval, resolvePersistedExternalDataTaint } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
@@ -492,10 +499,12 @@ async function geminiPluginLoop(
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
   contextOpts: {
     activeRepo?: string; activeBranch?: string; codingMode?: boolean; providerAccess?: ToolProviderAccessMap;
-    allowWriteTools?: boolean; userId?: string; runId?: string; autonomyMode?: string; threadId?: string;
+    allowWriteTools?: boolean; userId?: string; runId?: string; autonomyMode?: string; threadId?: string; agentMaxSteps?: number;
+    loopBudgetMs?: number; toolTimeoutMs?: number; loopRepeatThreshold?: number;
     integrationStatuses?: ReturnType<typeof getToolReauthorizationStatuses>;
     ensureAgentRun?: (repo: string, branch: string) => Promise<string>;
     onRunCreated?: (runId: string) => void;
+    externalDataTainted?: boolean;
     onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
   } = {},
   onToolStep?: (step: ToolStepTrace) => void,
@@ -557,8 +566,11 @@ async function geminiPluginLoop(
     providerAccess: contextOpts.providerAccess,
     allowWriteTools: contextOpts.allowWriteTools === true,
   });
-  const maxIterations = contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS;
+  const maxIterations = Math.min(20, Math.max(1, contextOpts.agentMaxSteps ?? (contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS)));
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
+  const repeatedCalls = new Map<string, number>();
+  const repeatThreshold = Math.max(2, Math.min(20, contextOpts.loopRepeatThreshold ?? 3));
+  let externalDataTainted = contextOpts.externalDataTainted === true;
 
   for(let i=0;i<maxIterations;i++){
     if (contextOpts.userId && contextOpts.runId && await agentRunCancelled(contextOpts.userId, contextOpts.runId)) {
@@ -566,7 +578,7 @@ async function geminiPluginLoop(
       return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
         payload: { candidates: [{ content: { parts: [{ text: "Proses agen dihentikan sesuai permintaan." }] } }], usageMetadata: aggregatedUsage() } };
     }
-    if (Date.now() - startedAt > PLUGIN_LOOP_BUDGET_MS) {
+    if (Date.now() - startedAt > (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS)) {
       const doneText = steps.map((s, idx) => `${idx + 1}. ${s.summary}`).join("\n");
       return {
         partial: true,
@@ -591,7 +603,7 @@ async function geminiPluginLoop(
         },
       };
     }
-    const remainingBudget = pluginCallTimeoutMs(startedAt);
+    const remainingBudget = Math.max(0, Math.min(contextOpts.toolTimeoutMs ?? 25_000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt)));
     if (remainingBudget <= 0) throw new Error("plugin_loop_budget_exhausted");
     const callController = new AbortController();
     const abortFromParent = () => callController.abort(signal.reason || "client_aborted");
@@ -610,7 +622,7 @@ async function geminiPluginLoop(
             systemInstruction:{parts:[{text:systemText}]},
             contents,
             ...(availableTools.length && !toolsLocked ? { tools: [{ functionDeclarations: availableTools }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
-            generationConfig:{temperature:0.3,maxOutputTokens:Math.min(maxTokens, remainingOutputTokens),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
+            generationConfig:{temperature:0.3,maxOutputTokens:normalizeProviderOutputTokens("google_gemini", safeModel, Math.min(maxTokens, remainingOutputTokens)),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
           }),
         },
       );
@@ -649,6 +661,13 @@ async function geminiPluginLoop(
       const call=calls[callIndex];
       const name=text(call.name,80);
       const args=call.args&&typeof call.args==="object"?call.args as Json:{};
+      const repeatKey = canonicalToolCacheKey(name, args);
+      const repeatCount = (repeatedCalls.get(repeatKey) ?? 0) + 1;
+      repeatedCalls.set(repeatKey, repeatCount);
+      if (repeatCount > repeatThreshold) {
+        functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name, response: { ok: false, code: "loop_repeat_threshold", message: "Alat yang sama sudah dipanggil berulang kali tanpa kemajuan. Hentikan pengulangan dan gunakan hasil yang tersedia.", retryable: false } } });
+        continue;
+      }
       const stepId = "tool-" + (i + 1) + "-" + (callIndex + 1);
       const startMeta = describeToolStart(name, args);
       const stepTitle = startMeta.title;
@@ -706,7 +725,9 @@ async function geminiPluginLoop(
         });
         continue;
       }
-      const resourceKey = AGENT_MUTATING_TOOLS.has(name) ? await approvalResourceKey(name, args) : "";
+      const actionRiskClass = classifyAgentAction(name, args);
+      const requiresPolicyApproval = AGENT_MUTATING_TOOLS.has(name) || actionRiskClass !== "A";
+      const resourceKey = requiresPolicyApproval ? await approvalResourceKey(name, args) : "";
       const respondAlreadyPending = () => {
         if (reportedPending.has(resourceKey)) toolsLocked = true; // diulang: paksa jawab teks
         reportedPending.add(resourceKey);
@@ -727,10 +748,11 @@ async function geminiPluginLoop(
         tool: name, provider: startMeta.provider, target: startMeta.target,
         ok: false, summary: startMeta.summary,
       });
-      if (AGENT_MUTATING_TOOLS.has(name)) {
+      if (requiresPolicyApproval) {
         if (contextOpts.ensureAgentRun) {
+          const effectiveRiskLevel = actionRiskClass === "A" ? definition.riskLevel : "write";
           const createdRunId = await ensureAgentRunForToolCall(
-            definition.riskLevel, contextOpts.runId || "",
+            effectiveRiskLevel, contextOpts.runId || "",
             () => contextOpts.ensureAgentRun!(activeRepo, activeBranch),
           );
           if (createdRunId && !contextOpts.runId) {
@@ -738,7 +760,9 @@ async function geminiPluginLoop(
             contextOpts.onRunCreated?.(createdRunId);
           }
         }
-        const autoApprove = contextOpts.autonomyMode === "auto";
+        // Rehydrate persisted read taint on resume; unreadable history fails closed.
+        if (contextOpts.runId) externalDataTainted = externalDataTainted || await readPersistedExternalDataTaint(contextOpts.runId);
+        const autoApprove = !requiresAgentApproval({ riskClass: actionRiskClass, autonomyMode: contextOpts.autonomyMode || "ask", externalDataTainted });
         const approval = await createAgentApproval(
           contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove, resourceKey,
         );
@@ -754,7 +778,7 @@ async function geminiPluginLoop(
           const failed: ToolStepTrace = {
             id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt,
             tool: name, provider: startMeta.provider, target: startMeta.target,
-            ok: false, summary: "Persetujuan tidak dapat disimpan; mutasi diblokir.",
+            ok: false, summary: "Persetujuan tidak dapat disimpan; aksi diblokir.",
             code: "approval_storage_unavailable",
           };
           steps.push(failed);
@@ -762,13 +786,13 @@ async function geminiPluginLoop(
           await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failed);
           await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "failed", last_error: "approval_storage_unavailable" });
           return { partial: true, approvalBlocked: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
-            payload: { candidates: [{ content: { parts: [{ text: "Mutasi GitHub diblokir karena layanan approval belum tersedia. Tidak ada perubahan yang dijalankan." }] } }], usageMetadata: aggregatedUsage() } };
+            payload: { candidates: [{ content: { parts: [{ text: "Aksi diblokir karena layanan approval belum tersedia. Tidak ada perubahan yang dijalankan." }] } }], usageMetadata: aggregatedUsage() } };
         }
         if (!autoApprove) {
           const approvalStep: ToolStepTrace = {
             id: stepId, title: stepTitle, status: "awaiting_approval", elapsedMs: Date.now() - stepStartedAt,
             tool: name, provider: startMeta.provider, target: startMeta.target,
-            ok: false, summary: "Menunggu persetujuan pengguna.",
+            ok: false, summary: name === "supabase_read_sql" ? "Query SQL berisiko ditahan sampai disetujui." : "Menunggu persetujuan pengguna.",
           };
           steps.push(approvalStep);
           onToolStep?.(approvalStep);
@@ -781,6 +805,7 @@ async function geminiPluginLoop(
               repo: args.repo, path: args.path, branch: args.branch,
               title: args.title, workflow: args.workflow,
               content_preview: typeof args.content === "string" ? args.content.slice(0, 1800) : "",
+              ...(name === "supabase_read_sql" ? { query_preview: String(args.query ?? "").slice(0, 1800) } : {}),
             },
             expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
             run_id: contextOpts.runId || "",
@@ -788,7 +813,7 @@ async function geminiPluginLoop(
           onApproval?.(approvalPayload);
           return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
             approval: approvalPayload,
-            payload: { candidates: [{ content: { parts: [{ text: "Saya menyiapkan perubahan GitHub. Menunggu persetujuanmu sebelum mutasi dijalankan." }] } }], usageMetadata: aggregatedUsage() } };
+            payload: { candidates: [{ content: { parts: [{ text: name === "supabase_read_sql" ? "Query SQL ini berisiko atau ambigu. Saya menahannya sampai kamu menyetujui; query belum dijalankan." : "Saya menyiapkan perubahan GitHub. Menunggu persetujuanmu sebelum mutasi dijalankan." }] } }], usageMetadata: aggregatedUsage() } };
         }
         approvalCredentials = approval;
       }
@@ -809,7 +834,7 @@ async function geminiPluginLoop(
         const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
         requestBody={service,action,...args};
       }
-      const stepBudget = pluginCallTimeoutMs(startedAt);
+      const stepBudget = Math.max(0, Math.min(contextOpts.toolTimeoutMs ?? 25_000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt)));
       const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1000, stepBudget))]);
       try{
         const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () => {
@@ -829,6 +854,7 @@ async function geminiPluginLoop(
           contextOpts.onIntegrationStatus?.(integrationStatuses);
         }
         const ok = toolRes.ok && rawResult.ok !== false;
+        if (ok && !AGENT_MUTATING_TOOLS.has(name)) externalDataTainted = true;
         const projected = projectAndTruncateToolResult(name, rawResult);
         const result = projected.payload;
         if (ok) {
@@ -918,7 +944,7 @@ async function gemini(
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent`;
   const contents = [...history, { role: "user", parts: [{ text: prompt }] }];
   const systemText = buildSystemPrompt(tone, tier, agentMode);
-  const baseConfig = { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens };
+  const baseConfig = { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens: normalizeProviderOutputTokens("google_gemini", safeModel, maxOutputTokens) };
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort("model_timeout"), 20000);
   const onAbort = () => controller.abort("client_aborted");
@@ -943,7 +969,7 @@ async function gemini(
 
 
 
-function sseResponse(request: Request, run: (emit: (event: string, data: Json) => void, signal: AbortSignal) => Promise<void>): Response {
+function sseResponse(request: Request, run: (emit: (event: string, data: Json) => void, signal: AbortSignal) => Promise<void>, heartbeatMs = 15_000): Response {
   const origin = request.headers.get("origin");
   const allowed = (readEnv("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com,https://gacoan449.github.io").split(",").map((v) => v.trim()).filter(Boolean);
   const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
@@ -952,7 +978,7 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
   let seq = 0;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      const stopHeartbeat = createSseHeartbeat(controller, encoder);
+      const stopHeartbeat = createSseHeartbeat(controller, encoder, heartbeatMs);
       const emit = (event: string, data: Json) => {
         try { controller.enqueue(formatSseEvent(encoder, event, data, ++seq)); } catch { /* disconnected */ }
       };
@@ -993,7 +1019,7 @@ async function geminiStream(
       headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: buildSystemPrompt(tone, tier, agentMode) }] }, contents,
-        generationConfig: { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens, ...(thinking.mode !== "none" ? {thinkingConfig: thinking} : {}) },
+        generationConfig: { temperature: agentMode ? 0.3 : 0.8, maxOutputTokens: normalizeProviderOutputTokens("google_gemini", safeModel, maxOutputTokens), ...(thinking.mode !== "none" ? {thinkingConfig: thinking} : {}) },
       }),
     });
     if (!response.ok) {
@@ -1322,7 +1348,10 @@ if (import.meta.main) Deno.serve(async (request) => {
   let agentRunId = "";
 
   try {
-    const cfg = await config();
+    const runtimeSnapshot = db ? await getSahabatRuntimeSnapshot(db) : null;
+    const runtimeSettings = runtimeSnapshot ? resolveRuntimeSettings(runtimeSnapshot) : resolveRuntimeSettings({ control_plane: {}, chat_config: {}, models: [], health: [], plugins: [], loadedAt: Date.now(), degraded: true });
+    if (runtimeSnapshot?.degraded) console.warn(JSON.stringify({ event: "sahabat_runtime_degraded", endpoint: "sahabat-desapay-payg" }));
+    const cfg = { ...(await config()), ...(runtimeSnapshot?.chat_config ?? {}) };
     const tiers = parseTiers(cfg.tiers);
     if (tiers.length === 0) return response(request, { error: "ai_model_not_configured", message: "Admin belum mengatur tier dan model aktif." }, 503);
     const defaultSpendLimit = int(cfg.default_daily_spend_limit_rp, DAILY_SPEND_LIMIT_DEFAULT, 0, 1000000);
@@ -1516,7 +1545,8 @@ if (import.meta.main) Deno.serve(async (request) => {
     const requestedMode = text(body.mode, 16).toLowerCase();
     const autonomyCandidate = text(body.autonomy_mode ?? body.autonomyMode, 16).toLowerCase();
     // Never allow raw client request to silently bypass GitHub mutation approval.
-    const autonomyMode = resolveServerAutonomyMode(autonomyCandidate, false);
+    const trustedForAuto = claims.adminRole === "super_admin" && !!(claims.firebase && typeof claims.firebase === "object" && (claims.firebase as Json).sign_in_second_factor === "totp");
+    const autonomyMode = resolveTrustedAutonomyMode(autonomyCandidate, runtimeSettings.allowClientAutoApprove, trustedForAuto);
     const requestedRunId = text(body.run_id ?? body.runId, 64);
     const threadId = text(body.thread_id ?? body.threadId, 128);
     const clientActiveRepo = text(body.active_repo ?? body.activeRepo, 120);
@@ -1524,33 +1554,39 @@ if (import.meta.main) Deno.serve(async (request) => {
     const bearerAuthorization = request.headers.get("authorization") || "";
     const codingMode = resolveCodingMode(requestedMode, clientActiveRepo);
 
-    const baseContext = int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 16);
+    const baseContext = Math.min(runtimeSettings.contextMaxMessages, int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 60));
     const maxContext = codingMode ? Math.min(16, Math.max(baseContext, 12)) : Math.min(baseContext, 6);
     const historyRaw = Array.isArray(body.history) ? body.history.slice(-maxContext) : [];
-    const history = historyRaw.flatMap((item) => {
+    const history = trimHistoryToTokenBudget(historyRaw.flatMap((item) => {
       if (!item || typeof item !== "object") return [];
       const rec = item as Json;
       const role = rec.role === "model" || rec.role === "assistant" ? "model" : "user";
       const content = text(rec.text ?? rec.content, isPaid || codingMode ? 4000 : 1200);
       if (!content || (role === "user" && isInternalContinuationMessage(content))) return [];
       return [{ role, parts: [{ text: content }] }];
-    });
+    }), Math.max(1, runtimeSettings.contextMaxTokens - estimateTokens(prompt)), runtimeSettings.contextStrategy);
     const inputEstimate = estimateTokens([...history.map((x) => x.parts[0].text), prompt].join("\n"));
 
     const requestedModel = sanitizeModelId(text(body.model, 80));
-    const selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || "";
+    let selectedModel = tier.models.find((m) => m.id === requestedModel)?.id || tier.models[0]?.id || "";
     if (!selectedModel) return response(request, { error: "ai_model_not_configured", message: "Tier ini belum memiliki model dari Admin Dashboard." }, 503);
-    const rawModelChain = Array.from(new Set([selectedModel, ...tier.models.map((m) => m.id)]));
+    const modelRegistryOrder = [...(runtimeSnapshot?.models ?? [])].filter((row) => row.enabled === true).sort((a, b) => int(a.priority, 100, 0, 100000) - int(b.priority, 100, 0, 100000));
+    const fallbackOrder = tier.models.map((m) => m.id).sort((a, b) => int(modelRegistryOrder.find((row) => row.model_id === a)?.priority, 100, 0, 100000) - int(modelRegistryOrder.find((row) => row.model_id === b)?.priority, 100, 0, 100000));
+    const rawModelChain = Array.from(new Set([selectedModel, ...fallbackOrder]));
     let modelChain = rawModelChain;
+    const registryModels = runtimeSnapshot?.models.filter((row) => row.enabled === true) ?? [];
+    if (registryModels.length > 0) {
+      const registered = new Set(registryModels.map((row) => String(row.model_id ?? "")));
+      modelChain = modelChain.filter((model) => registered.has(model));
+    }
     if (db) {
       try {
         const { data: healthData } = await db.from("ai_provider_health").select("model_id, circuit_state, cooldown_until");
-        if (Array.isArray(healthData) && healthData.length > 0) {
-          const healthy = rawModelChain.filter((m) => isModelHealthy(m, healthData as Array<{ model_id: string; circuit_state?: string; cooldown_until?: string | null }>));
-          if (healthy.length > 0) modelChain = healthy;
-        }
+        const rows = runtimeSnapshot?.health.length ? runtimeSnapshot.health : (Array.isArray(healthData) ? healthData : []);
+        if (rows.length > 0) modelChain = modelChain.filter((m) => isModelHealthy(m, rows as Array<{ model_id: string; circuit_state?: string; cooldown_until?: string | null }>));
       } catch { /* health lookup is best-effort */ }
     }
+    if (modelChain.length === 0) return response(request, { error: "ai_provider_unavailable", message: "Model sedang tidak sehat atau tidak tersedia. Coba lagi sebentar." }, 503);
 
     let refId = "";
     let quotaRemaining: number | null = null;
@@ -1563,6 +1599,11 @@ if (import.meta.main) Deno.serve(async (request) => {
       64,
       1000000,
     );
+    let selectedRegistryModel = runtimeSnapshot?.models.find((row) => row.model_id === selectedModel);
+    if (selectedRegistryModel && selectedRegistryModel.max_output_tokens_cap !== null && selectedRegistryModel.max_output_tokens_cap !== undefined) {
+      outputLimit = Math.min(outputLimit, int(selectedRegistryModel.max_output_tokens_cap, outputLimit, 64, 1000000));
+    }
+    outputLimit = normalizeProviderOutputTokens((selectedRegistryModel?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic", selectedModel, outputLimit, selectedRegistryModel?.max_output_tokens_cap);
     if (!isPaid) outputLimit = Math.min(outputLimit, FREE_MAX_OUTPUT_TOKENS_CEILING);
     if (!isPaid) {
       const dailyLimit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500);
@@ -1583,9 +1624,48 @@ if (import.meta.main) Deno.serve(async (request) => {
       }
     }
 
-    const providerAccess = await loadToolProviderAccess(db, uid, bearerAuthorization, SUPABASE_URL);
-    const allowWriteTools = canOfferWriteTools(providerAccess);
+    const loadedProviderAccess = await loadToolProviderAccess(db, uid, bearerAuthorization, SUPABASE_URL);
+    const providerAccess: ToolProviderAccessMap = { ...loadedProviderAccess };
+    if (runtimeSnapshot && !runtimeSnapshot.degraded && runtimeSnapshot.plugins.length > 0) {
+      for (const provider of Object.keys(providerAccess) as Array<keyof ToolProviderAccessMap>) {
+        const registryName = provider === "supabase" ? "supabase_user" : provider;
+        const registryRow = runtimeSnapshot.plugins.find((row) => String(row.provider ?? "") === registryName);
+        const current = providerAccess[provider];
+        if (current) providerAccess[provider] = {
+          ...current,
+          enabled: !!registryRow && registryRow.enabled === true,
+          accountOwned: current.accountOwned && !!registryRow && registryRow.enabled === true,
+          allowMutations: !!registryRow && registryRow.allow_mutations === true,
+        };
+      }
+    }
+    const enabledPluginProviders = new Set((runtimeSnapshot?.plugins ?? []).filter((row) => row.enabled === true).map((row) => String(row.provider ?? "")));
+    const allowWriteTools = canOfferWriteTools(providerAccess) && runtimeSettings.allowMutations && Object.values(providerAccess).some((state) => state?.enabled === true && state.allowMutations === true);
     const integrationStatuses = getToolReauthorizationStatuses(providerAccess);
+    const hasConnectedEnabledProvider = Object.entries(providerAccess).some(([provider, state]) =>
+      state?.accountOwned === true && isPluginAutoAttachAllowed(
+        runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider,
+        runtimeSettings.autoAttachMode, history.length > 0 || prompt.length > 0,
+        body.use_plugins === true || agentMode,
+      )
+    );
+    const requestNeedsTools = body.use_plugins === true || hasConnectedEnabledProvider;
+    const requestNeedsVision = (Array.isArray(body.attachments) && body.attachments.length > 0) ||
+      (Array.isArray(body.images) && body.images.length > 0);
+    if (requestNeedsTools || requestNeedsVision) {
+      modelChain = filterModelCandidates(modelChain, runtimeSnapshot?.models ?? [], { tools: requestNeedsTools, vision: requestNeedsVision });
+      if (modelChain.length === 0) {
+        return response(request, { error: "ai_model_capability_unavailable", message: requestNeedsVision
+          ? "Tidak ada model aktif yang mendukung lampiran gambar."
+          : "Tidak ada model aktif yang mendukung tools untuk integrasi yang diminta." }, 503);
+      }
+      selectedModel = modelChain[0];
+      selectedRegistryModel = runtimeSnapshot?.models.find((row) => row.model_id === selectedModel);
+      outputLimit = normalizeProviderOutputTokens(
+        (selectedRegistryModel?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic",
+        selectedModel, outputLimit, selectedRegistryModel?.max_output_tokens_cap,
+      );
+    }
     let onAgentRunCreated: ((runId: string) => void) | undefined;
     let onIntegrationStatus: ((statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void) | undefined;
     const ensureAgentRun = async (repo: string, branch: string): Promise<string> => {
@@ -1663,6 +1743,7 @@ if (import.meta.main) Deno.serve(async (request) => {
 
     let payload: Json | null = null;
     let usedModel = selectedModel;
+    let usedProvider = String(runtimeSnapshot?.models.find((row) => row.model_id === selectedModel)?.provider ?? "google_gemini");
     let fallbackFrom: string | undefined;
     let lastModelStatus = 0;
     let toolSteps: ToolStepTrace[] = [];
@@ -1674,10 +1755,11 @@ if (import.meta.main) Deno.serve(async (request) => {
 
     let imageData: string | null = null;
     if (isImageGenerationRequest(prompt, history)) {
+      const imageSignal = AbortSignal.any([request.signal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.imageMs)]);
       let imagePrompt = fallbackImagePrompt(prompt);
       for (const model of modelChain) {
         try {
-          const generated = await geminiImagePrompt(model, prompt, history, request.signal);
+          const generated = await geminiImagePrompt(model, prompt, history, imageSignal);
           imagePrompt = generated.prompt;
           usedModel = model;
           if (model !== selectedModel) fallbackFrom = selectedModel;
@@ -1689,12 +1771,13 @@ if (import.meta.main) Deno.serve(async (request) => {
           }
         }
       }
-      imageData = await cloudflareImageData(imagePrompt, request.signal, bannerDimensions(prompt));
+      imageData = await cloudflareImageData(imagePrompt, imageSignal, bannerDimensions(prompt));
       payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: {} };
     } else {
       // The model may choose any tool in the server-verified connected catalog.
       // Prompt keywords never decide which integrations or tools are exposed.
-      const usePluginTools = Object.values(providerAccess).some((state) => state?.accountOwned === true);
+      const selectedModelSupportsTools = selectedRegistryModel?.supports_tools !== false;
+      const usePluginTools = selectedModelSupportsTools && String(selectedRegistryModel?.provider ?? "google_gemini") === "google_gemini" && Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode, history.length > 0 || prompt.length > 0, body.use_plugins === true || agentMode));
       const bearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
@@ -1708,6 +1791,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           let emittedAnyDelta = false;
           let streamedPayload: Json | null = null;
           let streamedModel = selectedModel;
+          let streamedProvider = String(runtimeSnapshot?.models.find((row) => row.model_id === selectedModel)?.provider ?? "google_gemini");
           let streamedFallback: string | undefined;
           let streamedSteps: ToolStepTrace[] = [];
           let streamedPartial = false;
@@ -1720,13 +1804,18 @@ if (import.meta.main) Deno.serve(async (request) => {
           let lastStatus = 0;
           for (const model of modelChain) {
             const attemptStartedAt = Date.now();
+            const modelEntry = runtimeSnapshot?.models.find((row) => String(row.model_id ?? "") === model);
+            const modelOutputLimit = normalizeProviderOutputTokens(
+              (modelEntry?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic",
+              model, outputLimit, modelEntry?.max_output_tokens_cap,
+            );
             try {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
-                  model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
+                  model, prompt, history, tone, modelOutputLimit, bearer, streamSignal, reasoningEffort,
                   {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
-                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
+                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, loopBudgetMs: runtimeSettings.timeoutBudgets.loopTotalMs, toolTimeoutMs: runtimeSettings.timeoutBudgets.toolCallMs, loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
                 },
@@ -1762,21 +1851,41 @@ if (import.meta.main) Deno.serve(async (request) => {
                   emit("delta", { text: agentAnswer });
                 }
               } else {
-                const result = await geminiStream(
-                  model, prompt, history, tone, outputLimit, tier, agentMode || codingMode, streamSignal, reasoningEffort,
-                  (delta) => { emittedAnyDelta = true; emit("delta", { text: delta }); },
+                const modelEntry = runtimeSnapshot?.models.find((row) => String(row.model_id ?? "") === model);
+                const adapter = providerForModel(
+                  (modelEntry ?? { model_id: model, provider: "google_gemini", enabled: true, supports_stream: true, supports_tools: false, supports_vision: true, reasoning_mode: "none" }) as { model_id: string; provider: string; enabled?: boolean; supports_stream?: boolean; supports_tools?: boolean; supports_vision?: boolean; reasoning_mode?: string },
+                  { geminiApiKey: GEMINI_API_KEY, openaiApiKey: readEnv("OPENAI_API_KEY"), anthropicApiKey: readEnv("ANTHROPIC_API_KEY") },
                 );
-                streamedPayload = result.payload;
-                streamedFinishReason = result.finishReason;
-                streamedTruncated = result.truncated === true;
-                lastStatus = result.status;
+                if (!adapter) throw new Error("provider_not_configured");
+                const providerRequest: ProviderRequest = {
+                  model, system: buildSystemPrompt(tone, tier, agentMode || codingMode),
+                  messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
+                  maxOutputTokens: normalizeProviderOutputTokens((modelEntry?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic", model, outputLimit, modelEntry?.max_output_tokens_cap),
+                  ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? resolveReasoningConfig(model, reasoningEffort, modelEntry?.reasoning_mode as "none" | "thinking_level" | "thinking_budget" | undefined) : { mode: "effort", effort: reasoningEffort } }),
+                };
+                const modelSignal = AbortSignal.any([streamSignal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.modelTotalMs)]);
+                const providerResult = modelEntry?.supports_stream === false
+                  ? await withProviderRetry(() => adapter.generate(providerRequest, modelSignal), runtimeSettings.retryPolicy, modelSignal)
+                  : await withProviderRetry(() => adapter.stream(providerRequest, (event) => {
+                    if (event.type === "text_delta" && event.text) { emittedAnyDelta = true; emit("delta", { text: event.text }); }
+                  }, modelSignal), runtimeSettings.retryPolicy, modelSignal);
+                if (!emittedAnyDelta && providerResult.text) { emittedAnyDelta = true; emit("delta", { text: providerResult.text }); }
+                streamedPayload = { candidates: [{ content: { parts: [{ text: providerResult.text }] } }], usageMetadata: {
+                  promptTokenCount: providerResult.usage.inputTokens ?? inputEstimate,
+                  candidatesTokenCount: providerResult.usage.outputTokens ?? estimateTokens(providerResult.text),
+                } };
+                streamedFinishReason = "STOP";
+                lastStatus = 200;
+                streamedModel = providerResult.model;
+                streamedProvider = providerResult.provider;
               }
               if (!streamedPayload || !visibleAnswer(streamedPayload)) { streamedPayload = null; continue; }
-              streamedModel = model;
+              if (usePluginTools) streamedModel = model;
               if (model !== selectedModel) streamedFallback = selectedModel;
               break;
             } catch (error) {
               if (streamSignal.aborted || emittedAnyDelta) break;
+              if (!isRetryableProviderError(error)) throw error;
               const message = error instanceof Error ? error.message : "model_failed";
               const match = message.match(/(?:gemini_plugin_tool_http_|model_http_)(\d+)/);
               if (match) lastStatus = Number(match[1]);
@@ -1832,7 +1941,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               p_user_id: uid, p_ref_id: refId, p_amount_rp: amountRp,
               p_input_tokens: inputTokens, p_output_tokens: outputTokens,
               p_pricing_mode: tier.pricing_mode || "metered",
-              p_meta: { served_model: streamedModel, fallback_from: streamedFallback ?? null },
+              p_meta: { served_model: streamedModel, served_provider: streamedProvider, fallback_from: streamedFallback ?? null },
             });
             if (settleErr || !settleData?.ok) {
               if (activePaidRef) {
@@ -1843,7 +1952,7 @@ if (import.meta.main) Deno.serve(async (request) => {
               return;
             }
             activePaidRef = "";
-            billing = { refId, tier: tier.id, tierLabel: tier.label, model: streamedModel, agentMode,
+            billing = { refId, tier: tier.id, tierLabel: tier.label, model: streamedModel, provider: streamedProvider, agentMode,
               pricingMode: tier.pricing_mode || "metered", amountRp: settleData?.amount_rp ?? amountRp,
               balanceAfter: settleData?.balance_after ?? null };
           } else {
@@ -1882,17 +1991,22 @@ if (import.meta.main) Deno.serve(async (request) => {
             }
             emit("error", { error: "stream_processing_error", message: safeErrorMessage(streamError, "Aliran jawaban terhenti. Saldo tidak dipotong.") });
           }
-        });
+        }, runtimeSettings.sseHeartbeatMs);
       }
       for (const model of modelChain) {
+        const modelEntry = runtimeSnapshot?.models.find((row) => String(row.model_id ?? "") === model);
+        const modelOutputLimit = normalizeProviderOutputTokens(
+          (modelEntry?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic",
+          model, outputLimit, modelEntry?.max_output_tokens_cap,
+        );
         try {
           let candidatePayload: Json;
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
-              model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
+              model, prompt, history, tone, modelOutputLimit, bearer, request.signal, reasoningEffort,
               {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
-                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
+                  allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, loopBudgetMs: runtimeSettings.timeoutBudgets.loopTotalMs, toolTimeoutMs: runtimeSettings.timeoutBudgets.toolCallMs, loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
                 },
@@ -1906,10 +2020,27 @@ if (import.meta.main) Deno.serve(async (request) => {
             if (loopResult.activeBranch) nextActiveBranch = loopResult.activeBranch;
             lastModelStatus = 200;
           } else {
-            const result = await gemini(model, prompt, history, tone, outputLimit, tier, agentMode || codingMode, request.signal, reasoningEffort);
-            lastModelStatus = result.status;
-            if (!result.ok) continue;
-            candidatePayload = await result.json() as Json;
+            const modelEntry = runtimeSnapshot?.models.find((row) => String(row.model_id ?? "") === model);
+            const adapter = providerForModel(
+              (modelEntry ?? { model_id: model, provider: "google_gemini", enabled: true, supports_stream: true, supports_tools: false, supports_vision: true, reasoning_mode: "none" }) as { model_id: string; provider: string; enabled?: boolean; supports_stream?: boolean; supports_tools?: boolean; supports_vision?: boolean; reasoning_mode?: string },
+              { geminiApiKey: GEMINI_API_KEY, openaiApiKey: readEnv("OPENAI_API_KEY"), anthropicApiKey: readEnv("ANTHROPIC_API_KEY") },
+            );
+            if (!adapter) throw new Error("provider_not_configured");
+            const providerRequest: ProviderRequest = {
+              model, system: buildSystemPrompt(tone, tier, agentMode || codingMode),
+              messages: [...history.map((item) => ({ role: item.role === "model" ? "assistant" as const : "user" as const, content: item.parts[0]?.text ?? "" })), { role: "user", content: prompt }],
+              maxOutputTokens: normalizeProviderOutputTokens((modelEntry?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic", model, outputLimit, modelEntry?.max_output_tokens_cap),
+              ...(modelEntry?.reasoning_mode === "none" ? {} : { reasoning: adapter.kind === "google_gemini" ? resolveReasoningConfig(model, reasoningEffort, modelEntry?.reasoning_mode as "none" | "thinking_level" | "thinking_budget" | undefined) : { mode: "effort", effort: reasoningEffort } }),
+            };
+            const modelSignal = AbortSignal.any([request.signal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.modelTotalMs)]);
+            const providerResult = await withProviderRetry(() => adapter.generate(providerRequest, modelSignal), runtimeSettings.retryPolicy, modelSignal);
+            lastModelStatus = 200;
+            usedModel = providerResult.model;
+            usedProvider = providerResult.provider;
+            candidatePayload = { candidates: [{ content: { parts: [{ text: providerResult.text }] } }], usageMetadata: {
+              promptTokenCount: providerResult.usage.inputTokens ?? inputEstimate,
+              candidatesTokenCount: providerResult.usage.outputTokens ?? estimateTokens(providerResult.text),
+            } };
           }
           if (!visibleAnswer(candidatePayload)) continue;
           payload = candidatePayload;
@@ -1974,7 +2105,7 @@ if (import.meta.main) Deno.serve(async (request) => {
         p_input_tokens: inputTokens,
         p_output_tokens: outputTokens,
         p_pricing_mode: tier.pricing_mode || "metered",
-        p_meta: { served_model: usedModel, fallback_from: fallbackFrom ?? null },
+        p_meta: { served_model: usedModel, served_provider: usedProvider, fallback_from: fallbackFrom ?? null },
       });
       if (settleErr || !settleData?.ok) {
         await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "settlement_rejected" });
@@ -2019,7 +2150,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       mode: codingMode ? "coding" : "santai",
       contextUsed: history.length,
       maxOutputTokens: outputLimit,
-      model_used: usedModel,
+      model_used: usedModel, provider_used: usedProvider,
       ...(fallbackFrom ? { fallback_from: fallbackFrom } : {}),
       ...(nextActiveRepo ? { active_repo: nextActiveRepo } : {}),
       ...(nextActiveBranch ? { active_branch: nextActiveBranch } : {}),
@@ -2043,3 +2174,20 @@ if (import.meta.main) Deno.serve(async (request) => {
     return response(request, { error: safeErrorMessage(error, "request_failed") }, status);
   }
 });
+async function readPersistedExternalDataTaint(runId: string): Promise<boolean> {
+  // agent_steps is already part of the deployed schema; no migration/new column is required.
+  // Missing DB, query errors, or an unreadable history are treated as tainted.
+  if (!db || !runId) return true;
+  try {
+    const { data, error } = await db.from("agent_steps").select("tool_name,status").eq("run_id", runId);
+    if (error || !Array.isArray(data)) return true;
+    return resolvePersistedExternalDataTaint(
+      data as Array<{ tool_name?: unknown; status?: unknown }>,
+      false,
+      MUTATING_TOOL_NAMES,
+    );
+  } catch {
+    return true;
+  }
+}
+

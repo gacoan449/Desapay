@@ -6,7 +6,7 @@ values (true, 5000)
 on conflict (id) do update set default_daily_spend_limit_rp = 5000;
 
 insert into public.accounts (user_id, ledger_balance, reserved_balance)
-values ('ai-payg-user', 10000, 0), ('ai-payg-other', 10000, 0)
+values ('ai-payg-user', 10000, 0), ('ai-payg-other', 10000, 0), ('ai-payg-lowbalance', 50, 0)
 on conflict (user_id) do update
 set ledger_balance = excluded.ledger_balance,
     reserved_balance = excluded.reserved_balance;
@@ -21,6 +21,16 @@ declare
   v_ledger bigint;
   v_reserved bigint;
 begin
+  v := public.hold_ai_usage('ai-payg-lowbalance', 'req-low-0001', 100, 'hemat', 'gemini-3.1-flash-lite', false, '{}'::jsonb);
+  if v->>'ok' <> 'false' or v->>'error' <> 'insufficient_balance' then
+    raise exception 'insufficient balance was not rejected: %', v;
+  end if;
+  select ledger_balance, reserved_balance into v_ledger, v_reserved
+  from public.accounts where user_id = 'ai-payg-lowbalance';
+  if v_ledger <> 50 or v_reserved <> 0 then
+    raise exception 'insufficient balance changed wallet: ledger %, reserved %', v_ledger, v_reserved;
+  end if;
+
   v := public.hold_ai_usage('ai-payg-user', 'req-one-0001', 1000, 'hemat', 'gemini-3.1-flash-lite', false, '{}'::jsonb);
   if v->>'ok' <> 'true' then raise exception 'first hold failed: %', v; end if;
 
@@ -75,6 +85,17 @@ begin
   v := public.hold_ai_usage('ai-payg-user', 'req-two-0002', 4500, 'pro', 'gemini-2.5-flash', true, '{}'::jsonb);
   if v->>'ok' <> 'false' or v->>'error' <> 'daily_spend_limit_exceeded' then
     raise exception 'daily spend cap ignored settled usage: %', v;
+  end if;
+
+  v := public.hold_ai_usage('ai-payg-user', 'req-failed-settle-0006', 100, 'hemat', 'gemini-3.1-flash-lite', false, '{}'::jsonb);
+  if v->>'ok' <> 'true' then raise exception 'failed-settlement hold failed: %', v; end if;
+  v := public.settle_ai_usage('ai-payg-user', 'req-failed-settle-0006', 101, 10, 10, 'metered', '{}'::jsonb);
+  if v->>'ok' <> 'false' or v->>'error' <> 'ai_charge_exceeds_hold' then
+    raise exception 'over-hold settlement was not rejected: %', v;
+  end if;
+  v := public.refund_ai_usage('ai-payg-user', 'req-failed-settle-0006', 'settlement_failed_test');
+  if v->>'ok' <> 'true' or v->>'status' <> 'refunded' then
+    raise exception 'refund after failed settlement failed: %', v;
   end if;
 
   v := public.hold_ai_usage('ai-payg-user', 'req-three-0003', 100, 'hemat', 'gemini-3.1-flash-lite', false, '{}'::jsonb);
@@ -142,7 +163,7 @@ select set_config('request.jwt.claims',
   '{"iss":"https://securetoken.google.com/desapay-9918f","aud":"desapay-9918f","sub":"ai-payg-user"}', true);
 do $$
 begin
-  if (select count(*) from public.ai_usage_ledger) <> 2 then
+  if (select count(*) from public.ai_usage_ledger) <> 3 then
     raise exception 'Firebase user can read an unexpected number of own AI ledger rows';
   end if;
 end $$;

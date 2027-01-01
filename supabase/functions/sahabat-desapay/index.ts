@@ -3,6 +3,10 @@ import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { isModelHealthy, sanitizeModelId, toGeminiThinkingConfig } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
+import { isRetryableProviderError, readProviderError } from "../_shared/sahabat/providers/common.ts";
+import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
+import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
+import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { PLUGIN_READ_ONLY_RULES } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
@@ -280,6 +284,7 @@ async function runPluginTool(
   args: Record<string, unknown>,
   allowedNames: Set<string>,
   signal: AbortSignal,
+  timeoutMs = PLUGIN_TOOL_TIMEOUT_MS,
 ): Promise<{ data: Record<string, unknown>; ok: boolean; bytesReturned: number; truncated: boolean }> {
   if (!allowedNames.has(name)) {
     return { data: { ok: false, code: "tool_not_allowed", message: "Alat tidak diizinkan pada mode ini." }, ok: false, bytesReturned: 0, truncated: false };
@@ -300,7 +305,7 @@ async function runPluginTool(
     fn = "supabase-user-connector";
     payload = { ...args, action: name === "supabase_list_tables" ? "list_tables" : "execute_sql" };
   }
-  const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(PLUGIN_TOOL_TIMEOUT_MS)]);
+  const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
   const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () =>
     await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/" + fn, {
       method: "POST", signal: toolSignal,
@@ -421,11 +426,16 @@ async function generateWithPlugins(opts: {
   onStatus?: (message: string, phase: string) => void;
   integrationStatuses: ReturnType<typeof getToolReauthorizationStatuses>;
   onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
+  timeoutBudgets: { modelTotalMs: number; toolCallMs: number; loopTotalMs: number };
+  agentMaxSteps: number;
+  loopRepeatThreshold: number;
+  retryPolicy: { maxRetries: number; baseDelayMs: number; maxDelayMs: number; jitterRatio: number };
 }): Promise<{ ok: true; text: string; model: string; steps: ToolStepTrace[]; finishReason?: string; truncated?: boolean } | { ok: false; status: number; detail: string; text: string }> {
-  const deadline = AbortSignal.any([opts.signal, AbortSignal.timeout(110_000)]);
+  const deadline = AbortSignal.any([opts.signal, AbortSignal.timeout(opts.timeoutBudgets.loopTotalMs)]);
   let status = 502;
   let detail = "upstream_error";
   const steps: ToolStepTrace[] = [];
+  const repeatCounts = new Map<string, number>();
   const selectedTools = selectToolsForTurn(opts.message, {
     providerAccess: opts.providerAccess,
     allowWriteTools: false,
@@ -442,25 +452,29 @@ async function generateWithPlugins(opts: {
     let emittedAnyForModel = false;
     try {
       const generationConfig: Record<string, unknown> = { maxOutputTokens: opts.maxOutputTokens, ...freeThinkingConfig(safeModel) };
-      for (let step = 0; step < 6; step++) {
+      for (let step = 0; step < opts.agentMaxSteps; step++) {
         opts.onStatus?.(step === 0 ? "Menganalisis permintaan..." : "Menyusun jawaban dari data plugin...", step === 0 ? "thinking" : "synthesizing");
-        const res = await fetch(
-          "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(safeModel) + ":streamGenerateContent?alt=sse",
-          {
-            method: "POST",
-            signal: AbortSignal.any([deadline, AbortSignal.timeout(MODEL_STREAM_TIMEOUT_MS)]),
-            headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
-            body: JSON.stringify({
-              system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) }] },
-              contents,
-              ...(selectedTools.length > 0 ? {
-                tools: [{ functionDeclarations: selectedTools }],
-                toolConfig: { functionCallingConfig: { mode: "AUTO" } },
-              } : {}),
-              generationConfig,
-            }),
-          },
-        );
+        const res = await withProviderRetry(async () => {
+          const upstream = await fetch(
+            "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(safeModel) + ":streamGenerateContent?alt=sse",
+            {
+              method: "POST",
+              signal: AbortSignal.any([deadline, AbortSignal.timeout(opts.timeoutBudgets.modelTotalMs)]),
+              headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
+              body: JSON.stringify({
+                system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) }] },
+                contents,
+                ...(selectedTools.length > 0 ? {
+                  tools: [{ functionDeclarations: selectedTools }],
+                  toolConfig: { functionCallingConfig: { mode: "AUTO" } },
+                } : {}),
+                generationConfig,
+              }),
+            },
+          );
+          if (!upstream.ok) throw await readProviderError(upstream.clone());
+          return upstream;
+        }, opts.retryPolicy, deadline);
         const turn = await readGeminiPluginStreamTurn(res, (delta) => {
           emittedAnyForModel = true;
           opts.onText(delta);
@@ -510,7 +524,14 @@ async function generateWithPlugins(opts: {
           opts.onStatus?.(startMeta.title, "calling_tool");
 
           try {
-            const toolOut = await runPluginTool(opts.bearer, toolName, toolArgs, allowedNames, deadline);
+            const repeatKey = toolName + ":" + JSON.stringify(Object.keys(toolArgs).sort().map((key) => [key, toolArgs[key]]));
+            const repeatCount = (repeatCounts.get(repeatKey) ?? 0) + 1;
+            repeatCounts.set(repeatKey, repeatCount);
+            if (repeatCount > opts.loopRepeatThreshold) {
+              responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: toolName, response: { ok: false, code: "loop_repeat_threshold", message: "Alat yang sama sudah dipanggil berulang kali; hentikan pengulangan." } } });
+              continue;
+            }
+            const toolOut = await runPluginTool(opts.bearer, toolName, toolArgs, allowedNames, deadline, opts.timeoutBudgets.toolCallMs);
             if (appendToolReauthorizationStatus(opts.integrationStatuses, toolOut.data)) {
               opts.onIntegrationStatus?.(opts.integrationStatuses);
             }
@@ -568,10 +589,10 @@ async function generateWithPlugins(opts: {
       }
     } catch (error) {
       if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
-      status = 502;
+      status = error && typeof error === "object" && "status" in error ? Number((error as { status?: unknown }).status) : 502;
       detail = error instanceof Error ? error.message.slice(0, 160) : "upstream_error";
       console.error("Sahabat tool exception", safeModel, detail);
-      if (emittedAnyForModel) return { ok: false, status, detail, text: "" };
+      if (!isRetryableProviderError(error) || emittedAnyForModel) return { ok: false, status: Number.isFinite(status) ? status : 502, detail, text: "" };
     }
   }
   return { ok: false, status, detail, text: "" };
@@ -588,6 +609,8 @@ async function generateWithFallback(opts: {
   signal: AbortSignal;
   onText: (delta: string) => void;
   onOutcome?: (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => void;
+  timeoutBudgets: { modelTotalMs: number };
+  retryPolicy: { maxRetries: number; baseDelayMs: number; maxDelayMs: number; jitterRatio: number };
 }): Promise<{ ok: true; text: string; model: string; steps?: ToolStepTrace[]; finishReason?: string; truncated?: boolean } | { ok: false; status: number; detail: string; text: string }> {
   for (let modelIndex = 0; modelIndex < opts.models.length; modelIndex++) {
     const model = opts.models[modelIndex];
@@ -596,13 +619,17 @@ async function generateWithFallback(opts: {
     const relayAbort = () => attemptController.abort();
     opts.signal.addEventListener("abort", relayAbort, { once: true });
     const startedAt = Date.now();
-    const timeout = setTimeout(() => attemptController.abort(), MODEL_STREAM_TIMEOUT_MS);
+    const timeout = setTimeout(() => attemptController.abort(new DOMException("model timeout", "TimeoutError")), opts.timeoutBudgets.modelTotalMs);
     try {
-      const response = await requestGeminiStream({
-        apiKey: opts.apiKey, model, systemInstruction: opts.systemInstruction,
-        history: opts.history, message: opts.message, attachments: opts.attachments,
-        maxOutputTokens: opts.maxOutputTokens, signal: attemptController.signal,
-      });
+      const response = await withProviderRetry(async () => {
+        const upstream = await requestGeminiStream({
+          apiKey: opts.apiKey, model, systemInstruction: opts.systemInstruction,
+          history: opts.history, message: opts.message, attachments: opts.attachments,
+          maxOutputTokens: opts.maxOutputTokens, signal: attemptController.signal,
+        });
+        if (!upstream.ok) throw await readProviderError(upstream.clone());
+        return upstream;
+      }, opts.retryPolicy, attemptController.signal);
       const result = await readGeminiSse(response, opts.onText);
       if (result.ok) {
         opts.onOutcome?.(model, true, null, Date.now() - startedAt);
@@ -616,7 +643,8 @@ async function generateWithFallback(opts: {
       }
       opts.onOutcome?.(model, false, `http_${result.status}`, null);
       console.error("Sahabat upstream failed", model, result.status, result.detail ?? "");
-      if (result.text || !(result.status === 400 || result.status === 404 || result.status === 429 || result.status >= 500)) {
+      const retryableStatus = result.status === 408 || result.status === 425 || result.status === 429 || result.status >= 500;
+      if (!retryableStatus || result.text) {
         return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: result.text };
       }
       if (modelIndex === opts.models.length - 1) return { ok: false, status: result.status, detail: result.detail || "upstream_error", text: "" };
@@ -624,8 +652,9 @@ async function generateWithFallback(opts: {
       if (opts.signal.aborted) return { ok: false, status: 499, detail: "client_cancelled", text: "" };
       opts.onOutcome?.(model, false, "timeout_or_network", null);
       console.error("Sahabat upstream exception", model, error instanceof Error ? error.message.slice(0, 240) : "unknown");
-      if (modelIndex === opts.models.length - 1) {
-        return { ok: false, status: 502, detail: error instanceof Error ? error.message.slice(0, 160) : "upstream_error", text: "" };
+      if (!isRetryableProviderError(error) || modelIndex === opts.models.length - 1) {
+        const status = error && typeof error === "object" && "status" in error ? Number((error as { status?: unknown }).status) : 502;
+        return { ok: false, status: Number.isFinite(status) ? status : 502, detail: error instanceof Error ? error.message.slice(0, 160) : "upstream_error", text: "" };
       }
     } finally {
       clearTimeout(timeout);
@@ -653,6 +682,9 @@ Deno.serve(async (request) => {
     return Response.json({ error: "service_unavailable" }, { status: 503, headers: CORS_HEADERS });
   }
 
+  const runtimeSnapshot = await getSahabatRuntimeSnapshot(supabase);
+  const runtimeSettings = resolveRuntimeSettings(runtimeSnapshot);
+  if (runtimeSnapshot.degraded) console.warn(JSON.stringify({ event: "sahabat_runtime_degraded", endpoint: "sahabat-desapay" }));
   let configRow: Record<string, unknown> | null = null;
   let healthRows: Array<{ model_id: string; state: string; cooldown_until?: string | null }> = [];
   if (cachedConfig && cachedConfig.expiresAt > Date.now()) {
@@ -690,6 +722,9 @@ Deno.serve(async (request) => {
     }
   }
 
+  if (Object.keys(runtimeSnapshot.chat_config).length > 0) configRow = runtimeSnapshot.chat_config;
+  if (runtimeSnapshot.health.length > 0) healthRows = runtimeSnapshot.health.map((row) => ({ model_id: String(row.model_id ?? ""), state: String(row.circuit_state ?? row.state ?? "closed"), cooldown_until: typeof row.cooldown_until === "string" ? row.cooldown_until : null }));
+
   if (!configRow) {
     return Response.json({
       error: "config_missing",
@@ -697,9 +732,18 @@ Deno.serve(async (request) => {
     }, { status: 503, headers: CORS_HEADERS });
   }
 
-  const configuredModels = configuredFreeTierModels(configRow.tiers);
+  const configuredModelIds = configuredFreeTierModels(configRow.tiers);
+  const enabledRegistryModels = runtimeSnapshot.models.filter((row) => row.enabled === true);
+  const configuredModels = enabledRegistryModels.length > 0
+    ? configuredModelIds.filter((model) => enabledRegistryModels.some((row) => row.model_id === model && row.supports_stream === true))
+      .sort((a, b) => Number(enabledRegistryModels.find((row) => row.model_id === a)?.priority ?? 100) - Number(enabledRegistryModels.find((row) => row.model_id === b)?.priority ?? 100))
+    : configuredModelIds;
   const healthyModels = configuredModels.filter((m) => isModelHealthy(m, healthRows));
-  const freeTierModels = healthyModels.length > 0 ? healthyModels : configuredModels;
+  const hasHealthForConfiguredModel = healthRows.some((row) => configuredModels.includes(row.model_id));
+  const freeTierModels = hasHealthForConfiguredModel ? healthyModels : configuredModels;
+  if (hasHealthForConfiguredModel && freeTierModels.length === 0) {
+    return Response.json({ error: "ai_provider_unavailable", message: "Model Sahabat sedang dalam masa pemulihan. Coba lagi sebentar." }, { status: 503, headers: CORS_HEADERS });
+  }
   if (freeTierModels.length === 0) {
     return Response.json({ error: "ai_model_not_configured", message: "Admin belum mengatur model untuk tier Gratis." }, { status: 503, headers: CORS_HEADERS });
   }
@@ -709,7 +753,7 @@ Deno.serve(async (request) => {
   const config = {
     enabled: configRow?.enabled ?? true,
     dailyLimit: Number(configRow?.daily_limit ?? 15),
-    maxContextMessages: Math.min(Number(configRow?.max_context_messages ?? 6), MAX_HISTORY_HARD_CAP),
+    maxContextMessages: Math.min(runtimeSettings.contextMaxMessages, MAX_HISTORY_HARD_CAP),
     maxOutputTokens: Math.min(Math.max(Number(freeTier?.max_output_tokens ?? configRow?.free_max_output_tokens ?? configRow?.max_output_tokens ?? DEFAULT_OUTPUT_TOKENS), 64), 1024),
     defaultTone: String(configRow?.default_tone ?? "santai"),
     maintenanceMessage: String(
@@ -776,11 +820,20 @@ Deno.serve(async (request) => {
   if (!attachmentParts) {
     return Response.json({ error: "invalid_attachment" }, { status: 400, headers: CORS_HEADERS });
   }
+  let requestModels = attachmentParts.length > 0
+    ? freeTierModels.filter((model) => { const row = runtimeSnapshot.models.find((item) => item.model_id === model); return row ? row.supports_vision === true : runtimeSnapshot.models.length === 0; })
+    : freeTierModels;
+  if (requestModels.length === 0) {
+    return Response.json({ error: "ai_model_capability_unavailable", message: "Model Gratis yang aktif belum mendukung lampiran gambar." }, { status: 503, headers: CORS_HEADERS });
+  }
+  const modelOutputCaps = requestModels.map((model) => runtimeSnapshot.models.find((row) => row.model_id === model)?.max_output_tokens_cap)
+    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  let requestMaxOutputTokens = modelOutputCaps.length > 0 ? Math.min(config.maxOutputTokens, ...modelOutputCaps) : config.maxOutputTokens;
   const requestedContext = typeof body.contextLimit === "number"
     ? Math.floor(body.contextLimit)
     : config.maxContextMessages;
   const effectiveContext = Math.min(Math.max(requestedContext, 2), config.maxContextMessages);
-  const history = sanitizeHistory(body.history, effectiveContext);
+  const history = trimHistoryToTokenBudget(sanitizeHistory(body.history, effectiveContext), Math.max(1, runtimeSettings.contextMaxTokens - estimateTokens(message)), runtimeSettings.contextStrategy);
 
   const requestedTone = typeof body.tone === "string" && body.tone in TONE_ADDONS
     ? body.tone
@@ -814,8 +867,21 @@ Deno.serve(async (request) => {
   const wantsStream = body.stream === true || (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
   const abortController = new AbortController();
   let clientCancelled = false;
-  const usePlugins = attachmentParts.length === 0 &&
-    Object.values(providerAccess).some((state) => state?.accountOwned === true);
+  const enabledProviders = new Set(runtimeSnapshot.plugins.filter((row) => row.enabled === true).map((row) => String(row.provider ?? "")));
+  const hasConnectedEnabledProvider = Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode, history.length > 0 || message.length > 0, body.use_plugins === true));
+  // Capability-filter candidates before selecting the primary model. If plugins can
+  // be attached, never select a model whose registry explicitly disables tools.
+  if (attachmentParts.length === 0 && (hasConnectedEnabledProvider || body.use_plugins === true)) {
+    requestModels = filterModelCandidates(requestModels, runtimeSnapshot.models, { tools: true });
+    if (requestModels.length === 0) {
+      return Response.json({ error: "ai_model_capability_unavailable", message: "Tidak ada model aktif yang mendukung tools untuk integrasi yang diminta." }, { status: 503, headers: CORS_HEADERS });
+    }
+    const toolModelCaps = requestModels.map((model) => runtimeSnapshot.models.find((row) => row.model_id === model)?.max_output_tokens_cap)
+      .filter((value): value is number => typeof value === "number" && Number.isFinite(value) && value > 0);
+    requestMaxOutputTokens = toolModelCaps.length > 0 ? Math.min(config.maxOutputTokens, ...toolModelCaps) : config.maxOutputTokens;
+  }
+  const primaryModelSupportsTools = runtimeSnapshot.models.find((row) => row.model_id === requestModels[0])?.supports_tools !== false;
+  const usePlugins = attachmentParts.length === 0 && primaryModelSupportsTools && hasConnectedEnabledProvider;
   const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
     const task = Promise.resolve(
       supabase.rpc("record_model_health_outcome", {
@@ -837,13 +903,16 @@ Deno.serve(async (request) => {
   ) => usePlugins
     ? generateWithPlugins({
       apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message,
-      providerAccess, maxOutputTokens: config.maxOutputTokens, models: freeTierModels, signal: abortController.signal,
+      providerAccess, maxOutputTokens: requestMaxOutputTokens, models: requestModels, signal: abortController.signal,
       onText, onToolStep, onStatus, integrationStatuses, onIntegrationStatus,
+      timeoutBudgets: runtimeSettings.timeoutBudgets, agentMaxSteps: runtimeSettings.agentMaxSteps,
+      loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, retryPolicy: runtimeSettings.retryPolicy,
     })
     : generateWithFallback({
       apiKey: geminiApiKey, systemInstruction, history, message,
-      attachments: attachmentParts, maxOutputTokens: config.maxOutputTokens, models: freeTierModels,
+      attachments: attachmentParts, maxOutputTokens: requestMaxOutputTokens, models: requestModels,
       signal: abortController.signal, onText, onOutcome: reportOutcome,
+      timeoutBudgets: runtimeSettings.timeoutBudgets, retryPolicy: runtimeSettings.retryPolicy,
     });
   const failurePayload = {
     error: "upstream_ai_error",
@@ -879,7 +948,7 @@ Deno.serve(async (request) => {
   let stopHeartbeat: (() => void) | null = null;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      stopHeartbeat = createSseHeartbeat(controller, encoder);
+      stopHeartbeat = createSseHeartbeat(controller, encoder, runtimeSettings.sseHeartbeatMs);
       const safeEmit = (event: string, payload: unknown) => {
         if (clientCancelled) return;
         try { controller.enqueue(encodeEvent(event, payload)); } catch { /* client disconnected */ }
