@@ -98,7 +98,7 @@ export function isConservativeReadOnlySql(input: string): boolean {
   }
   // Only one statement is accepted. Semicolons in literals/comments were removed above.
   if (clean.includes(";")) return false;
-  const tokens = clean.toLowerCase().match(/[a-z_][a-z0-9_$]*|[0-9]+|[^\s]/g) ?? [];
+  const tokens: string[] = clean.toLowerCase().match(/[a-z_][a-z0-9_$]*|[0-9]+|[^\s]/g) ?? [];
   if (tokens.length < 2 || (tokens[0] !== "select" && tokens[0] !== "with")) return false;
   let depth = 0;
   for (const token of tokens) {
