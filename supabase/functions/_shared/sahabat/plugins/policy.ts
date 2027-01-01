@@ -48,7 +48,8 @@ export function classifyAgentAction(toolName: string, args: Record<string, unkno
   const name = (toolName || "").trim().toLowerCase();
   if (/(delete|remove|deploy|workflow_dispatch|send_email|gmail_send|transfer|withdraw|payment|refund|execute_sql|drop_table|truncate)/.test(name)) return "C";
   if (/^github_/.test(name) && /(create_branch|create_or_update_file|submit_pr_bundle|update_file)/.test(name)) return "B";
-  if (/^supabase_/.test(name) && !/(list_tables|read|select|describe)/.test(name)) return "C";
+  if (/^supabase_/.test(name) && /(execute_sql|raw_sql|delete|drop|truncate)/.test(name)) return "C";
+  if (/^supabase_/.test(name) && !/(list_tables|read|select|describe)/.test(name)) return "B";
   if (args.production === true || args.permanent === true || args.external_recipient === true) return "C";
   if (/(create|update|write|mutate|commit|push)/.test(name)) return "B";
   return "A";
