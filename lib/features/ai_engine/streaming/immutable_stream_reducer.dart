@@ -4,6 +4,7 @@ class StreamReduction {
   StreamReduction(List<AiMessage> messages, Set<String> changedMessageIds)
       : messages = List<AiMessage>.unmodifiable(messages),
         changedMessageIds = Set<String>.unmodifiable(changedMessageIds);
+  StreamReduction.identity(this.messages) : changedMessageIds = const {};
   final List<AiMessage> messages;
   final Set<String> changedMessageIds;
 }
@@ -22,7 +23,7 @@ class ImmutableStreamReducer {
   }
   StreamReduction appendText(String messageId, String delta, {String? status}) {
     final index = _messages.indexWhere((m) => m.id == messageId);
-    if (index < 0 || delta.isEmpty && status == null) return StreamReduction(_messages, const {});
+    if (index < 0 || delta.isEmpty && status == null) return StreamReduction.identity(_messages);
     final previous = _messages[index];
     final updated = previous.copyWith(content: previous.content + delta, status: status);
     final next = List<AiMessage>.of(_messages)..[index] = updated;

@@ -2701,6 +2701,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             ],
           ),
         ),
+              ],
+            ),
+          ),
           Positioned(top: 0, left: 0, right: 0,
             child: Container(color: bg, child: SafeArea(bottom: false, child: SizedBox(height: 52,
               child: Row(children: [
