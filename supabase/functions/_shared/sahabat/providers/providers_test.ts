@@ -4,6 +4,7 @@ import { OpenAIProvider } from "./openai.ts";
 import { AnthropicProvider } from "./anthropic.ts";
 import { classifyProviderError, readProviderError } from "./common.ts";
 import { generateWithFallback } from "./retry.ts";
+import { normalizeProviderOutputTokens } from "./output_tokens.ts";
 import type { LlmProvider, ProviderRequest, ProviderResponse } from "./types.ts";
 
 const request: ProviderRequest = { model: "test-model", system: "system", messages: [{ role: "user", content: "hello" }], maxOutputTokens: 128 };
@@ -143,4 +144,37 @@ Deno.test("retry helper retries plain timeout exceptions", async () => {
   }, { maxRetries: 1, baseDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 });
   assertEquals(result, "recovered");
   assertEquals(attempts, 2);
+});
+
+Deno.test("provider output token limits cap oversized and invalid values safely", () => {
+  assertEquals(normalizeProviderOutputTokens("google_gemini", "gemini-3.1-flash-lite", 1_000_000), 8192);
+  assertEquals(normalizeProviderOutputTokens("openai", "gpt-test", null), 2048);
+  assertEquals(normalizeProviderOutputTokens("anthropic", "claude-test", 0), 2048);
+  assertEquals(normalizeProviderOutputTokens("google_gemini", "gemma-4-26b-a4b-it", -10), 2048);
+  assertEquals(normalizeProviderOutputTokens("openai", "gpt-test", Number.NaN), 2048);
+  assertEquals(normalizeProviderOutputTokens("anthropic", "claude-test", 9000, 2048), 2048);
+  assertEquals(normalizeProviderOutputTokens("google_gemini", "gemini-3.1-flash-lite", 5000, 4096), 4096);
+});
+
+Deno.test("provider adapters never forward one million output tokens", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const fetcher: typeof fetch = async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }));
+  };
+  await new GeminiProvider("key", fetcher).generate({ ...request, maxOutputTokens: 1_000_000 });
+  const geminiConfig = bodies[0].generationConfig as Record<string, unknown>;
+  assertEquals(geminiConfig.maxOutputTokens, 8192);
+  const openaiFetch: typeof fetch = async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+  };
+  await new OpenAIProvider("key", openaiFetch).generate({ ...request, maxOutputTokens: 1_000_000 });
+  assertEquals(bodies[1].max_tokens, 8192);
+  const anthropicFetch: typeof fetch = async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], usage: {} }));
+  };
+  await new AnthropicProvider("key", anthropicFetch).generate({ ...request, maxOutputTokens: 1_000_000 });
+  assertEquals(bodies[2].max_tokens, 8192);
 });
