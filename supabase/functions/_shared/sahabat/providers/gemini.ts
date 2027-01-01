@@ -1,5 +1,5 @@
 import { BaseLlmProvider, assertReasoningCapability } from "./base.ts";
-import { classifyProviderError, normalizeUsage, readProviderError } from "./common.ts";
+import { classifyProviderError, fetchProvider, normalizeUsage, readProviderError } from "./common.ts";
 import type { ProviderRequest, ProviderResponse, ProviderStreamEvent } from "./types.ts";
 type Fetcher = typeof fetch;
 export class GeminiProvider extends BaseLlmProvider {
@@ -46,7 +46,7 @@ export class GeminiProvider extends BaseLlmProvider {
   }
   async generate(request: ProviderRequest, signal?: AbortSignal): Promise<ProviderResponse> {
     if (!this.apiKey) throw classifyProviderError(401, undefined, "Gemini API key not configured");
-    const response = await this.fetcher(`${this.baseUrl}/models/${encodeURIComponent(request.model)}:generateContent`, {
+    const response = await fetchProvider(this.fetcher, `${this.baseUrl}/models/${encodeURIComponent(request.model)}:generateContent`, {
       method: "POST", signal, headers: { "content-type": "application/json", "x-goog-api-key": this.apiKey }, body: JSON.stringify(this.body(request)),
     });
     if (!response.ok) throw await readProviderError(response);
