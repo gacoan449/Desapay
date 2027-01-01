@@ -725,7 +725,7 @@ async function geminiPluginLoop(
         });
         continue;
       }
-      const resourceKey = AGENT_MUTATING_TOOLS.has(name) ? await approvalResourceKey(name, args) : "";
+      const actionRiskClass = classifyAgentAction(name, args);\n      const requiresPolicyApproval = AGENT_MUTATING_TOOLS.has(name) || actionRiskClass !== "A";\n      const resourceKey = requiresPolicyApproval ? await approvalResourceKey(name, args) : "";
       const respondAlreadyPending = () => {
         if (reportedPending.has(resourceKey)) toolsLocked = true; // diulang: paksa jawab teks
         reportedPending.add(resourceKey);
