@@ -97,7 +97,7 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
         message: { type: "string", minLength: 1, maxLength: 200 },
         branch: { type: "string", minLength: 1, maxLength: 160 },
       },
-      required: ["repo", "path", "content", "message", "branch"],
+      required: ["repo", "path", "content", "message"],
       additionalProperties: false,
     },
   },
@@ -150,6 +150,7 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
   {
     name: "github_submit_pr_bundle",
     provider: "github",
+    modelVisible: false,
     capability: "repository.change_bundle.submit",
     oauthScopes: ["repo"],
     streaming: false,
@@ -344,6 +345,7 @@ export function getGeminiFunctionDeclarations(provider?: ToolProvider): Array<{
   parameters: Record<string, unknown>;
 }> {
   return ALL_PLUGIN_TOOLS
+    .filter((tool) => tool.modelVisible !== false)
     .filter((tool) => provider === undefined || tool.provider === provider)
     .map((tool) => ({
       name: tool.name,
@@ -358,6 +360,7 @@ export function selectToolsForTurn(
 ): Array<{ name: string; description: string; parameters: Record<string, unknown> }> {
   const access = context.providerAccess ?? {};
   return ALL_PLUGIN_TOOLS
+    .filter((tool) => tool.modelVisible !== false)
     .filter((tool) => {
       const provider = access[tool.provider];
       if (!provider || !provider.connected || !provider.enabled || !provider.accountOwned ||

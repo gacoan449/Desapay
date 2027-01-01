@@ -49,6 +49,8 @@ export interface PluginToolDefinition {
   riskLevel: ToolRiskLevel;
   executor: ToolExecutor;
   retryPolicy: ToolRetryPolicy;
+  /** false keeps legacy executor-only tools out of model declarations. */
+  modelVisible?: boolean;
 }
 
 export interface ToolProviderAccess {
