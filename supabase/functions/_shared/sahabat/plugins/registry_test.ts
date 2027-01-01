@@ -114,3 +114,8 @@ Deno.test("scope shortages produce structured reauthorization status", () => {
   assertEquals(statuses[0].missing_scopes.includes("https://www.googleapis.com/auth/gmail.readonly"), true);
   assertEquals(statuses[0].reauthorization_required, true);
 });
+
+Deno.test("GitHub file mutation schema requires branch", () => {
+  const tool = ALL_PLUGIN_TOOLS.find((item) => item.name === "github_create_or_update_file")!;
+  assertEquals((tool.parameters.required as string[]).includes("branch"), true);
+});

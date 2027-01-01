@@ -365,10 +365,14 @@ export function hasProviderScope(provider: ToolProvider, requiredScope: string, 
   return grantedScopes.includes(requiredScope);
 }
 export function canOfferWriteTools(access: ToolProviderAccessMap): boolean {
-  return Object.values(access).some((state) =>
-    state?.connected === true && state.enabled === true && state.accountOwned === true &&
-    state.allowMutations === true && state.verificationStatus !== "verification_failed"
-  );
+  return ALL_PLUGIN_TOOLS.some((tool) => {
+    if (tool.modelVisible === false || tool.riskLevel === "read") return false;
+    const state = access[tool.provider];
+    if (!state?.connected || !state.enabled || !state.accountOwned ||
+      !state.allowMutations || state.verificationStatus === "verification_failed") return false;
+    return [...state.requiredScopes, ...tool.oauthScopes]
+      .every((scope) => hasProviderScope(tool.provider, scope, state.scopes));
+  });
 }
 export function getToolReauthorizationStatuses(access: ToolProviderAccessMap): Array<{
   provider: ToolProvider; missing_scopes: string[]; reauthorization_required: true;

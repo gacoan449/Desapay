@@ -39,6 +39,10 @@ Deno.test("validator returns bounded structured issues rather than throwing for 
 
 Deno.test("wrong types, missing fields, and malformed JSON never call the executor", async () => {
   const schema = getPluginTool("github_read_file")!.parameters;
+  const writeSchema = getPluginTool("github_create_or_update_file")!.parameters;
+  assertEquals(validatePluginArguments(writeSchema, {
+    repo: "owner/repo", path: "README.md", content: "x", message: "update",
+  }).valid, false);
   let executorCalls = 0;
   const executor = async () => { executorCalls++; return { ok: true }; };
   for (const args of [{ repo: "owner/repo", path: 7 }, { repo: "owner/repo" }, "{invalid-json") {
