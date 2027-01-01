@@ -1265,155 +1265,37 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     }
   }
 
-  String _threadDateLabel(Object? raw) {
-    final date = DateTime.tryParse((raw ?? '').toString());
-    if (date == null) return 'Tanggal tidak diketahui';
-    final now = DateTime.now();
-    if (DateUtils.isSameDay(date, now)) return 'Hari ini';
-    if (DateUtils.isSameDay(date, now.subtract(const Duration(days: 1)))) return 'Kemarin';
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-    return '${date.day} ${months[date.month - 1]}';
+  void _history() {
+    _scaffoldKey.currentState?.openDrawer();
   }
 
-  Future<void> _history() async {
-    final search = TextEditingController();
-    String historyFilter = 'all';
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF111111),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, refreshSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            18, 18, 18, MediaQuery.viewInsetsOf(sheetContext).bottom + 16,
-          ),
-          child: SizedBox(
-            height: MediaQuery.sizeOf(sheetContext).height * .68,
-            child: Column(
-              children: [
-                const Text('Riwayat Obrolan', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: search,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search, color: Color(0xFFBDBDBD)),
-                    hintText: 'Cari obrolan...',
-                    hintStyle: const TextStyle(color: Color(0xFF999999)),
-                    filled: true,
-                    fillColor: const Color(0xFF242424),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFF3B82F6))),
-                  ),
-                  onChanged: (_) => refreshSheet(() {}),
-                ),
-                const SizedBox(height: 10),
-                Wrap(spacing: 7, children: [
-                  for (final option in const [('all', 'Semua'), ('needs_you', 'Perlu persetujuan'), ('running', 'Berjalan')])
-                    ChoiceChip(
-                      label: Text(option.$2),
-                      selected: historyFilter == option.$1,
-                      onSelected: (_) => refreshSheet(() => historyFilter = option.$1),
-                    ),
-                ]),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: ListView(
-                    children: [
-                      for (final thread in _threads.where((item) {
-                        if (!(item['title'] ?? '').toString().toLowerCase().contains(search.text.toLowerCase())) return false;
-                        final messages = (item['messages'] as List? ?? []).whereType<Map>().toList();
-                        final needsYou = messages.any((message) {
-                          final approval = message['agentApproval'];
-                          final status = (message['agentApprovalStatus'] ?? (approval is Map ? approval['status'] : 'pending')).toString();
-                          return approval is Map && status == 'pending';
-                        });
-                        final running = messages.any((message) =>
-                          message['streaming'] == true ||
-                          ['queued', 'running'].contains((message['runStatus'] ?? '').toString()));
-                        return historyFilter == 'all' ||
-                          (historyFilter == 'needs_you' && needsYou) ||
-                          (historyFilter == 'running' && running);
-                      }))
-                        InkWell(
-                          onTap: () {
-                            setState(() {
-                              for (final item in _threads) { item['active'] = false; }
-                              thread['active'] = true;
-                              _activeThreadId = (thread['id'] ?? '').toString();
-                              _messages
-                                ..clear()
-                                ..addAll((thread['messages'] as List? ?? [])
-                                  .whereType<Map>()
-                                  .map((item) {
-                                    final message = Map<String, dynamic>.from(item);
-                                    final approval = message['agentApproval'];
-                                    if (approval is Map) {
-                                      final copy = Map<String, dynamic>.from(approval);
-                                      final approvalId = (copy['approval_id'] ?? '').toString();
-                                      if (_agentApprovalTokens.containsKey(approvalId)) {
-                                        copy['approval_token'] = _agentApprovalTokens[approvalId];
-                                      }
-                                      message['agentApproval'] = copy;
-                                    }
-                                    return message;
-                                  }));
-                            });
-                            _persist();
-                            Navigator.pop(sheetContext);
-                            _toBottom();
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 2),
-                            child: Row(
-                              children: [
-                                Icon(thread['pinned'] == true ? Icons.push_pin_outlined : Icons.chat_bubble_outline, color: const Color(0xFF60A5FA), size: 21),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text((thread['title'] ?? 'Obrolan').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
-                                      const SizedBox(height: 3),
-                                      Text(_threadDateLabel(thread['updated']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF929292), fontSize: 11)),
-                                    ],
-                                  ),
-                                ),
-                                PopupMenuButton<String>(
-                                  icon: const Icon(Icons.more_vert, color: Color(0xFFAAAAAA), size: 20),
-                                  onSelected: (value) async {
-                                    if (value == 'pin') {
-                                      thread['pinned'] = thread['pinned'] != true;
-                                    } else if (value == 'delete') {
-                                      _threads.remove(thread);
-                                    }
-                                    await _persist();
-                                    refreshSheet(() {});
-                                  },
-                                  itemBuilder: (_) => const [
-                                    PopupMenuItem(value: 'pin', child: Text('Pin / Lepas pin')),
-                                    PopupMenuItem(value: 'delete', child: Text('Hapus')),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    search.dispose();
+  void _selectThread(Map<String, dynamic> thread) {
+    setState(() {
+      for (final item in _threads) {
+        item['active'] = false;
+      }
+      thread['active'] = true;
+      _activeThreadId = (thread['id'] ?? '').toString();
+      _messages
+        ..clear()
+        ..addAll((thread['messages'] as List? ?? [])
+            .whereType<Map>()
+            .map((item) {
+          final message = Map<String, dynamic>.from(item);
+          final approval = message['agentApproval'];
+          if (approval is Map) {
+            final copy = Map<String, dynamic>.from(approval);
+            final approvalId = (copy['approval_id'] ?? '').toString();
+            if (_agentApprovalTokens.containsKey(approvalId)) {
+              copy['approval_token'] = _agentApprovalTokens[approvalId];
+            }
+            message['agentApproval'] = copy;
+          }
+          return message;
+        }));
+    });
+    _persist();
+    _toBottom();
   }
 
   Future<void> _pickImage(ImageSource source) async {
