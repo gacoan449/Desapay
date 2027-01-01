@@ -1729,10 +1729,11 @@ if (import.meta.main) Deno.serve(async (request) => {
 
     let imageData: string | null = null;
     if (isImageGenerationRequest(prompt, history)) {
+      const imageSignal = AbortSignal.any([request.signal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.imageMs)]);
       let imagePrompt = fallbackImagePrompt(prompt);
       for (const model of modelChain) {
         try {
-          const generated = await geminiImagePrompt(model, prompt, history, request.signal);
+          const generated = await geminiImagePrompt(model, prompt, history, imageSignal);
           imagePrompt = generated.prompt;
           usedModel = model;
           if (model !== selectedModel) fallbackFrom = selectedModel;
@@ -1744,7 +1745,7 @@ if (import.meta.main) Deno.serve(async (request) => {
           }
         }
       }
-      imageData = await cloudflareImageData(imagePrompt, request.signal, bannerDimensions(prompt));
+      imageData = await cloudflareImageData(imagePrompt, imageSignal, bannerDimensions(prompt));
       payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: {} };
     } else {
       // The model may choose any tool in the server-verified connected catalog.
