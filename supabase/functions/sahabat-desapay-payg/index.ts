@@ -6,6 +6,7 @@ import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEve
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { executeRuntimeBatch, shouldStopForRepeat, runtimeIdempotencyKey, loadPagedRows, persistExternalDataTaintStep } from "../_shared/sahabat/agent_runtime.ts";
 import { buildSupabaseConnectorRequest } from "../_shared/sahabat/plugins/supabase_connector_actions.ts";
+import { googleToolAction } from "../_shared/sahabat/plugins/google_workspace.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { providerForModel } from "../_shared/sahabat/providers/index.ts";
@@ -817,8 +818,7 @@ async function geminiPluginLoop(
               }
               else if (google) {
                 const service = runtimeName.startsWith("google_drive_") ? "drive" : runtimeName.startsWith("google_calendar_") ? "calendar" : "gmail";
-                const action = runtimeName === "google_drive_list_files" ? "list_files" : runtimeName === "google_calendar_list_events" ? "list_events" : runtimeName === "google_gmail_get_message" ? "get_message" : "list_messages";
-                requestBody = { service, action, ...(runtimeArgs || {}) };
+                const mapped = googleToolAction(runtimeName); if (!mapped) return { ok:false, code:"unsupported_google_action", externalData:false }; requestBody = { service:mapped.service, action:mapped.action, ...(runtimeArgs || {}) };
               }
               const guarded = await executeValidatedPluginCall(definition.parameters, runtimeArgs, async () => {
                 const toolRes = await fetch(endpoint, {
@@ -1091,8 +1091,7 @@ async function geminiPluginLoop(
         requestBody = mapped as Json;
       } else if(google){
         const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
-        const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
-        requestBody={service,action,...args};
+        const mapped=googleToolAction(name); if(!mapped){functionResponses.push({functionResponse:{...(call.id?{id:call.id}:{}),name,response:{ok:false,code:"unsupported_google_action",retryable:false}}});continue;} requestBody={service:mapped.service,action:mapped.action,...args};
       }
       const stepBudget = Math.max(0, Math.min(contextOpts.toolTimeoutMs ?? 25_000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt)));
       const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1000, stepBudget))]);
