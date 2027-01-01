@@ -30,6 +30,6 @@ class JsonAccumulator {
       else if (c == '}' || c == ']') { depth--; if (depth < 0) throw const FormatException(); }
     }
     if (inString || depth != 0) throw const FormatException();
-    _jsonDecode(source);
+    jsonDecode(source);
   }
 }
