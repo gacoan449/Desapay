@@ -197,7 +197,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                         muted: muted,
                         accent: accent,
                       )
-                    : ListView.builder(
+                    : AnimatedBuilder(
+                        animation: _chatController,
+                        builder: (context, _) => ListView.builder(
                         controller: _scroll,
                         padding: EdgeInsets.fromLTRB(17, MediaQuery.paddingOf(context).top + 68, 17, MediaQuery.viewInsetsOf(context).bottom + 116),
                         itemCount: _messages.length,
@@ -448,6 +450,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                           }),
                         ),
                       ),
+                    ),
                   ),
                 )),
               ),
