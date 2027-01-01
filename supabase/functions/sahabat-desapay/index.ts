@@ -821,7 +821,7 @@ Deno.serve(async (request) => {
     return Response.json({ error: "invalid_attachment" }, { status: 400, headers: CORS_HEADERS });
   }
   const requestModels = attachmentParts.length > 0
-    ? freeTierModels.filter((model) => runtimeSnapshot.models.find((row) => row.model_id === model)?.supports_vision === true)
+    ? freeTierModels.filter((model) => { const row = runtimeSnapshot.models.find((item) => item.model_id === model); return row ? row.supports_vision === true : runtimeSnapshot.models.length === 0; })
     : freeTierModels;
   if (requestModels.length === 0) {
     return Response.json({ error: "ai_model_capability_unavailable", message: "Model Gratis yang aktif belum mendukung lampiran gambar." }, { status: 503, headers: CORS_HEADERS });
