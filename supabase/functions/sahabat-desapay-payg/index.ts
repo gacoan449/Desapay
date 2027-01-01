@@ -28,7 +28,6 @@ import {
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
-  GITHUB_CHANGE_BUNDLE_ROUTING_RULES,
 } from "../_shared/sahabat/plugins/registry.ts";
 import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
 import { executeValidatedPluginCall, validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
@@ -625,8 +624,7 @@ async function geminiPluginLoop(
   const persistedCheckpoint = contextOpts.runId ? await loadPersistedToolResults(contextOpts.runId) : { available: true, results: new Map<string, Json>() };
   let activeRepo = contextOpts.activeRepo || "";
   let activeBranch = contextOpts.activeBranch || "";
-  const systemText = buildSystemPrompt() +
-    repoContext + codingRules + GITHUB_CHANGE_BUNDLE_ROUTING_RULES + PLUGIN_SECURITY_RULES +
+  const systemText = buildSystemPrompt() + PLUGIN_SECURITY_RULES +
     getToolAccessNotice(contextOpts.providerAccess || {}) +
     await loadPendingFact(contextOpts.userId || "", contextOpts.threadId || "");
   const reportedPending = new Set<string>();
