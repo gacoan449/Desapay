@@ -174,7 +174,7 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
             type: "object",
             properties: {
               path: { type: "string", minLength: 1, maxLength: 500 },
-              content: { type: "string", maxLength: 512000 },
+              content: { type: "string", minLength: 1, maxLength: 512000 },
               message: { type: "string", maxLength: 200 },
             },
             required: ["path", "content"],
