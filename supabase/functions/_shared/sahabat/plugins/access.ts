@@ -31,17 +31,21 @@ export async function loadToolProviderAccess(db: any, uid: string, authorization
   let supabaseStatus: Record<string, unknown> | null = null;
   let supabaseVerificationFailed = false;
   const supabasePlugin = registry.find((row: Record<string, unknown>) => row.provider === "supabase_user" && row.enabled === true);
-  if (!registryResult.error && supabasePlugin && authorization && supabaseUrl) {
-    try {
-      const existence = await connectorRequest(supabaseUrl, authorization, "connection_exists");
-      if (!existence) supabaseVerificationFailed = true;
-      else if (existence.connected === true) {
-        supabaseStatus = await connectorRequest(supabaseUrl, authorization, "status");
-        if (!supabaseStatus) supabaseVerificationFailed = true;
-      } else supabaseStatus = { connected: false };
-    } catch {
-      console.error("tool provider access verification failed", { source: "supabase_connector", reason: "unreachable_or_timeout" });
+  if (!registryResult.error && supabasePlugin) {
+    if (!authorization || !supabaseUrl) {
       supabaseVerificationFailed = true;
+    } else {
+      try {
+        const existence = await connectorRequest(supabaseUrl, authorization, "connection_exists");
+        if (!existence) supabaseVerificationFailed = true;
+        else if (existence.connected === true) {
+          supabaseStatus = await connectorRequest(supabaseUrl, authorization, "status");
+          if (!supabaseStatus) supabaseVerificationFailed = true;
+        } else supabaseStatus = { connected: false };
+      } catch {
+        console.error("tool provider access verification failed", { source: "supabase_connector", reason: "unreachable_or_timeout" });
+        supabaseVerificationFailed = true;
+      }
     }
   }
   return resolveToolProviderAccess(integrations, registry, supabaseStatus, {
