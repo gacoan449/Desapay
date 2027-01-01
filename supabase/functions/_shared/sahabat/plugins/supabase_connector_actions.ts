@@ -7,5 +7,8 @@ const ACTION_BY_TOOL: Readonly<Record<string,string>> = {
 export function supabaseConnectorAction(toolName:string):string|null { return ACTION_BY_TOOL[toolName] ?? null; }
 export function buildSupabaseConnectorRequest(toolName:string,args:Record<string,unknown>,approval:SupabaseConnectorApproval=null):Record<string,unknown>|null {
   const action=supabaseConnectorAction(toolName); if(!action) return null;
-  return {...args,action,args:{...args},...(approval?{agent_approval_id:approval.id,agent_approval_token:approval.token}:{})};
+  const safeArgs = { ...args };
+  // Project selection is always loaded from loadConnection(uid), never forwarded from model args.
+  delete safeArgs.project_ref;
+  return {...safeArgs,action,args:safeArgs,...(approval?{agent_approval_id:approval.id,agent_approval_token:approval.token}:{})};
 }
