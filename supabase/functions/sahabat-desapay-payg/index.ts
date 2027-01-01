@@ -4,19 +4,21 @@ import { sendFcmPayload } from "../_shared/fcm.ts";
 import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
-import { PLUGIN_SECURITY_RULES, resolveServerAutonomyMode } from "../_shared/sahabat/plugins/policy.ts";
+import { PLUGIN_SECURITY_RULES, resolveCodingMode, resolveServerAutonomyMode } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
   getPluginTool,
   getToolAccessNotice,
+  canOfferWriteTools,
+  getToolReauthorizationStatuses,
   MUTATING_TOOL_NAMES,
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
   selectToolsForTurn,
 } from "../_shared/sahabat/plugins/registry.ts";
 import { loadToolProviderAccess } from "../_shared/sahabat/plugins/access.ts";
-import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
+import { executeValidatedPluginCall, validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
 import { approvalResourceKey, pendingFact } from "../_shared/sahabat/approval_key.ts";
 import type { ToolProviderAccessMap, ToolSelectionContext, ToolStepTrace } from "../_shared/sahabat/plugins/types.ts";
 // Unit tests import this module without environment permissions. Treat unavailable env access as unset.
@@ -487,7 +489,12 @@ async function readPaygPluginStreamTurn(
 async function geminiPluginLoop(
   model:string,prompt:string,history:Array<{role:string;parts:Array<{text:string}>}>,
   tone:string,maxTokens:number,bearer:string,signal:AbortSignal,reasoningEffort:string,
-  contextOpts: { activeRepo?: string; activeBranch?: string; codingMode?: boolean; providerAccess?: ToolProviderAccessMap; userId?: string; runId?: string; autonomyMode?: string; threadId?: string } = {},
+  contextOpts: {
+    activeRepo?: string; activeBranch?: string; codingMode?: boolean; providerAccess?: ToolProviderAccessMap;
+    allowWriteTools?: boolean; userId?: string; runId?: string; autonomyMode?: string; threadId?: string;
+    ensureAgentRun?: (repo: string, branch: string) => Promise<string>;
+    onRunCreated?: (runId: string) => void;
+  } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
   onApproval?: (approval: Json) => void,
@@ -544,7 +551,7 @@ async function geminiPluginLoop(
   let toolsLocked = false;
   const availableTools = selectToolsForTurn(prompt, {
     providerAccess: contextOpts.providerAccess,
-    allowWriteTools: contextOpts.codingMode === true,
+    allowWriteTools: contextOpts.allowWriteTools === true,
   });
   const maxIterations = contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS;
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
@@ -717,6 +724,13 @@ async function geminiPluginLoop(
         ok: false, summary: startMeta.summary,
       });
       if (AGENT_MUTATING_TOOLS.has(name)) {
+        if (!contextOpts.runId && contextOpts.ensureAgentRun) {
+          const createdRunId = await contextOpts.ensureAgentRun(activeRepo, activeBranch);
+          if (createdRunId) {
+            contextOpts.runId = createdRunId;
+            contextOpts.onRunCreated?.(createdRunId);
+          }
+        }
         const autoApprove = contextOpts.autonomyMode === "auto";
         const approval = await createAgentApproval(
           contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove, resourceKey,
@@ -791,8 +805,19 @@ async function geminiPluginLoop(
       const stepBudget = pluginCallTimeoutMs(startedAt);
       const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1000, stepBudget))]);
       try{
-        const toolRes=await fetch(endpoint,{method:"POST",signal:toolSignal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
-        const rawResult=await toolRes.json().catch(()=>({})) as Json;
+        const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () => {
+          const toolRes=await fetch(endpoint,{method:"POST",signal:toolSignal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
+          const rawResult=await toolRes.json().catch(()=>({})) as Json;
+          return { toolRes, rawResult };
+        });
+        if (!guardedExecution.valid) {
+          functionResponses.push({functionResponse:{...(call.id ? { id: call.id } : {}),name,response:{
+            ok:false,code:"invalid_tool_arguments",message:"Argumen alat tidak sesuai skema.",
+            issues:guardedExecution.issues,retryable:false,
+          }}});
+          continue;
+        }
+        const {toolRes,rawResult}=guardedExecution.result;
         const ok = toolRes.ok && rawResult.ok !== false;
         const projected = projectAndTruncateToolResult(name, rawResult);
         const result = projected.payload;
@@ -1487,12 +1512,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     const clientActiveRepo = text(body.active_repo ?? body.activeRepo, 120);
     const clientActiveBranch = text(body.active_branch ?? body.activeBranch, 80);
     const bearerAuthorization = request.headers.get("authorization") || "";
-    const providerAccess = await loadToolProviderAccess(db, uid, bearerAuthorization, SUPABASE_URL);
-    const githubConnected = providerAccess.github?.connected === true;
-    const codingMode = requestedMode === "coding" ||
-      (requestedMode !== "santai" && (
-        clientActiveRepo.length > 0 || (agentMode && githubConnected)
-      ));
+    const codingMode = resolveCodingMode(requestedMode, clientActiveRepo);
 
     const baseContext = int(cfg.max_context_messages, MAX_CONTEXT_MESSAGES, 1, 16);
     const maxContext = codingMode ? Math.min(16, Math.max(baseContext, 12)) : Math.min(baseContext, 6);
@@ -1553,6 +1573,18 @@ if (import.meta.main) Deno.serve(async (request) => {
       }
     }
 
+    const providerAccess = await loadToolProviderAccess(db, uid, bearerAuthorization, SUPABASE_URL);
+    const allowWriteTools = canOfferWriteTools(providerAccess);
+    const integrationStatuses = getToolReauthorizationStatuses(providerAccess);
+    let onAgentRunCreated: ((runId: string) => void) | undefined;
+    const ensureAgentRun = async (repo: string, branch: string): Promise<string> => {
+      if (agentRunId) return agentRunId;
+      agentRunId = await createAgentRun(
+        uid, threadId, autonomyMode, repo || clientActiveRepo, branch || clientActiveBranch, requestedRunId,
+      );
+      return agentRunId;
+    };
+
     const minimumChargeRp = tier.pricing_mode === "flat"
       ? int(tier.flat_price_rp, 0, 0, 1000000)
       : int(tier.min_charge_rp, 0, 0, 1000000);
@@ -1611,13 +1643,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       activePaidRef = refId;
     }
 
-    // Explicit Coding mode also needs a persistent run so GitHub write approvals
-    // can be stored, displayed, decided, and resumed safely.
-    if (codingMode) {
-      agentRunId = await createAgentRun(uid, threadId, autonomyMode, clientActiveRepo, clientActiveBranch, requestedRunId);
-    }
-    if (codingMode) console.log("Sahabat coding run initialized", { agentMode, hasRun: Boolean(agentRunId), githubConnected });
-
+    // Agent runs are created lazily only when a server-authorized mutating tool is first requested.
     const tone = text(body.tone, 20) || text(cfg.default_tone, 20);
     const requestedReasoningEffort = ["minimal", "low", "high"].includes(text(body.reasoningEffort, 12).toLowerCase())
       ? text(body.reasoningEffort, 12).toLowerCase()
@@ -1663,6 +1689,8 @@ if (import.meta.main) Deno.serve(async (request) => {
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
         return sseResponse(request, async (emit, streamSignal) => {
           emit("status", { status: "started", model: selectedModel });
+          emit("integration_status", { integrations: integrationStatuses });
+          onAgentRunCreated = (runId) => emit("run", { id: runId, status: "running" });
           if (agentRunId) emit("run", { id: agentRunId, status: "running" });
           try {
           let emittedAnyDelta = false;
@@ -1684,7 +1712,11 @@ if (import.meta.main) Deno.serve(async (request) => {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
                   model, prompt, history, tone, outputLimit, bearer, streamSignal, reasoningEffort,
-                  { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess, userId: uid, runId: agentRunId, autonomyMode, threadId },
+                  {
+                  activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
+                  allowWriteTools, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
+                  onRunCreated: onAgentRunCreated,
+                },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
                     emit("thought_summary", {
@@ -1821,6 +1853,7 @@ if (import.meta.main) Deno.serve(async (request) => {
             ...(streamedSteps.length ? { tool_steps: streamedSteps } : {}),
             ...(streamedApproval ? { approval: streamedApproval } : {}),
             ...(streamedApprovalBlocked ? { approval_blocked: true } : {}),
+            integration_status: integrationStatuses,
             ...(streamedFinishReason ? { finish_reason: streamedFinishReason } : {}),
             ...(streamedTruncated ? { truncated: true } : {}),
             artifacts: answerArtifacts,
@@ -1844,7 +1877,11 @@ if (import.meta.main) Deno.serve(async (request) => {
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
               model, prompt, history, tone, outputLimit, bearer, request.signal, reasoningEffort,
-              { activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess, userId: uid, runId: agentRunId, autonomyMode, threadId },
+              {
+                  activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
+                  allowWriteTools, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
+                  onRunCreated: onAgentRunCreated,
+                },
             );
             candidatePayload = loopResult.payload;
             toolSteps = loopResult.steps;
@@ -1978,6 +2015,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       ...(agentRunId ? { run_id: agentRunId } : {}),
       ...(pendingApprovalPayload ? { approval: pendingApprovalPayload } : {}),
       ...(approvalBlocked ? { approval_blocked: true } : {}),
+      integration_status: integrationStatuses,
     });
   } catch (error) {
     if (typeof agentRunId === "string" && agentRunId) {
