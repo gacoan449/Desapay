@@ -1,4 +1,5 @@
 name: Flutter Build APK
+# Sahabat plugin/provider changes run the complete Deno and app regression suite.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
