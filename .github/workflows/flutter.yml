@@ -104,7 +104,7 @@ jobs:
           deno check supabase/functions/github-callback/index.ts
           deno check supabase/functions/github-executor/index.ts
           deno test supabase/functions/github-executor/index_test.ts
-          deno check supabase/functions/google-oauth-start/index.ts
+          deno check supabase/functions/google-oauth-start/index.ts\n          deno check supabase/functions/web-search/index.ts\n          deno test supabase/functions/_shared/sahabat/plugins/access_resolver_test.ts
           deno check supabase/functions/google-callback/index.ts
           deno check supabase/functions/google-executor/index.ts
           deno check supabase/functions/_shared/sahabat/plugins/google_workspace.ts
