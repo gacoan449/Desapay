@@ -5,6 +5,6 @@ Deno.test("Drive and Gmail mutations remain blocked by allow_mutations false",()
 Deno.test("missing write scope returns exact reauthorization scope",()=>assertEquals(googleActionPolicy("gmail","send_message").scopes,["https://www.googleapis.com/auth/gmail.send"]));
 Deno.test("Google catalog names map to executor action",()=>assertEquals(googleToolAction("google_calendar_create_event"),{service:"calendar",action:"create_event"}));
 Deno.test("Calendar create uses mocked REST and returns result",async()=>{let method="";const f=async(_u:string|URL,i?:RequestInit)=>{method=String(i?.method);return new Response('{"id":"e1"}',{headers:{"content-type":"application/json"}})};const r=await executeGoogleWorkspace("t","calendar","create_event",{event:{summary:"Test"}},f);assertEquals(method,"POST");assertEquals(r.id,"e1")});
-Deno.test("unsupported Google action fails closed",async()=>await assertRejects(()=>executeGoogleWorkspace("t","drive","bad",{}),Error,"unsupported_google_action"));
+Deno.test("unsupported Google action fails closed",async()=>{await assertRejects(()=>executeGoogleWorkspace("t","drive","bad",{}),Error,"unsupported_google_action")});
 
 Deno.test("Google Class C tools always require agent_approvals",()=>{for(const n of["google_gmail_send_message","google_gmail_reply_message","google_calendar_delete_event","google_drive_delete_file"])assertEquals(requiresAgentApproval({riskClass:classifyAgentAction(n),autonomyMode:"auto",externalDataTainted:false}),true)});
