@@ -1745,7 +1745,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       // The model may choose any tool in the server-verified connected catalog.
       // Prompt keywords never decide which integrations or tools are exposed.
       const selectedModelSupportsTools = selectedRegistryModel?.supports_tools !== false;
-      const usePluginTools = selectedModelSupportsTools && String(selectedRegistryModel?.provider ?? "google_gemini") === "google_gemini" && Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode, history.length > 0, body.use_plugins === true || agentMode));
+      const usePluginTools = selectedModelSupportsTools && String(selectedRegistryModel?.provider ?? "google_gemini") === "google_gemini" && Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode, history.length > 0 || prompt.length > 0, body.use_plugins === true || agentMode));
       const bearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {
