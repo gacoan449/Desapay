@@ -63,7 +63,11 @@ export async function getSahabatRuntimeSnapshot(adminClient: RpcClient, ttlMs = 
       chat_config: asRecord(record.chat_config), models: asRows(record.models),
       health: asRows(record.health), plugins: asRows(record.plugins), loadedAt: now, degraded: false,
     };
-    cacheByClient.set(adminClient as object, { snapshot, expiresAt: now + Math.max(0, Math.min(ttlMs, 300_000)) });
+    const configuredTtl = Number(snapshot.control_plane.cache_ttl_seconds);
+    const effectiveTtlMs = Number.isFinite(configuredTtl) && configuredTtl >= 0
+      ? Math.min(configuredTtl * 1000, 300_000)
+      : Math.max(0, Math.min(ttlMs, 300_000));
+    cacheByClient.set(adminClient as object, { snapshot, expiresAt: now + effectiveTtlMs });
     return snapshot;
   } catch (error) {
     console.error(JSON.stringify({ event: "sahabat_runtime_snapshot_load_failed", reason: error instanceof Error ? error.name : "unknown_error", stale_cache: !!cached }));
