@@ -415,6 +415,19 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
     },
   },
   ...GOOGLE_WORKSPACE_TOOLS.filter((tool) => !["google_drive_list_files","google_calendar_list_events","google_gmail_get_message"].includes(tool.name)),
+  {
+    name: "web_search",
+    provider: "web_search",
+    capability: "web.search",
+    oauthScopes: [],
+    streaming: false,
+    cancellation: "timeout_only",
+    riskLevel: "read",
+    executor: "web-search",
+    retryPolicy: { maxRetries: 1, retryOn: ["web_search_timeout", "web_search_provider_error"] },
+    description: "Search the public web using the configured server-side provider and return cited sources.",
+    parameters: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 500 } }, required: ["query"], additionalProperties: false },
+  },
 ];
 
 export const MUTATING_TOOL_NAMES = new Set(
