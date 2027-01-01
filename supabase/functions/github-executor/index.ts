@@ -247,7 +247,7 @@ async function gh(token: string, path: string, method = "GET", body?: unknown) {
   return data;
 }
 const enc = (s: string) => s.split("/").map(encodeURIComponent).join("/");
-async function execute(token: string, name: string, a: Args): Promise<unknown> {
+async function execute(token: string, name: string, a: Args, admin?: any, userId = "", runId = ""): Promise<unknown> {
   const repo = String(a.repo ?? "");
   if (name !== "github_list_repos" && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
     throw new GithubToolError({
@@ -326,7 +326,17 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
           hint: "Gunakan github_list_files untuk memilih file teks/kode.",
         });
       }
-      return {path:data.path,sha:data.sha,encoding:data.encoding,size:data.size,content};
+      const totalChars = content.length;
+      const allLines = content.split("\n");
+      const offset = Math.max(0, Math.min(totalChars, Number.isSafeInteger(a.offset) ? Number(a.offset) : 0));
+      const limit = Math.max(1000, Math.min(40_000, Number.isSafeInteger(a.limit) ? Number(a.limit) : 40_000));
+      const nextOffset = Math.min(totalChars, offset + limit);
+      const chunk = content.slice(offset, nextOffset);
+      return {
+        path:data.path,sha:data.sha,encoding:data.encoding,size:data.size,
+        content:chunk,truncated:nextOffset < totalChars,total_chars:totalChars,
+        total_lines:allLines.length,offset,next_offset:nextOffset < totalChars ? nextOffset : null,
+      };
     }
     case "github_create_or_update_file": {
       const path = assertSafeRepoPath(a.path, true);
@@ -337,6 +347,35 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
         if (typeof old.sha === "string") sha = old.sha;
       } catch (e) {
         if (!(e instanceof GithubToolError && e.payload.status === 404)) throw e;
+      }
+      if (sha && runId) {
+        if (!admin || !userId) throw new GithubToolError({
+          ok:false,status:503,code:"file_read_guard_unavailable",
+          message:"Status pembacaan file tidak dapat diverifikasi; overwrite diblokir.",
+          retryable:false,hint:"Mulai ulang run atau baca file lengkap sebelum menulis.",
+        });
+        const {data:ownedRun,error:runError}=await admin.from("agent_runs").select("id")
+          .eq("id",runId).eq("user_id",userId).maybeSingle();
+        if (runError || !ownedRun) throw new GithubToolError({
+          ok:false,status:403,code:"agent_run_ownership_failed",
+          message:"Run checkpoint bukan milik akun ini atau tidak dapat diverifikasi.",
+          retryable:false,hint:"Gunakan run_id yang valid milik akun terhubung.",
+        });
+        const {data:reads,error:readError}=await admin.from("agent_artifacts").select("metadata")
+          .eq("run_id",runId).contains("metadata",{kind:"github_file_read",repo,path,branch})
+          .order("created_at",{ascending:false}).limit(1);
+        if (readError) throw new GithubToolError({
+          ok:false,status:503,code:"file_read_guard_unavailable",
+          message:"Riwayat pembacaan file tidak dapat diverifikasi; overwrite diblokir.",
+          retryable:false,hint:"Baca file lengkap kembali sebelum overwrite.",
+        });
+        const meta=Array.isArray(reads)&&reads[0]?.metadata&&typeof reads[0].metadata==="object"
+          ? reads[0].metadata as Record<string,unknown> : {};
+        if (meta.truncated === true) throw new GithubToolError({
+          ok:false,status:409,code:"file_read_incomplete",
+          message:"Overwrite penuh ditolak karena pembacaan terakhir file masih terpotong.",
+          retryable:false,hint:"Baca sisa file menggunakan offset/limit atau gunakan patch terarah tervalidasi.",
+        });
       }
       const payload: Record<string, unknown> = {
         message: String(a.message),
@@ -609,7 +648,7 @@ if (import.meta.main) Deno.serve(async req => {
       const approved = await consumeApproval(admin, String(claims.sub), name, body as Record<string, unknown>);
       if (!approved) return reply({ok:false,status:403,code:"approval_required_or_invalid",message:"Persetujuan wajib, kedaluwarsa, sudah digunakan, atau bukan milik akun ini.",retryable:false,hint:"Minta persetujuan baru dari kartu Approval Sahabat."},403);
     }
-    const result=await execute(token,name,args);
+    const result=await execute(token,name,args,admin,String(claims.sub),typeof body.run_id==="string"?body.run_id:"");
     return reply({ok:true,tool:name,result});
   } catch(error) {
     console.error("github-executor",error);
