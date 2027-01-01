@@ -49,6 +49,8 @@ class SahabatDesaPayPage extends StatefulWidget {
 class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _scroll = ScrollController();
+  bool _userScrolledUp = false;
+  bool _showScrollToBottom = false;
   final HomeBannerRepository _bannerRepository = HomeBannerRepository();
   late final SahabatChatController _chatController;
   int? _engineMessageIndex;
