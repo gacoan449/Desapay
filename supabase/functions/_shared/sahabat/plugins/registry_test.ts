@@ -6,6 +6,7 @@ import {
   selectToolsForTurn,
   canOfferWriteTools,
   getToolReauthorizationStatuses,
+  appendToolReauthorizationStatus,
 } from "./registry.ts";
 import type { ToolProviderAccessMap } from "./types.ts";
 
