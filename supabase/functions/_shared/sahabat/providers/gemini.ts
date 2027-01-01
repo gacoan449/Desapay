@@ -1,3 +1,4 @@
+import { normalizeProviderOutputTokens } from "./output_tokens.ts";
 import { BaseLlmProvider, assertReasoningCapability } from "./base.ts";
 import { classifyProviderError, fetchProvider, normalizeUsage, readProviderError } from "./common.ts";
 import type { ProviderRequest, ProviderResponse, ProviderStreamEvent } from "./types.ts";
@@ -20,7 +21,7 @@ export class GeminiProvider extends BaseLlmProvider {
       if (last) last.parts = parts;
     }
     const generationConfig: Record<string, unknown> = {};
-    if (request.maxOutputTokens) generationConfig.maxOutputTokens = request.maxOutputTokens;
+    generationConfig.maxOutputTokens = normalizeProviderOutputTokens("google_gemini", request.model, request.maxOutputTokens);
     if (request.temperature !== undefined) generationConfig.temperature = request.temperature;
     if (request.structuredOutput) { generationConfig.responseMimeType = "application/json"; generationConfig.responseSchema = request.structuredOutput; }
     if (request.reasoning?.mode === "thinking_budget") generationConfig.thinkingConfig = { thinkingBudget: request.reasoning.thinkingBudget };
