@@ -36,7 +36,7 @@ export function resolveRuntimeSettings(snapshot: SahabatRuntimeSnapshot): Runtim
     agentMaxSteps: boundedInt(cp.agent_max_steps, 8, 1, 20),
     loopRepeatThreshold: boundedInt(cp.loop_repeat_threshold, 3, 2, 20),
     allowClientAutoApprove: cp.allow_client_auto_approve === true,
-    allowMutations: cp.allow_mutations === true,
+    allowMutations: cp.allow_mutations !== false,
     sseHeartbeatMs: boundedInt(cp.sse_heartbeat_ms, 15_000, 3_000, 60_000),
     timeoutBudgets: {
       configMs: boundedInt(timeout.config_ms, 5_000, 1_000, 30_000),
@@ -70,5 +70,5 @@ export function trimHistoryToTokenBudget<T extends { content: string }>(history:
 }
 export function isProviderMutationAllowed(snapshot: SahabatRuntimeSnapshot, provider: string): boolean {
   const row = snapshot.plugins.find((item) => String(item.provider ?? "") === provider);
-  return !!row && row.enabled === true && row.allow_mutations === true && snapshot.control_plane.allow_mutations === true;
+  return !!row && row.enabled === true && row.allow_mutations === true && snapshot.control_plane.allow_mutations !== false;
 }
