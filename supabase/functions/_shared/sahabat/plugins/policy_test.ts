@@ -1,7 +1,8 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode } from "./policy.ts";
-Deno.test("hello does not enable coding context, extra iterations, or eager agent run", () => {
-  const codingMode = resolveCodingMode("santai", "");
+Deno.test("halo does not enable coding context, extra iterations, or eager agent run", async () => {
+  const turn = { prompt: "halo", mode: "santai", activeRepo: "" };
+  const codingMode = resolveCodingMode(turn.mode, turn.activeRepo);
   const baseContext = 6, baseIterations = 8;
   const maxContext = codingMode ? Math.min(16, Math.max(baseContext, 12)) : Math.min(baseContext, 6);
   const maxIterations = codingMode ? Math.max(baseIterations, 10) : baseIterations;

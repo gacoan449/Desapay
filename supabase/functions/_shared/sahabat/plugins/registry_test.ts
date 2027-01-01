@@ -91,6 +91,7 @@ Deno.test("access notice tells connected users exactly which scopes must be reau
 Deno.test("read diagnostics and follow-up writes are selected by server policy, not prompt wording", () => {
   const access: ToolProviderAccessMap = { github };
   const allowWriteTools = canOfferWriteTools(access);
+  assertEquals(canOfferWriteTools({ github: { ...github, scopes: [] } }), false);
   const read = selectToolsForTurn("cek project saya dan cari penyebab error", { providerAccess: access, allowWriteTools });
   const followUp = selectToolsForTurn("sekarang perbaiki", { providerAccess: access, allowWriteTools });
   assertEquals(read.some((tool) => tool.name === "github_read_file"), true);

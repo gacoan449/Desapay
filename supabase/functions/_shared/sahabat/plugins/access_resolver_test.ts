@@ -58,4 +58,5 @@ Deno.test("provider state distinguishes not connected, disabled, and failed veri
   assertEquals(noConnection.google_gmail?.verificationStatus, "disabled");
   const failed = resolveToolProviderAccess([], registry, null, { integrations: true });
   assertEquals(failed.github?.verificationStatus, "verification_failed");
+  assertEquals(failed.google_gmail?.verificationStatus, "disabled");
 });
