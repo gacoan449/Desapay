@@ -40,3 +40,15 @@ Deno.test("nullable database fields preserve safe runtime defaults", () => {
   assertEquals(cfg.loopRepeatThreshold, 3);
   assertEquals(cfg.sseHeartbeatMs, 15_000);
 });
+
+Deno.test("degraded snapshot disables auto approval, mutations and plugin auto attach", () => {
+  const snapshot = defaultSahabatRuntimeSnapshot();
+  snapshot.control_plane.allow_client_auto_approve = true;
+  snapshot.control_plane.allow_mutations = true;
+  snapshot.plugins = [{ provider: "github", enabled: true, allow_mutations: true, auto_attach_mode: "always_when_connected" }];
+  const cfg = resolveRuntimeSettings(snapshot);
+  assertEquals(cfg.allowClientAutoApprove, false);
+  assertEquals(cfg.allowMutations, false);
+  assertEquals(cfg.autoAttachMode, "explicit_only");
+  assertEquals(isProviderMutationAllowed(snapshot, "github"), false);
+});
