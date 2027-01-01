@@ -1,0 +1,75 @@
+import { assertEquals, assertRejects } from "jsr:@std/assert@1";
+import { GeminiProvider } from "./gemini.ts";
+import { OpenAIProvider } from "./openai.ts";
+import { AnthropicProvider } from "./anthropic.ts";
+import { classifyProviderError, readProviderError } from "./common.ts";
+import { generateWithFallback } from "./retry.ts";
+import type { LlmProvider, ProviderRequest, ProviderResponse } from "./types.ts";
+
+const request: ProviderRequest = { model: "test-model", system: "system", messages: [{ role: "user", content: "hello" }], maxOutputTokens: 128 };
+const jsonFetch = (body: unknown, status = 200, headers?: HeadersInit): typeof fetch => async () => new Response(JSON.stringify(body), { status, headers });
+Deno.test("Gemini adapter parses usage/tool calls and gates unsupported reasoning", async () => {
+  const provider = new GeminiProvider("mock-key", jsonFetch({ candidates: [{ content: { parts: [{ text: "ok" }, { functionCall: { name: "lookup", args: { q: "x" } } }] } }], usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 4 } }));
+  const result = await provider.generate({ ...request, model: "gemma-4-26b-a4b-it" });
+  assertEquals(result.provider, "google_gemini");
+  assertEquals(result.model, "gemma-4-26b-a4b-it");
+  assertEquals(result.text, "ok");
+  assertEquals(result.toolCalls[0].name, "lookup");
+  assertEquals(result.usage.inputTokens, 3);
+  await assertRejects(() => provider.generate({ ...request, reasoning: { mode: "effort", effort: "high" } }), Error, "unsupported");
+});
+Deno.test("OpenAI adapter maps tool calls, tool results, structured output and usage", async () => {
+  let body: Record<string, unknown> = {};
+  const fetcher: typeof fetch = async (_input, init) => { body = JSON.parse(String(init?.body)); return new Response(JSON.stringify({ model: "gpt-mock", choices: [{ message: { content: "done", tool_calls: [{ id: "c1", function: { name: "read", arguments: "{\"path\":\"a\"}" } }] } }], usage: { prompt_tokens: 5, completion_tokens: 6 } })); };
+  const provider = new OpenAIProvider("mock-key", fetcher);
+  const result = await provider.generate({ ...request, tools: [{ type: "function", function: { name: "read" } }], toolResults: [{ id: "c0", result: { ok: true } }], structuredOutput: { name: "out" } });
+  assertEquals(result.provider, "openai");
+  assertEquals(result.model, "gpt-mock");
+  assertEquals(result.toolCalls[0].arguments.path, "a");
+  assertEquals(result.usage.totalTokens, 11);
+  assertEquals(Array.isArray(body.messages), true);
+  assertEquals(body.response_format !== undefined, true);
+});
+Deno.test("Anthropic adapter parses tool use and usage", async () => {
+  const provider = new AnthropicProvider("mock-key", jsonFetch({ model: "claude-mock", content: [{ type: "text", text: "answer" }, { type: "tool_use", id: "t1", name: "search", input: { q: "x" } }], usage: { input_tokens: 7, output_tokens: 8 } }));
+  const result = await provider.generate(request);
+  assertEquals(result.provider, "anthropic");
+  assertEquals(result.model, "claude-mock");
+  assertEquals(result.toolCalls[0].name, "search");
+  assertEquals(result.usage.totalTokens, 15);
+});
+Deno.test("provider stream parses text and usage for OpenAI", async () => {
+  const sse = 'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":1}}\n\ndata: [DONE]\n\n';
+  const fetcher: typeof fetch = async () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(sse)); controller.close(); } }), { headers: { "content-type": "text/event-stream" } });
+  const provider = new OpenAIProvider("mock-key", fetcher); const events: string[] = [];
+  const result = await provider.stream(request, (event) => { if (event.type === "text_delta") events.push(event.text ?? ""); });
+  assertEquals(result.text, "hi"); assertEquals(events, ["hi"]); assertEquals(result.usage.totalTokens, 3);
+});
+Deno.test("429 Retry-After is parsed and auth/bad request are not retryable", async () => {
+  const error = await readProviderError(new Response("{}", { status: 429, headers: { "retry-after": "2" } }));
+  assertEquals(error.kind, "rate_limit"); assertEquals(error.retryable, true); assertEquals(error.retryAfterMs, 2000);
+  assertEquals(classifyProviderError(401).retryable, false);
+  assertEquals(classifyProviderError(403).kind, "auth");
+  assertEquals(classifyProviderError(400).kind, "bad_request");
+});
+Deno.test("fallback occurs only for retryable errors and reports actual provider model", async () => {
+  let called = 0;
+  const make = (kind: "retryable" | "auth", provider: "openai" | "anthropic"): LlmProvider => ({
+    kind, capabilities: { streaming: true, functionCalling: true, structuredOutput: true, vision: true, reasoningModes: [] },
+    generate: async () => { called++; if (kind === "auth") throw classifyProviderError(401); return { provider, model: provider + "-actual", text: "ok", toolCalls: [], usage: {} }; },
+    stream: async () => { throw new Error("unused"); }, functionCalling: async () => { throw new Error("unused"); },
+    toolResults: async () => { throw new Error("unused"); }, structuredOutput: async () => { throw new Error("unused"); }, vision: async () => { throw new Error("unused"); },
+  });
+  const first = make("retryable", "openai"); const second = make("auth", "anthropic");
+  const fallback = await generateWithFallback([{ provider: first, request }, { provider: second, request }], { maxRetries: 0, baseDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 });
+  assertEquals(fallback.provider, "openai"); assertEquals(fallback.model, "openai-actual");
+  called = 0;
+  await assertRejects(() => generateWithFallback([{ provider: second, request }, { provider: first, request }], { maxRetries: 0, baseDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 }));
+  assertEquals(called, 1);
+});
+Deno.test("pre-cancelled request does not call provider network", async () => {
+  let called = false; const controller = new AbortController(); controller.abort();
+  const provider = new OpenAIProvider("mock-key", async () => { called = true; return new Response("{}"); });
+  await assertRejects(() => provider.generate(request, controller.signal));
+  assertEquals(called, false);
+});
