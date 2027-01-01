@@ -1,0 +1,2528 @@
+part of 'sahabat_desapay_page.dart';
+
+extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
+  Future<void> _loadLocal() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_storageKey);
+    if (raw != null) {
+      try {
+        _threads = (jsonDecode(raw) as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      } catch (_) {}
+    }
+    final active = _threads.where((item) => item['active'] == true).toList();
+    if (active.isNotEmpty) {
+      final activeThread = active.first;
+      _activeThreadId = (activeThread['id'] ?? '').toString();
+      final savedMessages = activeThread['messages'];
+      if (savedMessages is List) {
+        _messages
+          ..clear()
+          ..addAll(savedMessages
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m)));
+      }
+      final savedRepo = (activeThread['active_repo'] ?? '').toString();
+      final savedBranch = (activeThread['active_branch'] ?? '').toString();
+      if (savedRepo.isNotEmpty) _activeRepo = savedRepo;
+      if (savedBranch.isNotEmpty) _activeBranch = savedBranch;
+    }
+    _syncActiveRunIdFromMessages();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _persist() async {
+    if (!_saveHistory) return;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_storageKey, jsonEncode(_threads));
+  }
+
+  Future<String> _requireAuthToken() async {
+    if (!HybridBackendService.isConfigured) {
+      throw StateError('Backend Supabase belum dikonfigurasi pada APK.');
+    }
+    await HybridBackendService.initialize();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('Silakan login kembali.');
+    final token = await user.getIdToken();
+    if (token == null) throw StateError('Sesi login tidak tersedia.');
+    return token;
+  }
+
+  Future<Map<String, dynamic>> _invokeJson(
+    String method, {
+    Map<String, dynamic>? body,
+    String functionName = 'sahabat-desapay',
+  }) async {
+    final token = await _requireAuthToken();
+    final uri = Uri.parse('$_supabaseUrl/functions/v1/$functionName');
+    final request = http.Request(method, uri);
+    request.headers.addAll({
+      'apikey': _supabaseKey,
+      'Authorization': 'Bearer $token',
+      'Content-Type': 'application/json',
+    });
+    if (body != null) request.body = jsonEncode(body);
+    final client = http.Client();
+    try {
+      final streamed = await client.send(request);
+      final res = await http.Response.fromStream(streamed);
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map) throw StateError('Respons Sahabat tidak valid.');
+      final data = Map<String, dynamic>.from(decoded);
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        if (res.statusCode == 429) data['_status'] = 429;
+        throw _ChatException(data);
+      }
+      return data;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final status = await _invokeJson('GET', functionName: 'sahabat-desapay-payg');
+      if (!mounted) return;
+      setState(() {
+        _applyStatus(status);
+        _walletBalance = (status['walletBalance'] as num?)?.toInt() ?? _walletBalance;
+        _dailySpendLimitRp = (status['dailySpendLimitRp'] as num?)?.toInt() ?? _dailySpendLimitRp;
+        _dailySpentRp = (status['dailySpentRp'] as num?)?.toInt() ?? _dailySpentRp;
+        final rawTiers = status['tiers'];
+        if (rawTiers is List && rawTiers.isNotEmpty) {
+          _tiers = rawTiers.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+          if (!_tiers.any((tier) => tier['id'] == _selectedTierId)) {
+            _selectedTierId = _tiers.first['id'].toString();
+          }
+          final models = _activeModels;
+          if (models.isNotEmpty && !models.any((model) => model['id'] == _selectedModelId)) {
+            _selectedModelId = models.first['id'].toString();
+          }
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _maintenance = 'Gagal memuat status Sahabat. Coba beberapa saat lagi.');
+      }
+    }
+  }
+
+  void _applyStatus(Map<String, dynamic> d) {
+    _enabled = d['enabled'] == true;
+    _dailyLimit = 0;
+    _remaining = 0;
+    _context = (d['maxContextMessages'] as num?)?.toInt() ?? 6;
+    _maintenance = (d['maintenanceMessage'] ?? '').toString();
+  }
+
+  void _syncActiveRunIdFromMessages() {
+    for (final message in _messages.reversed) {
+      final id = (message['run_id'] ?? '').toString();
+      if (id.isNotEmpty) {
+        _activeRunId = id;
+        return;
+      }
+    }
+    _activeRunId = '';
+  }
+
+  void _applyAgentRunRecord(Map<String, dynamic> record) {
+    final id = (record['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final recordThreadId = (record['thread_id'] ?? '').toString();
+    if (_activeThreadId.isNotEmpty && id != _activeRunId && recordThreadId != _activeThreadId) return;
+    if (!mounted) return;
+    setState(() {
+      _activeRunId = id;
+      for (final message in _messages) {
+        if ((message['run_id'] ?? '').toString() == id) {
+          message['runStatus'] = (record['status'] ?? '').toString();
+          message['cancelRequested'] = record['cancel_requested'] == true;
+          if (record['active_repo'] is String) _activeRepo = record['active_repo'].toString();
+          if (record['active_branch'] is String) _activeBranch = record['active_branch'].toString();
+        }
+      }
+    });
+  }
+
+  void _applyAgentStepRecord(Map<String, dynamic> record) {
+    final runId = (record['run_id'] ?? '').toString();
+    if (runId.isEmpty || !mounted) return;
+    setState(() {
+      for (final message in _messages) {
+        if ((message['run_id'] ?? '').toString() != runId) continue;
+        final rawSteps = message['tool_steps'];
+        final steps = rawSteps is List
+            ? rawSteps.whereType<Map>().map((step) => Map<String, dynamic>.from(step)).toList()
+            : <Map<String, dynamic>>[];
+        final stepIndex = (record['step_index'] as num?)?.toInt() ?? -1;
+        final next = <String, dynamic>{
+          'id': (record['id'] ?? '$runId-$stepIndex').toString(),
+          'step_index': stepIndex,
+          'title': (record['tool_name'] ?? 'Agent step').toString(),
+          'tool': (record['tool_name'] ?? '').toString(),
+          'status': (record['status'] ?? 'running').toString(),
+          'ok': record['status'] == 'done',
+          'elapsed_ms': (record['elapsed_ms'] as num?)?.toInt() ?? 0,
+          'summary': (record['summary'] ?? '').toString(),
+        };
+        final existing = steps.indexWhere((step) => step['step_index'] == stepIndex);
+        if (existing >= 0) {
+          steps[existing] = next;
+        } else {
+          steps.add(next);
+        }
+        steps.sort((a, b) => ((a['step_index'] as num?)?.toInt() ?? 0)
+            .compareTo((b['step_index'] as num?)?.toInt() ?? 0));
+        message['tool_steps'] = steps;
+      }
+    });
+  }
+
+  void _applyAgentApprovalRecord(Map<String, dynamic> record) {
+    final id = (record['id'] ?? '').toString();
+    if (id.isEmpty || !mounted) return;
+    setState(() {
+      for (final message in _messages) {
+        final approval = message['agentApproval'];
+        if (approval is Map && (approval['approval_id'] ?? '').toString() == id) {
+          message['agentApprovalStatus'] = (record['status'] ?? '').toString();
+        }
+      }
+    });
+  }
+
+  Future<void> _setupAgentRunRealtime() async {
+    try {
+      final previous = _agentRunChannel;
+      _agentRunChannel = null;
+      if (previous != null) await Supabase.instance.client.removeChannel(previous);
+      final token = await _requireAuthToken();
+      if (!mounted) return;
+      final client = Supabase.instance.client;
+      await client.realtime.setAuth(token);
+      _agentRunChannel = client.channel('sahabat-agent-runs-$_uid')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'agent_runs',
+          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: _uid),
+          callback: (payload) {
+            if (payload.newRecord.isNotEmpty) _applyAgentRunRecord(payload.newRecord);
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'agent_steps',
+          callback: (payload) {
+            if (payload.newRecord.isNotEmpty) _applyAgentStepRecord(payload.newRecord);
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'agent_approvals',
+          select: const ['id', 'run_id', 'user_id', 'action_type', 'payload', 'expires_at', 'status', 'created_at', 'decided_at'],
+          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: _uid),
+          callback: (payload) {
+            if (payload.newRecord.isNotEmpty) _applyAgentApprovalRecord(payload.newRecord);
+          },
+        )
+        .subscribe();
+    } catch (_) {
+      // Keep REST synchronization available when Realtime is not initialized.
+    }
+    await _resyncActiveAgentRun();
+  }
+
+  Future<void> _resyncActiveAgentRun() async {
+    if (_resyncingAgentRun || !mounted || FirebaseAuth.instance.currentUser == null) return;
+    _resyncingAgentRun = true;
+    try {
+      final token = await _requireAuthToken();
+      final query = <String, String>{
+        'select': 'id,status,cancel_requested,active_repo,active_branch,updated_at',
+        'user_id': 'eq.$_uid',
+        'order': 'updated_at.desc',
+        'limit': '1',
+        if (_activeRunId.isNotEmpty) 'id': 'eq.$_activeRunId',
+        if (_activeRunId.isEmpty) 'status': 'in.(queued,running,needs_approval)',
+      };
+      final uri = Uri.parse('$_supabaseUrl/rest/v1/agent_runs').replace(queryParameters: query);
+      final response = await http.get(uri, headers: {
+        'apikey': _supabaseKey,
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      });
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+          final record = Map<String, dynamic>.from(decoded.first as Map);
+          _applyAgentRunRecord(record);
+          final runId = (record['id'] ?? '').toString();
+          if (runId.isNotEmpty) {
+            final approvalsUri = Uri.parse('$_supabaseUrl/rest/v1/agent_approvals').replace(queryParameters: {
+              'select': 'id,run_id,status,expires_at',
+              'user_id': 'eq.$_uid',
+              'run_id': 'eq.$runId',
+              'order': 'created_at.desc',
+              'limit': '1',
+            });
+            final approvalResponse = await http.get(approvalsUri, headers: {
+              'apikey': _supabaseKey,
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+            });
+            if (approvalResponse.statusCode == 200) {
+              final approvalData = jsonDecode(approvalResponse.body);
+              if (approvalData is List && approvalData.isNotEmpty && approvalData.first is Map) {
+                _applyAgentApprovalRecord(Map<String, dynamic>.from(approvalData.first as Map));
+              }
+            }
+            final stepsUri = Uri.parse('$_supabaseUrl/rest/v1/agent_steps').replace(queryParameters: {
+              'select': 'id,run_id,step_index,tool_name,status,elapsed_ms,summary,error_code,created_at',
+              'run_id': 'eq.$runId',
+              'order': 'step_index.asc',
+            });
+            final stepsResponse = await http.get(stepsUri, headers: {
+              'apikey': _supabaseKey,
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+            });
+            if (stepsResponse.statusCode == 200) {
+              final stepsData = jsonDecode(stepsResponse.body);
+              if (stepsData is List) {
+                for (final step in stepsData.whereType<Map>()) {
+                  _applyAgentStepRecord(Map<String, dynamic>.from(step));
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Missing migration is a supported legacy state; chat continues without run history.
+    } finally {
+      _resyncingAgentRun = false;
+    }
+  }
+
+  Future<void> _handleAgentApproval(int messageIndex, {required bool approve}) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final raw = _messages[messageIndex]['agentApproval'];
+    if (raw is! Map) return;
+    final approval = Map<String, dynamic>.from(raw);
+    final approvalId = (approval['approval_id'] ?? '').toString();
+    final token = (approval['approval_token'] ?? _agentApprovalTokens[approvalId] ?? '').toString();
+    if (approvalId.isEmpty || token.isEmpty) {
+      _snack('Token persetujuan tidak tersedia. Minta Sahabat membuat approval baru.');
+      return;
+    }
+    if (!_approvalBusyIds.add(approvalId)) return;
+    if (mounted) setState(() {});
+    try {
+      final result = await _invokeJson('POST', functionName: 'sahabat-desapay-payg', body: {
+        'action': 'approval_decision',
+        'approval_id': approvalId,
+        'approval_token': token,
+        'decision': approve ? 'approve' : 'reject',
+      });
+      if (!mounted) return;
+      _agentApprovalTokens.remove(approvalId);
+      setState(() {
+        _messages[messageIndex]['agentApprovalStatus'] = approve ? 'approved' : 'rejected';
+        if (approve) _messages[messageIndex]['agentApprovalResult'] = result['result'];
+        _messages[messageIndex]['runStatus'] = approve ? 'completed' : 'failed';
+        for (final key in const ['tool_steps', 'agentSteps']) {
+          final rawSteps = _messages[messageIndex][key];
+          if (rawSteps is List) {
+            _messages[messageIndex][key] = rawSteps.map((s) {
+              if (s is Map && s['status']?.toString() == 'awaiting_approval') {
+                return {
+                  ...Map<String, dynamic>.from(s),
+                  'status': approve ? 'done' : 'skipped',
+                  'ok': approve,
+                  'summary': approve ? 'Disetujui & dieksekusi.' : 'Ditolak oleh pengguna.',
+                };
+              }
+              return s;
+            }).toList();
+          }
+        }
+      });
+      await _saveThread();
+      if (!approve) {
+        _snack('Persetujuan ditolak. Tidak ada mutasi GitHub yang dijalankan.');
+        return;
+      }
+      final runId = (result['run_id'] ?? approval['run_id'] ?? _activeRunId).toString();
+      if (runId.isNotEmpty) {
+        await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+          body: {'action': 'resume_run', 'run_id': runId});
+        final prompt = (messageIndex < _messages.length
+            ? (_messages[messageIndex]['runPrompt'] ?? _pendingRunPrompt)
+            : _pendingRunPrompt).toString();
+        if (mounted && prompt.isNotEmpty) {
+          _snack('Mutasi disetujui. Sahabat melanjutkan tugas…');
+          final actionType = (approval['action_type'] ?? approval['tool_name'] ?? 'mutasi GitHub').toString();
+          final payloadMap = approval['payload'] is Map ? Map<String, dynamic>.from(approval['payload'] as Map) : const <String, dynamic>{};
+          final repo = (payloadMap['repo'] ?? '').toString();
+          final branch = (payloadMap['branch'] ?? '').toString();
+          final path = (payloadMap['path'] ?? '').toString();
+          final targetDetails = [
+            if (repo.isNotEmpty) 'repo: $repo',
+            if (branch.isNotEmpty) 'branch: $branch',
+            if (path.isNotEmpty) 'path: $path',
+          ].join(', ');
+          final rawRes = result['result'];
+          String resultNote = '';
+          if (rawRes is Map) {
+            final summaryParts = <String>[
+              if ((rawRes['branch'] ?? '').toString().isNotEmpty) 'branch: ${rawRes['branch']}',
+              if ((rawRes['path'] ?? '').toString().isNotEmpty) 'path: ${rawRes['path']}',
+              if (rawRes['pr_number'] != null) 'PR #${rawRes['pr_number']}',
+              if ((rawRes['html_url'] ?? '').toString().isNotEmpty) 'url: ${rawRes['html_url']}',
+              if ((rawRes['commit_sha'] ?? '').toString().isNotEmpty) 'commit: ${rawRes['commit_sha'].toString().substring(0, math.min(8, rawRes['commit_sha'].toString().length))}',
+              if ((rawRes['status'] ?? '').toString().isNotEmpty) 'status: ${rawRes['status']}',
+            ];
+            if (summaryParts.isNotEmpty) resultNote = ' (${summaryParts.join(', ')})';
+          }
+          await _send(
+            starter: 'Mutasi GitHub "$actionType"${targetDetails.isNotEmpty ? ' ($targetDetails)' : ''} sudah DISETUJUI dan SELESAI dieksekusi.$resultNote Jangan minta persetujuan lagi untuk aksi ini; langsung lanjutkan langkah berikutnya.',
+            resumeRunId: runId,
+            hidden: true,
+          );
+        }
+      }
+    } catch (error) {
+      if (mounted) _snack('Approval gagal diproses. Periksa koneksi dan coba lagi.');
+    } finally {
+      _approvalBusyIds.remove(approvalId);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _cancelAgentRun(int messageIndex) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final runId = (_messages[messageIndex]['run_id'] ?? _activeRunId).toString();
+    if (runId.isEmpty) return;
+    try {
+      await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+        body: {'action': 'cancel_run', 'run_id': runId});
+      if (!mounted) return;
+      setState(() {
+        _messages[messageIndex]['runStatus'] = 'cancelled';
+        _messages[messageIndex]['agentApprovalStatus'] = 'cancelled';
+        for (final key in const ['tool_steps', 'agentSteps']) {
+          final rawSteps = _messages[messageIndex][key];
+          if (rawSteps is List) {
+            _messages[messageIndex][key] = rawSteps.map((s) {
+              if (s is Map && s['status']?.toString() == 'awaiting_approval') {
+                return {
+                  ...Map<String, dynamic>.from(s),
+                  'status': 'skipped',
+                  'ok': false,
+                  'summary': 'Dibatalkan oleh pengguna.',
+                };
+              }
+              return s;
+            }).toList();
+          }
+        }
+      });
+      await _saveThread();
+      _snack('Run dibatalkan. Approval yang masih tertunda ikut dicabut.');
+    } catch (error) {
+      if (mounted) _snack('Run belum dapat dibatalkan. Periksa koneksi lalu coba lagi.');
+    }
+  }
+
+  Future<void> _resumeAgentRun(int messageIndex) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final message = _messages[messageIndex];
+    final runId = (message['run_id'] ?? _activeRunId).toString();
+    final prompt = (message['runPrompt'] ?? _pendingRunPrompt).toString();
+    if (runId.isEmpty || prompt.isEmpty) {
+      _snack('Konteks tugas untuk dilanjutkan tidak tersedia.');
+      return;
+    }
+    try {
+      await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+        body: {'action': 'resume_run', 'run_id': runId});
+      await _send(starter: prompt, resumeRunId: runId);
+    } catch (error) {
+      if (mounted) _snack('Tugas belum dapat dilanjutkan. Periksa koneksi dan coba lagi.');
+    }
+  }
+
+  AiMessage _engineMessageFromLegacy(Map<String, dynamic> message, int index) {
+    return AiMessage(
+      id: (message['id'] ?? 'legacy-$index').toString(),
+      role: message['role'] == 'user' ? AiMessageRole.user : AiMessageRole.assistant,
+      content: (message['text'] ?? '').toString(),
+      status: message['streaming'] == true ? 'streaming' : 'complete',
+      runId: message['run_id']?.toString(),
+    );
+  }
+
+  void _applyEnginePayload(Map<String, dynamic> payload, int index) {
+    if (index < 0 || index >= _messages.length) return;
+    if (payload['remaining'] is num) _remaining = (payload['remaining'] as num).toInt();
+    if ((payload['reply'] ?? '').toString().isNotEmpty) _messages[index]['text'] = payload['reply'].toString();
+    if (payload['billing'] is Map) {
+      final billing = Map<String, dynamic>.from(payload['billing'] as Map);
+      _messages[index]['billing'] = billing;
+      if (billing['balanceAfter'] is num) _walletBalance = (billing['balanceAfter'] as num).toInt();
+      if (billing['amountRp'] is num) _dailySpentRp += (billing['amountRp'] as num).toInt();
+    }
+    if (payload['imageData'] is String) _messages[index]['imageData'] = payload['imageData'];
+    if (payload.containsKey('action')) _messages[index]['action'] = payload['action'];
+    if (payload['sources'] is List) _messages[index]['sources'] = payload['sources'];
+    if (payload['tool_steps'] is List) _messages[index]['tool_steps'] = payload['tool_steps'];
+    if (payload['artifacts'] is List) {
+      _messages[index]['artifacts'] = (payload['artifacts'] as List)
+          .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    }
+    if (payload['partial'] == true) _messages[index]['partial'] = true;
+    if (payload['truncated'] == true || payload['finish_reason'] == 'MAX_TOKENS') {
+      _messages[index]['truncated'] = true;
+    }
+    if (payload['run_id'] is String && payload['run_id'].toString().isNotEmpty) {
+      _activeRunId = payload['run_id'].toString();
+      _messages[index]['run_id'] = _activeRunId;
+    }
+    if (payload['approval'] is Map) {
+      final approval = Map<String, dynamic>.from(payload['approval'] as Map);
+      _messages[index]['agentApproval'] = approval;
+      final id = (approval['approval_id'] ?? '').toString();
+      final token = (approval['approval_token'] ?? '').toString();
+      if (id.isNotEmpty && token.isNotEmpty) _agentApprovalTokens[id] = token;
+    }
+    if (payload['model_used'] is String) _lastModelUsed = payload['model_used'].toString();
+    if (payload['fallback_from'] is String) _lastFallbackFrom = payload['fallback_from'].toString();
+    if (payload['active_repo'] is String && payload['active_repo'].toString().isNotEmpty) {
+      _activeRepo = payload['active_repo'].toString();
+    }
+    if (payload['active_branch'] is String && payload['active_branch'].toString().isNotEmpty) {
+      _activeBranch = payload['active_branch'].toString();
+    }
+  }
+
+  void _syncEngineController() {
+    final index = _engineMessageIndex;
+    if (!mounted || index == null || index < 0 || index >= _messages.length) return;
+    final assistants = _chatController.messages
+        .where((message) => message.role == AiMessageRole.assistant).toList();
+    if (assistants.isEmpty) return;
+    final assistant = assistants.last;
+    final terminal = _chatController.lastTerminalData;
+    final parts = assistant.parts;
+    final steps = <Map<String, dynamic>>[];
+    final artifacts = <Map<String, dynamic>>[];
+    final sources = <Map<String, dynamic>>[];
+    for (final part in parts) {
+      final data = Map<String, dynamic>.from(part.data);
+      switch (part.type) {
+        case 'tool_step':
+          final id = (data['id'] ?? data['tool'] ?? '').toString();
+          final existing = steps.indexWhere((step) => (step['id'] ?? step['tool']).toString() == id);
+          if (existing < 0) { steps.add(data); } else { steps[existing] = {...steps[existing], ...data}; }
+          break;
+        case 'run':
+          final runId = (data['id'] ?? data['run_id'] ?? '').toString();
+          if (runId.isNotEmpty) { _activeRunId = runId; _messages[index]['run_id'] = runId; }
+          _messages[index]['runStatus'] = (data['status'] ?? 'running').toString();
+          break;
+        case 'approval':
+          final approval = data['approval'] is Map
+              ? Map<String, dynamic>.from(data['approval'] as Map) : data;
+          if (approval.containsKey('action_type') || approval.containsKey('approval_token')) {
+            _messages[index]['agentApproval'] = approval;
+            final approvalId = (approval['approval_id'] ?? '').toString();
+            final approvalToken = (approval['approval_token'] ?? '').toString();
+            if (approvalId.isNotEmpty && approvalToken.isNotEmpty) _agentApprovalTokens[approvalId] = approvalToken;
+            _messages[index]['runStatus'] = 'needs_approval';
+          } else {
+            _messages[index]['supabaseApproval'] = approval;
+          }
+          break;
+        case 'artifact':
+          artifacts.add(data);
+          break;
+        case 'source':
+          sources.add(data);
+          break;
+        case 'status':
+          _streamStatus = (data['message'] ?? data['status'] ?? '').toString();
+          break;
+        case 'reasoning_summary':
+          _messages[index]['thought_summary'] = (data['summary'] ?? '').toString();
+          break;
+      }
+    }
+    {
+      _messages[index]['text'] = assistant.content.isNotEmpty
+          ? assistant.content : (_chatController.lastError ?? _messages[index]['text'] ?? '');
+      _messages[index]['streaming'] = _chatController.sending;
+      if (steps.isNotEmpty) _messages[index]['tool_steps'] = steps;
+      if (artifacts.isNotEmpty) _messages[index]['artifacts'] = artifacts;
+      if (sources.isNotEmpty) _messages[index]['sources'] = sources;
+      if (terminal.isNotEmpty && _appliedEngineTerminalMessageId != assistant.id) {
+        _applyEnginePayload(terminal, index);
+        _appliedEngineTerminalMessageId = assistant.id;
+      }
+      final errorCode = (terminal['error'] ?? terminal['code'] ?? terminal['error_code'] ?? '').toString();
+      final missing = terminal['missing_scopes'] ?? terminal['missing'];
+      if (errorCode == 'reauthorization_required' || errorCode == 'missing_scopes' || missing is List && missing.isNotEmpty) {
+        _messages[index]['reauthorizationRequired'] = true;
+        _messages[index]['missingScopes'] = missing is List ? missing.map((value) => value.toString()).toList() : <String>[];
+      }
+      if (_chatController.lastStatusCode == 402) {
+        _messages[index]['action'] = {'label': 'Top Up Saldo', 'target': 'wallet'};
+        _messages[index]['offerFreeFallback'] = true;
+      }
+      if (_chatController.lastErrorCode == 'reauthorization_required' ||
+          _chatController.lastErrorCode == 'missing_scopes' || _chatController.lastMissingScopes.isNotEmpty) {
+        _messages[index]['reauthorizationRequired'] = true;
+        _messages[index]['missingScopes'] = _chatController.lastMissingScopes;
+      }
+      if (_chatController.lastError != null && assistant.content.isEmpty) {
+        _messages[index]['streaming'] = false;
+      }
+    }
+  }
+
+  Future<void> _send({String? starter, String? resumeRunId, bool hidden = false}) async {
+    final rawMessage = (starter ?? _input.text).trim();
+    final hasAttachments = starter == null && _pendingAttachments.isNotEmpty;
+    final message = rawMessage.isNotEmpty
+        ? rawMessage
+        : (hasAttachments
+            ? 'Tolong baca dan jelaskan isi lampiran ini.'
+            : '');
+    if (message.isEmpty || _sending || !_enabled) return;
+    final attachmentsToSend = hasAttachments
+        ? List<Map<String, dynamic>>.from(_pendingAttachments)
+        : <Map<String, dynamic>>[];
+
+    if (_activeThreadId.isEmpty) _activeThreadId = DateTime.now().microsecondsSinceEpoch.toString();
+    _activeRunId = resumeRunId ?? '';
+    _pendingRunPrompt = message;
+    final generation = ++_requestGeneration;
+    _input.clear();
+
+    final userMsg = <String, dynamic>{
+      'role': 'user',
+      'text': message,
+      if (hidden) 'hidden': true,
+      if (attachmentsToSend.isNotEmpty)
+        'attachments': attachmentsToSend
+            .map((a) => {'name': a['name'], 'mimeType': a['mimeType']})
+            .toList(),
+      'time': DateTime.now().toIso8601String(),
+    };
+    final aiIndex = _messages.length + 1;
+    final aiMsg = <String, dynamic>{
+      'role': 'ai',
+      'text': '',
+      'streaming': true,
+      'runPrompt': message,
+      if (resumeRunId != null) 'run_id': resumeRunId,
+      'time': DateTime.now().toIso8601String(),
+    };
+
+    setState(() {
+      _sending = true;
+      _lastModelUsed = '';
+      _lastFallbackFrom = '';
+      _streamStatus = attachmentsToSend.isNotEmpty
+          ? 'Mengunggah & menganalisis lampiran...'
+          : 'Menghubungkan...';
+      _pendingAttachments.clear();
+      _messages.add(userMsg);
+      _messages.add(aiMsg);
+    });
+    _userScrolledUp = false;
+    _toBottom(force: true);
+
+    try {
+      final historyTailOffset = hidden ? 1 : 2;
+      final history = _messages.length > historyTailOffset
+          ? _messages
+              .sublist(0, _messages.length - historyTailOffset)
+              .skip(math.max(0, _messages.length - 2 - _context))
+              .map((m) => {
+                    'role': m['role'] == 'ai' ? 'model' : 'user',
+                    'text': m['text'],
+                  })
+              .toList()
+          : <Map<String, dynamic>>[];
+
+      // Route text and attachment streams through one controller; provider selects the endpoint.
+      final payload = <String, Object?>{
+        'message': message,
+        'history': history,
+        'contextLimit': _context,
+        'tone': _tone,
+        'tier': _selectedTierId,
+        'model': _selectedModelId,
+        'agentMode': _isAgentMode,
+        'reasoningEffort': _reasoningEffort,
+        'stream': true,
+        if (_chatMode != 'auto') 'mode': _chatMode,
+        if (_activeRepo.isNotEmpty) 'active_repo': _activeRepo,
+        if (_activeBranch.isNotEmpty) 'active_branch': _activeBranch,
+        'autonomy_mode': _autonomyMode,
+        'thread_id': _activeThreadId,
+        if (resumeRunId != null) 'run_id': resumeRunId,
+        if (attachmentsToSend.isNotEmpty) 'attachments': attachmentsToSend,
+        'refId': 'ai_${_uid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random.secure().nextInt(1 << 32)}',
+      };
+      _engineMessageIndex = null;
+      _chatController.hydrate(List<AiMessage>.generate(
+        aiIndex, (index) => _engineMessageFromLegacy(_messages[index], index),
+      ));
+      _engineMessageIndex = aiIndex;
+      _appliedEngineTerminalMessageId = null;
+      await _chatController.send(
+        text: message,
+        payload: payload,
+        payg: attachmentsToSend.isEmpty,
+      );
+      if (generation != _requestGeneration) return;
+      _syncEngineController();
+      await _saveThread();
+      _toBottom();
+    } on _ChatException catch (e) {
+      if (generation != _requestGeneration) return;
+      final errorCode = (e.data['error'] ?? e.data['code'] ?? '').toString();
+      final rawMissingScopes = e.data['missing_scopes'] ?? e.data['missing'];
+      final missingScopes = rawMissingScopes is List ? rawMissingScopes.map((value) => value.toString()).toList() : <String>[];
+      final requiresReauthorization = errorCode == 'reauthorization_required' ||
+          errorCode == 'missing_scopes' || missingScopes.isNotEmpty;
+      final fallbackMessage = e.status == 429
+          ? 'Model sedang padat atau terkena batas permintaan sementara. Coba lagi sebentar ya.'
+          : e.status >= 500
+              ? 'Sahabat sedang mengalami gangguan pada server. Coba lagi sebentar ya.'
+              : e.status == 401
+                  ? 'Sesi login kamu sudah berakhir. Silakan login kembali.'
+                  : 'Permintaan belum dapat diproses. Coba lagi ya.';
+      setState(() {
+        _messages[aiIndex]['text'] = e.data['message'] ?? fallbackMessage;
+        _messages[aiIndex]['reauthorizationRequired'] = requiresReauthorization;
+        _messages[aiIndex]['missingScopes'] = missingScopes;
+        if (e.status == 402) {
+          _messages[aiIndex]['action'] = {'label': 'Top Up Saldo', 'target': 'wallet'};
+          _messages[aiIndex]['offerFreeFallback'] = true;
+        }
+        _messages[aiIndex]['streaming'] = false;
+      });
+      await _saveThread();
+    } catch (e) {
+      if (generation == _requestGeneration) {
+        setState(() {
+          final current = (_messages[aiIndex]['text'] ?? '').toString();
+          _messages[aiIndex]['text'] = current.isNotEmpty
+              ? current
+              : 'Maaf, Sahabat belum bisa tersambung. Periksa koneksi lalu coba lagi ya.';
+          _messages[aiIndex]['streaming'] = false;
+        });
+        if (mounted) _snack('Sahabat belum dapat tersambung. Periksa koneksi lalu coba lagi.');
+      }
+    } finally {
+      if (generation == _requestGeneration) {
+        if (mounted) {
+          setState(() {
+            _sending = false;
+            _streamStatus = '';
+            if (aiIndex < _messages.length) {
+              _messages[aiIndex]['streaming'] = false;
+            }
+          });
+        }
+      }
+    }
+  }
+
+  Future<void> _runSupabaseApproval(int messageIndex, {bool always = false}) async {
+    if (messageIndex < 0 || messageIndex >= _messages.length) return;
+    final approval = _messages[messageIndex]['supabaseApproval'];
+    if (approval is! Map) return;
+    final approvalId = (approval['approval_id'] ?? '').toString();
+    final risk = (approval['risk_level'] ?? 'normal').toString();
+    if (approvalId.isEmpty) return;
+    bool confirmDangerous = false;
+    if (risk == 'dangerous') {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Row(children: [
+            Icon(Icons.lock_outline, color: Colors.orange),
+            SizedBox(width: 8),
+            Expanded(child: Text('Konfirmasi keamanan tambahan')),
+          ]),
+          content: const Text('Operasi ini berisiko tinggi dan dapat menghapus atau mengubah banyak data. Pastikan SQL dan proyek sudah benar. Lanjutkan?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Saya pahami, lanjutkan')),
+          ],
+        ),
+      );
+      if (accepted != true) return;
+      confirmDangerous = true;
+    }
+    try {
+      final token = await _requireAuthToken();
+      final uri = Uri.parse('$_supabaseUrl/functions/v1/supabase-user-connector');
+      final client = http.Client();
+      try {
+        if (always) {
+          final grantRequest = http.Request('POST', uri)
+            ..headers.addAll({'apikey': _supabaseKey, 'Authorization': 'Bearer $token', 'Content-Type': 'application/json'})
+            ..body = jsonEncode({'action': 'write_grant', 'enabled': true});
+          final grantResponse = await client.send(grantRequest);
+          final grantBody = await http.Response.fromStream(grantResponse);
+          final grantData = jsonDecode(grantBody.body);
+          if (grantResponse.statusCode < 200 || grantResponse.statusCode >= 300) {
+            throw StateError((grantData is Map ? grantData['error'] : null)?.toString() ?? 'Gagal menyimpan izin selalu.');
+          }
+        }
+        final request = http.Request('POST', uri)
+          ..headers.addAll({'apikey': _supabaseKey, 'Authorization': 'Bearer $token', 'Content-Type': 'application/json'})
+          ..body = jsonEncode({
+            'action': 'execute_write',
+            'approval_id': approvalId,
+            'confirm_once': true,
+            'confirm_dangerous': confirmDangerous,
+          });
+        final response = await client.send(request);
+        final result = await http.Response.fromStream(response);
+        final data = jsonDecode(result.body);
+        if (result.statusCode < 200 || result.statusCode >= 300) {
+          throw StateError((data is Map ? data['error'] : null)?.toString() ?? 'SQL gagal dijalankan.');
+        }
+        if (!mounted) return;
+        setState(() {
+          _messages[messageIndex]['supabaseApproval'] = null;
+          _messages[messageIndex]['text'] = _messages[messageIndex]['text'].toString() + '\n\nPerubahan Supabase berhasil dijalankan.';
+        });
+        await _saveThread();
+        _snack('SQL berhasil dijalankan.');
+      } finally {
+        client.close();
+      }
+    } catch (e) {
+      if (mounted) _snack('Permintaan Supabase belum dapat dijalankan. Periksa koneksi dan izin lalu coba lagi.');
+    }
+  }
+
+  Future<void> _saveThread() async {
+    if (_messages.isEmpty) return;
+    final id = _activeThreadId.isNotEmpty
+        ? _activeThreadId
+        : DateTime.now().microsecondsSinceEpoch.toString();
+    _activeThreadId = id;
+    final old = _threads.indexWhere((t) => t['active'] == true);
+    final safeMessages = _messages.map((message) {
+      final copy = Map<String, dynamic>.from(message);
+      if (copy['agentApproval'] is Map) {
+        final approval = Map<String, dynamic>.from(copy['agentApproval'] as Map);
+        approval.remove('approval_token');
+        copy['agentApproval'] = approval;
+      }
+      return copy;
+    }).toList();
+    final wasPinned = old >= 0 && _threads[old]['pinned'] == true;
+    final thread = {
+      'id': id,
+      'title': (_messages.first['text'] ?? 'Obrolan baru').toString(),
+      'messages': safeMessages,
+      'updated': DateTime.now().toIso8601String(),
+      'pinned': wasPinned,
+      'active': true,
+      if (_activeRepo.isNotEmpty) 'active_repo': _activeRepo,
+      if (_activeBranch.isNotEmpty) 'active_branch': _activeBranch,
+    };
+    if (old >= 0) _threads.removeAt(old);
+    _threads.insert(0, thread);
+    await _persist();
+  }
+
+  void _newChat() {
+    _activeThreadId = '';
+    _activeRunId = '';
+    for (final thread in _threads) {
+      thread['active'] = false;
+    }
+    setState(() => _messages.clear());
+    _persist();
+  }
+
+  Future<void> _stop() async {
+    if (!_sending) return;
+    if (_activeRunId.isNotEmpty) {
+      try {
+        await _invokeJson('POST', functionName: 'sahabat-desapay-payg',
+          body: {'action': 'cancel_run', 'run_id': _activeRunId});
+      } catch (_) { /* local stream is still stopped below */ }
+    }
+    if (_chatController.sending) _chatController.stop();
+    _requestGeneration++;
+    setState(() {
+      _sending = false;
+      _streamStatus = '';
+      if (_messages.isNotEmpty && _messages.last['role'] == 'ai') {
+        _messages.last['runStatus'] = _activeRunId.isNotEmpty ? 'cancelled' : _messages.last['runStatus'];
+        _messages.last['streaming'] = false;
+        final txt = (_messages.last['text'] ?? '').toString().trim();
+        if (txt.isEmpty) {
+          _messages.last['text'] = 'Balasan dihentikan.';
+        }
+      }
+    });
+    _saveThread();
+    _toBottom();
+  }
+
+  void _repeatLast() {
+    final previous = _messages.where((x) => x['role'] == 'user').toList();
+    if (previous.isNotEmpty) _send(starter: previous.last['text']?.toString());
+  }
+
+  void _handleScrollPosition() {
+    if (!_scroll.hasClients) return;
+    final distance = _scroll.position.maxScrollExtent - _scroll.position.pixels;
+    final away = distance > 96;
+    if (away == _userScrolledUp && _showScrollToBottom == away) return;
+    _userScrolledUp = away;
+    if (mounted) setState(() => _showScrollToBottom = away);
+  }
+
+  void _toBottom({bool force = false}) {
+    if (_userScrolledUp && !force) return;
+    final shouldForce = force;
+    _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 50), () {
+      _scrollThrottleTimer = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scroll.hasClients) return;
+        final position = _scroll.position;
+        final distance = position.maxScrollExtent - position.pixels;
+        if (distance <= 2) return;
+        if (!shouldForce && !_sending && distance > 480) return;
+        if (shouldForce || distance > 240) {
+          _scroll.jumpTo(position.maxScrollExtent);
+        } else {
+          _scroll.animateTo(
+            position.maxScrollExtent,
+            duration: const Duration(milliseconds: 90),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    });
+  }
+
+  void _snack(String s) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+  }
+
+  ({IconData icon, Color accent, String badge, String description}) _tierMeta(
+      Map<String, dynamic> tier) {
+    final id = (tier['id'] ?? '').toString().toLowerCase();
+    final isPaid = tier['paid'] == true;
+    final isAgent = tier['agent_mode'] == true;
+    if (!isPaid || id == 'gratis') {
+      return (
+        icon: Icons.card_giftcard_rounded,
+        accent: const Color(0xFF19D99A),
+        badge: 'Tanpa Saldo',
+        description: 'Gunakan tanpa perlu top up saldo.',
+      );
+    }
+    if (id == 'hemat') {
+      return (
+        icon: Icons.savings_rounded,
+        accent: const Color(0xFF2DD4BF),
+        badge: 'Irit Saldo',
+        description: 'Lebih cepat & hemat untuk tugas ringan & ringkasan',
+      );
+    }
+    if (id == 'sedang' || id == 'plus') {
+      return (
+        icon: Icons.auto_awesome_rounded,
+        accent: const Color(0xFFA855F7),
+        badge: 'Seimbang',
+        description: 'Pas untuk riset, penulisan & bantu tugas harian',
+      );
+    }
+    return (
+      icon: isAgent ? Icons.code_rounded : Icons.workspace_premium_rounded,
+      accent: const Color(0xFFF59E0B),
+      badge: isAgent ? 'Agen Coding' : 'Paling Pintar',
+      description: 'Agen coding, debugging & penalaran tingkat tinggi',
+    );
+  }
+
+  Future<void> _openModelPicker() async {
+    if (_tiers.isEmpty) return;
+    final displayTiers = [..._tiers]
+      ..sort((a, b) {
+        final aFree = a['id']?.toString() == 'gratis';
+        final bFree = b['id']?.toString() == 'gratis';
+        if (aFree == bFree) return 0;
+        return aFree ? 1 : -1;
+      });
+    String tempTierId = _selectedTierId;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refreshSheet) {
+          return Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.9,
+            ),
+            decoration: const BoxDecoration(
+              color: Color(0xFF0E1628),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+              border: Border(
+                top: BorderSide(color: Color(0xFF1F2B44), width: 1),
+              ),
+            ),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              12,
+              20,
+              MediaQuery.viewPaddingOf(sheetContext).bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF334155),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2563EB).withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: const Color(0xFF3B82F6).withOpacity(0.35)),
+                  ),
+                  child: const Icon(
+                    Icons.smart_toy_rounded,
+                    color: Color(0xFF60A5FA),
+                    size: 38,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Pilih Model Sahabat DesaPay',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Pindah kapan saja. Gratis tanpa potong saldo; model berbayar hanya ditagih saat dipakai.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.4,
+                    color: Color(0xFF94A3B8),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                for (final tier in displayTiers) ...[
+                  Builder(
+                    builder: (_) {
+                      final tierId = tier['id'].toString();
+                      final isSelected = tempTierId == tierId;
+                      final isPaid = tier['paid'] == true;
+                      final meta = _tierMeta(tier);
+                      final displayLabel = tierId == 'sedang'
+                          ? 'Plus'
+                          : (tier['label'] ?? tierId).toString();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => refreshSheet(() => tempTierId = tierId),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? (tierId == 'gratis'
+                                      ? const Color(0xFF064E3B)
+                                      : const Color(0xFF152544))
+                                  : const Color(0xFF141E33),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: isSelected
+                                    ? (tierId == 'gratis'
+                                        ? const Color(0xFF19D99A)
+                                        : const Color(0xFF3B82F6))
+                                    : const Color(0xFF23304A),
+                                width: isSelected ? 2 : 1,
+                              ),
+                              boxShadow: isSelected && tierId == 'gratis'
+                                  ? [
+                                      BoxShadow(
+                                        color: const Color(0xFF19D99A).withOpacity(0.16),
+                                        blurRadius: 18,
+                                        spreadRadius: 1,
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: meta.accent.withOpacity(0.16),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: meta.accent.withOpacity(0.35),
+                                    ),
+                                  ),
+                                  child: Icon(meta.icon, color: meta.accent, size: 25),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            displayLabel,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 16.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          if (tierId == 'gratis')
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 9,
+                                                vertical: 3,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: meta.accent.withOpacity(0.18),
+                                                borderRadius: BorderRadius.circular(999),
+                                              ),
+                                              child: Text(
+                                                meta.badge,
+                                                style: TextStyle(
+                                                  color: meta.accent,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        meta.description,
+                                        style: const TextStyle(
+                                          color: Color(0xFF94A3B8),
+                                          fontSize: 12.5,
+                                          height: 1.3,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                if (isSelected)
+                                  Icon(
+                                    Icons.check_circle_rounded,
+                                    color: tierId == 'gratis'
+                                        ? const Color(0xFF19D99A)
+                                        : const Color(0xFF3B82F6),
+                                    size: 26,
+                                  )
+                                else if (isPaid)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF1F2B44),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: const Text(
+                                      'Pakai Saldo',
+                                      style: TextStyle(
+                                        color: Color(0xFFCBD5E1),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF2563EB),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    onPressed: () {
+                      _selectTier(tempTierId);
+                      Navigator.pop(sheetContext);
+                    },
+                    child: const Text(
+                      'Gunakan Model Ini',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showReasoningPicker() async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF171717),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Penalaran', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              for (final option in const [
+                ('minimal', 'Minimal', 'Lebih cepat untuk pertanyaan sederhana'),
+                ('low', 'Rendah', 'Seimbang untuk tugas umum'),
+                ('high', 'Tinggi', 'Analisis lebih mendalam untuk tugas kompleks'),
+              ])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(option.$2, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                  subtitle: Text(option.$3, style: const TextStyle(color: Color(0xFFAAAAAA), fontSize: 12)),
+                  trailing: _reasoningEffort == option.$1
+                      ? const Icon(Icons.check_circle, color: Color(0xFF3ECF8E))
+                      : const Icon(Icons.circle_outlined, color: Color(0xFF777777)),
+                  onTap: () => Navigator.pop(sheetContext, option.$1),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (selected != null && mounted) {
+      setState(() => _reasoningEffort = selected);
+    }
+  }
+
+  String _threadDateLabel(Object? raw) {
+    final date = DateTime.tryParse((raw ?? '').toString());
+    if (date == null) return 'Tanggal tidak diketahui';
+    final now = DateTime.now();
+    if (DateUtils.isSameDay(date, now)) return 'Hari ini';
+    if (DateUtils.isSameDay(date, now.subtract(const Duration(days: 1)))) return 'Kemarin';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    return '${date.day} ${months[date.month - 1]}';
+  }
+
+  Future<void> _history() async {
+    final search = TextEditingController();
+    String historyFilter = 'all';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF111111),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refreshSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18, 18, 18, MediaQuery.viewInsetsOf(sheetContext).bottom + 16,
+          ),
+          child: SizedBox(
+            height: MediaQuery.sizeOf(sheetContext).height * .68,
+            child: Column(
+              children: [
+                const Text('Riwayat Obrolan', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: search,
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search, color: Color(0xFFBDBDBD)),
+                    hintText: 'Cari obrolan...',
+                    hintStyle: const TextStyle(color: Color(0xFF999999)),
+                    filled: true,
+                    fillColor: const Color(0xFF242424),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFF3B82F6))),
+                  ),
+                  onChanged: (_) => refreshSheet(() {}),
+                ),
+                const SizedBox(height: 10),
+                Wrap(spacing: 7, children: [
+                  for (final option in const [('all', 'Semua'), ('needs_you', 'Perlu persetujuan'), ('running', 'Berjalan')])
+                    ChoiceChip(
+                      label: Text(option.$2),
+                      selected: historyFilter == option.$1,
+                      onSelected: (_) => refreshSheet(() => historyFilter = option.$1),
+                    ),
+                ]),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: ListView(
+                    children: [
+                      for (final thread in _threads.where((item) {
+                        if (!(item['title'] ?? '').toString().toLowerCase().contains(search.text.toLowerCase())) return false;
+                        final messages = (item['messages'] as List? ?? []).whereType<Map>().toList();
+                        final needsYou = messages.any((message) {
+                          final approval = message['agentApproval'];
+                          final status = (message['agentApprovalStatus'] ?? (approval is Map ? approval['status'] : 'pending')).toString();
+                          return approval is Map && status == 'pending';
+                        });
+                        final running = messages.any((message) =>
+                          message['streaming'] == true ||
+                          ['queued', 'running'].contains((message['runStatus'] ?? '').toString()));
+                        return historyFilter == 'all' ||
+                          (historyFilter == 'needs_you' && needsYou) ||
+                          (historyFilter == 'running' && running);
+                      }))
+                        InkWell(
+                          onTap: () {
+                            setState(() {
+                              for (final item in _threads) { item['active'] = false; }
+                              thread['active'] = true;
+                              _activeThreadId = (thread['id'] ?? '').toString();
+                              _messages
+                                ..clear()
+                                ..addAll((thread['messages'] as List? ?? [])
+                                  .whereType<Map>()
+                                  .map((item) {
+                                    final message = Map<String, dynamic>.from(item);
+                                    final approval = message['agentApproval'];
+                                    if (approval is Map) {
+                                      final copy = Map<String, dynamic>.from(approval);
+                                      final approvalId = (copy['approval_id'] ?? '').toString();
+                                      if (_agentApprovalTokens.containsKey(approvalId)) {
+                                        copy['approval_token'] = _agentApprovalTokens[approvalId];
+                                      }
+                                      message['agentApproval'] = copy;
+                                    }
+                                    return message;
+                                  }));
+                            });
+                            _persist();
+                            Navigator.pop(sheetContext);
+                            _toBottom();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 2),
+                            child: Row(
+                              children: [
+                                Icon(thread['pinned'] == true ? Icons.push_pin_outlined : Icons.chat_bubble_outline, color: const Color(0xFF60A5FA), size: 21),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text((thread['title'] ?? 'Obrolan').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
+                                      const SizedBox(height: 3),
+                                      Text(_threadDateLabel(thread['updated']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF929292), fontSize: 11)),
+                                    ],
+                                  ),
+                                ),
+                                PopupMenuButton<String>(
+                                  icon: const Icon(Icons.more_vert, color: Color(0xFFAAAAAA), size: 20),
+                                  onSelected: (value) async {
+                                    if (value == 'pin') {
+                                      thread['pinned'] = thread['pinned'] != true;
+                                    } else if (value == 'delete') {
+                                      _threads.remove(thread);
+                                    }
+                                    await _persist();
+                                    refreshSheet(() {});
+                                  },
+                                  itemBuilder: (_) => const [
+                                    PopupMenuItem(value: 'pin', child: Text('Pin / Lepas pin')),
+                                    PopupMenuItem(value: 'delete', child: Text('Hapus')),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    search.dispose();
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    if (_pendingAttachments.length >= 3) {
+      _snack('Maksimal 3 lampiran per pesan.');
+      return;
+    }
+    try {
+      // Kompresi otomatis sisi klien (max 1280px, JPEG quality 72%)
+      final file = await _picker.pickImage(
+        source: source,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 72,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (bytes.length > 3 * 1024 * 1024) {
+        _snack('Ukuran gambar melebihi 3 MB setelah kompresi.');
+        return;
+      }
+      final name = file.name.isNotEmpty ? file.name : 'foto.jpg';
+      final lower = name.toLowerCase();
+      final mime = lower.endsWith('.png')
+          ? 'image/png'
+          : (lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+      setState(() {
+        _pendingAttachments.add({
+          'name': name,
+          'mimeType': mime,
+          'sizeBytes': bytes.length,
+          'dataBase64': base64Encode(bytes),
+        });
+      });
+    } catch (e) {
+      _snack('Gambar belum dapat dipilih. Periksa izin aplikasi lalu coba lagi.');
+    }
+  }
+
+  Future<void> _pickDocument() async {
+    if (_pendingAttachments.length >= 3) {
+      _snack('Maksimal 3 lampiran per pesan.');
+      return;
+    }
+    try {
+      // file_picker v12 memakai API statis dan mengembalikan List<PlatformFile>.
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'txt', 'md', 'csv'],
+      );
+      if (files.isEmpty) return;
+      final f = files.first;
+      final bytes = await f.readAsBytes();
+      if (bytes == null) {
+        _snack('File tidak dapat dibaca.');
+        return;
+      }
+      if (bytes.length > 3 * 1024 * 1024) {
+        _snack('Ukuran dokumen maksimal 3 MB.');
+        return;
+      }
+      final ext = (f.extension ?? '').toLowerCase();
+      final mime = ext == 'pdf'
+          ? 'application/pdf'
+          : (ext == 'csv'
+              ? 'text/csv'
+              : (ext == 'md' ? 'text/markdown' : 'text/plain'));
+      setState(() {
+        _pendingAttachments.add({
+          'name': f.name,
+          'mimeType': mime,
+          'sizeBytes': bytes.length,
+          'dataBase64': base64Encode(bytes),
+        });
+      });
+    } catch (e) {
+      _snack('Dokumen belum dapat dipilih. Periksa izin aplikasi lalu coba lagi.');
+    }
+  }
+
+  Future<void> _showComposerOptions() async {
+    await showModalBottomSheet<void>(context: context, isScrollControlled: true,
+      backgroundColor: Colors.transparent, builder: (sheetContext) => SafeArea(
+        child: Container(margin: const EdgeInsets.all(10), padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Theme.of(sheetContext).colorScheme.surface,
+            borderRadius: BorderRadius.circular(24)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(leading: const Icon(Icons.attach_file), title: const Text('Lampirkan file atau foto'),
+              onTap: () { Navigator.pop(sheetContext); _pickAttachment(); }),
+            if (_isAgentMode || _chatMode == 'coding') ...[
+              ListTile(leading: const Icon(Icons.folder_outlined), title: const Text('Pilih repository'),
+                onTap: () { Navigator.pop(sheetContext); _editActiveContext(repository: true); }),
+              ListTile(leading: const Icon(Icons.account_tree_outlined), title: const Text('Pilih branch'),
+                onTap: () { Navigator.pop(sheetContext); _editActiveContext(repository: false); }),
+              ListTile(leading: const Icon(Icons.tune), title: const Text('Ubah otonomi Tanya / Tinjau'),
+                onTap: () { setState(() => _autonomyMode = _autonomyMode == 'ask' ? 'review' : 'ask'); Navigator.pop(sheetContext); }),
+            ],
+            ListTile(leading: const Icon(Icons.chat_bubble_outline), title: const Text('Ganti mode Santai / Coding'),
+              onTap: () { setState(() => _chatMode = _chatMode == 'coding' ? 'santai' : 'coding'); Navigator.pop(sheetContext); }),
+            ListTile(leading: const Icon(Icons.extension_outlined), title: const Text('Status plugin'),
+              onTap: () { Navigator.pop(sheetContext); _openPluginHub(); }),
+            ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('Model dan konteks'),
+              onTap: () { Navigator.pop(sheetContext); _openModelPicker(); }),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAttachment() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sheetBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF4F7FB);
+    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final ink = isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A);
+    final muted = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (c) => SafeArea(
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+          decoration: BoxDecoration(
+            color: sheetBg,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: border),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(isDark ? 0.45 : 0.14),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header row: Sparkle + Title + PRO & MEDIA pill + Close button
+              Row(
+                children: [
+                  ShaderMask(
+                    shaderCallback: (bounds) => const LinearGradient(
+                      colors: [
+                        Color(0xFF2563EB),
+                        Color(0xFF8B5CF6),
+                        Color(0xFFF59E0B),
+                      ],
+                    ).createShader(bounds),
+                    child: const Icon(
+                      Icons.auto_awesome,
+                      size: 26,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Alat & Plugin AI',
+                    style: TextStyle(
+                      fontSize: 17.5,
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFF3B82F6),
+                          Color(0xFF8B5CF6),
+                          Color(0xFFF59E0B),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF6366F1).withOpacity(0.28),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.bolt_rounded,
+                          size: 13,
+                          color: Colors.white,
+                        ),
+                        SizedBox(width: 2),
+                        Text(
+                          'Lampiran',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  InkWell(
+                    onTap: () => Navigator.pop(c),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 17,
+                        color: muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              // 2x3 Grid of glossy corporate tool cards
+              GridView.count(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: 2,
+                crossAxisSpacing: 11,
+                mainAxisSpacing: 11,
+                childAspectRatio: 1.08,
+                children: [
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.camera_alt_rounded,
+                    gradColors: const [Color(0xFF475569), Color(0xFF6366F1)],
+                    title: 'Kamera',
+                    subtitle: 'Ambil & Scan Foto',
+                    badge: 'HD',
+                    badgeGradient: null,
+                    onTap: () {
+                      Navigator.pop(c);
+                      _pickImage(ImageSource.camera);
+                    },
+                  ),
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.photo_library_rounded,
+                    gradColors: const [Color(0xFF38BDF8), Color(0xFFA855F7)],
+                    title: 'Galeri',
+                    subtitle: 'Pilih Foto & Media',
+                    badge: null,
+                    badgeGradient: null,
+                    onTap: () {
+                      Navigator.pop(c);
+                      _pickImage(ImageSource.gallery);
+                    },
+                  ),
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.picture_as_pdf_rounded,
+                    gradColors: const [Color(0xFFEF4444), Color(0xFFF97316)],
+                    title: 'Baca PDF',
+                    subtitle: 'Analisis Dokumen',
+                    badge: 'AI SCAN',
+                    badgeGradient: const [
+                      Color(0xFF3B82F6),
+                      Color(0xFFA855F7),
+                    ],
+                    onTap: () {
+                      Navigator.pop(c);
+                      _pickDocument();
+                    },
+                  ),
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.qr_code_scanner_rounded,
+                    gradColors: const [Color(0xFF10B981), Color(0xFF0EA5E9)],
+                    title: 'Scan Struk',
+                    subtitle: 'Cek Nota & PPOB',
+                    badge: 'PPOB',
+                    badgeGradient: null,
+                    onTap: () {
+                      Navigator.pop(c);
+                      _pickImage(ImageSource.camera);
+                    },
+                  ),
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.mic_rounded,
+                    gradColors: const [Color(0xFF6366F1), Color(0xFFEC4899)],
+                    title: 'Rekam Suara',
+                    subtitle: 'Kirim Voice Note',
+                    badge: null,
+                    badgeGradient: null,
+                    onTap: () {
+                      Navigator.pop(c);
+                      _snack('Fitur Rekam Suara / Voice Note segera hadir.');
+                    },
+                  ),
+                  _pluginGridCard(
+                    cardBg: cardBg,
+                    border: border,
+                    ink: ink,
+                    muted: muted,
+                    isDark: isDark,
+                    icon: Icons.extension_rounded,
+                    gradColors: const [Color(0xFF22C55E), Color(0xFF8B5CF6)],
+                    title: 'Plugin Hub',
+                    subtitle: 'Tambah Fitur AI',
+                    badge: null,
+                    badgeGradient: null,
+                    onTap: () {
+                      Navigator.pop(c);
+                      _openPluginHub();
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pluginGridCard({
+    required Color cardBg,
+    required Color border,
+    required Color ink,
+    required Color muted,
+    required bool isDark,
+    required IconData icon,
+    required List<Color> gradColors,
+    required String title,
+    required String subtitle,
+    required String? badge,
+    required List<Color>? badgeGradient,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 11),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: border),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(isDark ? 0.22 : 0.05),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Center(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: gradColors,
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: gradColors.first.withOpacity(0.35),
+                            blurRadius: 12,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              top: -12,
+                              left: -8,
+                              right: -8,
+                              height: 30,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Colors.white.withOpacity(0.38),
+                                      Colors.white.withOpacity(0.04),
+                                    ],
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Center(
+                              child: Icon(icon, size: 30, color: Colors.white),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: -5,
+                      top: -5,
+                      child: Icon(
+                        Icons.auto_awesome,
+                        size: 16,
+                        color: gradColors.last.withOpacity(0.9),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                    ),
+                  ),
+                ),
+                if (badge != null) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeGradient == null
+                          ? (isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFF1F5F9))
+                          : null,
+                      gradient: badgeGradient != null
+                          ? LinearGradient(colors: badgeGradient)
+                          : null,
+                      borderRadius: BorderRadius.circular(999),
+                      border: badgeGradient == null
+                          ? Border.all(color: border)
+                          : null,
+                    ),
+                    child: Text(
+                      badge,
+                      style: TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w800,
+                        color: badgeGradient != null ? Colors.white : muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                color: muted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editActiveContext({required bool repository}) async {
+    final controller = TextEditingController(text: repository ? _activeRepo : _activeBranch);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(repository ? 'Pilih repository aktif' : 'Pilih branch aktif'),
+        content: TextField(controller: controller, autofocus: true,
+          decoration: InputDecoration(hintText: repository ? 'owner/repository' : 'nama-branch', border: const OutlineInputBorder())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Simpan')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+    setState(() {
+      if (repository) { _activeRepo = value; if (value.isEmpty) _activeBranch = ''; }
+      else { _activeBranch = value; }
+    });
+  }
+
+  Future<void> _showMemoryManager() async {
+    final client = SahabatMemoryClient(
+      supabaseUrl: _supabaseUrl,
+      publishableKey: _supabaseKey,
+      tokenProvider: _requireAuthToken,
+    );
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        builder: (_) => FractionallySizedBox(
+          heightFactor: .82,
+          child: SahabatMemoryManagerSheet(client: client),
+        ),
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> _openPluginHub() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const SahabatPluginHubPage(),
+      ),
+    );
+  }
+
+  Future<void> _openSourceUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null) return;
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  void _action(String target) {
+    Navigator.pop(context, target);
+  }
+
+  Widget _statusChip(String label, Color color, Color surface) => Container(
+    constraints: const BoxConstraints(maxWidth: 190),
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+    decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: color.withOpacity(.35))),
+    child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: color)),
+  );
+
+  Widget _featuredToolChip({
+    required IconData icon,
+    required Color iconColor,
+    required String label,
+    required bool isDark,
+    required Color border,
+    required Color ink,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF141E30) : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isDark ? const Color(0xFF24324B) : const Color(0xFFE2E8F0),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(isDark ? 0.16 : 0.03),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: iconColor.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, size: 16, color: iconColor),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                height: 1.15,
+                color: ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _actionIcon({
+    required String tooltip,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.all(6),
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      icon: Icon(icon, size: 17, color: color),
+      onPressed: onTap,
+    );
+  }
+
+  Widget _buildAgentApprovalCard(
+    Map<String, dynamic> approval,
+    VoidCallback approve,
+    VoidCallback reject,
+    VoidCallback cancel,
+    Color surface,
+    Color border,
+    Color ink,
+    Color muted,
+    Color accent,
+  ) {
+    final status = (approval['status'] ?? 'pending').toString();
+    final actionType = (approval['action_type'] ?? 'mutasi GitHub').toString();
+    final action = switch (actionType) {
+      'create_or_update_file' => 'Buat / perbarui file',
+      'create_pr' => 'Buat Pull Request',
+      'trigger_workflow' => 'Jalankan workflow',
+      'create_branch' => 'Buat branch',
+      'submit_pr_bundle' => 'Kirim bundle Pull Request',
+      'supabase_read_sql' => 'Baca SQL Supabase',
+      'supabase_write' => 'Ubah database Supabase',
+      'google_workspace_mutation' => 'Ubah Google Workspace',
+      _ => actionType.replaceAll('_', ' '),
+    };
+    final details = approval['payload'] is Map
+        ? Map<String, dynamic>.from(approval['payload'] as Map)
+        : <String, dynamic>{};
+    final pending = status == 'pending';
+    final expired = status == 'expired';
+    final approvalId = (approval['approval_id'] ?? '').toString();
+    final busy = _approvalBusyIds.contains(approvalId);
+    final hasToken = (approval['approval_token'] ?? _agentApprovalTokens[approvalId] ?? '').toString().isNotEmpty;
+    final canDecide = pending && !busy && hasToken;
+    final statusLabel = switch (status) {
+      'approved' => 'Disetujui',
+      'rejected' => 'Ditolak',
+      'cancelled' => 'Dibatalkan',
+      'expired' => 'Kedaluwarsa',
+      _ when busy => 'Memproses…',
+      _ when pending && !canDecide => 'Token tidak tersedia',
+      _ => 'Menunggu persetujuan',
+    };
+    final isBundle = actionType == 'github_submit_pr_bundle' || actionType == 'submit_pr_bundle';
+    final bundleBase = (details['base'] ?? 'main').toString();
+    final bundleHead = (details['head'] ?? details['branch'] ?? '').toString();
+    final bundleFiles = details['files'] is List ? (details['files'] as List) : const [];
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: pending ? accent.withOpacity(.55) : border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.verified_user_outlined, color: pending ? accent : muted, size: 19),
+          const SizedBox(width: 8),
+          Expanded(child: Text(isBundle ? 'Bundle Perubahan GitHub' : 'Approval GitHub', style: TextStyle(color: ink, fontWeight: FontWeight.w800))),
+          Text(statusLabel, style: TextStyle(color: pending ? accent : muted, fontSize: 11, fontWeight: FontWeight.w700)),
+        ]),
+        const SizedBox(height: 8),
+        Text('Aksi: $action', style: TextStyle(color: ink, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        if (details['repo'] != null)
+          Text('Repo: ${details['repo']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (isBundle && bundleHead.isNotEmpty)
+          Text('Branch: $bundleBase -> $bundleHead', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (!isBundle && details['path'] != null)
+          Text('File: ${details['path']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (!isBundle && details['branch'] != null)
+          Text('Branch: ${details['branch']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (details['title'] != null)
+          Text('Judul PR: ${details['title']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (isBundle && bundleFiles.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text('Daftar file (${bundleFiles.length}):', style: TextStyle(color: ink, fontSize: 11.5, fontWeight: FontWeight.w600)),
+          for (final f in bundleFiles.take(10))
+            Text('• ${f is Map ? (f['path'] ?? '').toString() : f.toString()}',
+              style: TextStyle(color: muted, fontSize: 11, fontFamily: 'monospace')),
+        ],
+        if (details['workflow'] != null)
+          Text('Workflow: ${details['workflow']}', style: TextStyle(color: muted, fontSize: 11.5)),
+        for (final field in const ['service', 'operation', 'resource', 'file_id', 'calendar_id', 'spreadsheet_id', 'document_id', 'range', 'recipient', 'subject', 'query_preview'])
+          if (details[field] != null && details[field].toString().isNotEmpty)
+            Text('${field.replaceAll('_', ' ')}: ${details[field]}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted, fontSize: 11.5)),
+        if ((details['content_preview'] ?? '').toString().isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0B1220) : const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(9)),
+            child: Text((details['content_preview']).toString(), maxLines: 10, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontFamily: 'monospace', fontSize: 10.5, height: 1.35, color: ink)),
+          ),
+        if (expired) Text('Buat permintaan baru untuk memperoleh token approval yang masih berlaku.', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (pending && !canDecide && !busy)
+          Text('Token approval tidak tersedia pada perangkat ini. Kamu tetap bisa membatalkan run atau mengirim ulang tugas.', style: TextStyle(color: muted, fontSize: 11.5)),
+        if (pending) ...[
+          if (canDecide || (busy && hasToken)) ...[
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: OutlinedButton(
+                onPressed: busy ? null : reject,
+                child: const Text('Tolak'),
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: FilledButton.icon(
+                onPressed: busy ? null : approve,
+                icon: busy ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded, size: 16),
+                label: Text(busy ? 'Memproses…' : 'Setujui & jalankan'),
+              )),
+            ]),
+            const SizedBox(height: 5),
+            Text('Persetujuan sekali pakai berlaku maksimal 10 menit.', style: TextStyle(color: muted, fontSize: 10.5)),
+          ],
+          SizedBox(width: double.infinity, child: TextButton.icon(
+            onPressed: cancel,
+            icon: const Icon(Icons.stop_circle_outlined, size: 15),
+            label: const Text('Batalkan run'),
+          )),
+        ],
+      ]),
+    );
+  }
+
+  Widget _buildSupabaseApprovalCard(
+    Map<String, dynamic> approval,
+    VoidCallback once,
+    VoidCallback always,
+    Color surface,
+    Color border,
+    Color ink,
+    Color muted,
+    Color accent,
+  ) {
+    final sql = (approval['query'] ?? '').toString();
+    final risk = (approval['risk_level'] ?? 'normal').toString();
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: risk == 'dangerous' ? Colors.orange.withOpacity(.65) : border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.lock_outline_rounded, size: 18, color: risk == 'dangerous' ? Colors.orange : Colors.green),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Izin perubahan Supabase', style: TextStyle(color: ink, fontWeight: FontWeight.w700))),
+          if (risk == 'dangerous') const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 18),
+        ]),
+        const SizedBox(height: 8),
+        Text(risk == 'dangerous' ? 'Operasi berisiko tinggi. Konfirmasi tambahan wajib.' : 'Periksa SQL sebelum mengizinkan eksekusi.', style: TextStyle(color: muted, fontSize: 12.5)),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: Colors.black.withOpacity(.08), borderRadius: BorderRadius.circular(10)),
+          child: SelectableText(sql, style: TextStyle(color: ink, fontFamily: 'monospace', fontSize: 12)),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(width: double.infinity, child: FilledButton.icon(
+          onPressed: once,
+          icon: const Icon(Icons.lock_open_rounded, size: 17),
+          label: const Text('Izinkan sekali'),
+        )),
+        SizedBox(width: double.infinity, child: OutlinedButton(
+          onPressed: always,
+          child: const Text('Izinkan selalu untuk proyek ini'),
+        )),
+        Text('Izin selalu dapat dicabut dari pengaturan konektor. Operasi berisiko tetap meminta konfirmasi khusus.', style: TextStyle(color: muted, fontSize: 11.5)),
+      ]),
+    );
+  }
+
+  Widget _empty({
+    required bool isDark,
+    required Color surface,
+    required Color border,
+    required Color ink,
+    required Color muted,
+    required Color accent,
+  }) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF1E3A8A), _blue, _sky],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: _blue.withOpacity(isDark ? 0.42 : 0.28),
+                  blurRadius: 22,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: Stack(
+                children: [
+                  // Glossy top sheen highlight
+                  Positioned(
+                    top: -42,
+                    left: -24,
+                    right: -24,
+                    height: 110,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.white.withOpacity(0.24),
+                            Colors.white.withOpacity(0.02),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                        borderRadius: BorderRadius.circular(120),
+                      ),
+                    ),
+                  ),
+                  // Ambient decorative glow circle
+                  Positioned(
+                    right: -30,
+                    bottom: -36,
+                    child: Container(
+                      width: 120,
+                      height: 120,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withOpacity(0.10),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.18),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.32),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.circle,
+                                size: 7,
+                                color: Color(0xFF4ADE80),
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                'Asisten DesaPay',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.20),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.38),
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.auto_awesome,
+                            size: 32,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Halo, Sahabat DesaPay!',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Asisten AI cepat untuk cek transaksi, koin, PPOB, dan belanja harianmu.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.92),
+                            height: 1.4,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const SizedBox(height: 4),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Mulai cepat',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 16,
+                color: ink,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          GridView.count(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: 2,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: 1.32,
+            children: [
+              for (int idx = 0; idx < _quickReplies.length; idx++)
+                Builder(
+                  builder: (_) {
+                    final p = _quickReplies[idx];
+                    final lower = p.toLowerCase();
+                    final IconData qIcon;
+                    final Color qColor;
+                    if (lower.contains('koin')) {
+                      qIcon = Icons.monetization_on_rounded;
+                      qColor = const Color(0xFFD97706);
+                    } else if (lower.contains('saldo') && lower.contains('isi')) {
+                      qIcon = Icons.account_balance_wallet_rounded;
+                      qColor = const Color(0xFF059669);
+                    } else if (lower.contains('kendala') || lower.contains('cs')) {
+                      qIcon = Icons.support_agent_rounded;
+                      qColor = const Color(0xFFDC2626);
+                    } else {
+                      qIcon = Icons.receipt_long_rounded;
+                      qColor = const Color(0xFF2563EB);
+                    }
+                    return InkWell(
+                      onTap: () => _send(starter: p),
+                      borderRadius: BorderRadius.circular(18),
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isDark ? surface : Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: isDark
+                                ? border
+                                : const Color(0xFFE2E8F0),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(
+                                isDark ? 0.18 : 0.04,
+                              ),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: qColor.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(qIcon, size: 19, color: qColor),
+                            ),
+                            Text(
+                              p,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                                height: 1.2,
+                                color: ink,
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                Text(
+                                  'Tanyakan',
+                                  style: TextStyle(
+                                    color: accent,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 13,
+                                  color: accent,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+
+        ],
+      ),
+    );
+  }
+}
+

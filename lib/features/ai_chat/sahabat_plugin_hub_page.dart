@@ -324,7 +324,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
       ),
       _PluginItem(
         name: 'Google Drive',
-        description: 'Cari dan baca file di Google Drive',
+        description: 'Baca file Google Drive. Perubahan file dinonaktifkan oleh server.',
         icon: Icons.add_to_drive_rounded,
         color: const Color(0xFF34A853),
         status: _driveConnected ? 'Terhubung' : 'Hubungkan',
@@ -344,13 +344,22 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
       ),
       _PluginItem(
         name: 'Gmail',
-        description: 'Cari dan baca email (akses baca saja)',
+        description: 'Baca email Gmail saja. Pengiriman dan perubahan dinonaktifkan oleh server.',
         icon: Icons.mail_rounded,
         color: const Color(0xFFEA4335),
         status: _gmailConnected ? 'Terhubung' : 'Hubungkan',
         connected: _gmailConnected,
         loading: _connecting == 'google_gmail',
         action: _gmailConnected ? () => _showConnectedInfo('gmail') : () => _connectGoogle('gmail'),
+      ),
+      _PluginItem(
+        name: 'Pencarian Web',
+        description: 'Pencarian web sedang dinonaktifkan oleh konfigurasi server.',
+        icon: Icons.public_rounded,
+        color: const Color(0xFF60A5FA),
+        status: 'Nonaktif di server',
+        connected: false,
+        action: null,
       ),
       _PluginItem(
         name: 'Outlook Email',
@@ -376,6 +385,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         p.name.toLowerCase().contains(query) ||
         p.description.toLowerCase().contains(query)).toList();
     final installed = filtered.where((p) => p.connected).toList();
+    final available = filtered.where((p) => !p.connected).toList();
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -427,9 +437,9 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
                   else
                     for (final item in installed) _pluginRow(item),
                   const SizedBox(height: 20),
-                  const Text('Semua plugin', style: TextStyle(color: Color(0xFFE6E6E6), fontSize: 17, fontWeight: FontWeight.w700)),
+                  const Text('Tersedia', style: TextStyle(color: Color(0xFFE6E6E6), fontSize: 17, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 10),
-                  for (final item in filtered) _pluginRow(item),
+                  for (final item in available) _pluginRow(item),
                   const SizedBox(height: 12),
                   if (_error != null)
                     Container(
