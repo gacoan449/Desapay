@@ -7,6 +7,7 @@ import { isRetryableProviderError, readProviderError } from "../_shared/sahabat/
 import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
+import { loadUserMemoryContext } from "../_shared/sahabat/memory.ts";
 import { PLUGIN_READ_ONLY_RULES } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
@@ -838,7 +839,8 @@ Deno.serve(async (request) => {
   const requestedTone = typeof body.tone === "string" && body.tone in TONE_ADDONS
     ? body.tone
     : config.defaultTone;
-  const systemInstruction = `${BASE_SYSTEM_INSTRUCTION} ${TONE_ADDONS[requestedTone] || TONE_ADDONS.santai}`;
+  const memoryContext = await loadUserMemoryContext(supabase, uid);
+  const systemInstruction = [`${BASE_SYSTEM_INSTRUCTION} ${TONE_ADDONS[requestedTone] || TONE_ADDONS.santai}`, memoryContext].filter(Boolean).join("\\n\\n");
   const dailyLimit = Math.max(1, Math.min(Number(config.dailyLimit) || 15, 500));
   const { data: quotaData, error: quotaError } = await supabase.rpc("consume_ai_chat_quota", {
     p_user_id: uid,
