@@ -1152,11 +1152,19 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const stopHeartbeat = createSseHeartbeat(controller, encoder, heartbeatMs);
+      let terminalSent = false;
       const emit = (event: string, data: Json) => {
+        if (event === "done" || event === "error") terminalSent = true;
         try { controller.enqueue(formatSseEvent(encoder, event, data, ++seq)); } catch { /* disconnected */ }
       };
-      void run(emit, abortController.signal).catch((error) => {
-        emit("error", { error: "stream_failed", message: safeErrorMessage(error, "stream_failed") });
+      void run(emit, abortController.signal).then(() => {
+        if (!terminalSent && !abortController.signal.aborted) {
+          emit("done", { status: "completed", compatibility: "legacy_terminal_fallback" });
+        }
+      }).catch((error) => {
+        if (!terminalSent && !abortController.signal.aborted) {
+          emit("error", { error: "stream_failed", message: safeErrorMessage(error, "stream_failed") });
+        }
       }).finally(() => { stopHeartbeat(); try { controller.close(); } catch { /* closed */ } });
     },
     cancel(reason) { abortController.abort(reason || "sse_client_disconnected"); },
