@@ -1091,7 +1091,7 @@ async function geminiPluginLoop(
         requestBody = mapped as Json;
       } else if(google){
         const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
-        const mapped=googleToolAction(name); if(!mapped){functionResponses.push({functionResponse:{...(call.id?{id:call.id}:{}),name,response:{ok:false,code:"unsupported_google_action",retryable:false}}});continue;} requestBody={service:mapped.service,action:mapped.action,...args};
+        const mapped=googleToolAction(name); if(!mapped){functionResponses.push({functionResponse:{...(call.id?{id:call.id}:{}),name,response:{ok:false,code:"unsupported_google_action",retryable:false}}});continue;} requestBody={service:mapped.service,action:mapped.action,...args,...(contextOpts.runId?{run_id:contextOpts.runId}:{}),...(approvalCredentials?{approval_id:approvalCredentials.id,approval_token:approvalCredentials.token}:{})};
       }
       const stepBudget = Math.max(0, Math.min(contextOpts.toolTimeoutMs ?? 25_000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt)));
       const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1000, stepBudget))]);
