@@ -39,11 +39,11 @@ Deno.test("Anthropic adapter parses tool use and usage", async () => {
   assertEquals(result.usage.totalTokens, 15);
 });
 Deno.test("provider stream parses text and usage for OpenAI", async () => {
-  const sse = 'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":1}}\n\ndata: [DONE]\n\n';
+  const sse = 'data: {"model":"gpt-stream-actual","choices":[{"delta":{"content":"hi"}}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":1}}\n\ndata: [DONE]\n\n';
   const fetcher: typeof fetch = async () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(sse)); controller.close(); } }), { headers: { "content-type": "text/event-stream" } });
   const provider = new OpenAIProvider("mock-key", fetcher); const events: string[] = [];
   const result = await provider.stream(request, (event) => { if (event.type === "text_delta") events.push(event.text ?? ""); });
-  assertEquals(result.text, "hi"); assertEquals(events, ["hi"]); assertEquals(result.usage.totalTokens, 3);
+  assertEquals(result.text, "hi"); assertEquals(result.model, "gpt-stream-actual"); assertEquals(events, ["hi"]); assertEquals(result.usage.totalTokens, 3);
 });
 Deno.test("429 Retry-After is parsed and auth/bad request are not retryable", async () => {
   const error = await readProviderError(new Response("{}", { status: 429, headers: { "retry-after": "2" } }));
