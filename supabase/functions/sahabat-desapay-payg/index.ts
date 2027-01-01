@@ -1600,7 +1600,8 @@ if (import.meta.main) Deno.serve(async (request) => {
     if (selectedRegistryModel && selectedRegistryModel.max_output_tokens_cap !== null && selectedRegistryModel.max_output_tokens_cap !== undefined) {
       outputLimit = Math.min(outputLimit, int(selectedRegistryModel.max_output_tokens_cap, outputLimit, 64, 1000000));
     }
-    outputLimit = normalizeProviderOutputTokens((selectedRegistryModel?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic", selectedModel, outputLimit, selectedRegistryModel?.max_output_tokens_cap);\n    if (!isPaid) outputLimit = Math.min(outputLimit, FREE_MAX_OUTPUT_TOKENS_CEILING);
+    outputLimit = normalizeProviderOutputTokens((selectedRegistryModel?.provider ?? "google_gemini") as "google_gemini" | "openai" | "anthropic", selectedModel, outputLimit, selectedRegistryModel?.max_output_tokens_cap);
+    if (!isPaid) outputLimit = Math.min(outputLimit, FREE_MAX_OUTPUT_TOKENS_CEILING);
     if (!isPaid) {
       const dailyLimit = int(cfg.daily_limit, DAILY_LIMIT_DEFAULT, 1, 500);
       const { data: quotaData, error: quotaError } = await db!.rpc("consume_ai_chat_quota", {
