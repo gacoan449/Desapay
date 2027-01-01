@@ -81,7 +81,7 @@ class SahabatSheets {
       context: context,
       isScrollControlled: true,
       backgroundColor: tokens.surface,
-      surfaceTintColor: Colors.transparent,
+      elevation: 0,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -128,19 +128,19 @@ class SahabatSheets {
                         tokens: tokens,
                         onTap: () => openAction(onChooseBranch),
                       ),
-                      const SizedBox(height: 8),
-                      _SegmentedSettingTile(
-                        icon: Icons.tune_rounded,
-                        title: 'Otonomi',
-                        options: const [('ask', 'Tanya'), ('review', 'Tinjau')],
-                        selectedValue: activeAutonomy,
-                        tokens: tokens,
-                        onSelected: (value) {
-                          refreshSheet(() => activeAutonomy = value);
-                          onAutonomyChanged(value);
-                        },
-                      ),
                     ],
+                    const SizedBox(height: 8),
+                    _SegmentedSettingTile(
+                      icon: Icons.tune_rounded,
+                      title: 'Otonomi',
+                      options: const [('ask', 'Tanya'), ('review', 'Tinjau')],
+                      selectedValue: activeAutonomy,
+                      tokens: tokens,
+                      onSelected: (value) {
+                        refreshSheet(() => activeAutonomy = value);
+                        onAutonomyChanged(value);
+                      },
+                    ),
                     const SizedBox(height: 8),
                     _SegmentedSettingTile(
                       icon: Icons.chat_bubble_outline_rounded,

@@ -199,6 +199,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
           onNewChat: _newChat,
           onOpenPlugins: _openPluginHub,
           onOpenMemory: _showMemoryManager,
+          onPinThread: _pinThread,
+          onDeleteThread: _deleteThread,
         ),
         appBar: AppBar(
           backgroundColor: tokens.canvas,
@@ -300,7 +302,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                         bottomRight: Radius.circular(6),
                                       ),
                                     ),
-                                    child: Text(content, style: const TextStyle(
+                                    child: Text(content, style: TextStyle(
                                       color: tokens.userBubbleText, fontSize: 15, height: 1.4)),
                                   ),
                                   Padding(
@@ -602,12 +604,12 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                     _toBottom(force: true);
                     if (mounted) setState(() => _showScrollToBottom = false);
                   },
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.south_rounded, color: Colors.white, size: 17),
-                      SizedBox(width: 6),
-                      Text('Ke bawah', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                      Icon(Icons.south_rounded, color: tokens.chipActiveText, size: 17),
+                      const SizedBox(width: 6),
+                      Text('Ke bawah', style: TextStyle(color: tokens.chipActiveText, fontWeight: FontWeight.w600)),
                     ]),
                   ),
                 ),

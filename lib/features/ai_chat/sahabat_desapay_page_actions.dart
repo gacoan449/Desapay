@@ -1269,6 +1269,25 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     _scaffoldKey.currentState?.openDrawer();
   }
 
+  Future<void> _pinThread(Map<String, dynamic> thread) async {
+    setState(() {
+      thread['pinned'] = thread['pinned'] != true;
+    });
+    await _persist();
+  }
+
+  Future<void> _deleteThread(Map<String, dynamic> thread) async {
+    final threadId = (thread['id'] ?? '').toString();
+    setState(() {
+      _threads.removeWhere((item) => (item['id'] ?? '').toString() == threadId);
+      if (_activeThreadId == threadId) {
+        _activeThreadId = '';
+        _messages.clear();
+      }
+    });
+    await _persist();
+  }
+
   void _selectThread(Map<String, dynamic> thread) {
     setState(() {
       for (final item in _threads) {

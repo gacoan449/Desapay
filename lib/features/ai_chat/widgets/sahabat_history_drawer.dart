@@ -13,6 +13,8 @@ class SahabatHistoryDrawer extends StatefulWidget {
     this.onNewChat,
     this.onOpenPlugins,
     this.onOpenMemory,
+    this.onPinThread,
+    this.onDeleteThread,
   });
 
   final List<Map<String, dynamic>> threads;
@@ -23,6 +25,8 @@ class SahabatHistoryDrawer extends StatefulWidget {
   final VoidCallback? onNewChat;
   final VoidCallback? onOpenPlugins;
   final VoidCallback? onOpenMemory;
+  final ValueChanged<Map<String, dynamic>>? onPinThread;
+  final ValueChanged<Map<String, dynamic>>? onDeleteThread;
 
   @override
   State<SahabatHistoryDrawer> createState() => _SahabatHistoryDrawerState();
@@ -138,7 +142,7 @@ class _SahabatHistoryDrawerState extends State<SahabatHistoryDrawer> {
                         ),
                       ),
                     ),
-                  const Spacer(),
+                  if (!_searching) const Spacer(),
                   IconButton(
                     tooltip: 'Cari obrolan',
                     onPressed: () => setState(() {
@@ -262,6 +266,27 @@ class _SahabatHistoryDrawerState extends State<SahabatHistoryDrawer> {
                                 fontSize: 12,
                                 color: tokens.textSecondary,
                               ),
+                            ),
+                            trailing: PopupMenuButton<String>(
+                              tooltip: 'Opsi obrolan',
+                              icon: Icon(Icons.more_horiz_rounded,
+                                  color: tokens.textSecondary, size: 20),
+                              onSelected: (value) {
+                                if (value == 'pin') widget.onPinThread?.call(thread);
+                                if (value == 'delete') widget.onDeleteThread?.call(thread);
+                              },
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  value: 'pin',
+                                  child: Text(thread['pinned'] == true
+                                      ? 'Lepas pin'
+                                      : 'Pin obrolan'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('Hapus'),
+                                ),
+                              ],
                             ),
                             onTap: () {
                               Navigator.of(context).pop();

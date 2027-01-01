@@ -455,8 +455,8 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
                       child: Center(child: CircularProgressIndicator()),
                     )
                   else if (installed.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 14),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
                       child: Text('Belum ada integrasi eksternal yang aktif.', style: TextStyle(color: tokens.textSecondary, fontSize: 13)),
                     )
                   else
@@ -477,9 +477,9 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
                       child: Text(_error!, style: TextStyle(color: tokens.danger, fontSize: 12.5, height: 1.4)),
                     ),
                   const SizedBox(height: 14),
-                  const Text(
+                  Text(
                     'Supabase memakai OAuth resmi. Pengguna mengizinkan akses akun sendiri; query database dibatasi read-only dan maksimal 200 baris.',
-                    style: TextStyle(color: Color(0xFF8F8F8F), fontSize: 11.5, height: 1.4),
+                    style: TextStyle(color: tokens.textSecondary, fontSize: 11.5, height: 1.4),
                   ),
                 ],
               ),

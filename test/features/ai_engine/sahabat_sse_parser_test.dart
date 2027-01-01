@@ -23,7 +23,7 @@ void main() {
 
   test('frame id and sequence are exposed for retry de-duplication', () async {
     final events = await SahabatSseParser.parse(Stream.value(utf8.encode(
-      'id: chunk-7\\nevent: text_delta\\ndata: {"delta":"Halo","seq":7}\\n\\n',
+      'id: chunk-7\nevent: text_delta\ndata: {"delta":"Halo","seq":7}\n\n',
     ))).toList();
     final delta = events.single as TextDeltaEvent;
     expect(delta.eventId, 'chunk-7');

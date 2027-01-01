@@ -51,7 +51,7 @@ void main() {
       expect(actions, contains('_userScrolledUp'));
       expect(page, contains('AnimatedBuilder'));
       expect(page, contains('SafeArea'));
-      expect(composerSource, contains('minLines:1,maxLines:1'));
+      expect(composerSource, contains('minLines: 1') && contains('maxLines: 1'));
       expect(actions, contains('_chatController.send'));
       expect(actions, isNot(contains('http.AbortableRequest')));
       expect(page, contains('Buka Plugin Hub'));
@@ -133,7 +133,7 @@ void main() {
       final tokens = brightness == Brightness.dark
           ? SahabatThemeTokens.dark
           : SahabatThemeTokens.light;
-      await tester.view.setPhysicalSize(const Size(360, 800));
+      tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -223,7 +223,7 @@ void main() {
     ))));
     await tester.tap(find.text('Setujui'));
     await tester.pump();
-    await tester.tap(find.text('Memproses…'));
+    await tester.tap(find.text('Memproses...'));
     await tester.pump();
     expect(calls, 1);
     gate.complete();
