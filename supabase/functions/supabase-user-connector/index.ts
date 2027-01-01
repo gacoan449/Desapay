@@ -2,7 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getPluginTool } from "../_shared/sahabat/plugins/registry.ts";
 import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
-import { isConservativeReadOnlySql } from "../_shared/sahabat/plugins/policy.ts";
+import { classifySupabaseWrite, isAllowedSupabaseReadSql } from "../_shared/sahabat/plugins/supabase_sql_policy.ts";
 
 async function verifyFirebaseIdToken(token: string): Promise<{sub:string}|null> {
   const project = "desapay-9918f";
@@ -165,36 +165,6 @@ async function queryDb(accessToken:string,ref:string,query:string) {
   });
 }
 
-export function classifyWrite(query:string): {ok:boolean;risk:"normal"|"dangerous";reason?:string} {
-  const q=query.trim();
-  if(!q || q.length>12000 || q.includes("\0") || /--|\/\*|\*\//.test(q)) return {ok:false,risk:"dangerous",reason:"invalid_or_oversized_sql"};
-  // One statement only. A trailing semicolon is allowed.
-  const normalized=q.replace(/;\s*$/,"").trim();
-  if(normalized.includes(";")) return {ok:false,risk:"dangerous",reason:"multiple_statements_not_allowed"};
-  if(/^\s*(select|with|show|explain)\b/i.test(normalized)) return {ok:false,risk:"dangerous",reason:"use_read_only_query_tool"};
-  const allowed=/^(insert\s+into|update|delete\s+from|create\s+(table|index|unique\s+index)|alter\s+table|drop\s+(table|index)|truncate\s+table)\b/i;
-  if(!allowed.test(normalized)) return {ok:false,risk:"dangerous",reason:"statement_type_not_allowed"};
-  if(/\b(grant|revoke|do|call|copy|vacuum|refresh|create\s+(role|user|extension|function|procedure|trigger|policy)|alter\s+(role|user|system)|set\s+role)\b/i.test(normalized)) return {ok:false,risk:"dangerous",reason:"privilege_or_server_operation_blocked"};
-  const dangerous=/^\s*(drop|truncate|delete)\b/i.test(normalized) ||
-    (/^\s*update\b/i.test(normalized) && !/\bwhere\b/i.test(normalized)) ||
-    (/^\s*alter\s+table\b/i.test(normalized) && /\b(drop|type|rename)\b/i.test(normalized));
-  return {ok:true,risk:dangerous?"dangerous":"normal"};
-}
-async function queryDbWrite(accessToken:string,ref:string,query:string) {
-  return management(accessToken,"/v1/projects/"+encodeURIComponent(ref)+"/database/query",{
-    method:"POST",body:JSON.stringify({query})
-  });
-}
-export function isAllowedSupabaseReadSql(query: string): boolean {
-  return isConservativeReadOnlySql(query);
-}
-function safeSelect(q:string) {
-  const s=q.trim();
-  if(s.length<6||s.length>12000||!/^select\b/i.test(s)||/[;]|--|\/\*/.test(s)||
-    /\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|copy|call|do|vacuum|analyze|refresh|set|reset)\b/i.test(s)||
-    /\b(pg_[a-z_]+|dblink[a-z_]*|lo_[a-z_]+|set_config|nextval|setval)\s*\(/i.test(s)) return false;
-  return true;
-}
 function htmlEscape(value:string) {
   return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
@@ -453,7 +423,7 @@ Deno.serve(async(req:Request)=>{
     if(action==="prepare_write") {
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
       const q=typeof body.query==="string"?body.query:"";
-      const check=classifyWrite(q);
+      const check=classifySupabaseWrite(q);
       if(!check.ok) return reply({error:check.reason||"sql_not_allowed"},403);
       const hash=await sha256(q.trim().replace(/;\s*$/,""));
       const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
