@@ -707,7 +707,11 @@ Deno.serve(async (request) => {
 
   const configuredModels = configuredFreeTierModels(configRow.tiers);
   const healthyModels = configuredModels.filter((m) => isModelHealthy(m, healthRows));
-  const freeTierModels = healthyModels.length > 0 ? healthyModels : configuredModels;
+  const hasHealthForConfiguredModel = healthRows.some((row) => configuredModels.includes(row.model_id));
+  const freeTierModels = hasHealthForConfiguredModel ? healthyModels : configuredModels;
+  if (hasHealthForConfiguredModel && freeTierModels.length === 0) {
+    return Response.json({ error: "ai_provider_unavailable", message: "Model Sahabat sedang dalam masa pemulihan. Coba lagi sebentar." }, { status: 503, headers: CORS_HEADERS });
+  }
   if (freeTierModels.length === 0) {
     return Response.json({ error: "ai_model_not_configured", message: "Admin belum mengatur model untuk tier Gratis." }, { status: 503, headers: CORS_HEADERS });
   }
