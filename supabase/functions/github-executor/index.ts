@@ -365,8 +365,10 @@ async function execute(token: string, name: string, a: Args, admin?: any, userId
           message:"Riwayat pembacaan file tidak dapat diverifikasi; overwrite diblokir.",
           retryable:false,hint:"Baca file lengkap kembali sebelum overwrite.",
         });
-        const ranges=(Array.isArray(reads)?reads:[]).map((row:any)=>row?.metadata&&typeof row.metadata==="object"?row.metadata as Record<string,unknown>:{} )
-          .filter((meta)=>Number.isFinite(Number(meta.offset))&&Number.isFinite(Number(meta.total_chars)));
+        const ranges: Array<{offset:unknown;total_chars:unknown;next_offset:unknown}> =
+          (Array.isArray(reads)?reads:[]).map((row:any)=>row?.metadata&&typeof row.metadata==="object"?row.metadata as Record<string,unknown>:{} )
+            .filter((meta)=>Number.isFinite(Number(meta.offset))&&Number.isFinite(Number(meta.total_chars)))
+            .map((meta)=>({offset:meta.offset,total_chars:meta.total_chars,next_offset:meta.next_offset}));
         if(!hasCompleteFileReadCoverage(ranges)) throw new GithubToolError({
           ok:false,status:409,code:"file_read_incomplete",
           message:"Overwrite penuh ditolak karena rentang pembacaan file belum mencakup seluruh isi.",
