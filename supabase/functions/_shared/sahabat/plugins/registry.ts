@@ -239,6 +239,25 @@ export const ALL_PLUGIN_TOOLS: readonly PluginToolDefinition[] = [
     parameters: { type:"object", properties:{ repo:{type:"string",minLength:3,maxLength:200}, job_id:{type:"integer",minimum:1} }, required:["repo","job_id"], additionalProperties:false },
   },
   {
+    name: "github_verify_file", provider: "github", capability: "repository.contents.verify",
+    oauthScopes: ["repo"], streaming: false, cancellation: "timeout_only", riskLevel: "read",
+    executor: "github-executor", retryPolicy: { maxRetries: 1, retryOn: ["github_timeout", "github_rate_limited", "github_api_5xx"] },
+    description: "Verify a file exists on a branch and return its current Git blob SHA and size without exposing file contents.",
+    parameters: { type:"object", properties:{ repo:{type:"string",minLength:3,maxLength:200}, path:{type:"string",minLength:1,maxLength:500}, ref:{type:"string",minLength:1,maxLength:160}, expected_sha:{type:"string",maxLength:80} }, required:["repo","path","ref"], additionalProperties:false },
+  },
+  {
+    name: "github_apply_file_patch", provider: "github", capability: "repository.contents.patch",
+    oauthScopes: ["repo"], streaming: false, cancellation: "timeout_only", riskLevel: "write",
+    executor: "github-executor", retryPolicy: { maxRetries: 0, retryOn: [] },
+    description: "Apply exact, unique text replacements to a non-protected branch using an expected file SHA, then verify the resulting blob SHA. Requires explicit approval.",
+    parameters: { type:"object", properties:{
+      repo:{type:"string",minLength:3,maxLength:200}, path:{type:"string",minLength:1,maxLength:500},
+      branch:{type:"string",minLength:1,maxLength:160}, expected_sha:{type:"string",minLength:7,maxLength:80},
+      message:{type:"string",minLength:1,maxLength:200},
+      patches:{type:"array",minItems:1,maxItems:20,items:{type:"object",properties:{search:{type:"string",minLength:1,maxLength:12000},replace:{type:"string",maxLength:12000}},required:["search","replace"],additionalProperties:false}},
+    }, required:["repo","path","branch","expected_sha","message","patches"], additionalProperties:false },
+  },
+  {
     name: "github_trigger_workflow",
     provider: "github",
     capability: "repository.workflow.dispatch",
