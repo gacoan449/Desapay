@@ -38,8 +38,8 @@ export function resolveRuntimeSettings(snapshot: SahabatRuntimeSnapshot): Runtim
     // Hard safety ceiling: the model cannot make an unbounded tool loop.
     agentMaxSteps: boundedInt(cp.agent_max_steps, 8, 1, 20),
     loopRepeatThreshold: boundedInt(cp.loop_repeat_threshold, 3, 2, 20),
-    allowClientAutoApprove: cp.allow_client_auto_approve === true,
-    allowMutations: cp.allow_mutations !== false,
+    allowClientAutoApprove: !snapshot.degraded && cp.allow_client_auto_approve === true,
+    allowMutations: !snapshot.degraded && cp.allow_mutations !== false,
     sseHeartbeatMs: boundedInt(cp.sse_heartbeat_ms, 15_000, 3_000, 60_000),
     timeoutBudgets: {
       configMs: boundedInt(timeout.config_ms, 5_000, 1_000, 30_000),
@@ -55,7 +55,7 @@ export function resolveRuntimeSettings(snapshot: SahabatRuntimeSnapshot): Runtim
       maxDelayMs: boundedInt(retry.max_delay_ms, 4_000, 100, 30_000),
       jitterRatio: boundedNumber(retry.jitter_ratio, 0.25, 0, 1),
     },
-    autoAttachMode: ["always_when_connected", "intent_or_history", "explicit_only"].includes(attach) ? attach as RuntimeSettings["autoAttachMode"] : "intent_or_history",
+    autoAttachMode: snapshot.degraded ? "explicit_only" : ["always_when_connected", "intent_or_history", "explicit_only"].includes(attach) ? attach as RuntimeSettings["autoAttachMode"] : "intent_or_history",
   };
 }
 export function trimHistoryToTokenBudget<T extends { content?: string; parts?: Array<{ text?: string }> }>(history: readonly T[], maxTokens: number, strategy: RuntimeSettings["contextStrategy"] = "sliding_token_budget"): T[] {
@@ -80,9 +80,10 @@ export function trimHistoryToTokenBudget<T extends { content?: string; parts?: A
 }
 export function isProviderMutationAllowed(snapshot: SahabatRuntimeSnapshot, provider: string): boolean {
   const row = snapshot.plugins.find((item) => String(item.provider ?? "") === provider);
-  return !!row && row.enabled === true && row.allow_mutations === true && snapshot.control_plane.allow_mutations !== false;
+  return !snapshot.degraded && !!row && row.enabled === true && row.allow_mutations === true && snapshot.control_plane.allow_mutations !== false;
 }
 export function isPluginAutoAttachAllowed(snapshot: SahabatRuntimeSnapshot, provider: string, fallbackMode: RuntimeSettings["autoAttachMode"]): boolean {
+  if (snapshot.degraded) return false;
   const row = snapshot.plugins.find((item) => String(item.provider ?? "") === provider);
   if (!row || row.enabled !== true) return false;
   const mode = String(row.auto_attach_mode ?? fallbackMode);
