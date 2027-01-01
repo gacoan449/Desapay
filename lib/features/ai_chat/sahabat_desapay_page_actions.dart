@@ -512,11 +512,10 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   void _syncEngineController() {
     final index = _engineMessageIndex;
     if (!mounted || index == null || index < 0 || index >= _messages.length) return;
-    final assistant = _chatController.messages.reversed.cast<AiMessage?>().firstWhere(
-      (message) => message?.role == AiMessageRole.assistant,
-      orElse: () => null,
-    );
-    if (assistant == null) return;
+    final assistants = _chatController.messages
+        .where((message) => message.role == AiMessageRole.assistant).toList();
+    if (assistants.isEmpty) return;
+    final assistant = assistants.last;
     final terminal = _chatController.lastTerminalData;
     final parts = assistant.parts;
     final steps = <Map<String, dynamic>>[];
