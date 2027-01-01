@@ -3,6 +3,8 @@ import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { isModelHealthy, sanitizeModelId, toGeminiThinkingConfig } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
+import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
+import { resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { PLUGIN_READ_ONLY_RULES } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
@@ -653,6 +655,9 @@ Deno.serve(async (request) => {
     return Response.json({ error: "service_unavailable" }, { status: 503, headers: CORS_HEADERS });
   }
 
+  const runtimeSnapshot = await getSahabatRuntimeSnapshot(supabase);
+  const runtimeSettings = resolveRuntimeSettings(runtimeSnapshot);
+  if (runtimeSnapshot.degraded) console.warn(JSON.stringify({ event: "sahabat_runtime_degraded", endpoint: "sahabat-desapay" }));
   let configRow: Record<string, unknown> | null = null;
   let healthRows: Array<{ model_id: string; state: string; cooldown_until?: string | null }> = [];
   if (cachedConfig && cachedConfig.expiresAt > Date.now()) {
@@ -690,6 +695,9 @@ Deno.serve(async (request) => {
     }
   }
 
+  if (Object.keys(runtimeSnapshot.chat_config).length > 0) configRow = runtimeSnapshot.chat_config;
+  if (runtimeSnapshot.health.length > 0) healthRows = runtimeSnapshot.health.map((row) => ({ model_id: String(row.model_id ?? ""), state: String(row.circuit_state ?? row.state ?? "closed"), cooldown_until: typeof row.cooldown_until === "string" ? row.cooldown_until : null }));
+
   if (!configRow) {
     return Response.json({
       error: "config_missing",
@@ -709,7 +717,7 @@ Deno.serve(async (request) => {
   const config = {
     enabled: configRow?.enabled ?? true,
     dailyLimit: Number(configRow?.daily_limit ?? 15),
-    maxContextMessages: Math.min(Number(configRow?.max_context_messages ?? 6), MAX_HISTORY_HARD_CAP),
+    maxContextMessages: Math.min(runtimeSettings.contextMaxMessages, MAX_HISTORY_HARD_CAP),
     maxOutputTokens: Math.min(Math.max(Number(freeTier?.max_output_tokens ?? configRow?.free_max_output_tokens ?? configRow?.max_output_tokens ?? DEFAULT_OUTPUT_TOKENS), 64), 1024),
     defaultTone: String(configRow?.default_tone ?? "santai"),
     maintenanceMessage: String(
@@ -780,7 +788,7 @@ Deno.serve(async (request) => {
     ? Math.floor(body.contextLimit)
     : config.maxContextMessages;
   const effectiveContext = Math.min(Math.max(requestedContext, 2), config.maxContextMessages);
-  const history = sanitizeHistory(body.history, effectiveContext);
+  const history = trimHistoryToTokenBudget(sanitizeHistory(body.history, effectiveContext), runtimeSettings.contextMaxTokens);
 
   const requestedTone = typeof body.tone === "string" && body.tone in TONE_ADDONS
     ? body.tone
@@ -814,8 +822,9 @@ Deno.serve(async (request) => {
   const wantsStream = body.stream === true || (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
   const abortController = new AbortController();
   let clientCancelled = false;
-  const usePlugins = attachmentParts.length === 0 &&
-    Object.values(providerAccess).some((state) => state?.accountOwned === true);
+  const enabledProviders = new Set(runtimeSnapshot.plugins.filter((row) => row.enabled === true).map((row) => String(row.provider ?? "")));
+  const hasConnectedEnabledProvider = Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && enabledProviders.has(provider));
+  const usePlugins = attachmentParts.length === 0 && runtimeSettings.autoAttachMode !== "explicit_only" && hasConnectedEnabledProvider;
   const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
     const task = Promise.resolve(
       supabase.rpc("record_model_health_outcome", {
@@ -879,7 +888,7 @@ Deno.serve(async (request) => {
   let stopHeartbeat: (() => void) | null = null;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      stopHeartbeat = createSseHeartbeat(controller, encoder);
+      stopHeartbeat = createSseHeartbeat(controller, encoder, runtimeSettings.sseHeartbeatMs);
       const safeEmit = (event: string, payload: unknown) => {
         if (clientCancelled) return;
         try { controller.enqueue(encodeEvent(event, payload)); } catch { /* client disconnected */ }
