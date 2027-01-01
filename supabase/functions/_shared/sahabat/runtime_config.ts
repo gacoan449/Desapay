@@ -1,0 +1,74 @@
+import type { SahabatRuntimeSnapshot } from "./config_cache.ts";
+
+export interface RuntimeSettings {
+  contextStrategy: "sliding_token_budget" | "rolling_summary" | "full_history";
+  contextMaxMessages: number;
+  contextMaxTokens: number;
+  agentMaxSteps: number;
+  loopRepeatThreshold: number;
+  allowClientAutoApprove: boolean;
+  allowMutations: boolean;
+  sseHeartbeatMs: number;
+  timeoutBudgets: Record<string, number>;
+  retryPolicy: { maxRetries: number; baseDelayMs: number; maxDelayMs: number; jitterRatio: number };
+  autoAttachMode: "always_when_connected" | "intent_or_history" | "explicit_only";
+}
+const record = (v: unknown): Record<string, unknown> => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+function boundedInt(v: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof v === "number" ? Math.floor(v) : Number(v);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+}
+function boundedNumber(v: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+}
+export function resolveRuntimeSettings(snapshot: SahabatRuntimeSnapshot): RuntimeSettings {
+  const cp = snapshot.control_plane;
+  const timeout = record(cp.timeout_budgets);
+  const retry = record(cp.retry_policy);
+  const strategy = String(cp.context_strategy ?? "sliding_token_budget");
+  const attach = String(cp.auto_attach_mode ?? "intent_or_history");
+  return {
+    contextStrategy: ["sliding_token_budget", "rolling_summary", "full_history"].includes(strategy) ? strategy as RuntimeSettings["contextStrategy"] : "sliding_token_budget",
+    contextMaxMessages: boundedInt(cp.context_max_messages, 6, 1, 60),
+    contextMaxTokens: boundedInt(cp.context_max_tokens, 8192, 512, 100_000),
+    // Hard safety ceiling: the model cannot make an unbounded tool loop.
+    agentMaxSteps: boundedInt(cp.agent_max_steps, 8, 1, 20),
+    loopRepeatThreshold: boundedInt(cp.loop_repeat_threshold, 3, 2, 20),
+    allowClientAutoApprove: cp.allow_client_auto_approve === true,
+    allowMutations: cp.allow_mutations === true,
+    sseHeartbeatMs: boundedInt(cp.sse_heartbeat_ms, 15_000, 3_000, 60_000),
+    timeoutBudgets: {
+      configMs: boundedInt(timeout.config_ms, 5_000, 1_000, 30_000),
+      ttftMs: boundedInt(timeout.ttft_ms, 25_000, 1_000, 120_000),
+      modelTotalMs: boundedInt(timeout.model_total_ms, 45_000, 1_000, 180_000),
+      toolCallMs: boundedInt(timeout.tool_call_ms, 25_000, 1_000, 120_000),
+      loopTotalMs: boundedInt(timeout.loop_total_ms, 90_000, 1_000, 240_000),
+      imageMs: boundedInt(timeout.image_ms, 45_000, 1_000, 180_000),
+    },
+    retryPolicy: {
+      maxRetries: boundedInt(retry.max_retries, 2, 0, 5),
+      baseDelayMs: boundedInt(retry.base_delay_ms, 400, 50, 10_000),
+      maxDelayMs: boundedInt(retry.max_delay_ms, 4_000, 100, 30_000),
+      jitterRatio: boundedNumber(retry.jitter_ratio, 0.25, 0, 1),
+    },
+    autoAttachMode: ["always_when_connected", "intent_or_history", "explicit_only"].includes(attach) ? attach as RuntimeSettings["autoAttachMode"] : "intent_or_history",
+  };
+}
+export function trimHistoryToTokenBudget<T extends { content: string }>(history: readonly T[], maxTokens: number): T[] {
+  const output: T[] = [];
+  let used = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const item = history[i];
+    const cost = Math.max(1, Math.ceil(item.content.length / 4));
+    if (used + cost > maxTokens && output.length > 0) break;
+    if (cost > maxTokens) continue;
+    output.unshift(item);
+    used += cost;
+  }
+  return output;
+}
+export function isProviderMutationAllowed(snapshot: SahabatRuntimeSnapshot, provider: string): boolean {
+  const row = snapshot.plugins.find((item) => String(item.provider ?? "") === provider);
+  return !!row && row.enabled === true && row.allow_mutations === true && snapshot.control_plane.allow_mutations === true;
+}
