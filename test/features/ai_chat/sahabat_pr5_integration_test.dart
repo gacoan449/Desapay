@@ -51,7 +51,8 @@ void main() {
       expect(actions, contains('_userScrolledUp'));
       expect(page, contains('AnimatedBuilder'));
       expect(page, contains('SafeArea'));
-      expect(composerSource, contains('minLines: 1') && contains('maxLines: 1'));
+      expect(composerSource, contains('minLines: 1'));
+      expect(composerSource, contains('maxLines: 1'));
       expect(actions, contains('_chatController.send'));
       expect(actions, isNot(contains('http.AbortableRequest')));
       expect(page, contains('Buka Plugin Hub'));
@@ -80,6 +81,10 @@ void main() {
 
     test('three-slot AppBar, hero spacing and full-height drawer are wired', () {
       expect(page, contains('extendBodyBehindAppBar: false'));
+      expect(page, contains('SahabatThemeTokens.of(context)'));
+      expect(drawerSource, contains('SahabatThemeTokens.of(context)'));
+      expect(pluginHub, contains('SahabatThemeTokens.of(context)'));
+      expect(File('lib/features/ai_chat/widgets/sahabat_sheets.dart').readAsStringSync(), contains('SahabatThemeTokens.of(context)'));
       expect(page, contains('centerTitle: true'));
       expect(page, contains('leading: IconButton'));
       expect(page, contains('title: InkWell'));
@@ -155,43 +160,46 @@ void main() {
     });
   }
 
-  testWidgets('composer + sheet keeps autonomy and mode interactive', (tester) async {
-    var autonomy = 'ask';
-    var mode = 'santai';
-    await tester.pumpWidget(MaterialApp(
-      home: Builder(builder: (context) => Scaffold(
-        body: Center(
-          child: TextButton(
-            onPressed: () => SahabatSheets.showComposerOptions(
-              context: context,
-              autonomyMode: autonomy,
-              chatMode: mode,
-              showAgentActions: true,
-              onAutonomyChanged: (value) => autonomy = value,
-              onChatModeChanged: (value) => mode = value,
-              onPickAttachment: () {},
-              onChooseRepository: () {},
-              onChooseBranch: () {},
-              onOpenPlugins: () {},
-              onOpenModelPicker: () {},
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    testWidgets('composer + sheet keeps autonomy and mode interactive in $brightness', (tester) async {
+      var autonomy = 'ask';
+      var mode = 'santai';
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(brightness: brightness),
+        home: Builder(builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => SahabatSheets.showComposerOptions(
+                context: context,
+                autonomyMode: autonomy,
+                chatMode: mode,
+                showAgentActions: true,
+                onAutonomyChanged: (value) => autonomy = value,
+                onChatModeChanged: (value) => mode = value,
+                onPickAttachment: () {},
+                onChooseRepository: () {},
+                onChooseBranch: () {},
+                onOpenPlugins: () {},
+                onOpenModelPicker: () {},
+              ),
+              child: const Text('Open settings'),
             ),
-            child: const Text('Open settings'),
           ),
-        ),
-      )),
-    ));
-    await tester.tap(find.text('Open settings'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Tinjau'));
-    await tester.pumpAndSettle();
-    expect(autonomy, 'review');
-    expect(find.text('Mode obrolan'), findsOneWidget);
-    await tester.tap(find.text('Coding'));
-    await tester.pumpAndSettle();
-    expect(mode, 'coding');
-    expect(find.text('Tinjau'), findsOneWidget);
-    expect(find.text('Coding'), findsOneWidget);
-  });
+        )),
+      ));
+      await tester.tap(find.text('Open settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tinjau'));
+      await tester.pumpAndSettle();
+      expect(autonomy, 'review');
+      expect(find.text('Mode obrolan'), findsOneWidget);
+      await tester.tap(find.text('Coding'));
+      await tester.pumpAndSettle();
+      expect(mode, 'coding');
+      expect(find.text('Tinjau'), findsOneWidget);
+      expect(find.text('Coding'), findsOneWidget);
+    });
+  }
 
   testWidgets('approval card covers all action types and prevents double tap', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
