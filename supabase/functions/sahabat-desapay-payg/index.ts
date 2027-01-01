@@ -884,7 +884,7 @@ async function geminiPluginLoop(
             next_offset: readResult.next_offset ?? null,
             sha: text(readResult.sha, 80),
           };
-          const checkpointKey = [metadata.repo,metadata.path,metadata.branch].join(":");
+          const checkpointKey = [metadata.repo,metadata.path,metadata.branch,metadata.offset].join(":");
           fileReadCheckpoints.set(checkpointKey, metadata);
           if (contextOpts.runId) await persistFileReadCheckpoints(contextOpts.runId);
         }
