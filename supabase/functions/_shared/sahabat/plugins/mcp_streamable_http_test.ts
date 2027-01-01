@@ -4,3 +4,6 @@ Deno.test("MCP validates schema and rejects extra arguments",()=>{const s={type:
 Deno.test("MCP malformed JSON fails closed",async()=>await assertRejects(()=>callMcpStreamableHttp("https://example.org/mcp","t",{}, {retries:0,fetcher:(async()=>new Response("bad"))as typeof fetch}),Error,"mcp_invalid_json"));
 Deno.test("MCP timeout is surfaced",async()=>await assertRejects(()=>callMcpStreamableHttp("https://example.org/mcp","t",{}, {retries:0,fetcher:(async()=>{throw new DOMException("timeout","TimeoutError")})as typeof fetch}),DOMException));
 Deno.test("MCP response is marked external taint",async()=>{const r=await callMcpStreamableHttp("https://example.org/mcp","t",{}, {fetcher:(async()=>new Response('{"result":1}'))as typeof fetch});assertEquals(r.tainted,true)});
+
+Deno.test("MCP response byte limit is enforced",async()=>await assertRejects(()=>callMcpStreamableHttp("https://example.org/mcp","t",{}, {maxBytes:2,retries:0,fetcher:(async()=>new Response("oversized"))as typeof fetch}),Error,"mcp_response_too_large"));
+Deno.test("MCP transient HTTP failure retries once",async()=>{let calls=0;const r=await callMcpStreamableHttp("https://example.org/mcp","t",{}, {retries:1,fetcher:(async()=>{calls++;return calls===1?new Response("busy",{status:503}):new Response('{"ok":true}')})as typeof fetch});assertEquals(calls,2);assertEquals(r.tainted,true)});
