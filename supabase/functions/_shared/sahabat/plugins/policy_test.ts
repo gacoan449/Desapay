@@ -134,3 +134,10 @@ Deno.test("workflow dispatch is risk C and targeted file patch is risk B", () =>
   assertEquals(classifyAgentAction("github_apply_file_patch", { branch: "main" }), "C");
   assertEquals(requiresAgentApproval({ riskClass: "C", autonomyMode: "auto", externalDataTainted: false }), true);
 });
+
+Deno.test("Supabase schema inspection is a read-only class A action", () => {
+  assertEquals(classifyAgentAction("supabase_inspect_schema", { schema: "public" }), "A");
+  assertEquals(classifyAgentAction("supabase_prepare_write", { query: "update public.items set title='x' where id=1" }), "B");
+  assertEquals(classifyAgentAction("supabase_execute_write", { approval_id: "pending-1" }), "C");
+  assertEquals(classifyAgentAction("supabase_write_grant", { enabled: true }), "C");
+});
