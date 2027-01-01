@@ -415,7 +415,9 @@ Deno.serve(async(req:Request)=>{
       const toolName = action==="write_grant" ? "supabase_write_grant"
         : action==="prepare_write" ? "supabase_prepare_write" : "supabase_execute_write";
       const definition = getPluginTool(toolName);
-      const validation = definition ? validatePluginArguments(definition.parameters, body)
+      const toolArgs = { ...body };
+      delete toolArgs.action;
+      const validation = definition ? validatePluginArguments(definition.parameters, toolArgs)
         : {valid:false,issues:[{path:"$",message:"unknown_tool"}]};
       if (!validation.valid) return reply({
         error:"invalid_tool_arguments",code:"invalid_tool_arguments",
