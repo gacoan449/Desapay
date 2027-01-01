@@ -1,0 +1,4 @@
+import{assertEquals}from"https://deno.land/std@0.224.0/assert/mod.ts";import{runSourcedWebSearch}from"./web_search.ts";
+Deno.test("web search disabled is honest and empty",async()=>{const r=await runSourcedWebSearch({enabled:false,query:"x"});assertEquals(r.code,"web_search_disabled");assertEquals(r.results.length,0)});
+Deno.test("web search mock returns citations and external taint",async()=>{const f=async()=>new Response('{"results":[{"title":"T","url":"https://example.org/a","snippet":"S"}]}');const r=await runSourcedWebSearch({enabled:true,endpoint:"https://search.example/api",secret:"mock",query:"x",fetcher:f as typeof fetch});assertEquals(r.citations.length,1);assertEquals(r.tainted,true)});
+Deno.test("web search missing server secret is unavailable",async()=>assertEquals((await runSourcedWebSearch({enabled:true,endpoint:"https://search.example",query:"x"})).code,"web_search_not_configured"));
