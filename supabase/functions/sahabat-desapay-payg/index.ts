@@ -945,7 +945,7 @@ async function gemini(
 
 
 
-function sseResponse(request: Request, run: (emit: (event: string, data: Json) => void, signal: AbortSignal) => Promise<void>): Response {
+function sseResponse(request: Request, run: (emit: (event: string, data: Json) => void, signal: AbortSignal) => Promise<void>, heartbeatMs = 15_000): Response {
   const origin = request.headers.get("origin");
   const allowed = (readEnv("ADMIN_ALLOWED_ORIGINS") || "https://desapay.web.app,https://desapay.firebaseapp.com,https://desapay-9918f.web.app,https://desapay-9918f.firebaseapp.com,https://gacoan449.github.io").split(",").map((v) => v.trim()).filter(Boolean);
   const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
@@ -954,7 +954,7 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
   let seq = 0;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      const stopHeartbeat = createSseHeartbeat(controller, encoder, runtimeSettings.sseHeartbeatMs);
+      const stopHeartbeat = createSseHeartbeat(controller, encoder, heartbeatMs);
       const emit = (event: string, data: Json) => {
         try { controller.enqueue(formatSseEvent(encoder, event, data, ++seq)); } catch { /* disconnected */ }
       };
@@ -1893,7 +1893,7 @@ if (import.meta.main) Deno.serve(async (request) => {
             }
             emit("error", { error: "stream_processing_error", message: safeErrorMessage(streamError, "Aliran jawaban terhenti. Saldo tidak dipotong.") });
           }
-        });
+        }, runtimeSettings.sseHeartbeatMs);
       }
       for (const model of modelChain) {
         try {
