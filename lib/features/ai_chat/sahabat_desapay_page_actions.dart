@@ -311,7 +311,6 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     }
   }
 
-  @override
   Future<void> _handleAgentApproval(int messageIndex, {required bool approve}) async {
     if (messageIndex < 0 || messageIndex >= _messages.length) return;
     final raw = _messages[messageIndex]['agentApproval'];
@@ -2009,7 +2008,6 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: color)),
   );
 
-  @override
   Widget _featuredToolChip({
     required IconData icon,
     required Color iconColor,
