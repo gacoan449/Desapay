@@ -140,6 +140,49 @@ export function extractSseData(eventBlock: string): string {
   return dataLines.join("\n");
 }
 
+export function sseV2Aliases(event: string, payload: unknown): Array<{ event: string; payload: unknown }> {
+  if (event === "delta") return [{ event: "text_delta", payload }];
+  if (event === "thought_summary") return [{ event: "reasoning_summary", payload }];
+  if (event === "tool_step") {
+    const status = payload && typeof payload === "object"
+      ? String((payload as Record<string, unknown>).status ?? "") : "";
+    const aliases: Array<{ event: string; payload: unknown }> = [{ event: "tool_status", payload }];
+    if (status === "running") aliases.push({ event: "tool_start", payload });
+    if (status === "done" || status === "error" || status === "skipped") aliases.push({ event: "tool_result", payload });
+    return aliases;
+  }
+  return [];
+}
+
+export function resolveSseTerminalEvent(
+  terminalSent: boolean,
+  clientDisconnected: boolean,
+  error?: unknown,
+  serverAborted = false,
+): { event: "done" | "error"; payload: Record<string, unknown> } | null {
+  if (terminalSent || clientDisconnected) return null;
+  if (error !== undefined || serverAborted) return {
+    event: "error",
+    payload: { error: "stream_failed", message: error instanceof Error ? error.message : "stream_failed" },
+  };
+  return { event: "done", payload: { status: "completed", compatibility: "legacy_terminal_fallback" } };
+}
+
+export function createSseTerminalEmitter(
+  write: (event: "done" | "error", payload: Record<string, unknown>) => void,
+) {
+  let sent = false;
+  return {
+    emit(event: "done" | "error", payload: Record<string, unknown>): boolean {
+      if (sent) return false;
+      sent = true;
+      try { write(event, payload); } catch { /* stream may already be closed */ }
+      return true;
+    },
+    get sent(): boolean { return sent; },
+  };
+}
+
 export function formatSseEvent(
   encoder: TextEncoder,
   event: string,
@@ -147,7 +190,11 @@ export function formatSseEvent(
   seq?: number,
 ): Uint8Array {
   const idLine = typeof seq === "number" ? `id: ${seq}\n` : "";
-  return encoder.encode(`${idLine}event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+  // Additive protocol metadata: event name and all legacy payload fields stay intact.
+  const versioned = payload && typeof payload === "object" && !Array.isArray(payload)
+    ? { ...(payload as Record<string, unknown>), schema_version: 2, event_version: 2 }
+    : { data: payload, schema_version: 2, event_version: 2 };
+  return encoder.encode(`${idLine}event: ${event}\ndata: ${JSON.stringify(versioned)}\n\n`);
 }
 
 export function createSseHeartbeat(
@@ -155,7 +202,7 @@ export function createSseHeartbeat(
   encoder: TextEncoder,
   intervalMs = 15_000,
 ): () => void {
-  const payload = encoder.encode(": ping\n\n");
+  const payload = encoder.encode(`: ping\nevent: heartbeat\ndata: {"schema_version":2,"event_version":2,"ts":${Date.now()}}\n\n`);
   let stopped = false;
 
   const timer = setInterval(() => {

@@ -1,7 +1,7 @@
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { isModelHealthy, sanitizeModelId, toGeminiThinkingConfig } from "../_shared/sahabat/router.ts";
-import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
+import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, resolveSseTerminalEvent, createSseTerminalEmitter, sanitizeAssistantText, sseV2Aliases } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { isRetryableProviderError, readProviderError } from "../_shared/sahabat/providers/common.ts";
 import { withProviderRetry } from "../_shared/sahabat/providers/retry.ts";
@@ -303,7 +303,7 @@ async function runPluginTool(
     payload = { ...args, service, action };
   } else if (name.startsWith("supabase_")) {
     fn = "supabase-user-connector";
-    payload = { ...args, action: name === "supabase_list_tables" ? "list_tables" : "execute_sql" };
+    payload = { ...args, action: name === "supabase_list_tables" ? "list_tables" : name === "supabase_inspect_schema" ? "inspect_schema" : "execute_sql" };
   }
   const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
   const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () =>
@@ -949,9 +949,18 @@ Deno.serve(async (request) => {
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       stopHeartbeat = createSseHeartbeat(controller, encoder, runtimeSettings.sseHeartbeatMs);
-      const safeEmit = (event: string, payload: unknown) => {
+      const terminalEmitter = createSseTerminalEmitter((event, payload) => {
+        if (clientCancelled) return;
+        try { controller.enqueue(encodeEvent(event, payload)); controller.close(); } catch { /* client disconnected */ }
+      });
+      const writeEvent = (event: string, payload: unknown) => {
         if (clientCancelled) return;
         try { controller.enqueue(encodeEvent(event, payload)); } catch { /* client disconnected */ }
+      };
+      const safeEmit = (event: string, payload: unknown) => {
+        if (event === "done" || event === "error") { terminalEmitter.emit(event, payload as Record<string, unknown>); return; }
+        writeEvent(event, payload);
+        for (const alias of sseV2Aliases(event, payload)) writeEvent(alias.event, alias.payload);
       };
       void (async () => {
         try {
@@ -975,36 +984,32 @@ Deno.serve(async (request) => {
           if (clientCancelled) return;
           if (!result.ok) {
             if (result.status !== 499) await refundQuota();
-            try { controller.enqueue(encodeEvent("error", failurePayload)); controller.close(); } catch { /* already closed */ }
+            safeEmit("error", failurePayload);
             return;
           }
-          try {
-            controller.enqueue(encodeEvent("done", {
-              model: result.model, model_used: result.model,
-              dailyLimit: config.dailyLimit, usedCount: quota.used_count,
-              remaining: quota.remaining,
-              action: detectActionSuggestion(message + " " + result.text) ?? null,
-              contextUsed: history.length,
-              ...(result.steps?.length ? { tool_steps: result.steps } : {}),
-              ...(result.finishReason ? { finish_reason: result.finishReason } : {}),
-              ...(result.truncated ? { truncated: true } : {}),
-              integration_status: integrationStatuses,
-            }));
-            controller.close();
-          } catch { /* client disconnected */ }
+          safeEmit("done", {
+            model: result.model, model_used: result.model,
+            dailyLimit: config.dailyLimit, usedCount: quota.used_count,
+            remaining: quota.remaining,
+            action: detectActionSuggestion(message + " " + result.text) ?? null,
+            contextUsed: history.length,
+            ...(result.steps?.length ? { tool_steps: result.steps } : {}),
+            ...(result.finishReason ? { finish_reason: result.finishReason } : {}),
+            ...(result.truncated ? { truncated: true } : {}),
+            integration_status: integrationStatuses,
+          });
         } catch (error) {
           if (!clientCancelled) {
             await refundQuota();
-            try {
-              controller.enqueue(encodeEvent("error", {
-                ...failurePayload,
-                message: safeErrorMessage(error, failurePayload.message),
-              }));
-              controller.close();
-            } catch { /* already closed */ }
+            safeEmit("error", {
+              ...failurePayload,
+              message: safeErrorMessage(error, failurePayload.message),
+            });
           }
           console.error("Sahabat DesaPay stream failed", error instanceof Error ? error.message : "unknown");
         } finally {
+          const terminal = resolveSseTerminalEvent(terminalEmitter.sent, clientCancelled);
+          if (terminal) safeEmit(terminal.event, terminal.payload);
           stopHeartbeat?.();
         }
       })();

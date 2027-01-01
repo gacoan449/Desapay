@@ -63,6 +63,8 @@ export interface ToolProviderAccess {
   unavailableReason?: string;
   verificationStatus?: "connected" | "not_connected" | "disabled" | "verification_failed" | "reauthorization_required" | "project_not_selected";
   scopeVerified?: boolean;
+  /** Selected project from the authenticated connector, never model-supplied. */
+  projectRef?: string;
 }
 
 export type ToolProviderAccessMap = Partial<Record<ToolProvider, ToolProviderAccess>>;

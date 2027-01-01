@@ -49,7 +49,8 @@ export function resolveToolProviderAccess(
     const access: ToolProviderAccess = {
       connected, enabled, accountOwned, scopes, requiredScopes,
       allowMutations: plugin?.allow_mutations === true, verificationStatus,
-      ...(provider === "supabase" ? { scopeVerified } : {}),
+      ...(provider === "supabase" ? { scopeVerified,
+        ...(typeof supabaseStatus?.project_ref === "string" ? { projectRef: supabaseStatus.project_ref } : {}) } : {}),
       ...(unavailableReason ? { unavailableReason } : {}),
     };
     result[provider] = access;

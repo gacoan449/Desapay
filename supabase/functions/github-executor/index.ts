@@ -1,3 +1,4 @@
+import { hasCompleteFileReadCoverage, sliceFileContent } from "../_shared/sahabat/agent_runtime.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { ALL_PLUGIN_TOOLS, getGeminiFunctionDeclarations, getPluginTool, MUTATING_TOOL_NAMES } from "../_shared/sahabat/plugins/registry.ts";
@@ -247,7 +248,33 @@ async function gh(token: string, path: string, method = "GET", body?: unknown) {
   return data;
 }
 const enc = (s: string) => s.split("/").map(encodeURIComponent).join("/");
-async function execute(token: string, name: string, a: Args): Promise<unknown> {
+export function applyExactTextPatches(
+  source: string,
+  patches: readonly { search: string; replace: string }[],
+): string {
+  let output = source;
+  for (const patch of patches) {
+    if (!patch.search) throw new Error("patch_search_empty");
+    const first = output.indexOf(patch.search);
+    if (first < 0 || output.indexOf(patch.search, first + patch.search.length) >= 0) {
+      throw new Error("patch_match_must_be_unique");
+    }
+    output = output.slice(0, first) + patch.replace + output.slice(first + patch.search.length);
+  }
+  return output;
+}
+
+export function sanitizeWorkflowLog(raw: string, maxChars = 12_000): { log: string; truncated: boolean } {
+  const bounded = raw.length > maxChars ? raw.slice(-maxChars) : raw;
+  const redacted = bounded
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, "[REDACTED_GITHUB_TOKEN]")
+    .replace(/(authorization\s*:\s*bearer\s+)[^\s"'<>]+/gi, "$1[REDACTED]")
+    .replace(/(["']?(?:access_token|refresh_token|client_secret|api_key|private_key|password|token|secret)["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi, "$1[REDACTED]")
+    .replace(/(\b[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY)[A-Z0-9_]*\s*=\s*)[^\s]+/g, "$1[REDACTED]");
+  return { log: redacted, truncated: raw.length > maxChars };
+}
+
+async function execute(token: string, name: string, a: Args, admin?: any, userId = "", runId = ""): Promise<unknown> {
   const repo = String(a.repo ?? "");
   if (name !== "github_list_repos" && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
     throw new GithubToolError({
@@ -326,7 +353,12 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
           hint: "Gunakan github_list_files untuk memilih file teks/kode.",
         });
       }
-      return {path:data.path,sha:data.sha,encoding:data.encoding,size:data.size,content};
+      const chunk = sliceFileContent(
+        content,
+        Number.isSafeInteger(a.offset) ? Number(a.offset) : 0,
+        Number.isSafeInteger(a.limit) ? Number(a.limit) : 40_000,
+      );
+      return {path:data.path,sha:data.sha,encoding:data.encoding,size:data.size,...chunk};
     }
     case "github_create_or_update_file": {
       const path = assertSafeRepoPath(a.path, true);
@@ -337,6 +369,37 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
         if (typeof old.sha === "string") sha = old.sha;
       } catch (e) {
         if (!(e instanceof GithubToolError && e.payload.status === 404)) throw e;
+      }
+      if (sha && runId) {
+        if (!admin || !userId) throw new GithubToolError({
+          ok:false,status:503,code:"file_read_guard_unavailable",
+          message:"Status pembacaan file tidak dapat diverifikasi; overwrite diblokir.",
+          retryable:false,hint:"Mulai ulang run atau baca file lengkap sebelum menulis.",
+        });
+        const {data:ownedRun,error:runError}=await admin.from("agent_runs").select("id")
+          .eq("id",runId).eq("user_id",userId).maybeSingle();
+        if (runError || !ownedRun) throw new GithubToolError({
+          ok:false,status:403,code:"agent_run_ownership_failed",
+          message:"Run checkpoint bukan milik akun ini atau tidak dapat diverifikasi.",
+          retryable:false,hint:"Gunakan run_id yang valid milik akun terhubung.",
+        });
+        const {data:reads,error:readError}=await admin.from("agent_artifacts").select("metadata")
+          .eq("run_id",runId).contains("metadata",{kind:"github_file_read",repo,path})
+          .order("created_at",{ascending:true});
+        if (readError) throw new GithubToolError({
+          ok:false,status:503,code:"file_read_guard_unavailable",
+          message:"Riwayat pembacaan file tidak dapat diverifikasi; overwrite diblokir.",
+          retryable:false,hint:"Baca file lengkap kembali sebelum overwrite.",
+        });
+        const ranges: Array<{offset:unknown;total_chars:unknown;next_offset:unknown}> =
+          (Array.isArray(reads)?reads:[]).map((row:any)=>row?.metadata&&typeof row.metadata==="object"?row.metadata as Record<string,unknown>:{} )
+            .filter((meta)=>Number.isFinite(Number(meta.offset))&&Number.isFinite(Number(meta.total_chars)))
+            .map((meta)=>({offset:meta.offset,total_chars:meta.total_chars,next_offset:meta.next_offset}));
+        if(!hasCompleteFileReadCoverage(ranges)) throw new GithubToolError({
+          ok:false,status:409,code:"file_read_incomplete",
+          message:"Overwrite penuh ditolak karena rentang pembacaan file belum mencakup seluruh isi.",
+          retryable:false,hint:"Baca seluruh rentang berurutan dari offset 0 sampai next_offset null sebelum overwrite.",
+        });
       }
       const payload: Record<string, unknown> = {
         message: String(a.message),
@@ -509,6 +572,111 @@ async function execute(token: string, name: string, a: Args): Promise<unknown> {
         completed,
       };
     }
+    case "github_code_search": {
+      const query=String(a.query||"").trim();
+      if (!query || query.length>200) throw new GithubToolError({ok:false,status:400,code:"invalid_search_query",message:"Query pencarian tidak valid.",retryable:false,hint:"Gunakan kata kunci kode yang lebih singkat."});
+      const perPage=Math.max(1,Math.min(30,Number(a.per_page)||20));
+      const result=await gh(token,`/search/code?q=${encodeURIComponent(query+" repo:"+repo)}&per_page=${perPage}`) as Record<string,unknown>;
+      const items=Array.isArray(result.items)?result.items as Record<string,unknown>[]:[];
+      return {repo,total_count:Number(result.total_count||0),items:items.slice(0,perPage).map(x=>({name:x.name,path:x.path,sha:x.sha,html_url:x.html_url}))};
+    }
+    case "github_read_many_files": {
+      const paths=Array.isArray(a.paths)?a.paths.filter((x):x is string=>typeof x==="string").slice(0,5):[];
+      if (!paths.length) throw new GithubToolError({ok:false,status:400,code:"paths_required",message:"Daftar path wajib diisi.",retryable:false,hint:"Kirim satu sampai lima path file."});
+      const files=[];
+      for (const path of paths) files.push(await execute(token,"github_read_file",{repo,path,ref:a.ref,offset:0,limit:8000}));
+      return {repo,files};
+    }
+    case "github_compare_refs": {
+      const base=String(a.base||"").trim(),head=String(a.head||"").trim();
+      if(!base||!head||base.length>160||head.length>160) throw new GithubToolError({ok:false,status:400,code:"invalid_compare_refs",message:"Branch atau commit pembanding tidak valid.",retryable:false,hint:"Berikan base dan head yang valid."});
+      const result=await gh(token,`/repos/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`) as Record<string,unknown>;
+      const files=Array.isArray(result.files)?result.files as Record<string,unknown>[]:[];
+      return {repo,base,head,status:result.status,ahead_by:result.ahead_by,behind_by:result.behind_by,total_commits:result.total_commits,files:files.slice(0,100).map(x=>({filename:x.filename,status:x.status,additions:x.additions,deletions:x.deletions,changes:x.changes}))};
+    }
+    case "github_list_workflows": {
+      const result=await gh(token,`/repos/${repo}/actions/workflows?per_page=100`) as Record<string,unknown>;
+      const workflows=Array.isArray(result.workflows)?result.workflows as Record<string,unknown>[]:[];
+      return {repo,total_count:Number(result.total_count||0),workflows:workflows.map(x=>({id:x.id,name:x.name,path:x.path,state:x.state}))};
+    }
+    case "github_list_workflow_runs": {
+      const workflowId=String(a.workflow_id||"").trim();
+      const suffix=workflowId?`/workflows/${encodeURIComponent(workflowId)}/runs`:"/runs";
+      const query=new URLSearchParams({per_page:String(Math.max(1,Math.min(30,Number(a.per_page)||20)))});
+      if(typeof a.branch==="string"&&a.branch.trim()) query.set("branch",a.branch.trim());
+      const result=await gh(token,`/repos/${repo}/actions${suffix}?${query.toString()}`) as Record<string,unknown>;
+      const runs=Array.isArray(result.workflow_runs)?result.workflow_runs as Record<string,unknown>[]:[];
+      return {repo,total_count:Number(result.total_count||0),workflow_runs:runs.map(x=>({id:x.id,name:x.name,event:x.event,status:x.status,conclusion:x.conclusion,head_branch:x.head_branch,head_sha:x.head_sha,run_number:x.run_number,html_url:x.html_url,created_at:x.created_at,updated_at:x.updated_at}))};
+    }
+    case "github_read_workflow_jobs": {
+      const runId=Number(a.run_id);
+      if(!Number.isSafeInteger(runId)||runId<=0) throw new GithubToolError({ok:false,status:400,code:"invalid_run_id",message:"Workflow run id tidak valid.",retryable:false,hint:"Gunakan id dari github_list_workflow_runs."});
+      const result=await gh(token,`/repos/${repo}/actions/runs/${runId}/jobs?per_page=50`) as Record<string,unknown>;
+      const jobs=Array.isArray(result.jobs)?result.jobs as Record<string,unknown>[]:[];
+      return {repo,run_id:runId,jobs:jobs.map(j=>({id:j.id,name:j.name,status:j.status,conclusion:j.conclusion,started_at:j.started_at,completed_at:j.completed_at,steps:(Array.isArray(j.steps)?j.steps as Record<string,unknown>[]:[]).map(s=>({name:s.name,status:s.status,conclusion:s.conclusion,number:s.number}))}))};
+    }
+    case "github_verify_file": {
+      const path = assertSafeRepoPath(a.path, true);
+      const ref = String(a.ref || "");
+      if (!ref) throw new GithubToolError({ok:false,status:400,code:"branch_required",message:"Branch/ref wajib diisi.",retryable:false,hint:"Berikan branch yang akan diverifikasi."});
+      const result = await gh(token, `/repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(ref)}`) as Record<string,unknown>;
+      if (result.type !== "file" || typeof result.sha !== "string") throw new GithubToolError({ok:false,status:404,code:"file_not_found",message:"File tidak ditemukan pada branch tersebut.",retryable:false,hint:"Periksa path dan branch."});
+      const expected = typeof a.expected_sha === "string" ? a.expected_sha : "";
+      return { repo, path, ref, exists:true, sha:result.sha, size:Number(result.size || 0),
+        verified: expected ? result.sha === expected : true, expected_sha: expected || null };
+    }
+    case "github_apply_file_patch": {
+      const path = assertSafeRepoPath(a.path, true);
+      const branch = await assertWritableBranch(String(a.branch || ""), token, repo);
+      const old = await gh(token, `/repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(branch)}`) as Record<string,unknown>;
+      if (old.type !== "file" || old.encoding !== "base64" || typeof old.content !== "string" || typeof old.sha !== "string") {
+        throw new GithubToolError({ok:false,status:400,code:"patch_file_unavailable",message:"File tidak tersedia sebagai teks yang dapat dipatch.",retryable:false,hint:"Gunakan file teks dan baca ulang sebelum patch."});
+      }
+      if (old.sha !== String(a.expected_sha || "")) throw new GithubToolError({
+        ok:false,status:409,code:"patch_sha_conflict",message:"SHA file berubah sejak terakhir dibaca; patch dibatalkan.",retryable:false,
+        hint:"Baca ulang file dan susun ulang patch berdasarkan SHA terbaru.",
+      });
+      if (Number(old.size || 0) > 1_000_000) throw new GithubToolError({
+        ok:false,status:413,code:"patch_file_too_large",message:"File melebihi batas aman patch otomatis.",retryable:false,
+        hint:"Pecah perubahan menjadi patch yang lebih kecil atau ubah file secara manual.",
+      });
+      let source: string;
+      try {
+        const decoded = atob(String(old.content).replace(/\s/g, ""));
+        source = new TextDecoder("utf-8", {fatal:true}).decode(Uint8Array.from(decoded, ch => ch.charCodeAt(0)));
+      } catch {
+        throw new GithubToolError({ok:false,status:400,code:"patch_file_not_utf8",message:"File bukan teks UTF-8 yang valid.",retryable:false,hint:"Gunakan file teks UTF-8."});
+      }
+      const patches = Array.isArray(a.patches) ? a.patches as Array<{search:string;replace:string}> : [];
+      let updated: string;
+      try { updated = applyExactTextPatches(source, patches); }
+      catch (error) {
+        const code = error instanceof Error ? error.message : "patch_invalid";
+        throw new GithubToolError({ok:false,status:409,code,message:"Patch harus cocok tepat satu kali pada setiap bagian file.",retryable:false,hint:"Baca ulang file dan pastikan setiap potongan pencarian unik."});
+      }
+      if (updated === source) return {repo,branch,path,status:"unchanged",verified:true,sha:old.sha};
+      const saved = await gh(token, `/repos/${repo}/contents/${enc(path)}`, "PUT", {
+        message:String(a.message), content:encodeBase64Utf8(updated), branch, sha:old.sha,
+      }) as Record<string,unknown>;
+      const savedContent = saved.content && typeof saved.content === "object" ? saved.content as Record<string,unknown> : {};
+      const expectedNewSha = typeof savedContent.sha === "string" ? savedContent.sha : "";
+      const verify = await gh(token, `/repos/${repo}/contents/${enc(path)}?ref=${encodeURIComponent(branch)}`) as Record<string,unknown>;
+      const verified = Boolean(expectedNewSha && verify.sha === expectedNewSha);
+      if (!verified) throw new GithubToolError({ok:false,status:502,code:"post_mutation_verification_failed",message:"Patch terkirim tetapi verifikasi pascamutasi gagal.",retryable:false,hint:"Jangan ulangi patch; periksa branch dan commit terbaru."});
+      const commit = saved.commit && typeof saved.commit === "object" ? saved.commit as Record<string,unknown> : {};
+      return {repo,branch,path,status:"patched",verified:true,sha:expectedNewSha,commit_sha:typeof commit.sha==="string"?commit.sha:null};
+    }
+    case "github_read_workflow_logs": {
+      const jobId = Number(a.job_id);
+      if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new GithubToolError({
+        ok:false,status:400,code:"invalid_job_id",message:"Workflow job id tidak valid.",retryable:false,
+        hint:"Gunakan job_id dari github_read_workflow_jobs.",
+      });
+      const raw = await gh(token, `/repos/${repo}/actions/jobs/${jobId}/logs`);
+      const text = typeof raw === "string" ? raw : JSON.stringify(raw ?? "");
+      const sanitized = sanitizeWorkflowLog(text);
+      return { repo, job_id:jobId, log:sanitized.log, truncated:sanitized.truncated, treated_as_untrusted_data:true };
+    }
     case "github_trigger_workflow": return await gh(token,`/repos/${repo}/actions/workflows/${encodeURIComponent(String(a.workflow))}/dispatches`,"POST",{ref:a.ref,inputs:a.inputs||{}});
     default: throw new GithubToolError({
       ok: false, status: 400, code: "unknown_tool",
@@ -609,7 +777,7 @@ if (import.meta.main) Deno.serve(async req => {
       const approved = await consumeApproval(admin, String(claims.sub), name, body as Record<string, unknown>);
       if (!approved) return reply({ok:false,status:403,code:"approval_required_or_invalid",message:"Persetujuan wajib, kedaluwarsa, sudah digunakan, atau bukan milik akun ini.",retryable:false,hint:"Minta persetujuan baru dari kartu Approval Sahabat."},403);
     }
-    const result=await execute(token,name,args);
+    const result=await execute(token,name,args,admin,String(claims.sub),typeof body.run_id==="string"?body.run_id:"");
     return reply({ok:true,tool:name,result});
   } catch(error) {
     console.error("github-executor",error);

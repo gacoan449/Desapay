@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { hasApprovalCredentials, matchesApprovalPayload } from "./index.ts";
+import { applyExactTextPatches, hasApprovalCredentials, matchesApprovalPayload, sanitizeWorkflowLog } from "./index.ts";
 
 Deno.test("GitHub mutating tools reject missing approval id or token", () => {
   for (const name of [
@@ -38,4 +38,36 @@ Deno.test("approval token is bound to the exact stored tool payload", () => {
     false,
   );
   assertEquals(matchesApprovalPayload("github_create_pr", stored, stored.args), false);
+});
+
+Deno.test("GitHub Actions logs redact credentials and cap untrusted output", () => {
+  const token = "ghp_" + "a".repeat(36);
+  const raw = [
+    "Authorization: Bearer abcdef123456",
+    "GITHUB_TOKEN=" + token,
+    '"access_token":"oauth-secret-value"',
+    "ordinary workflow output",
+  ].join("\\n");
+  const safe = sanitizeWorkflowLog(raw, 1000);
+  assertEquals(safe.log.includes("abcdef123456"), false);
+  assertEquals(safe.log.includes(token), false);
+  assertEquals(safe.log.includes("oauth-secret-value"), false);
+  assertEquals(safe.log.includes("ordinary workflow output"), true);
+  const capped = sanitizeWorkflowLog("x".repeat(120), 40);
+  assertEquals(capped.log.length, 40);
+  assertEquals(capped.truncated, true);
+});
+
+Deno.test("targeted GitHub patches require exact unique matches", () => {
+  assertEquals(applyExactTextPatches("alpha\\nbeta\\ngamma", [
+    { search: "beta", replace: "BETA" },
+  ]), "alpha\\nBETA\\ngamma");
+  let duplicateRejected = false;
+  try { applyExactTextPatches("same same", [{ search: "same", replace: "new" }]); }
+  catch { duplicateRejected = true; }
+  assertEquals(duplicateRejected, true);
+  let missingRejected = false;
+  try { applyExactTextPatches("alpha", [{ search: "missing", replace: "new" }]); }
+  catch { missingRejected = true; }
+  assertEquals(missingRejected, true);
 });

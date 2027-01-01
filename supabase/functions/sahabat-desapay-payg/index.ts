@@ -2,8 +2,10 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
 import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
-import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
+import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, resolveSseTerminalEvent, createSseTerminalEmitter, sanitizeAssistantText, sseV2Aliases } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
+import { executeRuntimeBatch, shouldStopForRepeat, runtimeIdempotencyKey, loadPagedRows, persistExternalDataTaintStep } from "../_shared/sahabat/agent_runtime.ts";
+import { buildSupabaseConnectorRequest } from "../_shared/sahabat/plugins/supabase_connector_actions.ts";
 import { getSahabatRuntimeSnapshot } from "../_shared/sahabat/config_cache.ts";
 import { filterModelCandidates, isPluginAutoAttachAllowed, resolveRuntimeSettings, trimHistoryToTokenBudget } from "../_shared/sahabat/runtime_config.ts";
 import { providerForModel } from "../_shared/sahabat/providers/index.ts";
@@ -172,6 +174,88 @@ async function recordAgentArtifact(runId: string, artifact: SahabatArtifact): Pr
   });
   if (error && !isMissingAgentSchema(error)) console.error("agent artifact persist failed", error.code || "db_error");
 }
+
+async function persistExternalDataTaint(runId: string, stepIndex?: number): Promise<boolean> {
+  if (!db || !runId) return false;
+  const { data: existing, error: lookupError } = await db.from("agent_steps").select("id")
+    .eq("run_id", runId).eq("tool_name", "external_data_taint").eq("status", "done").limit(1).maybeSingle();
+  if (lookupError) return false;
+  if (!existing) {
+    const index = Number.isInteger(stepIndex) && Number(stepIndex) >= 0 ? Number(stepIndex) : await nextAgentStepIndex(runId);
+    const stepSaved = await persistExternalDataTaintStep(runId, index, async (row) => {
+      const { error } = await db.from("agent_steps").insert(row);
+      return !error;
+    });
+    if (!stepSaved) return false;
+  }
+  const { error } = await db.from("agent_artifacts").insert({
+    run_id: runId, type: "walkthrough", title: "External data taint checkpoint",
+    content: "The agent consumed external or untrusted read data before a later mutation.",
+    metadata: { kind: "external_data_taint", source: "parallel_read_batch", tainted: true },
+  });
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent taint persist failed", error.code || "db_error");
+    return false;
+  }
+  return true;
+}
+
+type PersistedToolResult = { available: boolean; results: Map<string, Json> };
+async function loadPersistedToolResults(runId: string): Promise<PersistedToolResult> {
+  const results = new Map<string, Json>();
+  if (!db || !runId) return { available: false, results };
+  const page = await loadPagedRows(async (from, to) => {
+    const { data, error } = await db.from("agent_artifacts").select("metadata")
+      .eq("run_id", runId).contains("metadata", { kind: "agent_tool_result" })
+      .order("created_at", { ascending: true }).range(from, to);
+    return { data: data || [], error };
+  }, 500, 100);
+  if (!page.complete) {
+    console.error("agent checkpoint load incomplete; resume mutations remain blocked");
+    return { available: false, results };
+  }
+  for (const row of page.rows) {
+    const metadata = row.metadata && typeof row.metadata === "object" ? row.metadata as Json : {};
+    const key = typeof metadata.idempotency_key === "string" ? metadata.idempotency_key : "";
+    const result = metadata.result && typeof metadata.result === "object" ? metadata.result as Json : null;
+    if (key && result) results.set(key, result);
+  }
+  return { available: true, results };
+}
+async function persistToolResultCheckpoint(
+  runId: string, toolName: string, idempotencyKey: string, result: Json,
+): Promise<boolean> {
+  if (!db || !runId || !idempotencyKey) return false;
+  const serialized = JSON.stringify(result);
+  if (serialized.length > 20_000) return false;
+  const { error } = await db.from("agent_artifacts").insert({
+    run_id: runId, type: "walkthrough", title: "Agent completed tool checkpoint",
+    content: "Completed result for " + toolName,
+    metadata: { kind: "agent_tool_result", tool_name: toolName, idempotency_key: idempotencyKey, result },
+  });
+  if (error) {
+    if (!isMissingAgentSchema(error)) console.error("agent checkpoint persist failed", error.code || "db_error");
+    return false;
+  }
+  return true;
+}
+function agentApprovalActionType(toolName: string): string {
+  if (toolName === "github_apply_file_patch") return "create_or_update_file";
+  if (/^supabase_(prepare_write|execute_write|write_grant)$/.test(toolName)) return "supabase_write";
+  return toolName.replace(/^github_/, "");
+}
+
+export function buildSupabaseConnectorApprovalRequest(
+  toolName: string, args: Json, approval: { id: string; token: string } | null = null,
+): Json | null {
+  const request = buildSupabaseConnectorRequest(toolName, args, approval);
+  if (!request) return null;
+  if (toolName === "supabase_execute_write") {
+    request.confirm_once = true;
+    request.confirm_dangerous = true;
+  }
+  return request as Json;
+}
 async function findPendingApproval(uid: string, actionType: string, resourceKey: string): Promise<string> {
   if (!db) return "";
   const { data, error } = await db.from("agent_approvals").select("id")
@@ -182,9 +266,10 @@ async function findPendingApproval(uid: string, actionType: string, resourceKey:
 }
 async function createAgentApproval(
   uid: string, runId: string, toolName: string, args: Json, autoApprove: boolean, resourceKey: string,
+  projectRef = "",
 ): Promise<{ id: string; token: string; alreadyPending?: boolean } | null> {
   if (!db || !runId) return null;
-  const actionType = toolName.replace(/^github_/, "");
+  const actionType = agentApprovalActionType(toolName);
   // Bebaskan slot unique index yang dipegang approval kedaluwarsa.
   const { error: expireErr } = await db.from("agent_approvals")
     .update({ status: "expired", token_hash: null })
@@ -196,7 +281,7 @@ async function createAgentApproval(
   const token = crypto.randomUUID() + crypto.randomUUID();
   const { data, error } = await db.from("agent_approvals").insert({
     run_id: runId, user_id: uid, action_type: actionType, resource_key: resourceKey,
-    payload: { tool_name: toolName, args },
+    payload: { tool_name: toolName, args, ...(projectRef ? { project_ref: projectRef } : {}) },
     token_hash: await hashAgentToken(token),
     expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     status: autoApprove ? "approved" : "pending",
@@ -547,6 +632,7 @@ async function geminiPluginLoop(
         }
       : {};
   const stepIndexBase = await nextAgentStepIndex(contextOpts.runId || "");
+  const persistedCheckpoint = contextOpts.runId ? await loadPersistedToolResults(contextOpts.runId) : { available: true, results: new Map<string, Json>() };
   let activeRepo = contextOpts.activeRepo || "";
   let activeBranch = contextOpts.activeBranch || "";
   const repoContext = activeRepo
@@ -568,9 +654,25 @@ async function geminiPluginLoop(
   });
   const maxIterations = Math.min(20, Math.max(1, contextOpts.agentMaxSteps ?? (contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS)));
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
+  const fileReadCheckpoints = new Map<string, { repo:string; path:string; branch:string; truncated:boolean; total_chars:number; total_lines:number; offset:number; next_offset:unknown; sha:string }>();
+  const persistFileReadCheckpoints = async (runId:string) => {
+    for (const item of fileReadCheckpoints.values()) {
+      await recordAgentArtifact(runId, {
+        id: crypto.randomUUID(),
+        type:"walkthrough",
+        title:"GitHub file read checkpoint",
+        content:"Read checkpoint metadata for " + item.repo + "/" + item.path,
+        metadata:{kind:"github_file_read",...item},
+      });
+    }
+  };
   const repeatedCalls = new Map<string, number>();
-  const repeatThreshold = Math.max(2, Math.min(20, contextOpts.loopRepeatThreshold ?? 3));
+  const repeatThreshold = Math.max(1, Math.min(20, Math.floor(contextOpts.loopRepeatThreshold ?? 3)));
   let externalDataTainted = contextOpts.externalDataTainted === true;
+  let taintPersistedForRun = false;
+  let taintPersistenceFailed = false;
+  const parallelReadResults = new Map<number, { toolRes: { ok: boolean; status: number }; rawResult: Json }>();
+  const scheduledReadIndexes = new Set<number>();
 
   for(let i=0;i<maxIterations;i++){
     if (contextOpts.userId && contextOpts.runId && await agentRunCancelled(contextOpts.userId, contextOpts.runId)) {
@@ -661,10 +763,113 @@ async function geminiPluginLoop(
       const call=calls[callIndex];
       const name=text(call.name,80);
       const args=call.args&&typeof call.args==="object"?call.args as Json:{};
-      const repeatKey = canonicalToolCacheKey(name, args);
+      const idempotencyKey = canonicalToolCacheKey(name, args);
+      const currentDefinition = getPluginTool(name);
+      if (currentDefinition?.riskLevel === "read" && !scheduledReadIndexes.has(callIndex)) {
+        const batchCalls: Array<{ id: string; name: string; args: Record<string, unknown>; risk: "read" }> = [];
+        let cursor = callIndex;
+        while (cursor < calls.length) {
+          const candidate = calls[cursor];
+          const candidateName = text(candidate.name, 80);
+          const candidateArgs = candidate.args && typeof candidate.args === "object" ? candidate.args as Json : {};
+          const candidateDefinition = getPluginTool(candidateName);
+          const candidateAllowed = candidateDefinition &&
+            candidateDefinition.riskLevel === "read" &&
+            availableTools.some((tool) => tool.name === candidateName) &&
+            validatePluginArguments(candidateDefinition.parameters, candidateArgs).valid;
+          if (!candidateAllowed) break;
+          batchCalls.push({ id: String(cursor), name: candidateName, args: candidateArgs, risk: "read" });
+          scheduledReadIndexes.add(cursor);
+          cursor++;
+        }
+        if (batchCalls.length) {
+          const remainingLoopMs = Math.max(1000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt));
+          const priorSteps = batchCalls.flatMap((runtimeCall) => {
+            const cacheKey = canonicalToolCacheKey(runtimeCall.name, runtimeCall.args as Json);
+            return persistedCheckpoint.results.has(cacheKey) ? [{
+              tool_name: runtimeCall.name, status: "done" as const,
+              idempotency_key: runtimeIdempotencyKey(runtimeCall),
+              result: { ok: true, externalData: true },
+            }] : [];
+          });
+          const batch = await executeRuntimeBatch(batchCalls, priorSteps, {
+            maxSteps: maxIterations, maxTokens, usedTokens: totalCandidatesTokens + totalThoughtsTokens,
+            startedAt: Date.now(), loopTimeoutMs: remainingLoopMs,
+            toolTimeoutMs: contextOpts.toolTimeoutMs ?? 25_000,
+          }, {
+            concurrency: 3,
+            repeatThreshold,
+            signal,
+            execute: async (runtimeCall, runtimeSignal) => {
+              const runtimeName = runtimeCall.name;
+              const runtimeArgs = runtimeCall.args as Json;
+              const definition = getPluginTool(runtimeName)!;
+              const google = runtimeName.startsWith("google_");
+              const supabase = runtimeName.startsWith("supabase_");
+              const endpoint = SUPABASE_URL + "/functions/v1/" + (google ? "google-executor" : supabase ? "supabase-user-connector" : "github-executor");
+              let requestBody: Json = { name: runtimeName, args: runtimeArgs, ...(contextOpts.runId ? { run_id: contextOpts.runId } : {}) };
+              if (supabase) {
+                const mapped = buildSupabaseConnectorRequest(runtimeName, runtimeArgs);
+                if (!mapped) return { ok: false, code: "unknown_supabase_tool", externalData: false };
+                requestBody = mapped as Json;
+              }
+              else if (google) {
+                const service = runtimeName.startsWith("google_drive_") ? "drive" : runtimeName.startsWith("google_calendar_") ? "calendar" : "gmail";
+                const action = runtimeName === "google_drive_list_files" ? "list_files" : runtimeName === "google_calendar_list_events" ? "list_events" : runtimeName === "google_gmail_get_message" ? "get_message" : "list_messages";
+                requestBody = { service, action, ...(runtimeArgs || {}) };
+              }
+              const guarded = await executeValidatedPluginCall(definition.parameters, runtimeArgs, async () => {
+                const toolRes = await fetch(endpoint, {
+                  method: "POST", signal: runtimeSignal,
+                  headers: { "content-type": "application/json", "authorization": "Bearer " + bearer },
+                  body: JSON.stringify(requestBody),
+                });
+                const rawResult = await toolRes.json().catch(() => ({})) as Json;
+                return { toolRes, rawResult };
+              });
+              if (!guarded.valid) return { ok: false, code: "invalid_tool_arguments", externalData: false };
+              parallelReadResults.set(Number(runtimeCall.id), guarded.result);
+              return { ok: guarded.result.toolRes.ok && guarded.result.rawResult.ok !== false,
+                code: String(guarded.result.rawResult.code || ""), externalData: true,
+                rawResult: guarded.result.rawResult, status: guarded.result.toolRes.status };
+            },
+            persistStep: async () => {},
+            persistTaint: async () => {
+              if (!contextOpts.runId || !await persistExternalDataTaint(contextOpts.runId, stepIndexBase + steps.length)) {
+                throw new Error("taint_checkpoint_unavailable");
+              }
+            },
+          });
+          externalDataTainted = externalDataTainted || batch.externalDataTainted;
+          if (batch.externalDataTainted && contextOpts.runId) {
+            taintPersistedForRun = await persistExternalDataTaint(contextOpts.runId, stepIndexBase + steps.length);
+            taintPersistenceFailed = !taintPersistedForRun;
+            if (taintPersistedForRun) {
+              const taintStep: ToolStepTrace = { tool: "external_data_taint", status: "done", ok: true,
+                summary: "Data eksternal dicatat; mutasi berikutnya tetap memerlukan approval." };
+              steps.push(taintStep);
+              onToolStep?.(taintStep);
+            }
+          }
+          if (batch.reason === "cancelled") throw new DOMException("Agent run cancelled", "AbortError");
+          if (batch.checkpoint) {
+            return { partial: true, steps, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+              payload: { candidates: [{ content: { parts: [{ text: "Batas langkah/waktu agen tercapai saat membaca data. Checkpoint aman disimpan; kirim lanjut untuk meneruskan." }] } }], usageMetadata: aggregatedUsage() } };
+          }
+        }
+      }
+      const resumedResult = persistedCheckpoint.results.get(idempotencyKey);
+      if (resumedResult) {
+        functionResponses.push({ functionResponse: {
+          ...(call.id ? { id: call.id } : {}), name,
+          response: { ...resumedResult, cached: true, resumed_from_checkpoint: true },
+        } });
+        continue;
+      }
+      const repeatKey = idempotencyKey;
       const repeatCount = (repeatedCalls.get(repeatKey) ?? 0) + 1;
       repeatedCalls.set(repeatKey, repeatCount);
-      if (repeatCount > repeatThreshold) {
+      if (shouldStopForRepeat(repeatCount, repeatThreshold)) {
         functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name, response: { ok: false, code: "loop_repeat_threshold", message: "Alat yang sama sudah dipanggil berulang kali tanpa kemajuan. Hentikan pengulangan dan gunakan hasil yang tersedia.", retryable: false } } });
         continue;
       }
@@ -710,6 +915,21 @@ async function geminiPluginLoop(
         });
         continue;
       }
+      if (contextOpts.runId && !persistedCheckpoint.available && AGENT_MUTATING_TOOLS.has(name)) {
+        const failed: ToolStepTrace = {
+          id: stepId, title: stepTitle, status: "error", elapsedMs: 0, tool: name,
+          provider: startMeta.provider, target: startMeta.target, ok: false,
+          summary: "Mutasi diblokir karena riwayat checkpoint tidak dapat diverifikasi.",
+          code: "checkpoint_storage_unavailable",
+        };
+        steps.push(failed);
+        onToolStep?.(failed);
+        await recordAgentStep(contextOpts.runId, stepIndexBase + steps.length - 1, failed);
+        functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name,
+          response: { ok: false, code: "checkpoint_storage_unavailable", retryable: false,
+            message: "Riwayat langkah selesai tidak dapat diverifikasi; mutasi tidak dijalankan." } } });
+        continue;
+      }
       if (cacheKey && readCache.has(cacheKey)) {
         const cached = readCache.get(cacheKey)!;
         functionResponses.push({
@@ -738,7 +958,7 @@ async function geminiPluginLoop(
         } });
       };
       if (resourceKey && await findPendingApproval(
-        contextOpts.userId || "", name.replace(/^github_/, ""), resourceKey,
+        contextOpts.userId || "", agentApprovalActionType(name), resourceKey,
       )) {
         respondAlreadyPending();
         continue;
@@ -758,13 +978,44 @@ async function geminiPluginLoop(
           if (createdRunId && !contextOpts.runId) {
             contextOpts.runId = createdRunId;
             contextOpts.onRunCreated?.(createdRunId);
+            // Preserve reads performed before PR #194's lazy agent_run creation.
+            await persistFileReadCheckpoints(createdRunId);
+            if (externalDataTainted) {
+              taintPersistedForRun = await persistExternalDataTaint(createdRunId, stepIndexBase + steps.length);
+              if (taintPersistedForRun) steps.push({ tool:"external_data_taint", status:"done", ok:true, summary:"Data eksternal dicatat." });
+              taintPersistenceFailed = !taintPersistedForRun;
+            }
           }
         }
         // Rehydrate persisted read taint on resume; unreadable history fails closed.
-        if (contextOpts.runId) externalDataTainted = externalDataTainted || await readPersistedExternalDataTaint(contextOpts.runId);
+        if (contextOpts.runId) {
+          externalDataTainted = externalDataTainted || await readPersistedExternalDataTaint(contextOpts.runId);
+          if (externalDataTainted && !taintPersistedForRun) {
+            taintPersistedForRun = await persistExternalDataTaint(contextOpts.runId, stepIndexBase + steps.length);
+            if (taintPersistedForRun) steps.push({ tool:"external_data_taint", status:"done", ok:true, summary:"Data eksternal dicatat." });
+            taintPersistenceFailed = !taintPersistedForRun;
+          }
+        }
+        if (AGENT_MUTATING_TOOLS.has(name) && externalDataTainted &&
+            (!taintPersistedForRun || taintPersistenceFailed)) {
+          const failed: ToolStepTrace = {
+            id: stepId, title: stepTitle, status: "error", elapsedMs: Date.now() - stepStartedAt,
+            tool: name, provider: startMeta.provider, target: startMeta.target, ok: false,
+            summary: "Mutasi diblokir karena checkpoint data eksternal belum tersimpan.",
+            code: "taint_checkpoint_unavailable",
+          };
+          steps.push(failed);
+          onToolStep?.(failed);
+          await recordAgentStep(contextOpts.runId || "", stepIndexBase + steps.length - 1, failed);
+          functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name,
+            response: { ok: false, code: "taint_checkpoint_unavailable", retryable: false,
+              message: "Data eksternal belum berhasil dicatat; mutasi tidak dijalankan." } } });
+          continue;
+        }
         const autoApprove = !requiresAgentApproval({ riskClass: actionRiskClass, autonomyMode: contextOpts.autonomyMode || "ask", externalDataTainted });
         const approval = await createAgentApproval(
           contextOpts.userId || "", contextOpts.runId || "", name, args, autoApprove, resourceKey,
+          name.startsWith("supabase_") ? contextOpts.providerAccess?.supabase?.projectRef || "" : "",
         );
         if (approval?.alreadyPending) {
           // Tutup baris "running" yang sudah terlanjur dikirim ke UI.
@@ -800,7 +1051,7 @@ async function geminiPluginLoop(
           await updateAgentRun(contextOpts.userId || "", contextOpts.runId || "", { status: "needs_approval" });
           const approvalPayload = {
             approval_id: approval.id, approval_token: approval.token,
-            action_type: name.replace(/^github_/, ""), tool_name: name,
+            action_type: agentApprovalActionType(name), tool_name: name,
             payload: {
               repo: args.repo, path: args.path, branch: args.branch,
               title: args.title, workflow: args.workflow,
@@ -825,10 +1076,17 @@ async function geminiPluginLoop(
       const endpoint=SUPABASE_URL+"/functions/v1/"+(google?"google-executor":supabase?"supabase-user-connector":"github-executor");
       let requestBody:Json={
         name, args,
+        ...(contextOpts.runId ? { run_id: contextOpts.runId } : {}),
         ...(approvalCredentials ? { approval_id: approvalCredentials.id, approval_token: approvalCredentials.token } : {}),
       };
       if(supabase){
-        requestBody={action:name==="supabase_list_tables"?"list_tables":"execute_sql",...(args||{})};
+        const mapped = buildSupabaseConnectorApprovalRequest(name, args, approvalCredentials);
+        if (!mapped) {
+          functionResponses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name,
+            response: { ok: false, code: "unknown_supabase_tool", retryable: false } } });
+          continue;
+        }
+        requestBody = mapped as Json;
       } else if(google){
         const service=name.startsWith("google_drive_")?"drive":name.startsWith("google_calendar_")?"calendar":"gmail";
         const action=name==="google_drive_list_files"?"list_files":name==="google_calendar_list_events"?"list_events":name==="google_gmail_get_message"?"get_message":"list_messages";
@@ -837,11 +1095,14 @@ async function geminiPluginLoop(
       const stepBudget = Math.max(0, Math.min(contextOpts.toolTimeoutMs ?? 25_000, (contextOpts.loopBudgetMs ?? PLUGIN_LOOP_BUDGET_MS) - (Date.now() - startedAt)));
       const toolSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1000, stepBudget))]);
       try{
-        const guardedExecution = await executeValidatedPluginCall(definition.parameters, args, async () => {
-          const toolRes=await fetch(endpoint,{method:"POST",signal:toolSignal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
-          const rawResult=await toolRes.json().catch(()=>({})) as Json;
-          return { toolRes, rawResult };
-        });
+        const prefetchedRead = parallelReadResults.get(callIndex);
+        const guardedExecution = prefetchedRead
+          ? { valid: true as const, issues: [] as Array<{ path: string; message: string }>, result: prefetchedRead }
+          : await executeValidatedPluginCall(definition.parameters, args, async () => {
+              const toolRes=await fetch(endpoint,{method:"POST",signal:toolSignal,headers:{"content-type":"application/json","authorization":"Bearer "+bearer},body:JSON.stringify(requestBody)});
+              const rawResult=await toolRes.json().catch(()=>({})) as Json;
+              return { toolRes, rawResult };
+            });
         if (!guardedExecution.valid) {
           functionResponses.push({functionResponse:{...(call.id ? { id: call.id } : {}),name,response:{
             ok:false,code:"invalid_tool_arguments",message:"Argumen alat tidak sesuai skema.",
@@ -854,10 +1115,50 @@ async function geminiPluginLoop(
           contextOpts.onIntegrationStatus?.(integrationStatuses);
         }
         const ok = toolRes.ok && rawResult.ok !== false;
+        if (ok && name === "github_read_file") {
+          const readResult = rawResult.result && typeof rawResult.result === "object"
+            ? rawResult.result as Json : {};
+          const metadata = {
+            repo: text(args.repo, 200),
+            path: text(args.path, 500),
+            branch: text(args.ref || activeBranch, 160),
+            truncated: readResult.truncated === true,
+            total_chars: Number(readResult.total_chars || 0),
+            total_lines: Number(readResult.total_lines || 0),
+            offset: Number(readResult.offset || 0),
+            next_offset: readResult.next_offset ?? null,
+            sha: text(readResult.sha, 80),
+          };
+          const checkpointKey = [metadata.repo,metadata.path,metadata.branch,metadata.offset].join(":");
+          fileReadCheckpoints.set(checkpointKey, metadata);
+          if (contextOpts.runId) await persistFileReadCheckpoints(contextOpts.runId);
+        }
         if (ok && !AGENT_MUTATING_TOOLS.has(name)) externalDataTainted = true;
         const projected = projectAndTruncateToolResult(name, rawResult);
         const result = projected.payload;
         if (ok) {
+          const checkpointResult = await persistToolResultCheckpoint(
+            contextOpts.runId || "", name, idempotencyKey, result as Json,
+          );
+          if (checkpointResult) persistedCheckpoint.results.set(idempotencyKey, result as Json);
+          if (AGENT_MUTATING_TOOLS.has(name) && contextOpts.runId && !checkpointResult) {
+            const uncertain: ToolStepTrace = {
+              id: stepId, title: "Hasil mutasi belum dapat dipastikan", status: "error",
+              elapsedMs: Date.now() - stepStartedAt, tool: name, provider: startMeta.provider,
+              target: startMeta.target, ok: false,
+              summary: "Executor mengonfirmasi aksi, tetapi checkpoint idempotensi gagal disimpan. Jangan ulangi aksi sebelum memeriksa target.",
+              code: "mutation_checkpoint_unavailable",
+            };
+            steps.push(uncertain);
+            onToolStep?.(uncertain);
+            await recordAgentStep(contextOpts.runId, stepIndexBase + steps.length - 1, uncertain);
+            await updateAgentRun(contextOpts.userId || "", contextOpts.runId, {
+              status: "failed", last_error: "mutation_checkpoint_unavailable",
+            });
+            return { partial: true, approvalBlocked: true, steps, activeRepo: activeRepo || undefined,
+              activeBranch: activeBranch || undefined,
+              payload: { candidates: [{ content: { parts: [{ text: "Aksi mutasi mungkin sudah berhasil, tetapi penyimpanan checkpoint gagal. Saya menghentikan proses agar tidak mengeksekusi ulang. Periksa file/database target terlebih dahulu; jangan tekan Coba Lagi untuk aksi yang sama." }] } }], usageMetadata: aggregatedUsage() } };
+          }
           const structured = buildStructuredToolArtifact(name, args, rawResult);
           if (structured) {
             onArtifact?.(structured);
@@ -975,18 +1276,38 @@ function sseResponse(request: Request, run: (emit: (event: string, data: Json) =
   const corsOrigin = origin ? (allowed.includes(origin) ? origin : "null") : "*";
   const encoder = new TextEncoder();
   const abortController = new AbortController();
+  let clientDisconnected = false;
   let seq = 0;
+  // Bound the server stream independently of client cancellation; a live client gets an error terminal.
+  const serverTimeout = setTimeout(() => {
+    if (!clientDisconnected) abortController.abort("sse_server_timeout");
+  }, 120_000);
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const stopHeartbeat = createSseHeartbeat(controller, encoder, heartbeatMs);
-      const emit = (event: string, data: Json) => {
+      const terminalEmitter = createSseTerminalEmitter((event, data) => {
+        try { controller.enqueue(formatSseEvent(encoder, event, data, ++seq)); } catch { /* disconnected */ }
+      });
+      const writeEvent = (event: string, data: Json) => {
         try { controller.enqueue(formatSseEvent(encoder, event, data, ++seq)); } catch { /* disconnected */ }
       };
-      void run(emit, abortController.signal).catch((error) => {
-        emit("error", { error: "stream_failed", message: safeErrorMessage(error, "stream_failed") });
-      }).finally(() => { stopHeartbeat(); try { controller.close(); } catch { /* closed */ } });
+      const emit = (event: string, data: Json) => {
+        if (event === "done" || event === "error") { terminalEmitter.emit(event, data); return; }
+        writeEvent(event, data);
+        for (const alias of sseV2Aliases(event, data)) writeEvent(alias.event, alias.payload as Json);
+      };
+      void run(emit, abortController.signal).then(() => {
+        const serverAborted = abortController.signal.aborted && !clientDisconnected;
+        const terminal = resolveSseTerminalEvent(terminalEmitter.sent, clientDisconnected,
+          serverAborted ? new Error("server_timeout_or_budget_exhausted") : undefined, serverAborted);
+        if (terminal) emit(terminal.event, terminal.payload as Json);
+      }).catch((error) => {
+        const serverAborted = abortController.signal.aborted && !clientDisconnected;
+        const terminal = resolveSseTerminalEvent(terminalEmitter.sent, clientDisconnected, error, serverAborted);
+        if (terminal) emit(terminal.event, { ...terminal.payload, message: safeErrorMessage(error, "stream_failed") });
+      }).finally(() => { clearTimeout(serverTimeout); stopHeartbeat(); try { controller.close(); } catch { /* closed */ } });
     },
-    cancel(reason) { abortController.abort(reason || "sse_client_disconnected"); },
+    cancel(reason) { clientDisconnected = true; clearTimeout(serverTimeout); abortController.abort(reason || "sse_client_disconnected"); },
   });
   return new Response(stream, { status: 200, headers: {
     "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform",
@@ -1409,6 +1730,15 @@ if (import.meta.main) Deno.serve(async (request) => {
     if (body.action === "cancel_run" || body.action === "resume_run") {
       const runId = text(body.run_id ?? body.runId, 64);
       if (!db || !runId) return response(request, { error: "agent_run_unavailable" }, 503);
+      if (body.action === "resume_run") {
+        const { data: priorRun, error: priorRunError } = await db.from("agent_runs")
+          .select("last_error").eq("id", runId).eq("user_id", uid).maybeSingle();
+        if (priorRunError) return response(request, { error: "agent_run_lookup_failed" }, 503);
+        if (priorRun?.last_error === "mutation_checkpoint_unavailable") {
+          return response(request, { error: "mutation_outcome_unknown_manual_review",
+            message: "Hasil mutasi sebelumnya belum dapat diverifikasi. Periksa target terlebih dahulu; run ini tidak dapat di-resume otomatis." }, 409);
+        }
+      }
       const values = body.action === "cancel_run"
         ? { cancel_requested: true, status: "cancelled", updated_at: new Date().toISOString() }
         : { cancel_requested: false, status: "queued", last_error: null, updated_at: new Date().toISOString() };
@@ -1470,25 +1800,32 @@ if (import.meta.main) Deno.serve(async (request) => {
       const toolName = text(savedPayload.tool_name, 80);
       const toolArgs = savedPayload.args && typeof savedPayload.args === "object" ? savedPayload.args as Json : {};
       if (!AGENT_MUTATING_TOOLS.has(toolName)) return response(request, { error: "approval_action_invalid" }, 400);
-      const executor = await fetch(SUPABASE_URL + "/functions/v1/github-executor", {
+      const isSupabaseAction = toolName.startsWith("supabase_");
+      const supabaseRequest = isSupabaseAction
+        ? buildSupabaseConnectorApprovalRequest(toolName, toolArgs, { id: approvalId, token: approvalToken })
+        : null;
+      if (isSupabaseAction && !supabaseRequest) return response(request, { error: "approval_action_invalid" }, 400);
+      const executor = await fetch(SUPABASE_URL + "/functions/v1/" + (isSupabaseAction ? "supabase-user-connector" : "github-executor"), {
         method: "POST",
         headers: { "content-type": "application/json", "authorization": "Bearer " + bearer },
-        body: JSON.stringify({ name: toolName, args: toolArgs, approval_id: approvalId, approval_token: approvalToken }),
+        body: JSON.stringify(isSupabaseAction
+          ? supabaseRequest
+          : { name: toolName, args: toolArgs, run_id: String(approval.run_id), approval_id: approvalId, approval_token: approvalToken }),
       });
       const executorResult = await executor.json().catch(() => ({})) as Json;
       if (!executor.ok || executorResult.ok !== true) {
         const wasCancelled = await agentRunCancelled(uid, String(approval.run_id));
         await db.from("agent_steps").update({
           status: wasCancelled ? "skipped" : "error",
-          summary: wasCancelled ? "Run dibatalkan sebelum mutasi dijalankan." : "Mutasi GitHub gagal setelah persetujuan.",
+          summary: wasCancelled ? "Run dibatalkan sebelum mutasi dijalankan." : "Mutasi gagal setelah persetujuan.",
           error_code: wasCancelled ? "run_cancelled" : "github_executor_failed",
         }).eq("run_id", String(approval.run_id)).in("status", ["running", "awaiting_approval"]);
         if (!wasCancelled) {
-          await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: "approved_github_action_failed" });
+          await updateAgentRun(uid, String(approval.run_id), { status: "failed", last_error: isSupabaseAction ? "approved_supabase_action_failed" : "approved_github_action_failed" });
         }
-        return response(request, { error: wasCancelled ? "agent_run_cancelled" : "approved_github_action_failed", detail: executorResult.code || "github_executor_error" }, 502);
+        return response(request, { error: wasCancelled ? "agent_run_cancelled" : isSupabaseAction ? "approved_supabase_action_failed" : "approved_github_action_failed", detail: executorResult.code || (isSupabaseAction ? "supabase_connector_error" : "github_executor_error") }, 502);
       }
-      await db.from("agent_steps").update({ status: "done", elapsed_ms: 0, summary: "Persetujuan diberikan dan mutasi GitHub berhasil." })
+      await db.from("agent_steps").update({ status: "done", elapsed_ms: 0, summary: isSupabaseAction ? "Persetujuan diberikan dan mutasi Supabase berhasil." : "Persetujuan diberikan dan mutasi GitHub berhasil." })
         .eq("run_id", String(approval.run_id)).in("status", ["running", "awaiting_approval"]);
       await updateAgentRun(uid, String(approval.run_id), { status: "completed", last_error: null });
       return response(request, { ok: true, decision: "approved", result: executorResult.result, run_id: approval.run_id });
@@ -1958,6 +2295,8 @@ if (import.meta.main) Deno.serve(async (request) => {
           } else {
             await db!.rpc("record_ai_chat_output_usage", { p_user_id: uid, p_output_tokens_est: outputTokens });
           }
+          emit("usage", { input_tokens: inputTokens, output_tokens: outputTokens,
+            ...(billing && typeof billing === "object" ? { billing } : {}) });
           if (agentRunId && !streamedApproval) {
             const cancelled = await agentRunCancelled(uid, agentRunId);
             await updateAgentRun(uid, agentRunId, {
@@ -2175,14 +2514,18 @@ if (import.meta.main) Deno.serve(async (request) => {
   }
 });
 async function readPersistedExternalDataTaint(runId: string): Promise<boolean> {
-  // agent_steps is already part of the deployed schema; no migration/new column is required.
   // Missing DB, query errors, or an unreadable history are treated as tainted.
   if (!db || !runId) return true;
   try {
-    const { data, error } = await db.from("agent_steps").select("tool_name,status").eq("run_id", runId);
-    if (error || !Array.isArray(data)) return true;
+    const [steps, artifacts] = await Promise.all([
+      db.from("agent_steps").select("tool_name,status").eq("run_id", runId),
+      db.from("agent_artifacts").select("metadata").eq("run_id", runId)
+        .contains("metadata", { kind: "external_data_taint", tainted: true }),
+    ]);
+    if (steps.error || artifacts.error || !Array.isArray(steps.data) || !Array.isArray(artifacts.data)) return true;
+    if (artifacts.data.length > 0) return true;
     return resolvePersistedExternalDataTaint(
-      data as Array<{ tool_name?: unknown; status?: unknown }>,
+      steps.data as Array<{ tool_name?: unknown; status?: unknown }>,
       false,
       MUTATING_TOOL_NAMES,
     );

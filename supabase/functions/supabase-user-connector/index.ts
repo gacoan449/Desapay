@@ -2,6 +2,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
 import { getPluginTool } from "../_shared/sahabat/plugins/registry.ts";
 import { validatePluginArguments } from "../_shared/sahabat/plugins/validation.ts";
+import { classifySupabaseWrite, isAllowedSupabaseReadSql } from "../_shared/sahabat/plugins/supabase_sql_policy.ts";
+import { consumeSupabaseAgentApproval, hasExplicitUserWriteConfirmation, supabaseApprovalPayloadMatches, verifyUserConfirmedSupabaseGrant } from "../_shared/sahabat/plugins/supabase_approval.ts";
 
 async function verifyFirebaseIdToken(token: string): Promise<{sub:string}|null> {
   const project = "desapay-9918f";
@@ -164,33 +166,12 @@ async function queryDb(accessToken:string,ref:string,query:string) {
   });
 }
 
-function classifyWrite(query:string): {ok:boolean;risk:"normal"|"dangerous";reason?:string} {
-  const q=query.trim();
-  if(!q || q.length>12000 || q.includes("\0") || /--|\/\*|\*\//.test(q)) return {ok:false,risk:"dangerous",reason:"invalid_or_oversized_sql"};
-  // One statement only. A trailing semicolon is allowed.
-  const normalized=q.replace(/;\s*$/,"").trim();
-  if(normalized.includes(";")) return {ok:false,risk:"dangerous",reason:"multiple_statements_not_allowed"};
-  if(/^\s*(select|with|show|explain)\b/i.test(normalized)) return {ok:false,risk:"dangerous",reason:"use_read_only_query_tool"};
-  const allowed=/^(insert\s+into|update|delete\s+from|create\s+(table|index|unique\s+index)|alter\s+table|drop\s+(table|index)|truncate\s+table)\b/i;
-  if(!allowed.test(normalized)) return {ok:false,risk:"dangerous",reason:"statement_type_not_allowed"};
-  if(/\b(grant|revoke|do|call|copy|vacuum|refresh|create\s+(role|user|extension|function|procedure|trigger|policy)|alter\s+(role|user|system)|set\s+role)\b/i.test(normalized)) return {ok:false,risk:"dangerous",reason:"privilege_or_server_operation_blocked"};
-  const dangerous=/^\s*(drop|truncate|delete)\b/i.test(normalized) ||
-    (/^\s*update\b/i.test(normalized) && !/\bwhere\b/i.test(normalized)) ||
-    (/^\s*alter\s+table\b/i.test(normalized) && /\b(drop|type|rename)\b/i.test(normalized));
-  return {ok:true,risk:dangerous?"dangerous":"normal"};
-}
 async function queryDbWrite(accessToken:string,ref:string,query:string) {
   return management(accessToken,"/v1/projects/"+encodeURIComponent(ref)+"/database/query",{
     method:"POST",body:JSON.stringify({query})
   });
 }
-function safeSelect(q:string) {
-  const s=q.trim();
-  if(s.length<6||s.length>12000||!/^select\b/i.test(s)||/[;]|--|\/\*/.test(s)||
-    /\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|copy|call|do|vacuum|analyze|refresh|set|reset)\b/i.test(s)||
-    /\b(pg_[a-z_]+|dblink[a-z_]*|lo_[a-z_]+|set_config|nextval|setval)\s*\(/i.test(s)) return false;
-  return true;
-}
+
 function htmlEscape(value:string) {
   return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
@@ -333,7 +314,7 @@ Deno.serve(async(req:Request)=>{
     if(!c.project_ref) return reply({error:"select_a_project_first"},409);
     const scopeVerified=typeof c.tokens.scope==="string";
     const scopes=scopeVerified?String(c.tokens.scope).split(/\s+/).filter(Boolean):[];
-    if(action==="list_tables" || action==="execute_sql") {
+    if(action==="list_tables" || action==="inspect_schema" || action==="execute_sql") {
       if(!policyDb) return reply({error:"plugin_policy_unavailable",code:"plugin_policy_unavailable"},503);
       const {data:pluginConfig,error:pluginConfigError}=await policyDb
         .from("plugin_registry").select("enabled,required_scopes")
@@ -351,14 +332,35 @@ Deno.serve(async(req:Request)=>{
         reauthorization_required:true,missing_scopes:missingScopes,
         message:"Izin baca database belum lengkap. Hubungkan ulang akun Supabase dan setujui scope yang diminta.",
       },403);
-      const toolName=action==="list_tables"?"supabase_list_tables":"supabase_read_sql";
+      const toolName=action==="list_tables"?"supabase_list_tables":action==="inspect_schema"?"supabase_inspect_schema":"supabase_read_sql";
       const definition=getPluginTool(toolName);
-      const args=action==="execute_sql"?{query:body.query}:{};
+      const args=action==="execute_sql"?{query:body.query}:action==="inspect_schema"?{schema:body.schema,table:body.table}:{};
       const validation=definition?validatePluginArguments(definition.parameters,args):{valid:false,issues:[{path:"$",message:"unknown_tool"}]};
       if(!validation.valid) return reply({
         error:"invalid_tool_arguments",code:"invalid_tool_arguments",
         message:"Argumen alat tidak sesuai skema.",issues:validation.issues,retryable:false,
       },400);
+    }
+    if(action==="inspect_schema") {
+      const schema = typeof body.schema === "string" ? body.schema.trim() : "";
+      const table = typeof body.table === "string" ? body.table.trim() : "";
+      if ((schema && !/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(schema)) ||
+          (table && !/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(table))) {
+        return reply({error:"invalid_schema_filter",code:"invalid_schema_filter"},400);
+      }
+      const schemaFilter = schema ? " and t.table_schema = '" + schema.replaceAll("'", "''") + "'" : "";
+      const tableFilter = table ? " and t.table_name = '" + table.replaceAll("'", "''") + "'" : "";
+      try {
+        const result = await queryDb(c.access_token,c.project_ref,
+          "select t.table_schema, t.table_name, json_agg(json_build_object('column_name',c.column_name,'data_type',c.data_type,'is_nullable',c.is_nullable,'ordinal_position',c.ordinal_position) order by c.ordinal_position) as columns from information_schema.tables t join information_schema.columns c on c.table_schema=t.table_schema and c.table_name=t.table_name where t.table_schema not in ('pg_catalog','information_schema') and t.table_type='BASE TABLE'" + schemaFilter + tableFilter + " group by t.table_schema,t.table_name order by t.table_schema,t.table_name limit 200");
+        return reply({ok:true,result,project_ref:c.project_ref});
+      } catch(error) {
+        if(!scopeVerified && error instanceof Error && error.message.startsWith("supabase_api_403:")) return reply({
+          ok:false,code:"supabase_scope_unverified",provider:"supabase",missing_scopes:["database:read"],
+          reauthorization_required:true,message:"Akses baca ditolak oleh Supabase. Hubungkan ulang dan berikan izin database:read.",
+        },403);
+        throw error;
+      }
     }
     if(action==="list_tables") {
       try {
@@ -377,7 +379,7 @@ Deno.serve(async(req:Request)=>{
       const raw=typeof body.query==="string"?body.query:"";
       // Permit one conventional trailing semicolon, but never multiple SQL statements.
       const q=raw.trim().replace(/;\s*$/,"").trim();
-      if(!safeSelect(q)) return reply({error:"read_only_select_only"},403);
+      if(!isAllowedSupabaseReadSql(q)) return reply({error:"read_only_select_only"},403);
       try {
         const result=await queryDb(c.access_token,c.project_ref,"select * from ("+q+") as _desapay_user_query limit 200");
         return reply({ok:true,result});
@@ -389,28 +391,88 @@ Deno.serve(async(req:Request)=>{
         throw error;
       }
     }
+    if(action==="write_grant" || action==="prepare_write" || action==="execute_write") {
+      if (!scopeVerified || !scopes.includes("database:write")) return reply({
+        error:"database_write_scope_missing",code:"database_write_scope_missing",
+        provider:"supabase",missing_scopes:["database:write"],reauthorization_required:true,
+        message:"Izin tulis database belum diverifikasi. Hubungkan ulang Supabase dan setujui database:write.",
+      },403);
+      if (!policyDb) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
+      const {data:writePolicy,error:writePolicyError}=await policyDb.from("plugin_registry")
+        .select("enabled,allow_mutations").eq("provider","supabase_user").maybeSingle();
+      if (writePolicyError) return reply({error:"plugin_policy_unavailable",code:"plugin_policy_unavailable"},503);
+      if (writePolicy?.enabled !== true || writePolicy.allow_mutations !== true) return reply({
+        error:writePolicy?.enabled === true ? "mutations_disabled" : "plugin_disabled",
+        code:writePolicy?.enabled === true ? "mutations_disabled" : "plugin_disabled",
+        message:"Operasi tulis Supabase dinonaktifkan oleh kebijakan server.",
+      },403);
+      const toolName = action==="write_grant" ? "supabase_write_grant"
+        : action==="prepare_write" ? "supabase_prepare_write" : "supabase_execute_write";
+      const definition = getPluginTool(toolName);
+      const toolArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args)
+        ? body.args as Record<string, unknown>
+        : action === "execute_write" ? { approval_id: body.approval_id }
+        : action === "write_grant" ? { enabled: body.enabled }
+        : { query: body.query };
+      const validation = definition ? validatePluginArguments(definition.parameters, toolArgs)
+        : {valid:false,issues:[{path:"$",message:"unknown_tool"}]};
+      if (!validation.valid) return reply({
+        error:"invalid_tool_arguments",code:"invalid_tool_arguments",
+        message:"Argumen alat tidak sesuai skema.",issues:validation.issues,retryable:false,
+      },400);
+    }
     if(action==="write_grant") {
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
       const enabled=body.enabled===true;
+      if (enabled) {
+        const hasAgentApproval = !!body.agent_approval_id || !!body.agent_approval_token;
+        if (hasAgentApproval) {
+          const approvedArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args as Record<string, unknown> : {};
+          const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_write_grant", args:approvedArgs,
+            approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
+          if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
+          if (!supabaseApprovalPayloadMatches("write_grant", approvedArgs, body)) return reply({
+            error:"approval_payload_mismatch",code:"approval_payload_mismatch",retryable:false,
+          },403);
+        } else {
+          // Legacy UI "always" confirmation is accepted only with a fresh, server-created normal-risk pending write for this exact user/project.
+          const userGrantApproval = await verifyUserConfirmedSupabaseGrant(uid,c.project_ref,async()=>{
+            const {data,error}=await store.from("user_supabase_pending_writes").select("query_text,query_hash,risk_level,expires_at")
+              .eq("firebase_uid",uid).eq("project_ref",c.project_ref).is("used_at",null)
+              .gt("expires_at",new Date().toISOString()).order("expires_at",{ascending:false}).limit(1).maybeSingle();
+            if(error) throw error;
+            return data;
+          });
+          if (!userGrantApproval.ok) return reply({error:userGrantApproval.code,code:userGrantApproval.code,retryable:false},
+            userGrantApproval.code==="approval_storage_unavailable"?503:403);
+        }
+      }
       const {error}=await store.from("user_supabase_write_grants").upsert({
         firebase_uid:uid,project_ref:c.project_ref,enabled,granted_at:enabled?new Date().toISOString():null,updated_at:new Date().toISOString()
       },{onConflict:"firebase_uid,project_ref"});
-      if(error) throw error;
+      if(error) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       return reply({ok:true,write_always:enabled,project_ref:c.project_ref});
     }
     if(action==="prepare_write") {
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
-      const q=typeof body.query==="string"?body.query:"";
-      const check=classifyWrite(q);
+      const approvedArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args as Record<string, unknown> : {};
+      const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_prepare_write", args:approvedArgs,
+        approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
+      if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
+      if (!supabaseApprovalPayloadMatches("prepare_write", approvedArgs, body)) return reply({
+        error:"approval_payload_mismatch",code:"approval_payload_mismatch",retryable:false,
+      },403);
+      const q=typeof approvedArgs.query==="string"?approvedArgs.query:"";
+      const check=classifySupabaseWrite(q);
       if(!check.ok) return reply({error:check.reason||"sql_not_allowed"},403);
       const hash=await sha256(q.trim().replace(/;\s*$/,""));
       const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
-      if(grantError) throw grantError;
+      if(grantError) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       const {data:pending,error}=await store.from("user_supabase_pending_writes").insert({
         firebase_uid:uid,project_ref:c.project_ref,query_text:q.trim(),query_hash:hash,risk_level:check.risk,
         expires_at:new Date(Date.now()+5*60*1000).toISOString()
       }).select("id,expires_at,risk_level").single();
-      if(error) throw error;
+      if(error) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       if(grant?.enabled===true && check.risk==="normal") {
         const {data:claimed,error:claimError}=await store.from("user_supabase_pending_writes").update({used_at:new Date().toISOString()}).eq("id",pending.id).is("used_at",null).select("id").maybeSingle();
         if(claimError || !claimed) throw claimError || new Error("write_approval_claim_failed");
@@ -425,18 +487,30 @@ Deno.serve(async(req:Request)=>{
     }
     if(action==="execute_write") {
       if(!scopes.includes("database:write")) return reply({error:"database_write_scope_missing",reauthorization_required:true},403);
+      const approvedArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args as Record<string, unknown> : {};
+      const hasAgentApproval = !!body.agent_approval_id || !!body.agent_approval_token;
+      if (hasAgentApproval) {
+        const approval = await consumeSupabaseAgentApproval(policyDb, { uid, projectRef:c.project_ref, toolName:"supabase_execute_write", args:approvedArgs,
+          approvalId:typeof body.agent_approval_id==="string"?body.agent_approval_id:"", approvalToken:typeof body.agent_approval_token==="string"?body.agent_approval_token:"" });
+        if (!approval.ok) return reply({error:approval.code,code:approval.code,retryable:false},approval.code==="approval_storage_unavailable"?503:403);
+        if (!supabaseApprovalPayloadMatches("execute_write", approvedArgs, body)) return reply({
+          error:"approval_payload_mismatch",code:"approval_payload_mismatch",retryable:false,
+        },403);
+      } else if (!hasExplicitUserWriteConfirmation(body)) {
+        return reply({error:"approval_required",code:"approval_required",retryable:false},403);
+      }
       const approvalId=typeof body.approval_id==="string"?body.approval_id:"";
       const {data:pending,error}=await store.from("user_supabase_pending_writes").select("*").eq("id",approvalId).eq("firebase_uid",uid).eq("project_ref",c.project_ref).is("used_at",null).maybeSingle();
-      if(error) throw error;
+      if(error) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       if(!pending || new Date(pending.expires_at).getTime()<Date.now()) return reply({error:"approval_expired_or_invalid"},409);
       const hash=await sha256(String(pending.query_text).trim().replace(/;\s*$/,""));
       if(hash!==pending.query_hash) return reply({error:"approval_query_mismatch"},409);
       if(pending.risk_level==="dangerous" && body.confirm_dangerous!==true) return reply({error:"dangerous_operation_confirmation_required",risk_level:"dangerous"},403);
       const {data:grant,error:grantError}=await store.from("user_supabase_write_grants").select("enabled").eq("firebase_uid",uid).eq("project_ref",c.project_ref).maybeSingle();
-      if(grantError) throw grantError;
+      if(grantError) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       if(pending.risk_level==="normal" && grant?.enabled!==true && body.confirm_once!==true) return reply({error:"explicit_approval_required"},403);
       const {data:claimed,error:claimError}=await store.from("user_supabase_pending_writes").update({used_at:new Date().toISOString()}).eq("id",approvalId).eq("firebase_uid",uid).is("used_at",null).select("id").maybeSingle();
-      if(claimError) throw claimError;
+      if(claimError) return reply({error:"approval_storage_unavailable",code:"approval_storage_unavailable",retryable:false},503);
       if(!claimed) return reply({error:"approval_already_used"},409);
       const result=await queryDbWrite(c.access_token,c.project_ref,String(pending.query_text));
       console.info("[supabase-write] executed",{uid_hash:(await sha256(uid)).slice(0,12),project_ref:c.project_ref,risk_level:pending.risk_level,approval_id:approvalId});

@@ -22,7 +22,8 @@ BEGIN
     'trigger_workflow',
     'create_branch',
     'submit_pr_bundle',
-    'supabase_read_sql'
+    'supabase_read_sql',
+    'supabase_write'
   ] LOOP
     IF position(quote_literal(action_name) IN constraint_def) = 0 THEN
       RAISE EXCEPTION 'approval action type % is not enabled: %', action_name, constraint_def;

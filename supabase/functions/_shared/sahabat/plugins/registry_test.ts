@@ -20,7 +20,7 @@ const github: NonNullable<ToolProviderAccessMap["github"]> = {
 };
 
 Deno.test("catalog metadata is centralized and declarations mirror it", () => {
-  assertEquals(ALL_PLUGIN_TOOLS.length, 14);
+  assertEquals(ALL_PLUGIN_TOOLS.length, 27);
   for (const tool of ALL_PLUGIN_TOOLS) {
     assertEquals(typeof tool.capability, "string");
     assertEquals(Array.isArray(tool.oauthScopes), true);
@@ -30,7 +30,7 @@ Deno.test("catalog metadata is centralized and declarations mirror it", () => {
     assertEquals(typeof tool.executor, "string");
     assertEquals(typeof tool.retryPolicy.maxRetries, "number");
   }
-  assertEquals(getGeminiFunctionDeclarations("github").length, 7);
+  assertEquals(getGeminiFunctionDeclarations("github").length, 16);
   assertEquals(getGeminiFunctionDeclarations().some((tool) => tool.name === "github_submit_pr_bundle"), false);
 });
 
@@ -133,4 +133,33 @@ Deno.test("runtime executor scope errors merge into additive provider reauthoriz
 Deno.test("GitHub file mutation schema requires branch", () => {
   const tool = ALL_PLUGIN_TOOLS.find((item) => item.name === "github_create_or_update_file")!;
   assertEquals((tool.parameters.required as string[]).includes("branch"), true);
+});
+
+Deno.test("GitHub read catalog exposes code search, batch read, compare, and workflow inspection as risk A",()=>{
+  const names=["github_code_search","github_read_many_files","github_compare_refs","github_list_workflows","github_list_workflow_runs","github_read_workflow_jobs"];
+  for(const name of names){
+    const tool=ALL_PLUGIN_TOOLS.find(x=>x.name===name);
+    assertEquals(Boolean(tool),true);
+    assertEquals(tool?.riskLevel,"read");
+    assertEquals(tool?.provider,"github");
+    assertEquals(tool?.executor,"github-executor");
+  }
+});
+
+Deno.test("workflow logs, file verification, targeted patch, and Supabase connector tools are catalogued", () => {
+  const expected: Array<[string, string, string]> = [
+    ["github_read_workflow_logs", "read", "github-executor"],
+    ["github_verify_file", "read", "github-executor"],
+    ["github_apply_file_patch", "write", "github-executor"],
+    ["supabase_inspect_schema", "read", "supabase-user-connector"],
+    ["supabase_prepare_write", "write", "supabase-user-connector"],
+    ["supabase_execute_write", "dispatch", "supabase-user-connector"],
+    ["supabase_write_grant", "dispatch", "supabase-user-connector"],
+  ];
+  for (const [name, risk, executor] of expected) {
+    const tool = ALL_PLUGIN_TOOLS.find((item) => item.name === name);
+    assertEquals(Boolean(tool), true, name);
+    assertEquals(tool?.riskLevel, risk, name);
+    assertEquals(tool?.executor, executor, name);
+  }
 });
