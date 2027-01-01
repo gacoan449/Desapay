@@ -248,6 +248,16 @@ async function gh(token: string, path: string, method = "GET", body?: unknown) {
   return data;
 }
 const enc = (s: string) => s.split("/").map(encodeURIComponent).join("/");
+export function sanitizeWorkflowLog(raw: string, maxChars = 12_000): { log: string; truncated: boolean } {
+  const bounded = raw.length > maxChars ? raw.slice(-maxChars) : raw;
+  const redacted = bounded
+    .replace(/\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b/g, "[REDACTED_GITHUB_TOKEN]")
+    .replace(/(authorization\\s*:\\s*bearer\\s+)[^\\s"'<>]+/gi, "$1[REDACTED]")
+    .replace(/(["']?(?:access_token|refresh_token|client_secret|api_key|private_key|password|token|secret)["']?\\s*[:=]\\s*["']?)[^\\s,"'}]+/gi, "$1[REDACTED]")
+    .replace(/(\\b[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY)[A-Z0-9_]*\\s*=\\s*)[^\\s]+/g, "$1[REDACTED]");
+  return { log: redacted, truncated: raw.length > maxChars };
+}
+
 async function execute(token: string, name: string, a: Args, admin?: any, userId = "", runId = ""): Promise<unknown> {
   const repo = String(a.repo ?? "");
   if (name !== "github_list_repos" && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
@@ -588,6 +598,17 @@ async function execute(token: string, name: string, a: Args, admin?: any, userId
       const result=await gh(token,`/repos/${repo}/actions/runs/${runId}/jobs?per_page=50`) as Record<string,unknown>;
       const jobs=Array.isArray(result.jobs)?result.jobs as Record<string,unknown>[]:[];
       return {repo,run_id:runId,jobs:jobs.map(j=>({id:j.id,name:j.name,status:j.status,conclusion:j.conclusion,started_at:j.started_at,completed_at:j.completed_at,steps:(Array.isArray(j.steps)?j.steps as Record<string,unknown>[]:[]).map(s=>({name:s.name,status:s.status,conclusion:s.conclusion,number:s.number}))}))};
+    }
+    case "github_read_workflow_logs": {
+      const jobId = Number(a.job_id);
+      if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new GithubToolError({
+        ok:false,status:400,code:"invalid_job_id",message:"Workflow job id tidak valid.",retryable:false,
+        hint:"Gunakan job_id dari github_read_workflow_jobs.",
+      });
+      const raw = await gh(token, `/repos/${repo}/actions/jobs/${jobId}/logs`);
+      const text = typeof raw === "string" ? raw : JSON.stringify(raw ?? "");
+      const sanitized = sanitizeWorkflowLog(text);
+      return { repo, job_id:jobId, log:sanitized.log, truncated:sanitized.truncated, treated_as_untrusted_data:true };
     }
     case "github_trigger_workflow": return await gh(token,`/repos/${repo}/actions/workflows/${encodeURIComponent(String(a.workflow))}/dispatches`,"POST",{ref:a.ref,inputs:a.inputs||{}});
     default: throw new GithubToolError({
