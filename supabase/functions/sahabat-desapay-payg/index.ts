@@ -4,7 +4,7 @@ import { sendFcmPayload } from "../_shared/fcm.ts";
 import { isModelHealthy, resolveReasoningConfig, sanitizeModelId } from "../_shared/sahabat/router.ts";
 import { createSseHeartbeat, createStreamSanitizer, extractSseData, formatSseEvent, sanitizeAssistantText } from "../_shared/sahabat/sse.ts";
 import { safeErrorMessage } from "../_shared/sahabat/errors.ts";
-import { PLUGIN_SECURITY_RULES, resolveCodingMode, resolveServerAutonomyMode } from "../_shared/sahabat/plugins/policy.ts";
+import { PLUGIN_SECURITY_RULES, ensureAgentRunForToolCall, resolveCodingMode, resolveServerAutonomyMode } from "../_shared/sahabat/plugins/policy.ts";
 import {
   describeToolResult,
   describeToolStart,
@@ -724,9 +724,12 @@ async function geminiPluginLoop(
         ok: false, summary: startMeta.summary,
       });
       if (AGENT_MUTATING_TOOLS.has(name)) {
-        if (!contextOpts.runId && contextOpts.ensureAgentRun) {
-          const createdRunId = await contextOpts.ensureAgentRun(activeRepo, activeBranch);
-          if (createdRunId) {
+        if (contextOpts.ensureAgentRun) {
+          const createdRunId = await ensureAgentRunForToolCall(
+            definition.riskLevel, contextOpts.runId || "",
+            () => contextOpts.ensureAgentRun!(activeRepo, activeBranch),
+          );
+          if (createdRunId && !contextOpts.runId) {
             contextOpts.runId = createdRunId;
             contextOpts.onRunCreated?.(createdRunId);
           }

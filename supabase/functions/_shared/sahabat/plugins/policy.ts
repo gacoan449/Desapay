@@ -19,6 +19,15 @@ export const PLUGIN_READ_ONLY_RULES =
 export function resolveCodingMode(requestedMode: string, activeRepo: string): boolean {
   return requestedMode.trim().toLowerCase() === "coding" || activeRepo.trim().length > 0;
 }
+
+export async function ensureAgentRunForToolCall(
+  riskLevel: "read" | "write" | "dispatch",
+  existingRunId: string,
+  createRun: () => Promise<string>,
+): Promise<string> {
+  if (existingRunId || riskLevel === "read") return existingRunId;
+  return await createRun();
+}
 export function resolveServerAutonomyMode(
   requested: string,
   serverAllowsAuto: boolean,
