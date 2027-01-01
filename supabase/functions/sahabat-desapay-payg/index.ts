@@ -12,6 +12,7 @@ import {
   getToolAccessNotice,
   canOfferWriteTools,
   getToolReauthorizationStatuses,
+  appendToolReauthorizationStatus,
   MUTATING_TOOL_NAMES,
   isInternalContinuationMessage,
   projectAndTruncateToolResult,
@@ -494,6 +495,7 @@ async function geminiPluginLoop(
     allowWriteTools?: boolean; userId?: string; runId?: string; autonomyMode?: string; threadId?: string;
     ensureAgentRun?: (repo: string, branch: string) => Promise<string>;
     onRunCreated?: (runId: string) => void;
+    onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
   } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
@@ -821,6 +823,9 @@ async function geminiPluginLoop(
           continue;
         }
         const {toolRes,rawResult}=guardedExecution.result;
+        if (appendToolReauthorizationStatus(integrationStatuses, rawResult as Record<string, unknown>)) {
+          contextOpts.onIntegrationStatus?.(integrationStatuses);
+        }
         const ok = toolRes.ok && rawResult.ok !== false;
         const projected = projectAndTruncateToolResult(name, rawResult);
         const result = projected.payload;
@@ -1580,6 +1585,7 @@ if (import.meta.main) Deno.serve(async (request) => {
     const allowWriteTools = canOfferWriteTools(providerAccess);
     const integrationStatuses = getToolReauthorizationStatuses(providerAccess);
     let onAgentRunCreated: ((runId: string) => void) | undefined;
+    let onIntegrationStatus: ((statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void) | undefined;
     const ensureAgentRun = async (repo: string, branch: string): Promise<string> => {
       if (agentRunId) return agentRunId;
       agentRunId = await createAgentRun(
@@ -1693,6 +1699,7 @@ if (import.meta.main) Deno.serve(async (request) => {
         return sseResponse(request, async (emit, streamSignal) => {
           emit("status", { status: "started", model: selectedModel });
           emit("integration_status", { integrations: integrationStatuses });
+          onIntegrationStatus = (statuses) => emit("integration_status", { integrations: statuses });
           onAgentRunCreated = (runId) => emit("run", { id: runId, status: "running" });
           if (agentRunId) emit("run", { id: agentRunId, status: "running" });
           try {
@@ -1719,6 +1726,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
                   allowWriteTools, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
+                  onIntegrationStatus,
                 },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
@@ -1884,6 +1892,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
                   allowWriteTools, userId: uid, runId: agentRunId, autonomyMode, threadId, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
+                  onIntegrationStatus,
                 },
             );
             candidatePayload = loopResult.payload;
