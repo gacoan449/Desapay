@@ -172,6 +172,8 @@ void main() {
           body: const SizedBox.expand(),
         ),
       ));
+      tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
+      await tester.pumpAndSettle();
       final drawer = tester.widget<Drawer>(find.byType(Drawer));
       expect(drawer.backgroundColor, tokens.surface);
     });

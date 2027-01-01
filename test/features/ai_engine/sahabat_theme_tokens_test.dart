@@ -11,11 +11,14 @@ void main() {
           builder: (context) {
             final tokens = SahabatThemeTokens.of(context);
             return Scaffold(
+              key: const ValueKey('sahabat-token-scaffold'),
               backgroundColor: tokens.canvas,
               body: ColoredBox(
+                key: const ValueKey('sahabat-token-surface'),
                 color: tokens.surface,
                 child: Text(
                   'Sahabat',
+                  key: const ValueKey('sahabat-token-text'),
                   style: TextStyle(color: tokens.textPrimary),
                 ),
               ),
@@ -28,9 +31,9 @@ void main() {
           brightness == Brightness.dark
               ? SahabatThemeTokens.dark
               : SahabatThemeTokens.light;
-      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-      final coloredBox = tester.widget<ColoredBox>(find.byType(ColoredBox));
-      final text = tester.widget<Text>(find.text('Sahabat'));
+      final scaffold = tester.widget<Scaffold>(find.byKey(const ValueKey('sahabat-token-scaffold')));
+      final coloredBox = tester.widget<ColoredBox>(find.byKey(const ValueKey('sahabat-token-surface')));
+      final text = tester.widget<Text>(find.byKey(const ValueKey('sahabat-token-text')));
 
       expect(scaffold.backgroundColor, expected.canvas);
       expect(coloredBox.color, expected.surface);

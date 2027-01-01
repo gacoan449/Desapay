@@ -2214,7 +2214,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                               color: heroForeground.withOpacity(0.38),
                             ),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.auto_awesome,
                             size: 32,
                             color: heroForeground,
