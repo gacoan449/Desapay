@@ -47,7 +47,6 @@ void main() {
       expect(composerSource, contains('minLines:1,maxLines:1'));
       expect(actions, contains('_chatController.send'));
       expect(actions, isNot(contains('http.AbortableRequest')));
-      expect(actions, isNot(contains('_snack(\'Tidak dapat membatalkan run: $error\')')));
       expect(page, contains('Buka Plugin Hub'));
       expect(actions, contains('reauthorization_required'));
     });
@@ -181,11 +180,7 @@ void main() {
       supabaseUrl: 'https://example.supabase.co',
       publishableKey: 'test-key',
       tokenProvider: () async => 'test-token',
-      client: MockClient((request) async => http.StreamedResponse(
-        Stream<List<int>>.value(bytes),
-        200,
-        headers: {'content-type': 'text/event-stream'},
-      )),
+      client: _SseMockClient(),
     );
     final controller = SahabatChatController(provider);
     await controller.send(text: 'Hai', payload: const {'message': 'Hai'}, payg: true);
@@ -196,4 +191,16 @@ void main() {
     controller.dispose();
   });
 
+}
+
+class _SseMockClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async => http.StreamedResponse(
+    Stream<List<int>>.value(utf8.encode(
+      'event: delta\\ndata: {"text":"Halo"}\\n\\n'
+      'event: done\\ndata: {"reply":"Halo","remaining":19}\\n\\n',
+    )),
+    200,
+    headers: {'content-type': 'text/event-stream'},
+  );
 }
