@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../ai_engine/theme/sahabat_theme_tokens.dart';
+import 'utils/sahabat_plugin_deduplicator.dart';
 
 const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const _supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -401,22 +402,13 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
         p.name.toLowerCase().contains(query) ||
         p.description.toLowerCase().contains(query)).toList();
 
-    final seenConnected = <String>{};
-    final installed = <_PluginItem>[];
-    for (final item in filtered) {
-      final key = item.id.trim().toLowerCase();
-      if (item.connected && seenConnected.add(key)) installed.add(item);
-    }
-    final seenAvailable = <String>{};
-    final available = <_PluginItem>[];
-    for (final item in filtered) {
-      final key = item.id.trim().toLowerCase();
-      if (!item.connected &&
-          !seenConnected.contains(key) &&
-          seenAvailable.add(key)) {
-        available.add(item);
-      }
-    }
+    final sections = deduplicateSahabatPlugins(
+      filtered,
+      idOf: (item) => item.id,
+      isConnected: (item) => item.connected,
+    );
+    final installed = sections.connected;
+    final available = sections.available;
 
     return Scaffold(
       backgroundColor: tokens.canvas,

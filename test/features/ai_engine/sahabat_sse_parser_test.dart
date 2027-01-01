@@ -21,6 +21,27 @@ void main() {
     expect(events.single, isA<TerminalStreamEvent>());
   });
 
+  test('frame id and sequence are exposed for retry de-duplication', () async {
+    final events = await SahabatSseParser.parse(Stream.value(utf8.encode(
+      'id: chunk-7\\nevent: text_delta\\ndata: {"delta":"Halo","seq":7}\\n\\n',
+    ))).toList();
+    final delta = events.single as TextDeltaEvent;
+    expect(delta.eventId, 'chunk-7');
+    expect(delta.seq, 7);
+    expect(delta.isSnapshot, isFalse);
+  });
+
+  test('snapshot marker is preserved from the event payload', () {
+    final event = SahabatStreamEvent.fromMap({
+      'type': 'text_delta',
+      'delta': 'Halo semuanya',
+      'seq': '8',
+      'replace': true,
+    }) as TextDeltaEvent;
+    expect(event.seq, 8);
+    expect(event.isSnapshot, isTrue);
+  });
+
   test('heartbeat comments are surfaced', () async {
     final events = await SahabatSseParser.parse(Stream.value(utf8.encode(': keepalive\n\n'))).toList();
     expect(events.whereType<HeartbeatEvent>(), isNotEmpty);

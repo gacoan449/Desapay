@@ -15,6 +15,17 @@ void main() {
     expect(identical(before.single, result.messages.single), isFalse);
   });
 
+  test('replaceText overwrites cumulative snapshots instead of appending', () {
+    final reducer = ImmutableStreamReducer();
+    reducer.append(AiMessage(
+      id: 'assistant-2',
+      role: AiMessageRole.assistant,
+      content: 'Halo',
+    ));
+    final result = reducer.replaceText('assistant-2', 'Halo. Saya Sahabat...');
+    expect(result.messages.single.content, 'Halo. Saya Sahabat...');
+  });
+
   test('unknown message id does not mutate the snapshot', () {
     final reducer = ImmutableStreamReducer();
     final before = reducer.messages;
