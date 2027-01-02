@@ -1,5 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { loadToolProviderAccess } from "./access.ts";
+import { isWebSearchConfigured, loadToolProviderAccess } from "./access.ts";
+import { resolveToolProviderAccess } from "./access_resolver.ts";
+import { selectToolsForTurn } from "./registry.ts";
 
 function fakeDb(integrations: Record<string, unknown>, registry: Record<string, unknown>) {
   return {
@@ -15,6 +17,17 @@ function fakeDb(integrations: Record<string, unknown>, registry: Record<string, 
     },
   };
 }
+
+Deno.test("Web Search readiness accepts JINA_API_KEY without endpoint or legacy key", () => {
+  const configured = isWebSearchConfigured("jina-test-key", undefined);
+  assertEquals(configured, true);
+  assertEquals(isWebSearchConfigured(undefined, undefined), false);
+  const access = resolveToolProviderAccess([], [{ provider: "web_search", enabled: true, allow_mutations: false }], null, {}, configured);
+  assertEquals(access.web_search?.connected, true);
+  assertEquals(access.web_search?.unavailableReason, undefined);
+  const offered = selectToolsForTurn("latest news", { providerAccess: access });
+  assertEquals(offered.some((tool) => tool.name === "web_search"), true);
+});
 
 Deno.test("Supabase status is queried only after the caller-owned connection exists", async () => {
   const originalFetch = globalThis.fetch;

@@ -17,6 +17,9 @@ async function connectorRequest(supabaseUrl: string, authorization: string, acti
   const body = await result.json();
   return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : null;
 }
+export function isWebSearchConfigured(jinaApiKey?: string, webSearchApiKey?: string): boolean {
+  return Boolean(jinaApiKey?.trim() || webSearchApiKey?.trim());
+}
 export async function loadToolProviderAccess(db: any, uid: string, authorization: string, supabaseUrl: string): Promise<ToolProviderAccessMap> {
   if (!db || !uid) return resolveToolProviderAccess([], [], null, { integrations: true, registry: true, supabase: true });
   const [integrationResult, registryResult] = await Promise.all([
@@ -49,7 +52,12 @@ export async function loadToolProviderAccess(db: any, uid: string, authorization
     }
   }
   let webSearchConfigured = false;
-  try { webSearchConfigured = Boolean(Deno.env.get("WEB_SEARCH_API_ENDPOINT")?.trim() && Deno.env.get("WEB_SEARCH_API_KEY")?.trim()); } catch { webSearchConfigured = false; }
+  try {
+    webSearchConfigured = isWebSearchConfigured(
+      Deno.env.get("JINA_API_KEY"),
+      Deno.env.get("WEB_SEARCH_API_KEY"),
+    );
+  } catch { webSearchConfigured = false; }
   return resolveToolProviderAccess(integrations, registry, supabaseStatus, {
     integrations: Boolean(integrationResult.error), registry: Boolean(registryResult.error), supabase: supabaseVerificationFailed,
   }, webSearchConfigured);
