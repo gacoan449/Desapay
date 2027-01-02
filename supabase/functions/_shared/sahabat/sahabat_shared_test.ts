@@ -15,8 +15,10 @@ Deno.test("resolveReasoningConfig supports gemma, minimal effort, and unknown mo
   assertEquals(resolveReasoningConfig("custom-open-model", "medium").mode, "none");
   assertEquals(resolveReasoningConfig("gemini-2.5-flash", "low").mode, "thinking_budget");
   assertEquals(resolveReasoningConfig("gemini-2.5-flash", "minimal"), { mode: "thinking_budget", thinkingBudget: 0 });
+  assertEquals(resolveReasoningConfig("gemini-2.5-flash", "high"), { mode: "thinking_budget", thinkingBudget: 8192 });
   assertEquals(resolveReasoningConfig("gemini-3.1-flash-lite", "minimal"), { mode: "thinking_level", thinkingLevel: "low" });
   assertEquals(resolveReasoningConfig("gemini-3.1-flash-lite", "low").mode, "thinking_level");
+  assertEquals(resolveReasoningConfig("gemini-3.1-flash-lite", "high"), { mode: "thinking_level", thinkingLevel: "high" });
   assertEquals(isValidModelId("gemini-2.5-flash"), true);
   assertEquals(isValidModelId("../evil/path"), false);
 });
