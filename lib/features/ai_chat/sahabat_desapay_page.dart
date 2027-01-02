@@ -643,9 +643,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             ],
           ),
         ),
-              ],
-            ),
-          ),
           ValueListenableBuilder<bool>(
             valueListenable: _showScrollToBottom,
             builder: (context, visible, _) {
@@ -656,7 +653,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                 child: Material(
                   color: accent,
                   elevation: 4,
-                  borderRadius: BorderRadius.circular(24),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(24),
                     onTap: () => unawaited(_scrollToBottomReliable()),
