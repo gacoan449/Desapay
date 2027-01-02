@@ -946,19 +946,33 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
 
   Future<void> _scrollToBottomReliable() async {
     _userPinnedToBottom = true;
-    await scrollToSahabatBottomReliably(
-      _scroll,
-      shouldContinue: () => mounted && _userPinnedToBottom,
-      onProgrammaticScrollChanged: (value) => _isProgrammaticScroll = value,
-      onStart: () => _showScrollToBottom.value = false,
-      onFinish: _updateScrollPillVisibility,
-    );
+    _showScrollToBottom.value = false;
+    if (_scrollToBottomInFlight) {
+      _scrollToBottomPending = true;
+      return;
+    }
+
+    _scrollToBottomInFlight = true;
+    try {
+      await scrollToSahabatBottomReliably(
+        _scroll,
+        shouldContinue: () => mounted && _userPinnedToBottom,
+        onProgrammaticScrollChanged: (value) => _isProgrammaticScroll = value,
+        onStart: () => _showScrollToBottom.value = false,
+        onFinish: _updateScrollPillVisibility,
+      );
+    } finally {
+      _scrollToBottomInFlight = false;
+      final shouldRepeat = _scrollToBottomPending && mounted && _userPinnedToBottom;
+      _scrollToBottomPending = false;
+      if (shouldRepeat) _toBottom();
+    }
   }
 
   void _toBottom({bool force = false}) {
     if (force) _userPinnedToBottom = true;
     if (!_userPinnedToBottom) return;
-    _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 35), () {
+    _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 50), () {
       _scrollThrottleTimer = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scroll.hasClients || !_userPinnedToBottom) return;
