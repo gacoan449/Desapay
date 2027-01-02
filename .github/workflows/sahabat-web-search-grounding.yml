@@ -1,0 +1,40 @@
+name: Sahabat Web Search Grounding
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/functions/sahabat-desapay/**"
+      - "supabase/functions/sahabat-desapay-payg/**"
+      - "supabase/functions/web-search/**"
+      - "supabase/functions/_shared/sahabat/plugins/web_search*.ts"
+      - ".github/workflows/sahabat-web-search-grounding.yml"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/sahabat-desapay/**"
+      - "supabase/functions/sahabat-desapay-payg/**"
+      - "supabase/functions/web-search/**"
+      - "supabase/functions/_shared/sahabat/plugins/web_search*.ts"
+      - ".github/workflows/sahabat-web-search-grounding.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  deno-check-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check shared grounding helper
+        run: deno check supabase/functions/_shared/sahabat/plugins/web_search_grounding.ts
+      - name: Type-check free and PAYG entrypoints
+        run: |
+          deno check supabase/functions/sahabat-desapay/index.ts
+          deno check supabase/functions/sahabat-desapay-payg/index.ts
+          deno check supabase/functions/web-search/index.ts
+      - name: Test web-search grounding
+        run: deno test supabase/functions/_shared/sahabat/plugins/web_search_grounding_test.ts
