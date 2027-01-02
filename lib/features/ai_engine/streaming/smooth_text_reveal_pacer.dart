@@ -14,7 +14,7 @@ class SmoothTextRevealPacer {
   bool get isRevealing => _visibleLength < _target.length;
 
   void updateTarget(String fullText, {bool immediate = false}) {
-    final safeVisibleLength = _visibleLength.clamp(0, _target.length);
+    final safeVisibleLength = _visibleLength.clamp(0, _target.length).toInt();
     final visiblePrefix = _target.substring(0, safeVisibleLength);
     if (immediate || !fullText.startsWith(visiblePrefix)) {
       _epoch++;
@@ -53,7 +53,7 @@ class SmoothTextRevealPacer {
             : backlog <= 240
                 ? 10
                 : (backlog / 12).ceil();
-    var next = (_visibleLength + step).clamp(0, _target.length);
+    var next = (_visibleLength + step).clamp(0, _target.length).toInt();
 
     // A boundary between a high and low surrogate would render a broken emoji.
     if (next > 0 && next < _target.length) {
