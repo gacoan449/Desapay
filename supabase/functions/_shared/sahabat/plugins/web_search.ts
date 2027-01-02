@@ -77,8 +77,8 @@ export async function runSourcedWebSearch(o: {
     const diagnostics: WebSearchDiagnostics = {
       status: response.status,
       rawCount: rows.length,
-      validCount: results.length,
-      droppedCount: Math.max(0, rows.length - results.length),
+      validCount: normalized.length,
+      droppedCount: Math.max(0, rows.length - normalized.length),
     };
     if (!results.length) return unavailable("web_search_empty_results", diagnostics);
     const citations = results.map((result) => ({
