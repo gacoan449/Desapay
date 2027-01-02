@@ -1360,12 +1360,16 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   Future<void> _showComposerOptions() async {
     await SahabatSheets.showComposerOptions(
       context: context,
+      controller: _chatController,
       autonomyMode: _autonomyMode,
       chatMode: _chatMode,
+      activeBranch: _activeBranch.isEmpty ? 'main' : _activeBranch,
       showAgentActions: _isAgentMode || _chatMode == 'coding',
       onAutonomyChanged: _setAutonomyMode,
       onChatModeChanged: _setChatMode,
-      onPickAttachment: _pickAttachment,
+      onPickPhoto: () => _pickImage(ImageSource.gallery),
+      onTakePhoto: () => _pickImage(ImageSource.camera),
+      onPickFile: _pickDocument,
       onChooseRepository: () => _editActiveContext(repository: true),
       onChooseBranch: () => _editActiveContext(repository: false),
       onOpenPlugins: _openPluginHub,
