@@ -642,38 +642,43 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               )),
             ],
           ),
-        ),
+          ),
           ValueListenableBuilder<bool>(
             valueListenable: _showScrollToBottom,
             builder: (context, visible, _) {
               if (!visible) return const SizedBox.shrink();
-              return Positioned(
-                right: 18,
-                bottom: 126 + MediaQuery.viewInsetsOf(context).bottom,
-                child: Material(
-                  color: accent,
-                  elevation: 4,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
+              return Align(
+                alignment: Alignment.bottomRight,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    right: 18,
+                    bottom: 126 + MediaQuery.viewInsetsOf(context).bottom,
                   ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(24),
-                    onTap: () => unawaited(_scrollToBottomReliable()),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.south_rounded, color: tokens.chipActiveText, size: 17),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Ke bawah',
-                            style: TextStyle(
-                              color: tokens.chipActiveText,
-                              fontWeight: FontWeight.w600,
+                  child: Material(
+                    color: accent,
+                    elevation: 4,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(24),
+                      onTap: () => unawaited(_scrollToBottomReliable()),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.south_rounded, color: tokens.chipActiveText, size: 17),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Ke bawah',
+                              style: TextStyle(
+                                color: tokens.chipActiveText,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
