@@ -145,6 +145,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     final index = _revealMessageIndex;
     if (!mounted || index == null || index < 0 || index >= _messages.length) return;
     _messages[index]['text'] = visibleText;
+    _messages[index]['streaming'] =
+        _chatController.sending || _textRevealPacer.isRevealing;
     if (_scroll.hasClients && !_userScrolledUp) _toBottom();
     setState(() {});
   }

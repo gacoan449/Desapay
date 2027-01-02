@@ -2,6 +2,7 @@ import 'dart:async';
 class SmoothTextRevealPacer {
   SmoothTextRevealPacer({required this.onFrame});
   final void Function(String visibleText) onFrame;
+  bool get isRevealing => _visibleLen < _target.length;
   Timer? _timer; String _target=''; int _visibleLen=0;
   void updateTarget(String fullText,{bool immediate=false}) {
     final prefix=_target.substring(0,_visibleLen.clamp(0,_target.length) as int);

@@ -590,10 +590,13 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       }
       if (targetText != _revealTarget) {
         _revealTarget = targetText;
-        _textRevealPacer.updateTarget(targetText, immediate: !_chatController.sending);
+        _textRevealPacer.updateTarget(
+          targetText,
+          immediate: _chatController.lastError != null,
+        );
       }
-      if (!_chatController.sending) _textRevealPacer.flush();
-      _messages[index]['streaming'] = _chatController.sending;
+      _messages[index]['streaming'] =
+          _chatController.sending || _textRevealPacer.isRevealing;
       if (steps.isNotEmpty) _messages[index]['tool_steps'] = steps;
       if (artifacts.isNotEmpty) _messages[index]['artifacts'] = artifacts;
       if (sources.isNotEmpty) _messages[index]['sources'] = sources;
