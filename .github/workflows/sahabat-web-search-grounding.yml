@@ -41,10 +41,12 @@ jobs:
       - name: Type-check web search access and auth helpers
         run: |
           deno check supabase/functions/_shared/sahabat/plugins/access.ts
+          deno check supabase/functions/_shared/sahabat/plugins/web_search_status.ts
           deno check supabase/functions/_shared/firebase_request_auth.ts
       - name: Test web-search grounding and regressions
         run: |
           deno test supabase/functions/_shared/sahabat/plugins/web_search_grounding_test.ts
           deno test supabase/functions/_shared/sahabat/plugins/web_search_test.ts
           deno test supabase/functions/_shared/sahabat/plugins/access_test.ts
+          deno test supabase/functions/_shared/sahabat/plugins/web_search_status_test.ts
           deno test supabase/functions/_shared/firebase_request_auth_test.ts
