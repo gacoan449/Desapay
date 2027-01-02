@@ -200,63 +200,78 @@ class SahabatMarkdownView extends StatelessWidget {
     final pattern = RegExp(
       r'(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)',
     );
-    int lastEnd = 0;
+    var lastEnd = 0;
 
     for (final match in pattern.allMatches(input)) {
       if (match.start > lastEnd) {
-        spans.add(
-          TextSpan(
-            text: input.substring(lastEnd, match.start),
-            style: baseStyle,
-          ),
-        );
+        spans.add(TextSpan(
+          text: input.substring(lastEnd, match.start),
+          style: baseStyle,
+        ));
       }
       final token = match.group(0)!;
       if (token.startsWith('[')) {
-        final link = RegExp(r'^\[([^\]]+)\]\(([^)]+)\)
-        spans.add(
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: codeBgColor,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: borderColor, width: 0.6),
-              ),
-              child: Text(
-                token.substring(1, token.length - 1),
-                style: baseStyle.copyWith(
-                  fontFamily: 'monospace',
-                  fontSize: (baseStyle.fontSize ?? 15) - 1.5,
-                  color: accentColor,
-                ),
+        final link = RegExp(r'^\[([^\]]+)\]\(([^)]+)\)$').firstMatch(token);
+        final label = link?.group(1) ?? token;
+        final uri = Uri.tryParse(link?.group(2) ?? '');
+        final valid = uri != null &&
+            const ['http', 'https'].contains(uri.scheme.toLowerCase()) &&
+            uri.host.isNotEmpty;
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: InkWell(
+            onTap: valid ? () => _openMarkdownLink(uri) : null,
+            child: Text(
+              label,
+              style: baseStyle.copyWith(
+                color: accentColor,
+                decoration: TextDecoration.underline,
+                decorationColor: accentColor,
               ),
             ),
           ),
-        );
+        ));
+      } else if (token.startsWith('`') && token.endsWith('`')) {
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: codeBgColor,
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: borderColor, width: .6),
+            ),
+            child: Text(
+              token.substring(1, token.length - 1),
+              style: baseStyle.copyWith(
+                fontFamily: 'monospace',
+                fontSize: (baseStyle.fontSize ?? 16.5) - 1.5,
+                color: accentColor,
+              ),
+            ),
+          ),
+        ));
       } else if (token.startsWith('**') && token.endsWith('**')) {
-        spans.add(
-          TextSpan(
-            text: token.substring(2, token.length - 2),
-            style: baseStyle.copyWith(fontWeight: FontWeight.w700),
-          ),
-        );
-      } else if (token.startsWith('*') && token.endsWith('*')) {
-        spans.add(
-          TextSpan(
-            text: token.substring(1, token.length - 1),
-            style: baseStyle.copyWith(fontStyle: FontStyle.italic),
-          ),
-        );
+        spans.add(TextSpan(
+          text: token.substring(2, token.length - 2),
+          style: baseStyle.copyWith(fontWeight: FontWeight.w700),
+        ));
+      } else {
+        spans.add(TextSpan(
+          text: token.substring(1, token.length - 1),
+          style: baseStyle.copyWith(fontStyle: FontStyle.italic),
+        ));
       }
       lastEnd = match.end;
     }
 
     if (lastEnd < input.length) {
-      spans.add(TextSpan(text: input.substring(lastEnd), style: baseStyle));
+      spans.add(TextSpan(
+        text: input.substring(lastEnd),
+        style: baseStyle,
+      ));
     }
-
     return TextSpan(children: spans, style: baseStyle);
   }
 }
