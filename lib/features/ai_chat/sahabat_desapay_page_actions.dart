@@ -947,10 +947,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   Future<void> _scrollToBottomReliable() async {
     _userPinnedToBottom = true;
     _showScrollToBottom.value = false;
-    if (_scrollToBottomInFlight) {
-      _scrollToBottomPending = true;
-      return;
-    }
+    if (_scrollToBottomInFlight) return;
 
     _scrollToBottomInFlight = true;
     try {
@@ -963,20 +960,30 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       );
     } finally {
       _scrollToBottomInFlight = false;
-      final shouldRepeat = _scrollToBottomPending && mounted && _userPinnedToBottom;
-      _scrollToBottomPending = false;
-      if (shouldRepeat) _toBottom();
     }
   }
 
   void _toBottom({bool force = false}) {
     if (force) _userPinnedToBottom = true;
-    if (!_userPinnedToBottom) return;
+    if (!_userPinnedToBottom || _isProgrammaticScroll || !_scroll.hasClients) {
+      return;
+    }
     _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 50), () {
       _scrollThrottleTimer = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scroll.hasClients || !_userPinnedToBottom) return;
-        unawaited(_scrollToBottomReliable());
+        if (!mounted ||
+            !_scroll.hasClients ||
+            !_userPinnedToBottom ||
+            _isProgrammaticScroll) {
+          return;
+        }
+        final position = _scroll.position;
+        if (position.maxScrollExtent - position.pixels <= 4.0) return;
+        unawaited(_scroll.animateTo(
+          position.maxScrollExtent,
+          duration: const Duration(milliseconds: 90),
+          curve: Curves.easeOutCubic,
+        ));
       });
     });
   }
