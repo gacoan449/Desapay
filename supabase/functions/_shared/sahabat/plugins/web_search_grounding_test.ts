@@ -39,4 +39,6 @@ Deno.test("grounded context preserves exact source title, date, URL and snippets
   assertEqual(result.context.includes("Tanggal publikasi: 2027-01-02"), true);
   assertEqual(result.context.includes("URL: https://news.example/article"), true);
   assertEqual(result.context.includes("Cuplikan: Cuplikan asli"), true);
+  assertEqual(result.context.includes("URL artikel atau halaman spesifik"), true);
+  assertEqual(result.context.includes("homepage"), true);
 });

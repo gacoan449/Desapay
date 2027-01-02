@@ -43,7 +43,7 @@ export function formatGroundedSearchContext(query: string, raw: unknown): { ok: 
       "Cuplikan: " + (source.snippet || source.content || "tidak tersedia"),
       "Isi: " + (source.content || "tidak tersedia"),
     ].join("\n")),
-    "ATURAN SUMBER: Jawaban harus didasarkan pada sumber di atas. Setiap klaim berita harus disertai judul, tanggal publikasi bila tersedia, dan URL persis dari daftar ini. Jangan membuat atau menebak judul, tanggal, domain, atau URL. Jika sumber tidak mendukung klaim, katakan tidak ditemukan. Bedakan tanggal publikasi dengan tanggal kejadian.",
+    "ATURAN SUMBER: Jawaban harus didasarkan pada sumber di atas. Setiap klaim berita harus disertai judul, tanggal publikasi bila tersedia, dan URL persis dari daftar ini. Utamakan URL artikel atau halaman spesifik yang memuat berita, bukan homepage atau halaman utama domain; gunakan homepage hanya bila hasil sumber itu sendiri memang halaman yang relevan. Jangan membuat atau menebak judul, tanggal, domain, atau URL. Jika sumber tidak mendukung klaim, katakan tidak ditemukan. Bedakan tanggal publikasi dengan tanggal kejadian.",
   ].join("\n\n");
   return { ok: true, context, sources };
 }
