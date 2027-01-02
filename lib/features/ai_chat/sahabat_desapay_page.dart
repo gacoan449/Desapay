@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -465,7 +466,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                   ),
                                   if (isStreaming && content.isNotEmpty) ...[
                                     const SizedBox(height: 5),
-                                    SahabatStreamingPulse(color: accent),
+                                    SahabatTileStreamingPulse(color: accent),
                                   ],
                                   if (m['supabaseApproval'] is Map)
                                     _buildSupabaseApprovalCard(
@@ -642,6 +643,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             ],
           ),
                 ),
+          ),
           ),
           ),
           ValueListenableBuilder<bool>(
