@@ -189,7 +189,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                         child: Container(
                           width: 12,
                           height: 12,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             color: tokens.chipActiveText,
                             shape: BoxShape.circle,
                           ),
@@ -202,7 +202,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                         child: Container(
                           width: 12,
                           height: 12,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             color: tokens.chipActiveText,
                             shape: BoxShape.circle,
                           ),
@@ -277,7 +277,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                                     banner.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       color: tokens.chipActiveText,
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w800,
@@ -345,7 +345,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                                   _index = 0;
                                 });
                               },
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.close_rounded,
                                 size: 15,
                                 color: tokens.chipActiveText,
