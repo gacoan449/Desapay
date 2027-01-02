@@ -2103,7 +2103,7 @@ if (import.meta.main) Deno.serve(async (request) => {
       (imageToolEnabled || requiresCurrentWebSearch || Object.entries(providerAccess).some(([provider, state]) =>
         state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider,
           runtimeSettings.autoAttachMode, history.length > 0 || prompt.length > 0, body.use_plugins === true || agentMode)));
-    const bearer = bearerAuthorization.replace(/^Bearer\\s+/i, "");
+    const bearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
     const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse) {
         return sseResponse(request, async (emit, streamSignal) => {
