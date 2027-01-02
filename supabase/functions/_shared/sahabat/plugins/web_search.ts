@@ -33,6 +33,7 @@ export async function runSourcedWebSearch(o: {
       headers: {
         authorization: "Bearer " + o.secret.trim(),
         "content-type": "application/json",
+        accept: "application/json",
         "X-Respond-With": "no-content",
       },
       body: JSON.stringify({ q: o.query.slice(0, 500) }),
@@ -51,7 +52,8 @@ export async function runSourcedWebSearch(o: {
       let hostname = "";
       try { hostname = new URL(sourceUrl).hostname; } catch { return []; }
       const publishedDate = firstText(row, ["publishedDate", "published_date", "date", "published_at", "timestamp"], 160);
-      const content = firstText(row, ["content", "text", "body"], 8000);
+      const description = firstText(row, ["description"], 2000);
+      const content = firstText(row, ["content", "text", "body"], 8000) || description;
       const snippet = firstText(row, ["snippet", "description", "summary"], 2000) || content.slice(0, 1200);
       return [{ title, url: sourceUrl, publishedDate, content, snippet, source: hostname }];
     }).slice(0, 8);
