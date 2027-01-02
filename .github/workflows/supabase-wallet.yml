@@ -68,7 +68,7 @@ jobs:
       - name: PIN scrypt parity and benchmark
         run: |
           deno test supabase/functions/_shared/scrypt_test.ts
-          deno test supabase/functions/_shared/sahabat/plugins/web_search_grounding_test.ts
+          deno test supabase/functions/_shared/sahabat/plugins/web_search_grounding_test.ts # current-web-search grounding regression suite
           deno test supabase/functions/admin-wallet-operations/core_test.ts
           deno test supabase/functions/_shared/firebase_request_auth_test.ts
           deno check supabase/functions/publish-notification/index.ts
