@@ -1384,7 +1384,6 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       autonomyMode: _autonomyMode,
       chatMode: _chatMode,
       activeBranch: _activeBranch.isEmpty ? 'main' : _activeBranch,
-      showAgentActions: _isAgentMode || _chatMode == 'coding',
       onAutonomyChanged: _setAutonomyMode,
       onChatModeChanged: _setChatMode,
       onPickPhoto: () => _pickImage(ImageSource.gallery),
