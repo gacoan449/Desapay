@@ -1045,7 +1045,7 @@ Deno.serve(async (request) => {
           if (clientCancelled) return;
           if (!result.ok) {
             if (result.status !== 499) await refundQuota();
-            safeEmit("error", failurePayload);
+            safeEmit("error", { ...failurePayload, message: result.detail?.startsWith("web_search") ? result.text : failurePayload.message, error: result.detail?.startsWith("web_search") ? "web_search_unavailable" : failurePayload.error });
             return;
           }
           safeEmit("done", {
