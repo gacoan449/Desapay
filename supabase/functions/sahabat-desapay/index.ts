@@ -1,3 +1,4 @@
+import { fetchRequiredWebSearch, isTimeSensitiveWebQuery, runtimeWibContext } from "../_shared/sahabat/plugins/web_search_grounding.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { isModelHealthy, sanitizeModelId, toGeminiThinkingConfig } from "../_shared/sahabat/router.ts";
@@ -443,6 +444,24 @@ async function generateWithPlugins(opts: {
     allowWriteTools: false,
   });
   const allowedNames = new Set(selectedTools.map((t) => t.name));
+  const requiresWebSearch = isTimeSensitiveWebQuery(opts.message);
+  let webSearchGroundingContext = "";
+  if (requiresWebSearch) {
+    opts.onStatus?.("Mencari sumber web terkini...", "searching");
+    if (!allowedNames.has("web_search")) {
+      return { ok: false, status: 503, detail: "web_search_unavailable", text: "Pencarian web terkini belum tersedia. Saya belum dapat memverifikasi informasi terbaru." };
+    }
+    const search = await fetchRequiredWebSearch({
+      query: opts.message,
+      bearer: opts.bearer,
+      supabaseUrl: Deno.env.get("SUPABASE_URL") || "",
+      fetcher: fetch,
+    });
+    if (!search.ok) {
+      return { ok: false, status: 503, detail: search.reason || "web_search_failed", text: "Pencarian web gagal atau tidak menemukan sumber yang valid. Saya tidak akan menyajikan berita seolah-olah sudah diverifikasi." };
+    }
+    webSearchGroundingContext = runtimeWibContext() + "\\n\\n" + search.context;
+  }
 
   for (const model of opts.models) {
     const safeModel = sanitizeModelId(model);
@@ -464,7 +483,7 @@ async function generateWithPlugins(opts: {
               signal: AbortSignal.any([deadline, AbortSignal.timeout(opts.timeoutBudgets.modelTotalMs)]),
               headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
               body: JSON.stringify({
-                system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) }] },
+                system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) + (webSearchGroundingContext ? "\\n\\n" + webSearchGroundingContext : "") }] },
                 contents,
                 ...(selectedTools.length > 0 ? {
                   tools: [{ functionDeclarations: selectedTools }],
