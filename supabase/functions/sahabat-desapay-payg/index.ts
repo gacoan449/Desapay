@@ -1,4 +1,6 @@
 import { fetchRequiredWebSearch, isTimeSensitiveWebQuery, runtimeWibContext } from "../_shared/sahabat/plugins/web_search_grounding.ts";
+import { GENERATE_IMAGE_TOOL, IMAGE_TOOL_RULES, imageReplyText, parseImageCall } from "../_shared/sahabat/plugins/image_tool.ts";
+import type { ImageRequest } from "../_shared/sahabat/plugins/image_tool.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
@@ -595,12 +597,13 @@ async function geminiPluginLoop(
     externalDataTainted?: boolean;
     onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void;
     onSource?: (citation: Json) => void;
+    imageTool?: boolean;
   } = {},
   onToolStep?: (step: ToolStepTrace) => void,
   onArtifact?: (artifact: SahabatArtifact) => void,
   onApproval?: (approval: Json) => void,
   onDelta?: (delta: string) => void,
-):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string; approval?: Json; approvalBlocked?: boolean; finishReason?: string; truncated?: boolean; streamedText?: boolean }>{
+):Promise<{ payload: Json; steps: ToolStepTrace[]; partial: boolean; activeRepo?: string; activeBranch?: string; approval?: Json; approvalBlocked?: boolean; finishReason?: string; truncated?: boolean; streamedText?: boolean; imageRequest?: ImageRequest }>{
   const safeModel = sanitizeModelId(model);
   if (!safeModel) throw new Error("invalid_model_id");
   const contents:Json[]=[...history,{role:"user",parts:[{text:prompt}]}];
@@ -646,6 +649,7 @@ async function geminiPluginLoop(
     ? " Mode Coding aktif: fokus hanya pada file yang relevan dengan pertanyaan pengguna; jangan membuka file perencanaan lama seperti PR40_PLAN.md jika tidak diminta. Gunakan hasil tool yang sudah dibaca dan jangan memanggil github_read_file atau github_list_files berulang kali untuk path/branch yang sama. Jangan minta pengguna paste file manual jika akses GitHub aktif. Jangan pernah commit langsung ke main/master; buat branch baru (ai/<topik>) lalu buat PR. Jika konteks pesan menyatakan mutasi GitHub (mis. create_branch) sudah disetujui dan dijalankan, anggap langkah itu SELESAI dan jangan kembali meminta konfirmasi/persetujuan untuk aksi yang sama."
     : " Fokus hanya pada file/data yang relevan dengan pertanyaan pengguna. Jangan mengulang pembacaan file/folder yang sudah ada di konteks.";
   const systemText = buildSystemPrompt(tone,{id:"",label:"",paid:true,models:[]},true) +
+    (contextOpts.imageTool ? IMAGE_TOOL_RULES + "\n" : "") +
     repoContext + codingRules + GITHUB_CHANGE_BUNDLE_ROUTING_RULES + PLUGIN_SECURITY_RULES +
     getToolAccessNotice(contextOpts.providerAccess || {}) +
     await loadPendingFact(contextOpts.userId || "", contextOpts.threadId || "");
@@ -656,6 +660,7 @@ async function geminiPluginLoop(
     providerAccess: contextOpts.providerAccess,
     allowWriteTools: contextOpts.allowWriteTools === true,
   });
+  const modelTools = contextOpts.imageTool ? [...availableTools, GENERATE_IMAGE_TOOL] : availableTools;
   const requiresWebSearch = isTimeSensitiveWebQuery(prompt);
   let webSearchGroundingContext = "";
   if (requiresWebSearch) {
@@ -744,7 +749,7 @@ async function geminiPluginLoop(
           body:JSON.stringify({
             systemInstruction:{parts:[{text:systemText + (webSearchGroundingContext ? "\n\n" + webSearchGroundingContext : "")}]},
             contents,
-            ...(availableTools.length && !toolsLocked ? { tools: [{ functionDeclarations: availableTools }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
+            ...(modelTools.length && !toolsLocked ? { tools: [{ functionDeclarations: modelTools }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
             generationConfig:{temperature:0.3,maxOutputTokens:normalizeProviderOutputTokens("google_gemini", safeModel, Math.min(maxTokens, remainingOutputTokens)),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
           }),
         },
@@ -759,6 +764,20 @@ async function geminiPluginLoop(
       signal.removeEventListener("abort", abortFromParent);
     }
     const calls = turnResult.functionCalls;
+    if (i === 0 && contextOpts.imageTool && calls.some((call) => text(call.name, 80) === "generate_image")) {
+      const imageRequest = parseImageCall(calls);
+      if (imageRequest) {
+        return {
+          payload: { candidates: [{ content: { parts: [{ text: imageReplyText(imageRequest) }] } }], usageMetadata: aggregatedUsage() },
+          steps, partial: false, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+          streamedText: false, imageRequest,
+        };
+      }
+      return {
+        payload: { candidates: [{ content: { parts: [{ text: "Permintaan gambar belum memiliki prompt visual yang valid. Coba jelaskan visual yang ingin dibuat." }] } }], usageMetadata: aggregatedUsage() },
+        steps, partial: false, activeRepo: activeRepo || undefined, activeBranch: activeBranch || undefined,
+      };
+    }
     if(!calls.length) {
       return {
         payload: {
@@ -1453,59 +1472,6 @@ async function geminiStream(
 }
 
 
-function isImageGenerationRequest(input: string, history: Array<{ role: string; parts: Array<{ text?: string }> }> = []): boolean {
-  const s = input.toLowerCase();
-  const explicitRequest = /\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang|gambarkan|render)\b.{0,90}\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b/.test(s)
-    || /\b(gambar|image|ilustrasi|poster|spanduk|banner|logo|cover|wallpaper|foto)\b.{0,70}\b(buatkan|buat|bikinkan|bikin|hasilkan|generate|ciptakan|desainkan|rancang)\b/.test(s);
-  const recentImageWasGenerated = history.slice(-8).some((item) =>
-    (item.role === "model" || item.role === "assistant") &&
-    (item.parts || []).some((part) => /ini gambar yang kamu minta|gambar berhasil dibuat/i.test(part.text || ""))
-  );
-  const imageRevisionRequest = /\b(lebih profesional|lebih bagus|lebih menarik|ada hiasan|tambahkan hiasan|tambah hiasan|buat variasi|versi lain|ubah desain|perbaiki desain|perbagus|revisi|hiasan|warna lebih|tulisan lebih)\b/i.test(input);
-  return explicitRequest || (recentImageWasGenerated && imageRevisionRequest);
-}
-function isBannerImageRequest(input: string): boolean {
-  return /\b(banner|spanduk|banner toko|banner warung|papan nama|signage|flyer|poster)\b/i.test(input);
-}
-function bannerDimensions(input: string): { width: number; height: number } {
-  return isBannerImageRequest(input)
-    ? { width: 1600, height: 900 }
-    : { width: 1024, height: 1024 };
-}
-function fallbackImagePrompt(input: string): string {
-  const original = input.trim().slice(0, 500);
-  return `Create a polished, professional image that follows this request: "${original}". Interpret the request faithfully. If it asks for a banner, sign, poster, or flyer, create a clean flat graphic-design layout in a wide landscape 16:9 composition, not a photograph of a banner installed in a real location. Preserve every requested Indonesian name and visible wording exactly as written, in uppercase and inside quotation marks. Render only the exact requested wording; do not translate, paraphrase, invent extra copy, add pseudo-text, Chinese characters, random letters, or unrelated signage. Use clear typography, strong hierarchy, balanced margins, and high contrast.`;
-}
-async function geminiImagePrompt(model: string, userPrompt: string, history: Array<{ role: string; parts: Array<{ text: string }> }>, signal?: AbortSignal): Promise<{ prompt: string; usage: Json }> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  const tools = [{ functionDeclarations: [{
-    name: "generate_image",
-    description: "Translate and expand the user's explicit image-generation request into a precise, detailed English visual prompt. For banners, posters, flyers, signs, and shop signage, use professional flat-vector graphic-design layout, clear visual hierarchy, balanced margins, high contrast, and a landscape banner composition unless the user asks otherwise. Identify every exact visible word requested by the user, preserve it verbatim in the original language, convert it to uppercase, and include it in the prompt inside double quotation marks, e.g. text \"WARTEG BERKAH\". Explicitly instruct the image model to render only that exact wording, with correct spelling, no extra letters, no gibberish, and no unrelated signage. Never translate, paraphrase, or invent the requested text. For ordinary illustrations/photos, do not force a banner layout. Call this function only when the user asks to create an image. Do not return prose or a URL.",
-    parameters: { type: "OBJECT", properties: { prompt: { type: "STRING", description: "Detailed English image prompt, maximum 900 characters." } }, required: ["prompt"] },
-  }] }];
-  const contents = [...history.slice(-4), { role: "user", parts: [{ text: userPrompt }] }];
-  const res = await fetch(url, {
-    method: "POST", signal,
-    headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: "You are an expert commercial graphic designer and image-prompt engineer. Convert the user's image request into a detailed English prompt while preserving their intent. BANNER/POSTER/SIGN RULES: use a professional flat vector graphic design banner, strong hierarchy, clean composition, readable typography, balanced spacing, and landscape layout unless another ratio is requested. Extract the exact shop/business name and all requested wording from the user's original Indonesian message. Keep those words in Indonesian, uppercase them, and write them literally inside double quotation marks in the prompt, for example text \"WARTEG BERKAH\". Tell the image model to reproduce only that exact text with correct spelling, no translation, no paraphrase, no extra text, no pseudo-letters, and no unrelated signs. If the user gives only a business name, use that name as the main headline; do not fabricate other copy. For non-banner image requests, describe the requested subject/style without adding banner instructions. Call generate_image and do not answer with prose." }] },
-      contents, tools,
-      toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["generate_image"] } },
-      generationConfig: { temperature: 0.4, maxOutputTokens: 512 },
-    }),
-  });
-  if (!res.ok) throw new Error(`image_prompt_model_http_${res.status}`);
-  const data = await res.json() as Json;
-  const candidates = Array.isArray(data.candidates) ? data.candidates as Json[] : [];
-  const content = candidates[0]?.content && typeof candidates[0].content === "object" ? candidates[0].content as Json : {};
-  const parts = Array.isArray(content.parts) ? content.parts as Json[] : [];
-  const part = parts.find((x) => x && typeof x === "object" && (x as Json).functionCall) as Json | undefined;
-  const call = part?.functionCall && typeof part.functionCall === "object" ? part.functionCall as Json : {};
-  const args = call.args && typeof call.args === "object" ? call.args as Json : {};
-  const prompt = text(args.prompt, 900);
-  if (call.name !== "generate_image" || prompt.length < 8) throw new Error("image_prompt_tool_call_missing");
-  return { prompt, usage: data.usageMetadata && typeof data.usageMetadata === "object" ? data.usageMetadata as Json : {} };
-}
 async function cloudflareImageData(prompt: string, signal?: AbortSignal, dimensions: { width: number; height: number } = { width: 1024, height: 1024 }): Promise<string> {
   const accountId = readEnv("CLOUDFLARE_ACCOUNT_ID") || "";
   const apiToken = readEnv("CLOUDFLARE_API_TOKEN") || "";
@@ -1539,6 +1505,18 @@ async function cloudflareImageData(prompt: string, signal?: AbortSignal, dimensi
     clearTimeout(timeout);
     signal?.removeEventListener("abort", onAbort);
   }
+}
+
+function canGenerateImage(entry: { provider?: string; supports_tools?: boolean } | null | undefined): boolean {
+  return Boolean(readEnv("CLOUDFLARE_ACCOUNT_ID").trim() && readEnv("CLOUDFLARE_API_TOKEN").trim()) &&
+    String(entry?.provider ?? "") === "google_gemini" && entry?.supports_tools !== false;
+}
+
+async function renderImage(request: ImageRequest, signal?: AbortSignal): Promise<string> {
+  return await cloudflareImageData(request.prompt, signal, {
+    width: request.width,
+    height: request.height,
+  });
 }
 
 function visibleAnswer(payload: Json): string {
@@ -2116,34 +2094,18 @@ if (import.meta.main) Deno.serve(async (request) => {
     let nextActiveBranch = clientActiveBranch || undefined;
 
     let imageData: string | null = null;
-    if (isImageGenerationRequest(prompt, history)) {
-      const imageSignal = AbortSignal.any([request.signal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.imageMs)]);
-      let imagePrompt = fallbackImagePrompt(prompt);
-      for (const model of modelChain) {
-        try {
-          const generated = await geminiImagePrompt(model, prompt, history, imageSignal);
-          imagePrompt = generated.prompt;
-          usedModel = model;
-          if (model !== selectedModel) fallbackFrom = selectedModel;
-          break;
-        } catch (error) {
-          if (request.signal.aborted) {
-            if (isPaid && refId) await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "client_aborted" });
-            throw error;
-          }
-        }
-      }
-      imageData = await cloudflareImageData(imagePrompt, imageSignal, bannerDimensions(prompt));
-      payload = { candidates: [{ content: { parts: [{ text: "Ini gambar yang kamu minta. Kalau mau, aku bisa bantu buat variasi desain lainnya." }] } }], usageMetadata: {} };
-    } else {
-      // The model may choose any tool in the server-verified connected catalog.
-      // Prompt keywords never decide which integrations or tools are exposed.
-      const selectedModelSupportsTools = selectedRegistryModel?.supports_tools !== false;
-      const requiresCurrentWebSearch = isTimeSensitiveWebQuery(prompt);
-      const usePluginTools = selectedModelSupportsTools && String(selectedRegistryModel?.provider ?? "google_gemini") === "google_gemini" && (requiresCurrentWebSearch || Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode, history.length > 0 || prompt.length > 0, body.use_plugins === true || agentMode)));
-      const bearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
-      const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
-      if (wantsSse && !isImageGenerationRequest(prompt, history)) {
+    let imageRequest: ImageRequest | undefined;
+    const imageToolEnabled = canGenerateImage(selectedRegistryModel);
+    const selectedModelSupportsTools = selectedRegistryModel?.supports_tools !== false;
+    const requiresCurrentWebSearch = isTimeSensitiveWebQuery(prompt);
+    const usePluginTools = selectedModelSupportsTools &&
+      String(selectedRegistryModel?.provider ?? "google_gemini") === "google_gemini" &&
+      (imageToolEnabled || requiresCurrentWebSearch || Object.entries(providerAccess).some(([provider, state]) =>
+        state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider,
+          runtimeSettings.autoAttachMode, history.length > 0 || prompt.length > 0, body.use_plugins === true || agentMode)));
+    const pluginBearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
+    const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
+      if (wantsSse) {
         return sseResponse(request, async (emit, streamSignal) => {
           emit("status", { status: "started", model: selectedModel });
           emit("integration_status", { integrations: integrationStatuses });
@@ -2162,6 +2124,8 @@ if (import.meta.main) Deno.serve(async (request) => {
           let streamedApprovalBlocked = false;
           let streamedFinishReason: string | undefined;
           let streamedTruncated = false;
+          let streamedImageRequest: ImageRequest | undefined;
+          let streamedImage: string | null = null;
           let streamedRepo = clientActiveRepo || undefined;
           let streamedBranch = clientActiveBranch || undefined;
           let lastStatus = 0;
@@ -2175,13 +2139,14 @@ if (import.meta.main) Deno.serve(async (request) => {
             try {
               if (usePluginTools) {
                 const loopResult = await geminiPluginLoop(
-                  model, prompt, history, tone, modelOutputLimit, bearer, streamSignal, reasoningEffort,
+                  model, prompt, history, tone, modelOutputLimit, pluginBearer, streamSignal, reasoningEffort,
                   {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
                   allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, loopBudgetMs: runtimeSettings.timeoutBudgets.loopTotalMs, toolTimeoutMs: runtimeSettings.timeoutBudgets.toolCallMs, loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
                   onSource: (citation) => emit("source", { source: citation, tainted: true }),
+                  imageTool: canGenerateImage(modelEntry),
                 },
                   (step) => {
                     emit("tool_step", step as unknown as Json);
@@ -2200,6 +2165,7 @@ if (import.meta.main) Deno.serve(async (request) => {
                   (delta) => { emittedAnyDelta = true; emit("delta", { text: delta }); },
                 );
                 streamedPayload = loopResult.payload;
+                streamedImageRequest = loopResult.imageRequest;
                 streamedApproval = loopResult.approval || null;
                 streamedApprovalBlocked = loopResult.approvalBlocked === true;
                 streamedSteps = loopResult.steps;
@@ -2260,6 +2226,9 @@ if (import.meta.main) Deno.serve(async (request) => {
               if (match) lastStatus = Number(match[1]);
               console.error(JSON.stringify({ model, status: lastStatus, category: "model_attempt_failed", elapsedMs: Date.now() - attemptStartedAt }));
             }
+          }
+          if (streamedImageRequest) {
+            streamedImage = await renderImage(streamedImageRequest, AbortSignal.any([streamSignal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.imageMs)]));
           }
           if (!streamedPayload) {
             if (isPaid && refId && activePaidRef) { await db!.rpc("refund_ai_usage", { p_user_id: uid, p_ref_id: refId, p_reason: "model_unavailable_before_text" }); activePaidRef = ""; }
@@ -2337,7 +2306,8 @@ if (import.meta.main) Deno.serve(async (request) => {
             });
           }
           emit("done", {
-            reply: answer, remaining: quotaRemaining, used: quotaUsed, action: detectAction(prompt), billing, run_id: agentRunId,
+            reply: answer, remaining: quotaRemaining, used: quotaUsed, action: streamedImage ? null : detectAction(prompt), billing, run_id: agentRunId,
+            ...(streamedImage ? { imageData: streamedImage, imageProvider: "Cloudflare Workers AI" } : {}),
             usage: { inputTokens, outputTokens }, mode: codingMode ? "coding" : "santai",
             contextUsed: history.length, maxOutputTokens: outputLimit, model_used: streamedModel,
             ...(streamedFallback ? { fallback_from: streamedFallback } : {}),
@@ -2374,15 +2344,17 @@ if (import.meta.main) Deno.serve(async (request) => {
           let candidatePayload: Json;
           if (usePluginTools) {
             const loopResult = await geminiPluginLoop(
-              model, prompt, history, tone, modelOutputLimit, bearer, request.signal, reasoningEffort,
+              model, prompt, history, tone, modelOutputLimit, pluginBearer, request.signal, reasoningEffort,
               {
                   activeRepo: clientActiveRepo, activeBranch: clientActiveBranch, codingMode, providerAccess,
                   allowWriteTools, integrationStatuses, userId: uid, runId: agentRunId, autonomyMode, threadId, agentMaxSteps: runtimeSettings.agentMaxSteps, loopBudgetMs: runtimeSettings.timeoutBudgets.loopTotalMs, toolTimeoutMs: runtimeSettings.timeoutBudgets.toolCallMs, loopRepeatThreshold: runtimeSettings.loopRepeatThreshold, ensureAgentRun,
                   onRunCreated: onAgentRunCreated,
                   onIntegrationStatus,
+                  imageTool: canGenerateImage(modelEntry),
                 },
             );
             candidatePayload = loopResult.payload;
+            imageRequest = loopResult.imageRequest;
             toolSteps = loopResult.steps;
             if (loopResult.approval) pendingApprovalPayload = loopResult.approval;
             if (loopResult.approvalBlocked) approvalBlocked = true;
@@ -2431,6 +2403,9 @@ if (import.meta.main) Deno.serve(async (request) => {
           }
         }
       }
+
+    if (imageRequest) {
+      imageData = await renderImage(imageRequest, AbortSignal.any([request.signal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.imageMs)]));
     }
 
     if (!payload) {

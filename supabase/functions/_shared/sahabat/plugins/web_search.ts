@@ -1,12 +1,13 @@
 import { formatSseEvent } from "../sse.ts";
 
-type NormalizedWebResult = {
+export type NormalizedWebResult = {
   title: string;
   url: string;
   publishedDate: string;
   content: string;
   snippet: string;
   source: string;
+  isIndexPage: boolean;
 };
 
 type WebSearchDiagnostics = {
@@ -15,6 +16,13 @@ type WebSearchDiagnostics = {
   validCount: number;
   droppedCount: number;
 };
+
+export function isIndexPageUrl(value: string): boolean {
+  try {
+    const path = new URL(value).pathname.toLowerCase().replace(/\/+$/, "");
+    return path === "" || path === "/home" || /\/(tag|tags|topik|topic|topics|indeks|index|category|kategori|search|kanal)(\/|$)/.test(path);
+  } catch { return false; }
+}
 
 function firstText(row: Record<string, unknown>, keys: string[], max: number): string {
   for (const key of keys) {
@@ -47,10 +55,10 @@ export async function runSourcedWebSearch(o: {
         authorization: "Bearer " + o.secret.trim(),
         "content-type": "application/json",
         accept: "application/json",
-        "X-Respond-With": "no-content",
+        "X-Retain-Images": "none",
       },
       body: JSON.stringify({ q: o.query.slice(0, 500) }),
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(20_000),
     });
     const emptyDiagnostics: WebSearchDiagnostics = {
       status: response.status, rawCount: 0, validCount: 0, droppedCount: 0,
@@ -67,13 +75,14 @@ export async function runSourcedWebSearch(o: {
       if (!title || !/^https:\/\//i.test(sourceUrl)) return [];
       let hostname = "";
       try { hostname = new URL(sourceUrl).hostname; } catch { return []; }
-      const publishedDate = firstText(row, ["publishedDate", "published_date", "date", "published_at", "timestamp"], 160);
+      const publishedDate = firstText(row, ["publishedDate", "published_date", "publishedTime", "date", "published_at", "timestamp"], 160);
       const description = firstText(row, ["description"], 2000);
-      const content = firstText(row, ["content", "text", "body"], 8000) || description;
+      const content = firstText(row, ["content", "text", "body"], 2500) || description;
       const snippet = firstText(row, ["snippet", "description", "summary"], 2000) || content.slice(0, 1200);
-      return [{ title, url: sourceUrl, publishedDate, content, snippet, source: hostname }];
+      return [{ title, url: sourceUrl, publishedDate, content, snippet, source: hostname, isIndexPage: isIndexPageUrl(sourceUrl) }];
     });
-    const results = normalized.slice(0, 8);
+    const articles = normalized.filter((item) => !item.isIndexPage);
+    const results = (articles.length ? articles : normalized).slice(0, 8);
     const diagnostics: WebSearchDiagnostics = {
       status: response.status,
       rawCount: rows.length,
@@ -81,7 +90,7 @@ export async function runSourcedWebSearch(o: {
       droppedCount: Math.max(0, rows.length - normalized.length),
     };
     if (!results.length) return unavailable("web_search_empty_results", diagnostics);
-    const citations = results.map((result) => ({
+    const citations = results.filter((result) => !result.isIndexPage).map((result) => ({
       title: result.title, url: result.url, publishedDate: result.publishedDate,
       snippet: result.snippet, source: result.source,
     }));
