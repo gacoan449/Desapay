@@ -133,7 +133,10 @@ void main() {
       expect(pluginHub, contains('SahabatThemeTokens.of(context)'));
       expect(pluginHub, contains("'Tersedia'"));
       expect(pluginHub, contains('Perubahan file dinonaktifkan oleh server'));
-      expect(pluginHub, contains("status: 'Aktif'"));
+      expect(pluginHub, contains("_safeCall('web-search'"));
+      expect(pluginHub, contains("_webSearchStatus = results[5]?['status']"));
+      expect(pluginHub, contains("status: _loading ? 'Memeriksa server…' : _webSearchStatus"));
+      expect(pluginHub, isNot(contains("status: 'Aktif'")));
       expect(pluginHub, isNot(contains('Pencarian web sedang dinonaktifkan')));
       expect(pluginHub, isNot(contains('Colors.black')));
       expect(pluginHub, isNot(contains('Colors.white')));
