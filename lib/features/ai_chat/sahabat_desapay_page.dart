@@ -62,7 +62,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   bool _userPinnedToBottom = true;
   bool _isProgrammaticScroll = false;
   bool _scrollToBottomInFlight = false;
-  bool _scrollToBottomPending = false;
   final HomeBannerRepository _bannerRepository = HomeBannerRepository();
   late final SahabatChatController _chatController;
   int? _engineMessageIndex;
