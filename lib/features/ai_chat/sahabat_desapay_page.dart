@@ -56,8 +56,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final _input = TextEditingController();
   final _scroll = ScrollController();
-  bool _userScrolledUp = false;
-  bool _showScrollToBottom = false;
+  final ValueNotifier<bool> _showScrollToBottom = ValueNotifier<bool>(false);
+  bool _userPinnedToBottom = true;
+  bool _isProgrammaticScroll = false;
   final HomeBannerRepository _bannerRepository = HomeBannerRepository();
   late final SahabatChatController _chatController;
   int? _engineMessageIndex;
@@ -147,7 +148,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     _messages[index]['text'] = visibleText;
     _messages[index]['streaming'] =
         _chatController.sending || _textRevealPacer.isRevealing;
-    if (_scroll.hasClients && !_userScrolledUp) _toBottom();
+    if (_scroll.hasClients && _userPinnedToBottom && !_isProgrammaticScroll) _toBottom();
     setState(() {});
   }
 
@@ -156,6 +157,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     _requestGeneration++;
     _scrollThrottleTimer?.cancel();
     _textRevealPacer.dispose();
+    _showScrollToBottom.dispose();
     WidgetsBinding.instance.removeObserver(this);
     final channel = _agentRunChannel;
     if (channel != null) unawaited(Supabase.instance.client.removeChannel(channel).then<void>((_) {}));
@@ -227,7 +229,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           scrolledUnderElevation: 0,
-          centerTitle: true,
+          centerTitle: false,
           automaticallyImplyLeading: false,
           leadingWidth: 56,
           leading: IconButton(
@@ -235,31 +237,20 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
             icon: const Icon(Icons.menu_rounded, size: 23),
             onPressed: () => _scaffoldKey.currentState?.openDrawer(),
           ),
-          title: InkWell(
-            borderRadius: BorderRadius.circular(999),
-            onTap: _openModelPicker,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-              decoration: BoxDecoration(
-                color: tokens.surface,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: tokens.borderHairline),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(_tierMeta(_activeTier).icon, color: tokens.accent, size: 15),
-                  const SizedBox(width: 6),
-                  Text(
-                    (_activeTier['label'] ?? _selectedTierId).toString(),
-                    style: TextStyle(color: tokens.textPrimary, fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                  Icon(Icons.expand_more_rounded, color: tokens.textSecondary, size: 17),
-                ],
+          titleSpacing: 0,
+          title: const SizedBox.shrink(),
+          actions: [
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: _TierSelectorPill(
+                  label: (_activeTier['label'] ?? (_isPaidMode ? 'PAYG' : 'Gratis')).toString(),
+                  tokens: tokens,
+                  onTap: _openModelPicker,
+                ),
               ),
             ),
-          ),
-          actions: const [SizedBox(width: 48)],
+          ],
         ),
         body: Stack(
         children: [
@@ -268,7 +259,33 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               children: [
               // Area Chat (Full-width AI + User Pill)
               Expanded(
-                child: LayoutBuilder(builder: (context, constraints) => Center(child: ConstrainedBox(
+                child: NotificationListener<ScrollMetricsNotification>(
+                  onNotification: (notification) {
+                    if (!_isProgrammaticScroll) _updateScrollPillVisibility();
+                    return false;
+                  },
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification is UserScrollNotification &&
+                          notification.direction != ScrollDirection.idle) {
+                        _userPinnedToBottom = false;
+                        if (_scroll.hasClients) {
+                          final distance = (_scroll.position.maxScrollExtent -
+                                  _scroll.position.pixels)
+                              .clamp(0.0, double.infinity)
+                              .toDouble();
+                          if (distance <= 80.0) _userPinnedToBottom = true;
+                        }
+                      }
+                      if ((notification is ScrollUpdateNotification ||
+                              notification is ScrollStartNotification ||
+                              notification is ScrollEndNotification) &&
+                          !_isProgrammaticScroll) {
+                        _updateScrollPillVisibility();
+                      }
+                      return false;
+                    },
+                    child: LayoutBuilder(builder: (context, constraints) => Center(child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 840),
                   child: _messages.isEmpty
                     ? _empty(
@@ -548,6 +565,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                     ),
                   ),
                 )),
+                    ),
+                  ),
+                ),
               ),
 
 
@@ -614,32 +634,42 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               ],
             ),
           ),
-          if (_showScrollToBottom)
-            Positioned(
-              right: 18,
-              bottom: 126 + MediaQuery.viewInsetsOf(context).bottom,
-              child: Material(
-                color: accent,
-                elevation: 4,
-                borderRadius: BorderRadius.circular(24),
-                child: InkWell(
+          ValueListenableBuilder<bool>(
+            valueListenable: _showScrollToBottom,
+            builder: (context, visible, _) {
+              if (!visible) return const SizedBox.shrink();
+              return Positioned(
+                right: 18,
+                bottom: 110,
+                child: Material(
+                  color: accent,
+                  elevation: 4,
                   borderRadius: BorderRadius.circular(24),
-                  onTap: () {
-                    _userScrolledUp = false;
-                    _toBottom(force: true);
-                    if (mounted) setState(() => _showScrollToBottom = false);
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.south_rounded, color: tokens.chipActiveText, size: 17),
-                      const SizedBox(width: 6),
-                      Text('Ke bawah', style: TextStyle(color: tokens.chipActiveText, fontWeight: FontWeight.w600)),
-                    ]),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: () => unawaited(_scrollToBottomReliable()),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.south_rounded, color: tokens.chipActiveText, size: 17),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Ke bawah',
+                            style: TextStyle(
+                              color: tokens.chipActiveText,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
+              );
+            },
+          ),
 
         ],
       ),
@@ -655,4 +685,47 @@ class _ChatException implements Exception {
   _ChatException(this.data);
   @override
   String toString() => data['message']?.toString() ?? 'Chat gagal';
+}
+
+
+class _TierSelectorPill extends StatelessWidget {
+  const _TierSelectorPill({
+    required this.label,
+    required this.tokens,
+    required this.onTap,
+  });
+
+  final String label;
+  final SahabatThemeTokens tokens;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: tokens.surface,
+        shape: StadiumBorder(
+          side: BorderSide(color: tokens.borderHairline),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 3),
+                Icon(Icons.expand_more_rounded, color: tokens.textSecondary, size: 17),
+              ],
+            ),
+          ),
+        ),
+      );
 }
