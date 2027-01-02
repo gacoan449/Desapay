@@ -674,7 +674,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       _messages.add(userMsg);
       _messages.add(aiMsg);
     });
-    _userScrolledUp = false;
+    _userPinnedToBottom = true;
     _toBottom(force: true);
 
     try {
@@ -884,6 +884,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   }
 
   void _newChat() {
+    _userPinnedToBottom = true;
     _textRevealPacer.reset();
     _revealMessageIndex = null;
     _revealTarget = '';
@@ -929,35 +930,60 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     if (previous.isNotEmpty) _send(starter: previous.last['text']?.toString());
   }
 
-  void _handleScrollPosition() {
-    if (!_scroll.hasClients) return;
-    final distance = _scroll.position.maxScrollExtent - _scroll.position.pixels;
-    final away = distance > 120;
-    if (away == _userScrolledUp && _showScrollToBottom == away) return;
-    _userScrolledUp = away;
-    if (mounted) setState(() => _showScrollToBottom = away);
+  void _updateScrollPillVisibility() {
+    if (!_scroll.hasClients || _isProgrammaticScroll) return;
+    final position = _scroll.position;
+    final distance = (position.maxScrollExtent - position.pixels)
+        .clamp(0.0, double.infinity)
+        .toDouble();
+    _showScrollToBottom.value = resolveSahabatScrollPillVisibility(
+      currentlyVisible: _showScrollToBottom.value,
+      distanceFromBottom: distance,
+    );
+  }
+
+  void _handleScrollPosition() => _updateScrollPillVisibility();
+
+  Future<void> _scrollToBottomReliable() async {
+    _userPinnedToBottom = true;
+    _showScrollToBottom.value = false;
+    if (_scrollToBottomInFlight) return;
+
+    _scrollToBottomInFlight = true;
+    try {
+      await scrollToSahabatBottomReliably(
+        _scroll,
+        shouldContinue: () => mounted && _userPinnedToBottom,
+        onProgrammaticScrollChanged: (value) => _isProgrammaticScroll = value,
+        onStart: () => _showScrollToBottom.value = false,
+        onFinish: _updateScrollPillVisibility,
+      );
+    } finally {
+      _scrollToBottomInFlight = false;
+    }
   }
 
   void _toBottom({bool force = false}) {
-    if (_userScrolledUp && !force) return;
-    final shouldForce = force;
+    if (force) _userPinnedToBottom = true;
+    if (!_userPinnedToBottom || _isProgrammaticScroll || !_scroll.hasClients) {
+      return;
+    }
     _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 50), () {
       _scrollThrottleTimer = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_scroll.hasClients) return;
-        final position = _scroll.position;
-        final distance = position.maxScrollExtent - position.pixels;
-        if (distance <= 2) return;
-        if (!shouldForce && !_sending && distance > 480) return;
-        if (shouldForce || distance > 240) {
-          _scroll.jumpTo(position.maxScrollExtent);
-        } else {
-          _scroll.animateTo(
-            position.maxScrollExtent,
-            duration: const Duration(milliseconds: 90),
-            curve: Curves.easeOut,
-          );
+        if (!mounted ||
+            !_scroll.hasClients ||
+            !_userPinnedToBottom ||
+            _isProgrammaticScroll) {
+          return;
         }
+        final position = _scroll.position;
+        if (position.maxScrollExtent - position.pixels <= 4.0) return;
+        unawaited(_scroll.animateTo(
+          position.maxScrollExtent,
+          duration: const Duration(milliseconds: 90),
+          curve: Curves.easeOutCubic,
+        ));
       });
     });
   }
@@ -1247,6 +1273,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   }
 
   void _selectThread(Map<String, dynamic> thread) {
+    _userPinnedToBottom = true;
     _textRevealPacer.reset();
     _revealMessageIndex = null;
     _revealTarget = '';
@@ -1360,283 +1387,18 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   Future<void> _showComposerOptions() async {
     await SahabatSheets.showComposerOptions(
       context: context,
+      controller: _chatController,
       autonomyMode: _autonomyMode,
       chatMode: _chatMode,
-      showAgentActions: _isAgentMode || _chatMode == 'coding',
+      activeBranch: _activeBranch.isEmpty ? 'main' : _activeBranch,
       onAutonomyChanged: _setAutonomyMode,
       onChatModeChanged: _setChatMode,
-      onPickAttachment: _pickAttachment,
+      onPickPhoto: () => _pickImage(ImageSource.gallery),
+      onTakePhoto: () => _pickImage(ImageSource.camera),
+      onPickFile: _pickDocument,
       onChooseRepository: () => _editActiveContext(repository: true),
       onChooseBranch: () => _editActiveContext(repository: false),
       onOpenPlugins: _openPluginHub,
-    );
-  }
-
-  Future<void> _pickAttachment() async {
-    final tokens = SahabatThemeTokens.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final sheetBg = tokens.surface;
-    final cardBg = tokens.surfaceElevated;
-    final border = tokens.borderHairline;
-    final ink = tokens.textPrimary;
-    final muted = tokens.textSecondary;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (c) => SafeArea(
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-          decoration: BoxDecoration(
-            color: sheetBg,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: border),
-            boxShadow: [
-              BoxShadow(
-                color: tokens.textPrimary.withOpacity(isDark ? 0.45 : 0.14),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header row: Sparkle + Title + PRO & MEDIA pill + Close button
-              Row(
-                children: [
-                  ShaderMask(
-                    shaderCallback: (bounds) => const LinearGradient(
-                      colors: [
-                        Color(0xFF2563EB),
-                        Color(0xFF8B5CF6),
-                        Color(0xFFF59E0B),
-                      ],
-                    ).createShader(bounds),
-                    child: Icon(
-                      Icons.auto_awesome,
-                      size: 26,
-                      color: tokens.chipActiveText,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Alat & Plugin AI',
-                    style: TextStyle(
-                      fontSize: 17.5,
-                      fontWeight: FontWeight.w800,
-                      color: ink,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [
-                          Color(0xFF3B82F6),
-                          Color(0xFF8B5CF6),
-                          Color(0xFFF59E0B),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(999),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF6366F1).withOpacity(0.28),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.bolt_rounded,
-                          size: 13,
-                          color: tokens.chipActiveText,
-                        ),
-                        SizedBox(width: 2),
-                        Text(
-                          'Lampiran',
-                          style: TextStyle(
-                            color: tokens.chipActiveText,
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Spacer(),
-                  InkWell(
-                    onTap: () => Navigator.pop(c),
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF334155)
-                            : const Color(0xFFE2E8F0),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 17,
-                        color: muted,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              // 2x3 Grid of glossy corporate tool cards
-              GridView.count(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisCount: 2,
-                crossAxisSpacing: 11,
-                mainAxisSpacing: 11,
-                childAspectRatio: 1.08,
-                children: [
-                  _pluginGridCard(
-                    cardBg: cardBg,
-                    border: border,
-                    ink: ink,
-                    muted: muted,
-                    isDark: isDark,
-                    highlightColor: tokens.chipActiveText,
-                    foregroundColor: tokens.chipActiveText,
-                    shadowColor: tokens.textPrimary,
-                    icon: Icons.camera_alt_rounded,
-                    gradColors: const [Color(0xFF475569), Color(0xFF6366F1)],
-                    title: 'Kamera',
-                    subtitle: 'Ambil & Scan Foto',
-                    badge: 'HD',
-                    badgeGradient: null,
-                    onTap: () {
-                      Navigator.pop(c);
-                      _pickImage(ImageSource.camera);
-                    },
-                  ),
-                  _pluginGridCard(
-                    cardBg: cardBg,
-                    border: border,
-                    ink: ink,
-                    muted: muted,
-                    isDark: isDark,
-                    highlightColor: tokens.chipActiveText,
-                    foregroundColor: tokens.chipActiveText,
-                    shadowColor: tokens.textPrimary,
-                    icon: Icons.photo_library_rounded,
-                    gradColors: const [Color(0xFF38BDF8), Color(0xFFA855F7)],
-                    title: 'Galeri',
-                    subtitle: 'Pilih Foto & Media',
-                    badge: null,
-                    badgeGradient: null,
-                    onTap: () {
-                      Navigator.pop(c);
-                      _pickImage(ImageSource.gallery);
-                    },
-                  ),
-                  _pluginGridCard(
-                    cardBg: cardBg,
-                    border: border,
-                    ink: ink,
-                    muted: muted,
-                    isDark: isDark,
-                    highlightColor: tokens.chipActiveText,
-                    foregroundColor: tokens.chipActiveText,
-                    shadowColor: tokens.textPrimary,
-                    icon: Icons.picture_as_pdf_rounded,
-                    gradColors: const [Color(0xFFEF4444), Color(0xFFF97316)],
-                    title: 'Baca PDF',
-                    subtitle: 'Analisis Dokumen',
-                    badge: 'AI SCAN',
-                    badgeGradient: const [
-                      Color(0xFF3B82F6),
-                      Color(0xFFA855F7),
-                    ],
-                    onTap: () {
-                      Navigator.pop(c);
-                      _pickDocument();
-                    },
-                  ),
-                  _pluginGridCard(
-                    cardBg: cardBg,
-                    border: border,
-                    ink: ink,
-                    muted: muted,
-                    isDark: isDark,
-                    highlightColor: tokens.chipActiveText,
-                    foregroundColor: tokens.chipActiveText,
-                    shadowColor: tokens.textPrimary,
-                    icon: Icons.qr_code_scanner_rounded,
-                    gradColors: const [Color(0xFF10B981), Color(0xFF0EA5E9)],
-                    title: 'Scan Struk',
-                    subtitle: 'Cek Nota & PPOB',
-                    badge: 'PPOB',
-                    badgeGradient: null,
-                    onTap: () {
-                      Navigator.pop(c);
-                      _pickImage(ImageSource.camera);
-                    },
-                  ),
-                  _pluginGridCard(
-                    cardBg: cardBg,
-                    border: border,
-                    ink: ink,
-                    muted: muted,
-                    isDark: isDark,
-                    highlightColor: tokens.chipActiveText,
-                    foregroundColor: tokens.chipActiveText,
-                    shadowColor: tokens.textPrimary,
-                    icon: Icons.mic_rounded,
-                    gradColors: const [Color(0xFF6366F1), Color(0xFFEC4899)],
-                    title: 'Rekam Suara',
-                    subtitle: 'Kirim Voice Note',
-                    badge: null,
-                    badgeGradient: null,
-                    onTap: () {
-                      Navigator.pop(c);
-                      _snack('Fitur Rekam Suara / Voice Note segera hadir.');
-                    },
-                  ),
-                  _pluginGridCard(
-                    cardBg: cardBg,
-                    border: border,
-                    ink: ink,
-                    muted: muted,
-                    isDark: isDark,
-                    highlightColor: tokens.chipActiveText,
-                    foregroundColor: tokens.chipActiveText,
-                    shadowColor: tokens.textPrimary,
-                    icon: Icons.extension_rounded,
-                    gradColors: const [Color(0xFF22C55E), Color(0xFF8B5CF6)],
-                    title: 'Plugin Hub',
-                    subtitle: 'Tambah Fitur AI',
-                    badge: null,
-                    badgeGradient: null,
-                    onTap: () {
-                      Navigator.pop(c);
-                      _openPluginHub();
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 

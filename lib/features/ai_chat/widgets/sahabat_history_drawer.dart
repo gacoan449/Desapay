@@ -61,29 +61,7 @@ class _SahabatHistoryDrawerState extends State<SahabatHistoryDrawer> {
   }
 
   bool _matchesFilter(Map<String, dynamic> thread) {
-    final messages = (thread['messages'] as List? ?? const [])
-        .whereType<Map>()
-        .toList();
-    final needsApproval = messages.any((message) {
-      final approval = message['agentApproval'];
-      final status = (message['agentApprovalStatus'] ??
-              (approval is Map ? approval['status'] : 'pending'))
-          .toString();
-      return approval is Map &&
-          (status == 'pending' || status == 'awaiting_approval');
-    });
-    final running = messages.any((message) =>
-        message['streaming'] == true ||
-        const ['queued', 'running']
-            .contains((message['runStatus'] ?? '').toString()));
-    switch (_filter) {
-      case 'needs_you':
-        return needsApproval;
-      case 'running':
-        return running;
-      default:
-        return true;
-    }
+    return _filter != 'pinned' || thread['pinned'] == true;
   }
 
   List<Map<String, dynamic>> get _filteredThreads {
@@ -196,8 +174,7 @@ class _SahabatHistoryDrawerState extends State<SahabatHistoryDrawer> {
                   onSelected: (value) => setState(() => _filter = value),
                   itemBuilder: (context) => const [
                     PopupMenuItem(value: 'all', child: Text('Semua')),
-                    PopupMenuItem(value: 'needs_you', child: Text('Perlu persetujuan')),
-                    PopupMenuItem(value: 'running', child: Text('Berjalan')),
+                    PopupMenuItem(value: 'pinned', child: Text('Disematkan')),
                   ],
                 ),
               ]),

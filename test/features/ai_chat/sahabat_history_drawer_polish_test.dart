@@ -43,8 +43,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Filter riwayat'));
       await tester.pumpAndSettle();
-      expect(find.text('Perlu persetujuan'), findsOneWidget);
-      expect(find.text('Berjalan'), findsOneWidget);
+      expect(find.text('Disematkan'), findsOneWidget);
+      expect(find.text('Perlu persetujuan'), findsNothing);
+      expect(find.text('Berjalan'), findsNothing);
     });
   }
 }

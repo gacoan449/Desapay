@@ -13,6 +13,7 @@ import 'package:desapay/features/ai_chat/widgets/sahabat_memory_manager_sheet.da
 import 'package:desapay/features/ai_chat/widgets/sahabat_history_drawer.dart';
 import 'package:desapay/features/ai_chat/widgets/sahabat_sheets.dart';
 import 'package:desapay/features/ai_engine/theme/sahabat_theme_tokens.dart';
+import 'package:desapay/features/ai_chat/utils/sahabat_scroll_visibility.dart';
 import 'package:desapay/features/ai_engine/data/sahabat_memory_client.dart';
 import 'package:desapay/features/ai_engine/data/desapay_edge_provider.dart';
 import 'package:desapay/features/ai_engine/state/sahabat_chat_controller.dart';
@@ -48,7 +49,12 @@ void main() {
     test('smart scroll, repaint isolation and reauthorization route are rendered', () {
       expect(page, contains('RepaintBoundary'));
       expect(page, contains('Ke bawah'));
-      expect(actions, contains('_userScrolledUp'));
+      expect(actions, contains('_userPinnedToBottom'));
+      expect(actions, contains('_scrollToBottomReliable'));
+      expect(actions, contains('resolveSahabatScrollPillVisibility'));
+      expect(page, contains('ValueListenableBuilder<bool>'));
+      expect(page, contains('NotificationListener<ScrollMetricsNotification>'));
+      expect(page, contains('bottom: 126 + MediaQuery.viewInsetsOf(context).bottom'));
       expect(page, contains('AnimatedBuilder'));
       expect(page, contains("tooltip: 'Buat ulang'"));
       expect(page, contains('!isStreaming'));
@@ -89,16 +95,22 @@ void main() {
       expect(drawerSource, contains('SahabatThemeTokens.of(context)'));
       expect(pluginHub, contains('SahabatThemeTokens.of(context)'));
       expect(File('lib/features/ai_chat/widgets/sahabat_sheets.dart').readAsStringSync(), contains('SahabatThemeTokens.of(context)'));
-      expect(page, contains('centerTitle: true'));
+      expect(page, contains('centerTitle: false'));
+      expect(page, contains('title: const SizedBox.shrink()'));
+      expect(page, contains('_TierSelectorPill('));
+      expect(page, contains('actions: ['));
       expect(page, contains('leading: IconButton'));
-      expect(page, contains('title: InkWell'));
+      expect(page, isNot(contains('title: InkWell')));
       expect(page, isNot(contains("tooltip: 'Obrolan baru'")));
-      expect(page, contains('const [SizedBox(width: 48)]'));
+      expect(page, isNot(contains('const [SizedBox(width: 48)]')));
       expect(page, contains('EdgeInsets.fromLTRB(16, 12, 16'));
       expect(drawerSource, contains('MediaQuery.sizeOf(context).width'));
       expect(drawerSource, contains('Icons.filter_alt_outlined'));
       expect(drawerSource, contains('Icons.settings_outlined'));
       expect(drawerSource, contains("Text('Semua'"));
+      expect(drawerSource, isNot(contains('Perlu persetujuan')));
+      expect(drawerSource, isNot(contains("'Berjalan'")));
+      expect(drawerSource, contains('Disematkan'));
       expect(drawerSource, isNot(contains("label: const Text('Baru')")));
       expect(drawerSource, isNot(contains('_TonalFilterChip')));
       expect(drawerSource, contains("'Hari ini'"));
@@ -121,7 +133,10 @@ void main() {
       expect(pluginHub, contains('SahabatThemeTokens.of(context)'));
       expect(pluginHub, contains("'Tersedia'"));
       expect(pluginHub, contains('Perubahan file dinonaktifkan oleh server'));
-      expect(pluginHub, contains("status: 'Aktif'"));
+      expect(pluginHub, contains("_safeCall('web-search'"));
+      expect(pluginHub, contains("_webSearchStatus = results[5]?['status']"));
+      expect(pluginHub, contains("status: _loading ? 'Memeriksa server…' : _webSearchStatus"));
+      expect(pluginHub, isNot(contains("status: 'Aktif'")));
       expect(pluginHub, isNot(contains('Pencarian web sedang dinonaktifkan')));
       expect(pluginHub, isNot(contains('Colors.black')));
       expect(pluginHub, isNot(contains('Colors.white')));
@@ -182,13 +197,23 @@ void main() {
       await tester.pumpAndSettle();
       final drawer = tester.widget<Drawer>(find.byType(Drawer));
       expect(drawer.backgroundColor, tokens.surface);
+      expect(drawer.width, 360);
+      expect(find.text('Sahabat'), findsOneWidget);
+      expect(find.text('Semua'), findsOneWidget);
+      expect(find.byIcon(Icons.filter_alt_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+      expect(find.text('Perlu persetujuan'), findsNothing);
+      expect(find.text('Berjalan'), findsNothing);
+      expect(find.text('+ Baru'), findsNothing);
     });
   }
 
   for (final brightness in [Brightness.light, Brightness.dark]) {
-    testWidgets('composer + sheet keeps autonomy and mode interactive in $brightness', (tester) async {
+    testWidgets('Gemini composer sheet cards and live autonomy/mode labels work in $brightness', (tester) async {
       var autonomy = 'ask';
       var mode = 'santai';
+      final sheetController = ChangeNotifier();
+      addTearDown(sheetController.dispose);
       await tester.pumpWidget(MaterialApp(
         theme: ThemeData(brightness: brightness),
         home: Builder(builder: (context) => Scaffold(
@@ -196,12 +221,15 @@ void main() {
             child: TextButton(
               onPressed: () => SahabatSheets.showComposerOptions(
                 context: context,
+                controller: sheetController,
                 autonomyMode: autonomy,
                 chatMode: mode,
-                showAgentActions: true,
+                activeBranch: 'main',
                 onAutonomyChanged: (value) => autonomy = value,
                 onChatModeChanged: (value) => mode = value,
-                onPickAttachment: () {},
+                onPickPhoto: () {},
+                onTakePhoto: () {},
+                onPickFile: () {},
                 onChooseRepository: () {},
                 onChooseBranch: () {},
                 onOpenPlugins: () {},
@@ -213,14 +241,25 @@ void main() {
       ));
       await tester.tap(find.text('Open settings'));
       await tester.pumpAndSettle();
+      expect(find.text('Foto'), findsOneWidget);
+      expect(find.text('Kamera'), findsOneWidget);
+      expect(find.text('File'), findsOneWidget);
+      expect(find.text('Repo'), findsOneWidget);
+      expect(find.text('Branch'), findsOneWidget);
+      expect(find.text('Saat ini: Tanya sebelum aksi'), findsOneWidget);
+      expect(find.text('Saat ini: Santai'), findsOneWidget);
+      expect(find.text('Branch aktif'), findsOneWidget);
+      expect(find.text('Status plugin'), findsOneWidget);
       expect(find.text('Model dan konteks'), findsNothing);
       await tester.tap(find.text('Tinjau'));
       await tester.pumpAndSettle();
       expect(autonomy, 'review');
+      expect(find.text('Saat ini: Tinjau sebelum aksi'), findsOneWidget);
       expect(find.text('Mode obrolan'), findsOneWidget);
       await tester.tap(find.text('Coding'));
       await tester.pumpAndSettle();
       expect(mode, 'coding');
+      expect(find.text('Saat ini: Coding'), findsOneWidget);
       expect(find.text('Tinjau'), findsOneWidget);
       expect(find.text('Coding'), findsOneWidget);
     });
@@ -301,6 +340,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(actions, contains('delete'));
     client.close();
+  });
+  test('scroll pill hysteresis has precise 80px and 120px thresholds', () {
+    expect(resolveSahabatScrollPillVisibility(currentlyVisible: false, distanceFromBottom: 80), isFalse);
+    expect(resolveSahabatScrollPillVisibility(currentlyVisible: false, distanceFromBottom: 120), isFalse);
+    expect(resolveSahabatScrollPillVisibility(currentlyVisible: false, distanceFromBottom: 120.01), isTrue);
+    expect(resolveSahabatScrollPillVisibility(currentlyVisible: true, distanceFromBottom: 80.01), isTrue);
+    expect(resolveSahabatScrollPillVisibility(currentlyVisible: true, distanceFromBottom: 80), isFalse);
   });
   test('chat controller owns SSE deltas and terminal response state', () async {
     final provider = DesapayEdgeProvider(

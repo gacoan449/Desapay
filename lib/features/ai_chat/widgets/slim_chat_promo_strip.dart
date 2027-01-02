@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../home/models/home_banner.dart';
 import '../../home/navigation/home_deep_link.dart';
+import '../../ai_engine/theme/sahabat_theme_tokens.dart';
 
 const _promoInk = Color(0xFF17365D);
 
@@ -89,6 +90,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
   @override
   Widget build(BuildContext context) {
     if (!widget.visible) return const SizedBox.shrink();
+    final tokens = SahabatThemeTokens.of(context);
     return StreamBuilder<List<HomeBanner>>(
       stream: widget.banners,
       builder: (context, snapshot) {
@@ -157,8 +159,8 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               colors: [
-                                Colors.white.withOpacity(0.32),
-                                Colors.white.withOpacity(0.05),
+                                tokens.chipActiveText.withOpacity(0.32),
+                                tokens.chipActiveText.withOpacity(0.05),
                               ],
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
@@ -176,7 +178,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                           height: 68,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: Colors.white.withOpacity(0.14),
+                            color: tokens.chipActiveText.withOpacity(0.14),
                           ),
                         ),
                       ),
@@ -187,8 +189,8 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                         child: Container(
                           width: 12,
                           height: 12,
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
+                          decoration: BoxDecoration(
+                            color: tokens.chipActiveText,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -200,8 +202,8 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                         child: Container(
                           width: 12,
                           height: 12,
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
+                          decoration: BoxDecoration(
+                            color: tokens.chipActiveText,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -216,10 +218,10 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                               width: 30,
                               height: 30,
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.22),
+                                color: tokens.chipActiveText.withOpacity(0.22),
                                 borderRadius: BorderRadius.circular(9),
                                 border: Border.all(
-                                  color: Colors.white.withOpacity(0.45),
+                                  color: tokens.chipActiveText.withOpacity(0.45),
                                 ),
                               ),
                               child: Icon(
@@ -227,7 +229,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                                     ? Icons.campaign_rounded
                                     : Icons.confirmation_number_rounded,
                                 size: 17,
-                                color: Colors.white,
+                                color: tokens.chipActiveText,
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -244,7 +246,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                                           vertical: 1.5,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: Colors.white,
+                                          color: tokens.chipActiveText,
                                           borderRadius: BorderRadius.circular(5),
                                         ),
                                         child: Text(
@@ -263,7 +265,7 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                                             ? 'Info Resmi DesaPay'
                                             : 'Voucher Spesial',
                                         style: TextStyle(
-                                          color: Colors.white.withOpacity(0.9),
+                                          color: tokens.chipActiveText.withOpacity(0.9),
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w600,
                                         ),
@@ -275,13 +277,13 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                                     banner.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style: TextStyle(
+                                      color: tokens.chipActiveText,
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w800,
                                       shadows: [
                                         Shadow(
-                                          color: Colors.black26,
+                                          color: tokens.textPrimary.withOpacity(0.26),
                                           blurRadius: 2,
                                           offset: Offset(0, 1),
                                         ),
@@ -299,11 +301,11 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                                 vertical: 5,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.white,
+                                color: tokens.chipActiveText,
                                 borderRadius: BorderRadius.circular(999),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withOpacity(0.12),
+                                    color: tokens.textPrimary.withOpacity(0.12),
                                     blurRadius: 4,
                                     offset: const Offset(0, 2),
                                   ),
@@ -343,10 +345,10 @@ class _SlimChatPromoStripState extends State<SlimChatPromoStrip> {
                                   _index = 0;
                                 });
                               },
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.close_rounded,
                                 size: 15,
-                                color: Colors.white,
+                                color: tokens.chipActiveText,
                               ),
                             ),
                             const SizedBox(width: 6),
