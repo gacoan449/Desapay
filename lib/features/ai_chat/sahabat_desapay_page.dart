@@ -645,7 +645,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                 ),
           ),
           ),
-          ),
           ValueListenableBuilder<bool>(
             valueListenable: _showScrollToBottom,
             builder: (context, visible, _) {
