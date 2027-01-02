@@ -9,6 +9,10 @@ on:
       - "supabase/functions/tripay-create-topup/**"
       - "supabase/functions/payment-webhook/**"
       - "supabase/functions/wallet-account/**"
+      - "supabase/functions/sahabat-desapay/index.ts"
+      - "supabase/functions/sahabat-desapay-payg/index.ts"
+      - "supabase/functions/web-search/**"
+      - "supabase/functions/_shared/sahabat/plugins/web_search*.ts"
       - "supabase/functions/publish-notification/**"
       - "supabase/functions/_shared/notification_publish_auth.ts"
       - "supabase/tests/app_notifications_rls_test.sql"
@@ -46,6 +50,9 @@ jobs:
         run: |
           deno check supabase/functions/belanjaku/index.ts
           deno check supabase/functions/sahabat-desapay/index.ts
+          deno check supabase/functions/sahabat-desapay-payg/index.ts
+          deno check supabase/functions/web-search/index.ts
+          deno check supabase/functions/_shared/sahabat/plugins/web_search_grounding.ts
           deno check supabase/functions/desapay-games/index.ts
           deno check supabase/functions/coin-voucher-admin/index.ts
           deno check supabase/functions/admin-wallet-operations/index.ts
@@ -61,6 +68,7 @@ jobs:
       - name: PIN scrypt parity and benchmark
         run: |
           deno test supabase/functions/_shared/scrypt_test.ts
+          deno test supabase/functions/_shared/sahabat/plugins/web_search_grounding_test.ts
           deno test supabase/functions/admin-wallet-operations/core_test.ts
           deno test supabase/functions/_shared/firebase_request_auth_test.ts
           deno check supabase/functions/publish-notification/index.ts
