@@ -580,7 +580,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                     ),
                   ),
                 ),
-              ),
 
 
                 SafeArea(
@@ -641,6 +640,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                 onSend: _send, onStop: _stop,
               )),
             ],
+          ),
+                ),
           ),
           ),
           ValueListenableBuilder<bool>(
