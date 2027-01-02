@@ -674,7 +674,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       _messages.add(userMsg);
       _messages.add(aiMsg);
     });
-    _userScrolledUp = false;
+    _userPinnedToBottom = true;
     _toBottom(force: true);
 
     try {
@@ -884,6 +884,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   }
 
   void _newChat() {
+    _userPinnedToBottom = true;
     _textRevealPacer.reset();
     _revealMessageIndex = null;
     _revealTarget = '';
@@ -929,35 +930,70 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     if (previous.isNotEmpty) _send(starter: previous.last['text']?.toString());
   }
 
-  void _handleScrollPosition() {
+  void _updateScrollPillVisibility() {
+    if (!_scroll.hasClients || _isProgrammaticScroll) return;
+    final position = _scroll.position;
+    final distance = (position.maxScrollExtent - position.pixels)
+        .clamp(0.0, double.infinity)
+        .toDouble();
+    final visible = _showScrollToBottom.value;
+    if (!visible && distance > 120.0) {
+      _showScrollToBottom.value = true;
+    } else if (visible && distance <= 80.0) {
+      _showScrollToBottom.value = false;
+    }
+  }
+
+  void _handleScrollPosition() => _updateScrollPillVisibility();
+
+  Future<void> _scrollToBottomReliable() async {
     if (!_scroll.hasClients) return;
-    final distance = _scroll.position.maxScrollExtent - _scroll.position.pixels;
-    final away = distance > 120;
-    if (away == _userScrolledUp && _showScrollToBottom == away) return;
-    _userScrolledUp = away;
-    if (mounted) setState(() => _showScrollToBottom = away);
+    _userPinnedToBottom = true;
+    _isProgrammaticScroll = true;
+    _showScrollToBottom.value = false;
+
+    try {
+      final initialPosition = _scroll.position;
+      final initialDistance =
+          initialPosition.maxScrollExtent - initialPosition.pixels;
+
+      if (initialDistance > 1800.0) {
+        final nearBottom = (initialPosition.maxScrollExtent - 400.0)
+            .clamp(0.0, initialPosition.maxScrollExtent)
+            .toDouble();
+        _scroll.jumpTo(nearBottom);
+        await WidgetsBinding.instance.endOfFrame;
+      }
+
+      if (!mounted || !_scroll.hasClients || !_userPinnedToBottom) return;
+      await _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+
+      for (var pass = 0; pass < 3; pass++) {
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || !_scroll.hasClients || !_userPinnedToBottom) return;
+        final position = _scroll.position;
+        final remaining = position.maxScrollExtent - position.pixels;
+        if (remaining <= 4.0) break;
+        _scroll.jumpTo(position.maxScrollExtent);
+      }
+    } finally {
+      _isProgrammaticScroll = false;
+      _updateScrollPillVisibility();
+    }
   }
 
   void _toBottom({bool force = false}) {
-    if (_userScrolledUp && !force) return;
-    final shouldForce = force;
-    _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 50), () {
+    if (force) _userPinnedToBottom = true;
+    if (!_userPinnedToBottom) return;
+    _scrollThrottleTimer ??= Timer(const Duration(milliseconds: 35), () {
       _scrollThrottleTimer = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_scroll.hasClients) return;
-        final position = _scroll.position;
-        final distance = position.maxScrollExtent - position.pixels;
-        if (distance <= 2) return;
-        if (!shouldForce && !_sending && distance > 480) return;
-        if (shouldForce || distance > 240) {
-          _scroll.jumpTo(position.maxScrollExtent);
-        } else {
-          _scroll.animateTo(
-            position.maxScrollExtent,
-            duration: const Duration(milliseconds: 90),
-            curve: Curves.easeOut,
-          );
-        }
+        if (!mounted || !_scroll.hasClients || !_userPinnedToBottom) return;
+        unawaited(_scrollToBottomReliable());
       });
     });
   }
@@ -1247,6 +1283,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   }
 
   void _selectThread(Map<String, dynamic> thread) {
+    _userPinnedToBottom = true;
     _textRevealPacer.reset();
     _revealMessageIndex = null;
     _revealTarget = '';
