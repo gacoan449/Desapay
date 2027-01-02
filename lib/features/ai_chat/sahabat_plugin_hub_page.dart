@@ -30,6 +30,8 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
   bool _driveConnected = false;
   bool _calendarConnected = false;
   bool _gmailConnected = false;
+  bool _webSearchConnected = false;
+  String _webSearchStatus = 'Memeriksa status server';
   String? _githubUsername;
   String? _googleEmail;
 
@@ -145,6 +147,7 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
       _safeCall('google-executor', const {'action': 'status', 'service': 'drive'}),
       _safeCall('google-executor', const {'action': 'status', 'service': 'calendar'}),
       _safeCall('google-executor', const {'action': 'status', 'service': 'gmail'}),
+      _safeCall('web-search', const {'action': 'status'}),
     ]);
     if (!mounted) return;
     setState(() {
@@ -154,6 +157,8 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
       _driveConnected = results[2]?['connected'] == true;
       _calendarConnected = results[3]?['connected'] == true;
       _gmailConnected = results[4]?['connected'] == true;
+      _webSearchConnected = results[5]?['connected'] == true;
+      _webSearchStatus = results[5]?['status']?.toString() ?? 'Status server tidak tersedia';
       _googleEmail = results[2]?['email']?.toString() ??
           results[3]?['email']?.toString() ??
           results[4]?['email']?.toString();
@@ -369,11 +374,14 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
       _PluginItem(
         id: 'web_search',
         name: 'Pencarian Web',
-        description: 'Pencarian web aktif untuk menemukan artikel dan sumber terbaru.',
+        description: _webSearchConnected
+            ? 'Pencarian web diverifikasi server dan siap menemukan artikel terbaru.'
+            : _webSearchStatus,
         icon: Icons.public_rounded,
         color: const Color(0xFF60A5FA),
-        status: 'Aktif',
-        connected: true,
+        status: _loading ? 'Memeriksa server…' : _webSearchStatus,
+        connected: _webSearchConnected,
+        loading: _loading,
         action: null,
       ),
       _PluginItem(
