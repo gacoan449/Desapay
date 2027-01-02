@@ -10,6 +10,14 @@ Deno.test("Web Search status recognizes JINA_API_KEY", () => {
   assertEquals(status.code, "ok");
 });
 
+Deno.test("Web Search status reports a missing registry row separately", () => {
+  const status = buildWebSearchStatus(null, "jina-secret");
+  assertEquals(status.available, false);
+  assertEquals(status.enabled, false);
+  assertEquals(status.status, "Belum terdaftar di plugin_registry");
+  assertEquals(status.code, "web_search_registry_missing");
+});
+
 Deno.test("Web Search status keeps legacy API key as fallback", () => {
   const status = buildWebSearchStatus(true, undefined, "legacy-secret");
   assertEquals(status.available, true);
