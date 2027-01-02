@@ -2084,7 +2084,9 @@ if (import.meta.main) Deno.serve(async (request) => {
     const requestedReasoningEffort = ["minimal", "low", "high"].includes(text(body.reasoningEffort, 12).toLowerCase())
       ? text(body.reasoningEffort, 12).toLowerCase()
       : "minimal";
-    const reasoningEffort = (!agentMode && (tier.id === "hemat" || requestedMode === "santai")) ? "minimal" : requestedReasoningEffort;
+    // Respect the user's explicit reasoning selection for every tier and chat style.
+    // The model router still disables reasoning for models that do not support it.
+    const reasoningEffort = requestedReasoningEffort;
 
     let payload: Json | null = null;
     let usedModel = selectedModel;
