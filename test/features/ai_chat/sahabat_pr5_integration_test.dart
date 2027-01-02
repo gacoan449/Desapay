@@ -225,7 +225,6 @@ void main() {
                 autonomyMode: autonomy,
                 chatMode: mode,
                 activeBranch: 'main',
-                showAgentActions: true,
                 onAutonomyChanged: (value) => autonomy = value,
                 onChatModeChanged: (value) => mode = value,
                 onPickPhoto: () {},
