@@ -282,8 +282,16 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                           if (distance <= 80.0) _userPinnedToBottom = true;
                         }
                       }
-                      if ((notification is ScrollUpdateNotification ||
-                              notification is ScrollStartNotification ||
+                      if (notification is ScrollUpdateNotification &&
+                          !_isProgrammaticScroll &&
+                          _scroll.hasClients) {
+                        final distance = (_scroll.position.maxScrollExtent -
+                                _scroll.position.pixels)
+                            .clamp(0.0, double.infinity)
+                            .toDouble();
+                        if (distance <= 80.0) _userPinnedToBottom = true;
+                        _updateScrollPillVisibility();
+                      } else if ((notification is ScrollStartNotification ||
                               notification is ScrollEndNotification) &&
                           !_isProgrammaticScroll) {
                         _updateScrollPillVisibility();
@@ -645,7 +653,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               if (!visible) return const SizedBox.shrink();
               return Positioned(
                 right: 18,
-                bottom: 110,
+                bottom: 126 + MediaQuery.viewInsetsOf(context).bottom,
                 child: Material(
                   color: accent,
                   elevation: 4,
