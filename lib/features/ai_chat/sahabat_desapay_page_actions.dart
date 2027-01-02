@@ -575,16 +575,31 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       }
     }
     {
-      _messages[index]['text'] = assistant.content.isNotEmpty
-          ? assistant.content : (_chatController.lastError ?? _messages[index]['text'] ?? '');
-      _messages[index]['streaming'] = _chatController.sending;
-      if (steps.isNotEmpty) _messages[index]['tool_steps'] = steps;
-      if (artifacts.isNotEmpty) _messages[index]['artifacts'] = artifacts;
-      if (sources.isNotEmpty) _messages[index]['sources'] = sources;
+
       if (terminal.isNotEmpty && _appliedEngineTerminalMessageId != assistant.id) {
         _applyEnginePayload(terminal, index);
         _appliedEngineTerminalMessageId = assistant.id;
       }
+      final targetText = assistant.content.isNotEmpty
+          ? assistant.content
+          : (_chatController.lastError ?? _messages[index]['text'] ?? '').toString();
+      if (_revealMessageIndex != index) {
+        _textRevealPacer.reset();
+        _revealMessageIndex = index;
+        _revealTarget = '';
+      }
+      if (targetText != _revealTarget) {
+        _revealTarget = targetText;
+        _textRevealPacer.updateTarget(
+          targetText,
+          immediate: _chatController.lastError != null,
+        );
+      }
+      _messages[index]['streaming'] =
+          _chatController.sending || _textRevealPacer.isRevealing;
+      if (steps.isNotEmpty) _messages[index]['tool_steps'] = steps;
+      if (artifacts.isNotEmpty) _messages[index]['artifacts'] = artifacts;
+      if (sources.isNotEmpty) _messages[index]['sources'] = sources;
       final errorCode = (terminal['error'] ?? terminal['code'] ?? terminal['error_code'] ?? '').toString();
       final missing = terminal['missing_scopes'] ?? terminal['missing'];
       if (errorCode == 'reauthorization_required' || errorCode == 'missing_scopes' || missing is List && missing.isNotEmpty) {
@@ -623,6 +638,9 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     _activeRunId = resumeRunId ?? '';
     _pendingRunPrompt = message;
     final generation = ++_requestGeneration;
+    _textRevealPacer.reset();
+    _revealMessageIndex = null;
+    _revealTarget = '';
     _input.clear();
 
     final userMsg = <String, dynamic>{
@@ -697,6 +715,9 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
         aiIndex, (index) => _engineMessageFromLegacy(_messages[index], index),
       ));
       _engineMessageIndex = aiIndex;
+      _revealMessageIndex = aiIndex;
+      _revealTarget = '';
+      _textRevealPacer.reset();
       _appliedEngineTerminalMessageId = null;
       await _chatController.send(
         text: message,
@@ -863,6 +884,10 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   }
 
   void _newChat() {
+    _textRevealPacer.reset();
+    _revealMessageIndex = null;
+    _revealTarget = '';
+    _engineMessageIndex = null;
     _activeThreadId = '';
     _activeRunId = '';
     for (final thread in _threads) {
@@ -881,6 +906,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       } catch (_) { /* local stream is still stopped below */ }
     }
     if (_chatController.sending) _chatController.stop();
+    _textRevealPacer.flush();
     _requestGeneration++;
     setState(() {
       _sending = false;
@@ -906,7 +932,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   void _handleScrollPosition() {
     if (!_scroll.hasClients) return;
     final distance = _scroll.position.maxScrollExtent - _scroll.position.pixels;
-    final away = distance > 96;
+    final away = distance > 120;
     if (away == _userScrolledUp && _showScrollToBottom == away) return;
     _userScrolledUp = away;
     if (mounted) setState(() => _showScrollToBottom = away);
@@ -1221,6 +1247,10 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
   }
 
   void _selectThread(Map<String, dynamic> thread) {
+    _textRevealPacer.reset();
+    _revealMessageIndex = null;
+    _revealTarget = '';
+    _engineMessageIndex = null;
     setState(() {
       for (final item in _threads) {
         item['active'] = false;
@@ -1339,7 +1369,6 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       onChooseRepository: () => _editActiveContext(repository: true),
       onChooseBranch: () => _editActiveContext(repository: false),
       onOpenPlugins: _openPluginHub,
-      onOpenModelPicker: _openModelPicker,
     );
   }
 

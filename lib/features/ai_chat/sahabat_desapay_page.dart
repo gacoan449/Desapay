@@ -15,6 +15,9 @@ import '../home/models/home_banner.dart';
 import '../home/repositories/home_banner_repository.dart';
 import 'widgets/sahabat_markdown_view.dart';
 import 'widgets/sahabat_history_drawer.dart';
+import 'widgets/sahabat_message_tile.dart';
+import 'widgets/sahabat_source_pills.dart';
+import '../ai_engine/streaming/smooth_text_reveal_pacer.dart';
 import '../ai_engine/theme/sahabat_theme_tokens.dart';
 import 'widgets/sahabat_composer.dart';
 import 'widgets/sahabat_sheets.dart';
@@ -95,6 +98,9 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   final List<Map<String, dynamic>> _pendingAttachments = [];
   int _requestGeneration = 0;
   Timer? _scrollThrottleTimer;
+  late final SmoothTextRevealPacer _textRevealPacer;
+  int? _revealMessageIndex;
+  String _revealTarget = '';
 
   Map<String, dynamic> get _activeTier => _tiers.firstWhere(
         (tier) => tier['id'] == _selectedTierId,
@@ -126,6 +132,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
       publishableKey: _supabaseKey,
       tokenProvider: _requireAuthToken,
     ));
+    _textRevealPacer = SmoothTextRevealPacer(onFrame: _handleTextRevealFrame);
     _chatController.addListener(_syncEngineController);
     WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(_handleScrollPosition);
@@ -134,10 +141,21 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     _setupAgentRunRealtime();
   }
 
+  void _handleTextRevealFrame(String visibleText) {
+    final index = _revealMessageIndex;
+    if (!mounted || index == null || index < 0 || index >= _messages.length) return;
+    _messages[index]['text'] = visibleText;
+    _messages[index]['streaming'] =
+        _chatController.sending || _textRevealPacer.isRevealing;
+    if (_scroll.hasClients && !_userScrolledUp) _toBottom();
+    setState(() {});
+  }
+
   @override
   void dispose() {
     _requestGeneration++;
     _scrollThrottleTimer?.cancel();
+    _textRevealPacer.dispose();
     WidgetsBinding.instance.removeObserver(this);
     final channel = _agentRunChannel;
     if (channel != null) unawaited(Supabase.instance.client.removeChannel(channel).then<void>((_) {}));
@@ -199,6 +217,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
           onNewChat: _newChat,
           onOpenPlugins: _openPluginHub,
           onOpenMemory: _showMemoryManager,
+          onOpenSettings: _openPluginHub,
           onPinThread: _pinThread,
           onDeleteThread: _deleteThread,
         ),
@@ -240,14 +259,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
               ),
             ),
           ),
-          actions: [
-            IconButton(
-              tooltip: 'Obrolan baru',
-              onPressed: _newChat,
-              icon: const Icon(Icons.edit_square, size: 21),
-            ),
-            const SizedBox(width: 4),
-          ],
+          actions: const [SizedBox(width: 48)],
         ),
         body: Stack(
         children: [
@@ -422,6 +434,10 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                     borderColor: border,
                                     accentColor: accent,
                                   ),
+                                  if (isStreaming && content.isNotEmpty) ...[
+                                    const SizedBox(height: 5),
+                                    SahabatStreamingPulse(color: accent),
+                                  ],
                                   if (m['supabaseApproval'] is Map)
                                     _buildSupabaseApprovalCard(
                                       Map<String, dynamic>.from(m['supabaseApproval'] as Map),
@@ -490,19 +506,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
                                 if (m['sources'] is List && (m['sources'] as List).isNotEmpty)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 10),
-                                    child: Wrap(
-                                      spacing: 6,
-                                      runSpacing: 6,
-                                      children: [
-                                        for (final src in (m['sources'] as List).whereType<Map>())
-                                          ActionChip(
-                                            avatar: Icon(Icons.public_rounded, size: 14, color: accent),
-                                            label: Text((src['title'] ?? 'Sumber').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: ink)),
-                                            backgroundColor: surface,
-                                            side: BorderSide(color: border),
-                                            onPressed: () => _openSourceUrl((src['url'] ?? '').toString()),
-                                          ),
-                                      ],
+                                    child: SahabatSourcePills(
+                                      sources: (m['sources'] as List).whereType<Map>()
+                                          .map((source) => Map<String, dynamic>.from(source))
+                                          .toList(),
+                                      onOpen: (uri) => _openSourceUrl(uri.toString()),
                                     ),
                                   ),
                                 if (content.isNotEmpty && !isStreaming)

@@ -64,7 +64,9 @@ void main() {
     test('editorial reply typography and approval controls stay bounded', () {
       final markdown = File('lib/features/ai_chat/widgets/sahabat_markdown_view.dart').readAsStringSync();
       final approval = File('lib/features/ai_chat/widgets/sahabat_approval_card.dart').readAsStringSync();
-      expect(markdown, contains('height: 1.58'));
+      expect(markdown, contains('fontSize: 16.5'));
+      expect(markdown, contains('height: 1.62'));
+      expect(markdown, contains('letterSpacing: -.05'));
       expect(approval, contains('minimumSize: const Size(0, 44)'));
       expect(approval, contains('maxLines: 1'));
       expect(approval, contains('Expanded('));
@@ -90,12 +92,15 @@ void main() {
       expect(page, contains('centerTitle: true'));
       expect(page, contains('leading: IconButton'));
       expect(page, contains('title: InkWell'));
-      expect(page, contains("tooltip: 'Obrolan baru'"));
+      expect(page, isNot(contains("tooltip: 'Obrolan baru'")));
+      expect(page, contains('const [SizedBox(width: 48)]'));
       expect(page, contains('EdgeInsets.fromLTRB(16, 12, 16'));
-      expect(drawerSource, contains("clamp(280.0, 360.0)"));
-      expect(drawerSource, contains("Navigator.of(context).pop()"));
-      expect(drawerSource, contains("'Perlu persetujuan'"));
-      expect(drawerSource, contains("'Berjalan'"));
+      expect(drawerSource, contains('MediaQuery.sizeOf(context).width'));
+      expect(drawerSource, contains('Icons.filter_alt_outlined'));
+      expect(drawerSource, contains('Icons.settings_outlined'));
+      expect(drawerSource, contains("Text('Semua'"));
+      expect(drawerSource, isNot(contains("label: const Text('Baru')")));
+      expect(drawerSource, isNot(contains('_TonalFilterChip')));
       expect(drawerSource, contains("'Hari ini'"));
       expect(drawerSource, contains("'Kemarin'"));
     });
@@ -116,7 +121,8 @@ void main() {
       expect(pluginHub, contains('SahabatThemeTokens.of(context)'));
       expect(pluginHub, contains("'Tersedia'"));
       expect(pluginHub, contains('Perubahan file dinonaktifkan oleh server'));
-      expect(pluginHub, contains('Pencarian web sedang dinonaktifkan'));
+      expect(pluginHub, contains("status: 'Aktif'"));
+      expect(pluginHub, isNot(contains('Pencarian web sedang dinonaktifkan')));
       expect(pluginHub, isNot(contains('Colors.black')));
       expect(pluginHub, isNot(contains('Colors.white')));
       expect(tokensSource, contains('surfaceElevated'));
@@ -199,7 +205,6 @@ void main() {
                 onChooseRepository: () {},
                 onChooseBranch: () {},
                 onOpenPlugins: () {},
-                onOpenModelPicker: () {},
               ),
               child: const Text('Open settings'),
             ),
@@ -208,6 +213,7 @@ void main() {
       ));
       await tester.tap(find.text('Open settings'));
       await tester.pumpAndSettle();
+      expect(find.text('Model dan konteks'), findsNothing);
       await tester.tap(find.text('Tinjau'));
       await tester.pumpAndSettle();
       expect(autonomy, 'review');

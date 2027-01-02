@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// Renderer Markdown ringan tanpa dependensi eksternal untuk balasan Sahabat DesaPay.
 final Map<String, List<_MdBlock>> _markdownPrefixCache = <String, List<_MdBlock>>{};
@@ -13,6 +14,7 @@ class SahabatMarkdownView extends StatelessWidget {
     required this.codeBgColor,
     required this.borderColor,
     required this.accentColor,
+    this.onOpenLink,
   });
 
   final String text;
@@ -21,6 +23,7 @@ class SahabatMarkdownView extends StatelessWidget {
   final Color codeBgColor;
   final Color borderColor;
   final Color accentColor;
+  final Future<void> Function(Uri uri)? onOpenLink;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +33,7 @@ class SahabatMarkdownView extends StatelessWidget {
       children: [
         for (int i = 0; i < blocks.length; i++) ...[
           blocks[i].build(this),
-          if (i < blocks.length - 1) const SizedBox(height: 8),
+          if (i < blocks.length - 1) const SizedBox(height: 13),
         ],
       ],
     );
@@ -178,6 +181,15 @@ class SahabatMarkdownView extends StatelessWidget {
     return blocks;
   }
 
+  Future<void> _openMarkdownLink(Uri uri) async {
+    final callback = onOpenLink;
+    if (callback != null) {
+      await callback(uri);
+      return;
+    }
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
   List<String> _splitTableRow(String row) {
     final cleaned = row.trim().replaceAll(RegExp(r'^\||\|$'), '');
     return cleaned.split('|').map((c) => c.trim()).toList();
@@ -186,64 +198,80 @@ class SahabatMarkdownView extends StatelessWidget {
   TextSpan _buildInline(String input, TextStyle baseStyle) {
     final spans = <InlineSpan>[];
     final pattern = RegExp(
-      r'(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)',
+      r'(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)',
     );
-    int lastEnd = 0;
+    var lastEnd = 0;
 
     for (final match in pattern.allMatches(input)) {
       if (match.start > lastEnd) {
-        spans.add(
-          TextSpan(
-            text: input.substring(lastEnd, match.start),
-            style: baseStyle,
-          ),
-        );
+        spans.add(TextSpan(
+          text: input.substring(lastEnd, match.start),
+          style: baseStyle,
+        ));
       }
       final token = match.group(0)!;
-      if (token.startsWith('`') && token.endsWith('`')) {
-        spans.add(
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: codeBgColor,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: borderColor, width: 0.6),
-              ),
-              child: Text(
-                token.substring(1, token.length - 1),
-                style: baseStyle.copyWith(
-                  fontFamily: 'monospace',
-                  fontSize: (baseStyle.fontSize ?? 15) - 1.5,
-                  color: accentColor,
-                ),
+      if (token.startsWith('[')) {
+        final link = RegExp(r'^\[([^\]]+)\]\(([^)]+)\)$').firstMatch(token);
+        final label = link?.group(1) ?? token;
+        final uri = Uri.tryParse(link?.group(2) ?? '');
+        final valid = uri != null &&
+            const ['http', 'https'].contains(uri.scheme.toLowerCase()) &&
+            uri.host.isNotEmpty;
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: InkWell(
+            onTap: valid ? () => _openMarkdownLink(uri) : null,
+            child: Text(
+              label,
+              style: baseStyle.copyWith(
+                color: accentColor,
+                decoration: TextDecoration.underline,
+                decorationColor: accentColor,
               ),
             ),
           ),
-        );
+        ));
+      } else if (token.startsWith('`') && token.endsWith('`')) {
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: codeBgColor,
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: borderColor, width: .6),
+            ),
+            child: Text(
+              token.substring(1, token.length - 1),
+              style: baseStyle.copyWith(
+                fontFamily: 'monospace',
+                fontSize: (baseStyle.fontSize ?? 16.5) - 1.5,
+                color: accentColor,
+              ),
+            ),
+          ),
+        ));
       } else if (token.startsWith('**') && token.endsWith('**')) {
-        spans.add(
-          TextSpan(
-            text: token.substring(2, token.length - 2),
-            style: baseStyle.copyWith(fontWeight: FontWeight.w700),
-          ),
-        );
-      } else if (token.startsWith('*') && token.endsWith('*')) {
-        spans.add(
-          TextSpan(
-            text: token.substring(1, token.length - 1),
-            style: baseStyle.copyWith(fontStyle: FontStyle.italic),
-          ),
-        );
+        spans.add(TextSpan(
+          text: token.substring(2, token.length - 2),
+          style: baseStyle.copyWith(fontWeight: FontWeight.w700),
+        ));
+      } else {
+        spans.add(TextSpan(
+          text: token.substring(1, token.length - 1),
+          style: baseStyle.copyWith(fontStyle: FontStyle.italic),
+        ));
       }
       lastEnd = match.end;
     }
 
     if (lastEnd < input.length) {
-      spans.add(TextSpan(text: input.substring(lastEnd), style: baseStyle));
+      spans.add(TextSpan(
+        text: input.substring(lastEnd),
+        style: baseStyle,
+      ));
     }
-
     return TextSpan(children: spans, style: baseStyle);
   }
 }
@@ -433,7 +461,7 @@ class _ParagraphBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final style = TextStyle(color: v.textColor, fontSize: 15.5, height: 1.58, letterSpacing: -.1);
+    final style = TextStyle(color: v.textColor, fontSize: 16.5, height: 1.62, letterSpacing: -.05);
     return SelectableText.rich(v._buildInline(text, style));
   }
 }
@@ -445,7 +473,7 @@ class _HeadingBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final size = level == 1 ? 25.0 : (level == 2 ? 21.0 : 18.0);
+    final size = level == 1 ? 21.0 : (level == 2 ? 19.0 : 17.5);
     final style = TextStyle(
       color: v.textColor,
       fontSize: size,
@@ -486,7 +514,7 @@ class _TipBlock extends _MdBlock {
           Expanded(
             child: SelectableText.rich(
               TextSpan(
-                style: TextStyle(color: v.textColor, fontSize: 15.5, height: 1.55),
+                style: TextStyle(color: v.textColor, fontSize: 16.5, height: 1.585),
                 children: [
                   TextSpan(
                     text: '$label: ',
@@ -494,7 +522,7 @@ class _TipBlock extends _MdBlock {
                   ),
                   v._buildInline(
                     text,
-                    TextStyle(color: v.textColor, fontSize: 13.5, height: 1.5),
+                    TextStyle(color: v.textColor, fontSize: 16.5, height: 1.58),
                   ),
                 ],
               ),
@@ -513,7 +541,7 @@ class _ListBlock extends _MdBlock {
 
   @override
   Widget build(SahabatMarkdownView v) {
-    final style = TextStyle(color: v.textColor, fontSize: 15.5, height: 1.5);
+    final style = TextStyle(color: v.textColor, fontSize: 16.5, height: 1.58);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

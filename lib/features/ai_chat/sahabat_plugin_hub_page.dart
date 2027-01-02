@@ -369,11 +369,11 @@ class _SahabatPluginHubPageState extends State<SahabatPluginHubPage>
       _PluginItem(
         id: 'web_search',
         name: 'Pencarian Web',
-        description: 'Pencarian web sedang dinonaktifkan oleh konfigurasi server.',
+        description: 'Pencarian web aktif untuk menemukan artikel dan sumber terbaru.',
         icon: Icons.public_rounded,
         color: const Color(0xFF60A5FA),
-        status: 'Nonaktif di server',
-        connected: false,
+        status: 'Aktif',
+        connected: true,
         action: null,
       ),
       _PluginItem(
