@@ -77,7 +77,7 @@ class SahabatMessageTile extends StatelessWidget {
             ],
             if (streaming && text.isNotEmpty) ...[
               const SizedBox(height: 5),
-              SahabatStreamingPulse(color: tokens.accent),
+              SahabatTileStreamingPulse(color: tokens.accent),
             ],
             if (!streaming && text.isNotEmpty)
               Row(
@@ -113,15 +113,15 @@ class SahabatMessageTile extends StatelessWidget {
   }
 }
 
-class SahabatStreamingPulse extends StatefulWidget {
-  const SahabatStreamingPulse({super.key, required this.color});
+class SahabatTileStreamingPulse extends StatefulWidget {
+  const SahabatTileStreamingPulse({super.key, required this.color});
   final Color color;
 
   @override
-  State<SahabatStreamingPulse> createState() => _SahabatStreamingPulseState();
+  State<SahabatTileStreamingPulse> createState() => _SahabatTileStreamingPulseState();
 }
 
-class _SahabatStreamingPulseState extends State<SahabatStreamingPulse>
+class _SahabatTileStreamingPulseState extends State<SahabatTileStreamingPulse>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
