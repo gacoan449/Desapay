@@ -36,7 +36,7 @@ void main() {
     expect(find.text('Mulai cepat'), findsOneWidget);
     expect(find.byType(SahabatComposer), findsOneWidget);
     expect(find.byTooltip('Menu'), findsOneWidget);
-    expect(find.text('Gratis'), findsOneWidget);
+    expect(find.text('gratis'), findsOneWidget);
     expect(frameworkErrors, isEmpty,
         reason: 'The full Sahabat page must not throw Flutter framework/layout errors.');
     expect(tester.takeException(), isNull);
