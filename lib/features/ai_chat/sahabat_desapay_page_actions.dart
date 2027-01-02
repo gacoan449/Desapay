@@ -936,54 +936,23 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     final distance = (position.maxScrollExtent - position.pixels)
         .clamp(0.0, double.infinity)
         .toDouble();
-    final visible = _showScrollToBottom.value;
-    if (!visible && distance > 120.0) {
-      _showScrollToBottom.value = true;
-    } else if (visible && distance <= 80.0) {
-      _showScrollToBottom.value = false;
-    }
+    _showScrollToBottom.value = resolveSahabatScrollPillVisibility(
+      currentlyVisible: _showScrollToBottom.value,
+      distanceFromBottom: distance,
+    );
   }
 
   void _handleScrollPosition() => _updateScrollPillVisibility();
 
   Future<void> _scrollToBottomReliable() async {
-    if (!_scroll.hasClients) return;
     _userPinnedToBottom = true;
-    _isProgrammaticScroll = true;
-    _showScrollToBottom.value = false;
-
-    try {
-      final initialPosition = _scroll.position;
-      final initialDistance =
-          initialPosition.maxScrollExtent - initialPosition.pixels;
-
-      if (initialDistance > 1800.0) {
-        final nearBottom = (initialPosition.maxScrollExtent - 400.0)
-            .clamp(0.0, initialPosition.maxScrollExtent)
-            .toDouble();
-        _scroll.jumpTo(nearBottom);
-        await WidgetsBinding.instance.endOfFrame;
-      }
-
-      if (!mounted || !_scroll.hasClients || !_userPinnedToBottom) return;
-      await _scroll.animateTo(
-        _scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
-
-      for (var pass = 0; pass < 3; pass++) {
-        await WidgetsBinding.instance.endOfFrame;
-        if (!mounted || !_scroll.hasClients || !_userPinnedToBottom) return;
-        final position = _scroll.position;
-        final remaining = position.maxScrollExtent - position.pixels;
-        if (remaining <= 4.0) break;
-        _scroll.jumpTo(position.maxScrollExtent);
-      }
-    } finally {
-      _isProgrammaticScroll = false;
-      _updateScrollPillVisibility();
-    }
+    await scrollToSahabatBottomReliably(
+      _scroll,
+      shouldContinue: () => mounted && _userPinnedToBottom,
+      onProgrammaticScrollChanged: (value) => _isProgrammaticScroll = value,
+      onStart: () => _showScrollToBottom.value = false,
+      onFinish: _updateScrollPillVisibility,
+    );
   }
 
   void _toBottom({bool force = false}) {
