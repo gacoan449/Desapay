@@ -9,6 +9,13 @@ type NormalizedWebResult = {
   source: string;
 };
 
+type WebSearchDiagnostics = {
+  status: number | null;
+  rawCount: number;
+  validCount: number;
+  droppedCount: number;
+};
+
 function firstText(row: Record<string, unknown>, keys: string[], max: number): string {
   for (const key of keys) {
     const value = row[key];
@@ -20,7 +27,13 @@ function firstText(row: Record<string, unknown>, keys: string[], max: number): s
 export async function runSourcedWebSearch(o: {
   enabled: boolean; endpoint?: string; secret?: string; query: string; fetcher?: typeof fetch;
 }) {
-  const unavailable = (code: string) => ({ available: false, ok: false, code, results: [] as NormalizedWebResult[], citations: [], tainted: false });
+  const unavailable = (code: string, diagnostics: WebSearchDiagnostics = {
+    status: null, rawCount: 0, validCount: 0, droppedCount: 0,
+  }) => ({
+    available: false, ok: false, code,
+    results: [] as NormalizedWebResult[], citations: [], tainted: false,
+    ...diagnostics,
+  });
   if (!o.enabled) return unavailable("web_search_disabled");
   if (!o.secret?.trim()) return unavailable("web_search_not_configured");
   let url: URL;
@@ -39,11 +52,14 @@ export async function runSourcedWebSearch(o: {
       body: JSON.stringify({ q: o.query.slice(0, 500) }),
       signal: AbortSignal.timeout(12_000),
     });
-    if (!response.ok) return unavailable("web_search_provider_error");
+    const emptyDiagnostics: WebSearchDiagnostics = {
+      status: response.status, rawCount: 0, validCount: 0, droppedCount: 0,
+    };
+    if (!response.ok) return unavailable("web_search_provider_error", emptyDiagnostics);
     const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
-    if (!payload) return unavailable("web_search_invalid_response");
+    if (!payload) return unavailable("web_search_invalid_response", emptyDiagnostics);
     const rows = Array.isArray(payload.data) ? payload.data : Array.isArray(payload.results) ? payload.results : [];
-    const results: NormalizedWebResult[] = rows.flatMap((item) => {
+    const normalized: NormalizedWebResult[] = rows.flatMap((item) => {
       if (!item || typeof item !== "object") return [];
       const row = item as Record<string, unknown>;
       const title = firstText(row, ["title", "name"], 500);
@@ -56,13 +72,20 @@ export async function runSourcedWebSearch(o: {
       const content = firstText(row, ["content", "text", "body"], 8000) || description;
       const snippet = firstText(row, ["snippet", "description", "summary"], 2000) || content.slice(0, 1200);
       return [{ title, url: sourceUrl, publishedDate, content, snippet, source: hostname }];
-    }).slice(0, 8);
-    if (!results.length) return unavailable("web_search_empty_results");
+    });
+    const results = normalized.slice(0, 8);
+    const diagnostics: WebSearchDiagnostics = {
+      status: response.status,
+      rawCount: rows.length,
+      validCount: results.length,
+      droppedCount: Math.max(0, rows.length - results.length),
+    };
+    if (!results.length) return unavailable("web_search_empty_results", diagnostics);
     const citations = results.map((result) => ({
       title: result.title, url: result.url, publishedDate: result.publishedDate,
       snippet: result.snippet, source: result.source,
     }));
-    return { available: true, ok: true, code: "ok", results, citations, tainted: true };
+    return { available: true, ok: true, code: "ok", results, citations, tainted: true, ...diagnostics };
   } catch {
     return unavailable("web_search_provider_error");
   }
