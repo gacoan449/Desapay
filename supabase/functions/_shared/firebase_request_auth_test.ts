@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { firebaseAuthGate } from "./firebase_request_auth.ts";
+import { extractBearerToken, firebaseAuthGate } from "./firebase_request_auth.ts";
 
 function base64url(bytes: Uint8Array): string {
   let binary = "";
@@ -10,6 +10,11 @@ function base64url(bytes: Uint8Array): string {
 function segment(value: unknown): string {
   return base64url(new TextEncoder().encode(JSON.stringify(value)));
 }
+
+Deno.test("Bearer token extraction removes a single-space Bearer prefix", () => {
+  assertEquals(extractBearerToken("Bearer eyJhbGciOiJSUzI1NiJ9"), "eyJhbGciOiJSUzI1NiJ9");
+  assertEquals(extractBearerToken("bearer eyJhbGciOiJSUzI1NiJ9"), "eyJhbGciOiJSUzI1NiJ9");
+});
 
 Deno.test("Firebase auth gate returns HTTP 401 when Authorization is absent", async () => {
   const result = await firebaseAuthGate(new Request("https://unit.test"), "desapay-9918f");
