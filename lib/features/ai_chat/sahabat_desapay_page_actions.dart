@@ -5,6 +5,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     final p = await SharedPreferences.getInstance();
     final savedChatMode = p.getString('${_storageKey}_chat_mode');
     final savedAutonomyMode = p.getString('${_storageKey}_autonomy_mode');
+    final savedReasoningEffort = p.getString('${_storageKey}_reasoning_effort');
     if (savedChatMode != null &&
         const ['auto', 'santai', 'casual', 'coding'].contains(savedChatMode)) {
       _chatMode = savedChatMode == 'casual' ? 'santai' : savedChatMode;
@@ -12,6 +13,10 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     if (savedAutonomyMode != null &&
         const ['ask', 'review'].contains(savedAutonomyMode)) {
       _autonomyMode = savedAutonomyMode;
+    }
+    if (savedReasoningEffort != null &&
+        const ['minimal', 'low', 'high'].contains(savedReasoningEffort)) {
+      _reasoningEffort = savedReasoningEffort;
     }
     final raw = p.getString(_storageKey);
     if (raw != null) {
@@ -1137,6 +1142,27 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
                       );
                     }),
                   ],
+                  const SizedBox(height: 6),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: tokens.accentSoft,
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: Icon(Icons.psychology_alt_rounded, color: tokens.accent),
+                    ),
+                    title: Text('Penalaran',
+                        style: TextStyle(color: tokens.textPrimary, fontWeight: FontWeight.w700)),
+                    subtitle: Text(
+                      'Tingkat: ${_reasoningEffort == 'minimal' ? 'Minimal' : (_reasoningEffort == 'low' ? 'Rendah' : 'Tinggi')} · diterapkan jika model mendukung',
+                      style: TextStyle(color: tokens.textSecondary, fontSize: 11.5),
+                    ),
+                    trailing: Icon(Icons.tune_rounded, color: tokens.accent),
+                    onTap: () => _showReasoningPicker(),
+                  ),
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity, height: 48,
@@ -1206,6 +1232,8 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
     );
     if (selected != null && mounted) {
       setState(() => _reasoningEffort = selected);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('${_storageKey}_reasoning_effort', selected);
     }
   }
 
