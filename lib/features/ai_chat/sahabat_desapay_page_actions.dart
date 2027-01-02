@@ -575,6 +575,7 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       }
     }
     {
+
       if (terminal.isNotEmpty && _appliedEngineTerminalMessageId != assistant.id) {
         _applyEnginePayload(terminal, index);
         _appliedEngineTerminalMessageId = assistant.id;
