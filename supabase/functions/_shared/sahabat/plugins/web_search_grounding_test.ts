@@ -1,8 +1,9 @@
+import { formatGroundedSearchContext, isTimeSensitiveWebQuery, runtimeWibContext } from "./web_search_grounding.ts";
+
 function assertEqual(actual: unknown, expected: unknown): void {
   if (actual !== expected) throw new Error("Expected " + String(expected) + ", got " + String(actual));
 }
 
-import { formatGroundedSearchContext, isTimeSensitiveWebQuery, runtimeWibContext } from "./web_search_grounding.ts";
 
 Deno.test("current news and latest-information prompts require web search", () => {
   assertEqual(isTimeSensitiveWebQuery("Berita Indonesia hari ini"), true);
