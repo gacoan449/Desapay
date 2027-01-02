@@ -76,7 +76,6 @@ class SahabatSheets {
     required String autonomyMode,
     required String chatMode,
     required String activeBranch,
-    required bool showAgentActions,
     required ValueChanged<String> onAutonomyChanged,
     required ValueChanged<String> onChatModeChanged,
     required VoidCallback onPickPhoto,
@@ -207,15 +206,13 @@ class SahabatSheets {
                               tokens: tokens,
                               onTap: () => openAction(onPickFile),
                             ),
-                            if (showAgentActions) ...[
-                              const SizedBox(width: 10),
-                              _SheetActionCard(
-                                icon: Icons.folder_outlined,
-                                label: 'Repo',
-                                tokens: tokens,
-                                onTap: () => openAction(onChooseRepository),
-                              ),
-                            ],
+                            const SizedBox(width: 10),
+                            _SheetActionCard(
+                              icon: Icons.folder_outlined,
+                              label: 'Repo',
+                              tokens: tokens,
+                              onTap: () => openAction(onChooseRepository),
+                            ),
                             const SizedBox(width: 10),
                             _SheetActionCard(
                               icon: Icons.account_tree_outlined,
