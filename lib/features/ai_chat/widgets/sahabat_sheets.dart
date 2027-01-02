@@ -74,7 +74,6 @@ class SahabatSheets {
     required VoidCallback onChooseRepository,
     required VoidCallback onChooseBranch,
     required VoidCallback onOpenPlugins,
-    required VoidCallback onOpenModelPicker,
   }) {
     final tokens = SahabatThemeTokens.of(context);
     return showModalBottomSheet<void>(
@@ -159,12 +158,6 @@ class SahabatSheets {
                       title: 'Status plugin',
                       tokens: tokens,
                       onTap: () => openAction(onOpenPlugins),
-                    ),
-                    _SheetActionTile(
-                      icon: Icons.tune_rounded,
-                      title: 'Model dan konteks',
-                      tokens: tokens,
-                      onTap: () => openAction(onOpenModelPicker),
                     ),
                   ],
                 ),

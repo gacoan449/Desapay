@@ -15,6 +15,7 @@ class SahabatHistoryDrawer extends StatefulWidget {
     this.onOpenMemory,
     this.onPinThread,
     this.onDeleteThread,
+    this.onOpenSettings,
   });
 
   final List<Map<String, dynamic>> threads;
@@ -27,6 +28,7 @@ class SahabatHistoryDrawer extends StatefulWidget {
   final VoidCallback? onOpenMemory;
   final ValueChanged<Map<String, dynamic>>? onPinThread;
   final ValueChanged<Map<String, dynamic>>? onDeleteThread;
+  final VoidCallback? onOpenSettings;
 
   @override
   State<SahabatHistoryDrawer> createState() => _SahabatHistoryDrawerState();
@@ -100,8 +102,7 @@ class _SahabatHistoryDrawerState extends State<SahabatHistoryDrawer> {
   @override
   Widget build(BuildContext context) {
     final tokens = SahabatThemeTokens.of(context);
-    final drawerWidth =
-        (MediaQuery.sizeOf(context).width * .84).clamp(280.0, 360.0).toDouble();
+    final drawerWidth = MediaQuery.sizeOf(context).width;
 
     return Drawer(
       width: drawerWidth,
@@ -183,38 +184,23 @@ class _SahabatHistoryDrawerState extends State<SahabatHistoryDrawer> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Divider(height: 1, thickness: 1, color: tokens.borderHairline),
             ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(
-                children: [
-                  for (final option in const [
-                    ('all', 'Semua'),
-                    ('needs_you', 'Perlu persetujuan'),
-                    ('running', 'Berjalan'),
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: _TonalFilterChip(
-                        label: option.$2,
-                        selected: _filter == option.$1,
-                        tokens: tokens,
-                        onTap: () => setState(() => _filter = option.$1),
-                      ),
-                    ),
-                ],
-              ),
-            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 16, 7),
-              child: Text(
-                'Obrolan',
-                style: TextStyle(
-                  color: tokens.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+              padding: const EdgeInsets.fromLTRB(20, 4, 12, 4),
+              child: Row(children: [
+                Text('Semua', style: TextStyle(
+                  color: tokens.textPrimary, fontSize: 14, fontWeight: FontWeight.w600)),
+                const Spacer(),
+                PopupMenuButton<String>(
+                  tooltip: 'Filter riwayat',
+                  icon: Icon(Icons.filter_alt_outlined, color: tokens.textSecondary, size: 21),
+                  onSelected: (value) => setState(() => _filter = value),
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'all', child: Text('Semua')),
+                    PopupMenuItem(value: 'needs_you', child: Text('Perlu persetujuan')),
+                    PopupMenuItem(value: 'running', child: Text('Berjalan')),
+                  ],
                 ),
-              ),
+              ]),
             ),
             Expanded(
               child: _filteredThreads.isEmpty
@@ -327,16 +313,10 @@ class _SahabatHistoryDrawerState extends State<SahabatHistoryDrawer> {
                       ),
                     ),
                   ),
-                  TextButton.icon(
-                    onPressed: () => _openAction(widget.onNewChat),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('Baru'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: tokens.textPrimary,
-                      backgroundColor: tokens.surfaceElevated,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      shape: const StadiumBorder(),
-                    ),
+                  IconButton(
+                    tooltip: 'Pengaturan & status',
+                    onPressed: () => _openAction(widget.onOpenSettings),
+                    icon: Icon(Icons.settings_outlined, color: tokens.textSecondary, size: 21),
                   ),
                 ],
               ),
@@ -378,43 +358,3 @@ class _DrawerActionTile extends StatelessWidget {
       );
 }
 
-class _TonalFilterChip extends StatelessWidget {
-  const _TonalFilterChip({
-    required this.label,
-    required this.selected,
-    required this.tokens,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final SahabatThemeTokens tokens;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        decoration: BoxDecoration(
-          color: selected ? tokens.chipActiveBg : tokens.surfaceElevated,
-          borderRadius: BorderRadius.circular(99),
-          border: Border.all(
-            color: selected ? Colors.transparent : tokens.borderHairline,
-          ),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(99),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: selected ? tokens.chipActiveText : tokens.textSecondary,
-              ),
-            ),
-          ),
-        ),
-      );
-}
