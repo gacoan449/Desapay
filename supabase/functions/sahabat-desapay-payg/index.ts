@@ -1,3 +1,4 @@
+import { fetchRequiredWebSearch, isTimeSensitiveWebQuery, runtimeWibContext } from "../_shared/sahabat/plugins/web_search_grounding.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
@@ -655,6 +656,23 @@ async function geminiPluginLoop(
     providerAccess: contextOpts.providerAccess,
     allowWriteTools: contextOpts.allowWriteTools === true,
   });
+  const requiresWebSearch = isTimeSensitiveWebQuery(prompt);
+  let webSearchGroundingContext = "";
+  if (requiresWebSearch) {
+    if (!availableTools.some((tool) => tool.name === "web_search")) {
+      return { payload: { candidates: [{ content: { parts: [{ text: "Pencarian web terkini belum tersedia. Saya belum dapat memverifikasi informasi terbaru." }] } }] }, steps, partial: false };
+    }
+    const search = await fetchRequiredWebSearch({
+      query: prompt,
+      bearer: "Bearer " + bearer,
+      supabaseUrl: SUPABASE_URL,
+    });
+    if (!search.ok) {
+      return { payload: { candidates: [{ content: { parts: [{ text: "Pencarian web gagal atau tidak menemukan sumber yang valid. Saya tidak akan menyajikan informasi seolah-olah sudah diverifikasi." }] } }] }, steps, partial: false };
+    }
+    webSearchGroundingContext = runtimeWibContext() + "\n\n" + search.context;
+    for (const source of search.sources) contextOpts.onSource?.(source as Json);
+  }
   const maxIterations = Math.min(20, Math.max(1, contextOpts.agentMaxSteps ?? (contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS)));
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
   const fileReadCheckpoints = new Map<string, { repo:string; path:string; branch:string; truncated:boolean; total_chars:number; total_lines:number; offset:number; next_offset:unknown; sha:string }>();
@@ -724,7 +742,7 @@ async function geminiPluginLoop(
           method:"POST",signal:callController.signal,
           headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
           body:JSON.stringify({
-            systemInstruction:{parts:[{text:systemText}]},
+            systemInstruction:{parts:[{text:systemText + (webSearchGroundingContext ? "\n\n" + webSearchGroundingContext : "")}]},
             contents,
             ...(availableTools.length && !toolsLocked ? { tools: [{ functionDeclarations: availableTools }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
             generationConfig:{temperature:0.3,maxOutputTokens:normalizeProviderOutputTokens("google_gemini", safeModel, Math.min(maxTokens, remainingOutputTokens)),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
@@ -1615,7 +1633,7 @@ export function extractSahabatArtifacts(source: string): SahabatArtifact[] {
     artifacts.push({ id: "artifact-" + type + "-" + (artifacts.length + 1), type, title: title.slice(0, 100), content: clean, ...(metadata ? { metadata } : {}) });
   };
   const fence = String.fromCharCode(96).repeat(3);
-  const diffBlocks = [...value.matchAll(new RegExp(fence + "diff\\s*\\n([\\s\\S]*?)" + fence, "gi"))];
+  const diffBlocks = [...value.matchAll(new RegExp(fence + "diff\\s*\n([\\s\\S]*?)" + fence, "gi"))];
   for (const match of diffBlocks) add("diff", "Perubahan kode", match[1]);
   if (!artifacts.some((item) => item.type === "diff")) {
     const lines = value.split("\n");
@@ -2121,7 +2139,8 @@ if (import.meta.main) Deno.serve(async (request) => {
       // The model may choose any tool in the server-verified connected catalog.
       // Prompt keywords never decide which integrations or tools are exposed.
       const selectedModelSupportsTools = selectedRegistryModel?.supports_tools !== false;
-      const usePluginTools = selectedModelSupportsTools && String(selectedRegistryModel?.provider ?? "google_gemini") === "google_gemini" && Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode, history.length > 0 || prompt.length > 0, body.use_plugins === true || agentMode));
+      const requiresCurrentWebSearch = isTimeSensitiveWebQuery(prompt);
+      const usePluginTools = selectedModelSupportsTools && String(selectedRegistryModel?.provider ?? "google_gemini") === "google_gemini" && (requiresCurrentWebSearch || Object.entries(providerAccess).some(([provider, state]) => state?.accountOwned === true && isPluginAutoAttachAllowed(runtimeSnapshot!, provider === "supabase" ? "supabase_user" : provider, runtimeSettings.autoAttachMode, history.length > 0 || prompt.length > 0, body.use_plugins === true || agentMode)));
       const bearer = bearerAuthorization.replace(/^Bearer\s+/i, "");
       const wantsSse = (request.headers.get("accept") || "").toLowerCase().includes("text/event-stream");
       if (wantsSse && !isImageGenerationRequest(prompt, history)) {

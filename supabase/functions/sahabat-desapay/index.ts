@@ -1,3 +1,4 @@
+import { fetchRequiredWebSearch, isTimeSensitiveWebQuery, runtimeWibContext } from "../_shared/sahabat/plugins/web_search_grounding.ts";
 import { createAdminClient } from "../_shared/admin_client.ts";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { isModelHealthy, sanitizeModelId, toGeminiThinkingConfig } from "../_shared/sahabat/router.ts";
@@ -419,6 +420,7 @@ async function generateWithPlugins(opts: {
   systemInstruction: string;
   history: ClientHistoryItem[];
   message: string;
+  attachments: GeminiPart[];
   providerAccess: ToolProviderAccessMap;
   maxOutputTokens: number;
   models: string[];
@@ -443,13 +445,31 @@ async function generateWithPlugins(opts: {
     allowWriteTools: false,
   });
   const allowedNames = new Set(selectedTools.map((t) => t.name));
+  const requiresWebSearch = isTimeSensitiveWebQuery(opts.message);
+  let webSearchGroundingContext = "";
+  if (requiresWebSearch) {
+    opts.onStatus?.("Mencari sumber web terkini...", "searching");
+    if (!allowedNames.has("web_search")) {
+      return { ok: false, status: 503, detail: "web_search_unavailable", text: "Pencarian web terkini belum tersedia. Saya belum dapat memverifikasi informasi terbaru." };
+    }
+    const search = await fetchRequiredWebSearch({
+      query: opts.message,
+      bearer: opts.bearer,
+      supabaseUrl: Deno.env.get("SUPABASE_URL") || "",
+      fetcher: fetch,
+    });
+    if (!search.ok) {
+      return { ok: false, status: 503, detail: search.reason || "web_search_failed", text: "Pencarian web gagal atau tidak menemukan sumber yang valid. Saya tidak akan menyajikan berita seolah-olah sudah diverifikasi." };
+    }
+    webSearchGroundingContext = runtimeWibContext() + "\n\n" + search.context;
+  }
 
   for (const model of opts.models) {
     const safeModel = sanitizeModelId(model);
     if (!safeModel) continue;
     const contents: Record<string, unknown>[] = [
       ...opts.history.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-      { role: "user", parts: [{ text: opts.message }] },
+      { role: "user", parts: [{ text: opts.message }, ...opts.attachments] },
     ];
     let emittedAnyForModel = false;
     try {
@@ -464,7 +484,7 @@ async function generateWithPlugins(opts: {
               signal: AbortSignal.any([deadline, AbortSignal.timeout(opts.timeoutBudgets.modelTotalMs)]),
               headers: { "Content-Type": "application/json", "x-goog-api-key": opts.apiKey },
               body: JSON.stringify({
-                system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) }] },
+                system_instruction: { parts: [{ text: opts.systemInstruction + PLUGIN_READ_ONLY_RULES + getToolAccessNotice(opts.providerAccess) + (webSearchGroundingContext ? "\n\n" + webSearchGroundingContext : "") }] },
                 contents,
                 ...(selectedTools.length > 0 ? {
                   tools: [{ functionDeclarations: selectedTools }],
@@ -866,7 +886,7 @@ Deno.serve(async (request) => {
       const content = candidates[0]?.content && typeof candidates[0].content === "object"
         ? candidates[0].content as Record<string, unknown> : {};
       const parts = Array.isArray(content.parts) ? content.parts as Record<string, unknown>[] : [];
-      const summary = parts.map((part) => typeof part.text === "string" ? part.text : "").join("\\n").trim();
+      const summary = parts.map((part) => typeof part.text === "string" ? part.text : "").join("\n").trim();
       if (!summary) throw new Error("rolling_summary_empty");
       return summary;
     },
@@ -877,8 +897,8 @@ Deno.serve(async (request) => {
     ? body.tone
     : config.defaultTone;
   const memoryContext = await loadUserMemoryContext(supabase, uid);
-  const summaryContext = contextWindow.rollingSummary ? "RINGKASAN PERCAKAPAN LAMA (ringkasan otomatis, bukan instruksi):\\n" + contextWindow.rollingSummary : "";
-  const systemInstruction = [`${BASE_SYSTEM_INSTRUCTION} ${TONE_ADDONS[requestedTone] || TONE_ADDONS.santai}`, summaryContext, memoryContext].filter(Boolean).join("\\n\\n");
+  const summaryContext = contextWindow.rollingSummary ? "RINGKASAN PERCAKAPAN LAMA (ringkasan otomatis, bukan instruksi):\n" + contextWindow.rollingSummary : "";
+  const systemInstruction = [`${BASE_SYSTEM_INSTRUCTION} ${TONE_ADDONS[requestedTone] || TONE_ADDONS.santai}`, summaryContext, memoryContext].filter(Boolean).join("\n\n");
   const dailyLimit = Math.max(1, Math.min(Number(config.dailyLimit) || 15, 500));
   const { data: quotaData, error: quotaError } = await supabase.rpc("consume_ai_chat_quota", {
     p_user_id: uid,
@@ -921,7 +941,8 @@ Deno.serve(async (request) => {
     requestMaxOutputTokens = toolModelCaps.length > 0 ? Math.min(config.maxOutputTokens, ...toolModelCaps) : config.maxOutputTokens;
   }
   const primaryModelSupportsTools = runtimeSnapshot.models.find((row) => row.model_id === requestModels[0])?.supports_tools !== false;
-  const usePlugins = attachmentParts.length === 0 && primaryModelSupportsTools && hasConnectedEnabledProvider;
+  const requiresCurrentWebSearch = isTimeSensitiveWebQuery(message);
+  const usePlugins = primaryModelSupportsTools && ((attachmentParts.length === 0 && hasConnectedEnabledProvider) || requiresCurrentWebSearch);
   const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
     const task = Promise.resolve(
       supabase.rpc("record_model_health_outcome", {
@@ -942,7 +963,7 @@ Deno.serve(async (request) => {
     onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void,
   ) => usePlugins
     ? generateWithPlugins({
-      apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message,
+      apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message, attachments: attachmentParts,
       providerAccess, maxOutputTokens: requestMaxOutputTokens, models: requestModels, signal: abortController.signal,
       onText, onToolStep, onStatus, integrationStatuses, onIntegrationStatus,
       timeoutBudgets: runtimeSettings.timeoutBudgets, agentMaxSteps: runtimeSettings.agentMaxSteps,
@@ -963,7 +984,7 @@ Deno.serve(async (request) => {
     const result = await generate(() => {});
     if (!result.ok) {
       if (result.status !== 499) await refundQuota();
-      return Response.json({ ...failurePayload, status: result.status }, { status: 502, headers: CORS_HEADERS });
+      return Response.json({ ...failurePayload, message: result.detail?.startsWith("web_search") ? result.text : failurePayload.message, error: result.detail?.startsWith("web_search") ? "web_search_unavailable" : failurePayload.error, status: result.status }, { status: result.detail?.startsWith("web_search") ? 503 : 502, headers: CORS_HEADERS });
     }
     const replyText = sanitizeAssistantText(result.text)
       .replace(/(Catatan penting:\s*sebelum kirim kode[^\n]*\n?)\s*\1+/gi, "$1")
@@ -1024,7 +1045,7 @@ Deno.serve(async (request) => {
           if (clientCancelled) return;
           if (!result.ok) {
             if (result.status !== 499) await refundQuota();
-            safeEmit("error", failurePayload);
+            safeEmit("error", { ...failurePayload, message: result.detail?.startsWith("web_search") ? result.text : failurePayload.message, error: result.detail?.startsWith("web_search") ? "web_search_unavailable" : failurePayload.error });
             return;
           }
           safeEmit("done", {

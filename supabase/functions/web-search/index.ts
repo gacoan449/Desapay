@@ -10,6 +10,6 @@ Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{heade
  const admin=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
  const {data:plugin,error}=await admin.from("plugin_registry").select("enabled").eq("provider","web_search").maybeSingle();if(error)return json({available:false,code:"web_search_policy_unavailable",results:[],citations:[],tainted:false},503);
  if(plugin?.enabled!==true)return json({available:false,code:"web_search_disabled",results:[],citations:[],tainted:false},403);
- const result=await runSourcedWebSearch({enabled:true,endpoint:Deno.env.get("WEB_SEARCH_API_ENDPOINT")||"",secret:Deno.env.get("WEB_SEARCH_API_KEY")||"",query});
+ const result=await runSourcedWebSearch({enabled:true,endpoint:Deno.env.get("WEB_SEARCH_API_ENDPOINT")||"https://s.jina.ai/",secret:Deno.env.get("JINA_API_KEY")||Deno.env.get("WEB_SEARCH_API_KEY")||"",query});
  return json(result,result.available?200:503);
  }catch(error){console.error("web-search",error);return json({available:false,code:"web_search_provider_error",results:[],citations:[],tainted:false},503);}});
