@@ -420,6 +420,7 @@ async function generateWithPlugins(opts: {
   systemInstruction: string;
   history: ClientHistoryItem[];
   message: string;
+  attachments: GeminiPart[];
   providerAccess: ToolProviderAccessMap;
   maxOutputTokens: number;
   models: string[];
@@ -468,7 +469,7 @@ async function generateWithPlugins(opts: {
     if (!safeModel) continue;
     const contents: Record<string, unknown>[] = [
       ...opts.history.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-      { role: "user", parts: [{ text: opts.message }] },
+      { role: "user", parts: [{ text: opts.message }, ...opts.attachments] },
     ];
     let emittedAnyForModel = false;
     try {
@@ -941,7 +942,7 @@ Deno.serve(async (request) => {
   }
   const primaryModelSupportsTools = runtimeSnapshot.models.find((row) => row.model_id === requestModels[0])?.supports_tools !== false;
   const requiresCurrentWebSearch = isTimeSensitiveWebQuery(message);
-  const usePlugins = attachmentParts.length === 0 && primaryModelSupportsTools && (hasConnectedEnabledProvider || requiresCurrentWebSearch);
+  const usePlugins = primaryModelSupportsTools && ((attachmentParts.length === 0 && hasConnectedEnabledProvider) || requiresCurrentWebSearch);
   const reportOutcome = (model: string, ok: boolean, errorClass: string | null, ttftMs: number | null) => {
     const task = Promise.resolve(
       supabase.rpc("record_model_health_outcome", {
@@ -962,7 +963,7 @@ Deno.serve(async (request) => {
     onIntegrationStatus?: (statuses: ReturnType<typeof getToolReauthorizationStatuses>) => void,
   ) => usePlugins
     ? generateWithPlugins({
-      apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message,
+      apiKey: geminiApiKey, bearer: request.headers.get("authorization") ?? "", systemInstruction, history, message, attachments: attachmentParts,
       providerAccess, maxOutputTokens: requestMaxOutputTokens, models: requestModels, signal: abortController.signal,
       onText, onToolStep, onStatus, integrationStatuses, onIntegrationStatus,
       timeoutBudgets: runtimeSettings.timeoutBudgets, agentMaxSteps: runtimeSettings.agentMaxSteps,
