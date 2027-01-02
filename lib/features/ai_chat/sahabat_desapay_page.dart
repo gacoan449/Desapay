@@ -47,7 +47,17 @@ const _quickReplies = [
 ];
 
 class SahabatDesaPayPage extends StatefulWidget {
-  const SahabatDesaPayPage({super.key});
+  const SahabatDesaPayPage({
+    super.key,
+    this.enableBackgroundServices = true,
+    this.chatBanners,
+  });
+
+  @visibleForTesting
+  final bool enableBackgroundServices;
+  @visibleForTesting
+  final Stream<List<HomeBanner>>? chatBanners;
+
   @override
   State<SahabatDesaPayPage> createState() => _SahabatDesaPayPageState();
 }
@@ -58,7 +68,6 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   final _scroll = ScrollController();
   bool _userScrolledUp = false;
   bool _showScrollToBottom = false;
-  final HomeBannerRepository _bannerRepository = HomeBannerRepository();
   late final SahabatChatController _chatController;
   int? _engineMessageIndex;
   String? _appliedEngineTerminalMessageId;
@@ -126,7 +135,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   @override
   void initState() {
     super.initState();
-    _chatBanners = _bannerRepository.watchBanners(includeDefaults: false, placement: 'chat_ai');
+    _chatBanners = widget.chatBanners ??
+        HomeBannerRepository().watchBanners(includeDefaults: false, placement: 'chat_ai');
     _chatController = SahabatChatController(DesapayEdgeProvider(
       supabaseUrl: _supabaseUrl,
       publishableKey: _supabaseKey,
@@ -136,9 +146,11 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     _chatController.addListener(_syncEngineController);
     WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(_handleScrollPosition);
-    _loadLocal();
-    _refresh();
-    _setupAgentRunRealtime();
+    if (widget.enableBackgroundServices) {
+      _loadLocal();
+      _refresh();
+      _setupAgentRunRealtime();
+    }
   }
 
   void _handleTextRevealFrame(String visibleText) {
@@ -167,12 +179,14 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     super.dispose();
   }
 
-  String get _uid => FirebaseAuth.instance.currentUser?.uid ?? 'guest';
+  String get _uid => !widget.enableBackgroundServices
+      ? 'guest'
+      : (FirebaseAuth.instance.currentUser?.uid ?? 'guest');
   String get _storageKey => 'sahabat_threads_$_uid';
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (shouldResyncAgentRunOnLifecycle(state)) {
+    if (widget.enableBackgroundServices && shouldResyncAgentRunOnLifecycle(state)) {
       _setupAgentRunRealtime();
     }
   }
