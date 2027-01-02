@@ -8,6 +8,7 @@ on:
       - "supabase/functions/sahabat-desapay-payg/**"
       - "supabase/functions/web-search/**"
       - "supabase/functions/_shared/sahabat/plugins/web_search*.ts"
+      - "supabase/functions/_shared/sahabat/plugins/image_tool*.ts"
       - ".github/workflows/sahabat-web-search-grounding.yml"
   push:
     branches: [main, "fix/sahabat-web-search-grounding"]
@@ -16,6 +17,7 @@ on:
       - "supabase/functions/sahabat-desapay-payg/**"
       - "supabase/functions/web-search/**"
       - "supabase/functions/_shared/sahabat/plugins/web_search*.ts"
+      - "supabase/functions/_shared/sahabat/plugins/image_tool*.ts"
       - "supabase/functions/_shared/sahabat/plugins/access*.ts"
       - "supabase/functions/_shared/firebase_request_auth*.ts"
       - ".github/workflows/sahabat-web-search-grounding.yml"
@@ -49,4 +51,6 @@ jobs:
           deno test supabase/functions/_shared/sahabat/plugins/web_search_test.ts
           deno test supabase/functions/_shared/sahabat/plugins/access_test.ts
           deno test supabase/functions/_shared/sahabat/plugins/web_search_status_test.ts
+          deno test supabase/functions/_shared/sahabat/plugins/web_search_index_test.ts
+          deno test supabase/functions/_shared/sahabat/plugins/image_tool_test.ts
           deno test supabase/functions/_shared/firebase_request_auth_test.ts
