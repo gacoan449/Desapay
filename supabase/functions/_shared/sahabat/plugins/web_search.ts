@@ -19,8 +19,8 @@ type WebSearchDiagnostics = {
 
 export function isIndexPageUrl(value: string): boolean {
   try {
-    const path = new URL(value).pathname.toLowerCase().replace(/\\/+$/, "");
-    return path === "" || path === "/home" || /\\/(tag|tags|topik|topic|topics|indeks|index|category|kategori|search|kanal)(\\/|$)/.test(path);
+    const path = new URL(value).pathname.toLowerCase().replace(/\/+$/, "");
+    return path === "" || path === "/home" || /\/(tag|tags|topik|topic|topics|indeks|index|category|kategori|search|kanal)(\/|$)/.test(path);
   } catch { return false; }
 }
 
