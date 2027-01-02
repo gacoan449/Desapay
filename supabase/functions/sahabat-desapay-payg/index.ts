@@ -1,3 +1,4 @@
+import { fetchRequiredWebSearch, isTimeSensitiveWebQuery, runtimeWibContext } from "../_shared/sahabat/plugins/web_search_grounding.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { verifyFirebaseIdToken } from "../_shared/firebase_jwt.ts";
 import { sendFcmPayload } from "../_shared/fcm.ts";
@@ -655,6 +656,23 @@ async function geminiPluginLoop(
     providerAccess: contextOpts.providerAccess,
     allowWriteTools: contextOpts.allowWriteTools === true,
   });
+  const requiresWebSearch = isTimeSensitiveWebQuery(prompt);
+  let webSearchGroundingContext = "";
+  if (requiresWebSearch) {
+    if (!availableTools.some((tool) => tool.name === "web_search")) {
+      return { payload: { candidates: [{ content: { parts: [{ text: "Pencarian web terkini belum tersedia. Saya belum dapat memverifikasi informasi terbaru." }] } }] }, steps, partial: false };
+    }
+    const search = await fetchRequiredWebSearch({
+      query: prompt,
+      bearer: "Bearer " + bearer,
+      supabaseUrl: SUPABASE_URL,
+    });
+    if (!search.ok) {
+      return { payload: { candidates: [{ content: { parts: [{ text: "Pencarian web gagal atau tidak menemukan sumber yang valid. Saya tidak akan menyajikan informasi seolah-olah sudah diverifikasi." }] } }] }, steps, partial: false };
+    }
+    webSearchGroundingContext = runtimeWibContext() + "\\n\\n" + search.context;
+    for (const source of search.sources) contextOpts.onSource?.(source as Json);
+  }
   const maxIterations = Math.min(20, Math.max(1, contextOpts.agentMaxSteps ?? (contextOpts.codingMode ? PLUGIN_LOOP_CODING_MAX_ITERATIONS : PLUGIN_LOOP_MAX_ITERATIONS)));
   const readCache = new Map<string, { ok: boolean; cachedAt: number; summary: string }>();
   const fileReadCheckpoints = new Map<string, { repo:string; path:string; branch:string; truncated:boolean; total_chars:number; total_lines:number; offset:number; next_offset:unknown; sha:string }>();
@@ -724,7 +742,7 @@ async function geminiPluginLoop(
           method:"POST",signal:callController.signal,
           headers:{"content-type":"application/json","x-goog-api-key":GEMINI_API_KEY},
           body:JSON.stringify({
-            systemInstruction:{parts:[{text:systemText}]},
+            systemInstruction:{parts:[{text:systemText + (webSearchGroundingContext ? "\\n\\n" + webSearchGroundingContext : "")}]},
             contents,
             ...(availableTools.length && !toolsLocked ? { tools: [{ functionDeclarations: availableTools }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
             generationConfig:{temperature:0.3,maxOutputTokens:normalizeProviderOutputTokens("google_gemini", safeModel, Math.min(maxTokens, remainingOutputTokens)),...(thinking.mode !== "none" ? {thinkingConfig:thinking} : {})},
