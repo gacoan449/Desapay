@@ -575,6 +575,10 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       }
     }
     {
+      if (terminal.isNotEmpty && _appliedEngineTerminalMessageId != assistant.id) {
+        _applyEnginePayload(terminal, index);
+        _appliedEngineTerminalMessageId = assistant.id;
+      }
       final targetText = assistant.content.isNotEmpty
           ? assistant.content
           : (_chatController.lastError ?? _messages[index]['text'] ?? '').toString();
@@ -592,10 +596,6 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       if (steps.isNotEmpty) _messages[index]['tool_steps'] = steps;
       if (artifacts.isNotEmpty) _messages[index]['artifacts'] = artifacts;
       if (sources.isNotEmpty) _messages[index]['sources'] = sources;
-      if (terminal.isNotEmpty && _appliedEngineTerminalMessageId != assistant.id) {
-        _applyEnginePayload(terminal, index);
-        _appliedEngineTerminalMessageId = assistant.id;
-      }
       final errorCode = (terminal['error'] ?? terminal['code'] ?? terminal['error_code'] ?? '').toString();
       final missing = terminal['missing_scopes'] ?? terminal['missing'];
       if (errorCode == 'reauthorization_required' || errorCode == 'missing_scopes' || missing is List && missing.isNotEmpty) {
