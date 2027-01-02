@@ -18,6 +18,7 @@ import 'widgets/sahabat_history_drawer.dart';
 import 'widgets/sahabat_message_tile.dart';
 import 'widgets/sahabat_source_pills.dart';
 import 'utils/sahabat_scroll_to_bottom.dart';
+import 'utils/sahabat_scroll_visibility.dart';
 import '../ai_engine/streaming/smooth_text_reveal_pacer.dart';
 import '../ai_engine/theme/sahabat_theme_tokens.dart';
 import 'widgets/sahabat_composer.dart';
