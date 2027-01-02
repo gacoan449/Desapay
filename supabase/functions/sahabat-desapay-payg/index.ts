@@ -2403,7 +2403,6 @@ if (import.meta.main) Deno.serve(async (request) => {
           }
         }
       }
-    }
 
     if (imageRequest) {
       imageData = await renderImage(imageRequest, AbortSignal.any([request.signal, AbortSignal.timeout(runtimeSettings.timeoutBudgets.imageMs)]));
