@@ -61,6 +61,8 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
   final ValueNotifier<bool> _showScrollToBottom = ValueNotifier<bool>(false);
   bool _userPinnedToBottom = true;
   bool _isProgrammaticScroll = false;
+  bool _scrollToBottomInFlight = false;
+  bool _scrollToBottomPending = false;
   final HomeBannerRepository _bannerRepository = HomeBannerRepository();
   late final SahabatChatController _chatController;
   int? _engineMessageIndex;
@@ -166,6 +168,7 @@ class _SahabatDesaPayPageState extends State<SahabatDesaPayPage> with WidgetsBin
     _input.dispose();
     _chatController.removeListener(_syncEngineController);
     _chatController.dispose();
+    _scrollThrottleTimer?.cancel();
     _scroll.removeListener(_handleScrollPosition);
     _scroll.dispose();
     super.dispose();
