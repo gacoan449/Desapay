@@ -54,7 +54,7 @@ void main() {
       expect(actions, contains('resolveSahabatScrollPillVisibility'));
       expect(page, contains('ValueListenableBuilder<bool>'));
       expect(page, contains('NotificationListener<ScrollMetricsNotification>'));
-      expect(page, contains('bottom: 110'));
+      expect(page, contains('bottom: 126 + MediaQuery.viewInsetsOf(context).bottom'));
       expect(page, contains('AnimatedBuilder'));
       expect(page, contains("tooltip: 'Buat ulang'"));
       expect(page, contains('!isStreaming'));
