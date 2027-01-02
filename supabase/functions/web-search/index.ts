@@ -56,7 +56,7 @@ Deno.serve(async (request) => {
     }
 
     const readiness = buildWebSearchStatus(
-      plugin?.enabled === true,
+      typeof plugin?.enabled === "boolean" ? plugin.enabled : null,
       Deno.env.get("JINA_API_KEY"),
       Deno.env.get("WEB_SEARCH_API_KEY"),
     );
