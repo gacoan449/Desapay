@@ -1231,9 +1231,23 @@ extension _SahabatDesaPayPageActions on _SahabatDesaPayPageState {
       ),
     );
     if (selected != null && mounted) {
+      var modelChanged = false;
+      if (selected != 'minimal' && _selectedModelId.toLowerCase().startsWith('gemma-')) {
+        final compatible = _activeModels.where((model) {
+          final id = (model['id'] ?? '').toString().toLowerCase();
+          return id.startsWith('gemini-');
+        }).toList();
+        if (compatible.isNotEmpty) {
+          _selectedModelId = compatible.first['id'].toString();
+          modelChanged = true;
+        }
+      }
       setState(() => _reasoningEffort = selected);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('${_storageKey}_reasoning_effort', selected);
+      if (modelChanged && mounted) {
+        _snack('Model diganti ke ${_selectedModelId} agar penalaran dapat dijalankan.');
+      }
     }
   }
 
