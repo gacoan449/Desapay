@@ -11,7 +11,7 @@ on:
       - "supabase/functions/_shared/sahabat/plugins/image_tool*.ts"
       - ".github/workflows/sahabat-web-search-grounding.yml"
   push:
-    branches: [main, "fix/sahabat-web-search-grounding"]
+    branches: [main, "fix/sahabat-web-search-grounding", "fix/sahabat-routing-and-news-grounding"]
     paths:
       - "supabase/functions/sahabat-desapay/**"
       - "supabase/functions/sahabat-desapay-payg/**"
